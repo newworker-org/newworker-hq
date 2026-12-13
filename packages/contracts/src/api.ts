@@ -219,6 +219,12 @@ export const brainCard = brain
       .object({ item: z.string(), owner: z.enum(GATE_OWNERS), since: moment })
       .nullable()
       .optional(),
+    /** Contract line F3.6: the Brain's open clash items (`queue:open:clash`), the count GET /api/queue?state=open&kind=clash totals. */
+    clashes: z.number().int().min(0).optional(),
+    /** Contract line F3.6: jobs started today (Istanbul day) and what its steps cost today; `usd` null for a role that sees no money. */
+    today: z
+      .object({ jobs: z.number().int().min(0), usd: z.number().min(0).nullable() })
+      .optional(),
     /** The health word and the rule that gave it (page 7). Null until the health rules are written. */
     health: z
       .object({ word: z.enum(HEALTH_WORDS), rule: z.string() })
@@ -415,6 +421,9 @@ export const liveStep = runStep
     // The 1-hour cache writes. The access service sends it from task A1c on; until then it may
     // be left out, and the screen takes a missing one as empty.
     tokens_cache_write_1h: z.number().int().nullable().optional(),
+    // Contract line F3.7: the step's job (its task's root_id) with the worker and kind of the job's first task; null
+    // when the step has no task or the task has no root. Optional: an older answer still parses.
+    job: z.object({ id: z.guid(), worker: z.string(), kind: z.string() }).nullable().optional(),
   });
 /**
  * The cursor is text the screen only sends back and never reads (events.md, "Live"). "reset" true: the steps
@@ -1442,6 +1451,46 @@ export const jobsReply = z.object({ jobs: z.array(jobLine) });
  */
 export const teamJobsReply = z.object({
   jobs: z.array(jobLine),
+  next: moment.nullable(),
+  next_id: id.nullable(),
+});
+/**
+ * Contract line F3.5 (his yes of 13 Dec 2026, 2:32 PM): what became of a team's finished work.
+ * `fate` is what stored rows say: `approved` and `rejected` are a person's word on the job's gate (or an approved
+ * output), `waiting` is a gate still open, `none` is no word from a person (also a gate that ran out). `corrected`
+ * is in the list for the day a row keeps an edit; nothing stores one today, so it is never given.
+ */
+export const TEAM_OUTPUT_FATES = ["approved", "corrected", "rejected", "waiting", "none"] as const;
+export const teamOutput = z.object({
+  job_id: id,
+  /** What the job made. `code` is R-0001 for a numbered report, null for an output (it has no number) and a drop. */
+  result: z
+    .object({
+      kind: z.enum(JOB_RESULT_KINDS),
+      id,
+      code: z.string().nullable(),
+      title: z.string().nullable(),
+    })
+    .nullable(),
+  /** The job's subject, as `JobLine.subject`. */
+  for: z.object({ kind: z.string(), name: z.string().nullable() }).nullable(),
+  fate: z.enum(TEAM_OUTPUT_FATES),
+  /** When the person decided; null while waiting, with no word, and for an output approved with no gate (no time kept). */
+  decided_at: moment.nullable(),
+  by: z.object({ id, name: z.string() }).nullable(),
+  ended_at: moment.nullable(),
+  /** Null for a role that may not see money. */
+  cost_usd: z.number().nullable(),
+});
+export const teamOutputsReply = z.object({
+  outputs: z.array(teamOutput),
+  counts: z.object({
+    jobs: count,
+    approved: count,
+    corrected: count,
+    rejected: count,
+    waiting: count,
+  }),
   next: moment.nullable(),
   next_id: id.nullable(),
 });

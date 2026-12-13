@@ -67,6 +67,7 @@ import {
   TEAM_KEY,
   taskStarted,
   teamJobsReply,
+  teamOutputsReply,
   teamPauseBody,
   teamPauseReply,
   teamsReply,
@@ -131,6 +132,15 @@ import { sheetRoutes } from "./sheets.js";
 import { subgroupRoutes } from "./subgroups.js";
 import { workerRoutes } from "./workers.js";
 
+/**
+ * Contract line F3.6: `today.usd` only for a role that sees money; the route nulls it, not the screen. No role through
+ * our door lacks money today (founder and engineer both see it), so this is a belt: test/no-money.test.ts pins it.
+ */
+export const noMoney = <T extends { today?: { jobs: number; usd: number | null } }>(
+  c: T,
+  money: boolean,
+): T => (money || !c.today ? c : { ...c, today: { ...c.today, usd: null } });
+
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
 /** The worker an Ask queues: the Answerer, and only it. */
@@ -144,6 +154,7 @@ const BODY_LIMIT_BYTES = 16 * 1024;
 
 /** A list asks for 1 to 50 rows; 50 when it does not say. */
 const LIMIT = z.coerce.number().int().min(1).max(50).default(50);
+const DAYS = z.coerce.number().int().min(1).max(90).default(30);
 const MOMENT = z.iso.datetime({ offset: true });
 const ID = z.guid();
 /** A search asks with 2 to 200 characters. */
@@ -213,6 +224,10 @@ function liveStepOf(row: LiveRow) {
     brain_slug: row.brain_slug,
     brain_name: row.brain_name,
     reason: row.reason,
+    job:
+      row.job_id === null || row.job_worker === null || row.job_kind === null
+        ? null
+        : { id: row.job_id, worker: row.job_worker, kind: row.job_kind },
   };
 }
 
@@ -285,14 +300,18 @@ export function apiRoutes(
     return c.json(meReply.parse({ person: { id, name, email, role }, own_brain: ownBrain }));
   });
 
-  api.get("/brains", async (c) => c.json(brainsReply.parse({ brains: await data.brainCards() })));
+  api.get("/brains", async (c) => {
+    const money = moneyOf(c);
+    const brains = await data.brainCards(platform.clock.now());
+    return c.json(brainsReply.parse({ brains: brains.map((b) => noMoney(b, money)) }));
+  });
 
   api.get("/brains/:slug", async (c) => {
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = await data.brainPage(slug, hideOf(c));
+    const page = await data.brainPage(slug, hideOf(c), platform.clock.now());
     if (!page) return c.json({ error: "not_found" }, 404);
-    return c.json(brainReply.parse(page));
+    return c.json(brainReply.parse({ ...page, brain: noMoney(page.brain, moneyOf(c)) }));
   });
 
   const small = bodyLimit({
@@ -513,6 +532,57 @@ export function apiRoutes(
           const { steps: _s, more: _m, notes: _n, ...line } = jobView(j, money);
           return line;
         }),
+        next: found.next,
+        next_id: found.next_id,
+      }),
+    );
+  });
+
+  // Contract line F3.5: one team's finished work in one Brain and what became of it. Not in the customer's face
+  // (auth/face.ts): a customer is refused, as for any path the list does not hold.
+  api.get("/brains/:slug/teams/:key/outputs", async (c) => {
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const slug = c.req.param("slug");
+    if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const days = DAYS.safeParse(one(c, "days"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      !days.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const team = platform.teams.find((t) => t.key === c.req.param("key"));
+    if (!team) return c.json({ error: "not_found" }, 404);
+    const found = await data.jobs.outputsOfTeam(
+      slug,
+      { workers: [...new Set(team.steps.map((s) => s.worker))], has: (b) => teamOfBrain(team, b) },
+      { days: days.data, before: before ?? null, beforeId: beforeId ?? null, limit: limit.data },
+    );
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const money = moneyOf(c);
+    return c.json(
+      teamOutputsReply.parse({
+        outputs: found.rows.map((r) => {
+          const line = jobView(r.job, money);
+          return {
+            job_id: r.job.id,
+            result: r.result,
+            for: line.subject ? { kind: line.subject.kind, name: line.subject.name } : null,
+            fate: r.fate,
+            decided_at: r.decided_at,
+            by: r.by,
+            ended_at: line.ended_at,
+            cost_usd: line.cost_usd,
+          };
+        }),
+        counts: found.counts,
         next: found.next,
         next_id: found.next_id,
       }),
