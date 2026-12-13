@@ -2210,6 +2210,26 @@ export const batchReply = z.object({ batch: batchView });
 export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
 export const batchesReply = z.object({ batches: z.array(batchView) });
 /**
+ * Contract line F5.1 (esad's choice of 13 Dec 2026, 10:01 PM: "yaklaşık", never a guessed rate): what reading a page
+ * has cost, measured from the files read in the last UPLOAD_RATE_DAYS days. `value` stays null until the files
+ * measured hold UPLOAD_RATE_MIN_PAGES pages. `measured_on` is the day of the read, `source` says what it was
+ * measured on. The same shape as a rate of config/preflight.yaml.
+ */
+export const uploadRate = z.object({
+  value: z.number().nonnegative().nullable(),
+  measured_on: day.nullable(),
+  source: z.string().nullable(),
+});
+export const UPLOAD_RATE_DAYS = 30;
+export const UPLOAD_RATE_MIN_PAGES = 200;
+/** GET /api/upload-rates. `usd_per_page` is null in every field for a role that sees no money. */
+export const uploadRatesReply = z.object({
+  seconds_per_page: uploadRate,
+  usd_per_page: uploadRate,
+  files: count,
+  pages: count,
+});
+/**
  * GET batches/:id. `counts` is the batch's `tally_sum` rows, never a count of the batch's rows; there are at most
  * TALLY_ROWS_MAX of them (about 80 today). `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
  */
