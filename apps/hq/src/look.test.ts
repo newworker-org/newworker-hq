@@ -168,9 +168,12 @@ describe("the built CSS", () => {
     expect(rules.length).toBeGreaterThan(200);
   });
 
-  it("never changes the case of text", () => {
-    // Turkish "i" must not become "I". Labels in capitals are typed as capitals in the source.
-    expect(lines((rule) => rule.name === "text-transform")).toEqual([]);
+  it("changes the case of text in one place only: the lbl utility, to capitals", () => {
+    // The ruled preview's labels are capitals (.lab). html is lang="tr", so the browser turns i into İ.
+    // Nothing else may change case.
+    expect(lines((rule) => rule.name === "text-transform")).toEqual(["text-transform: uppercase"]);
+    const body = /\.lbl\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(body).toMatch(/text-transform:\s*uppercase/);
   });
 
   it("has no shadow, no glow, no blur", () => {
@@ -301,13 +304,18 @@ describe("the source", () => {
     ]);
   });
 
-  it("never changes the case of text, by CSS or by code", () => {
+  it("never changes the case of text, by CSS or by code, except the lbl utility in index.css", () => {
     expect(files.length).toBeGreaterThan(15);
-    expect(linesWith(/text-transform|textTransform/)).toEqual([]);
-    expect(linesWith(/(?<![\w-])(uppercase|lowercase|capitalize|normal-case)(?![\w-])/)).toEqual(
-      [],
-    );
+    const others = files.filter((file) => !/[/\\]index\.css$/.test(file));
+    expect(linesWith(/text-transform|textTransform/, others)).toEqual([]);
+    expect(
+      linesWith(/(?<![\w-])(uppercase|lowercase|capitalize|normal-case)(?![\w-])/, others),
+    ).toEqual([]);
     expect(linesWith(/toUpperCase|toLocaleUpperCase/)).toEqual([]);
+    const css = read("index.css");
+    const set = [...css.matchAll(/text-transform:\s*([\w-]+)/g)].map((found) => found[1]);
+    expect(set).toEqual(["uppercase"]);
+    expect(/@utility lbl \{[^}]*text-transform: uppercase/.test(css)).toBe(true);
   });
 
   it("speaks in Archivo: the mono face only on a bare figure, never on words (SW5, design/README.md section 2)", () => {
@@ -491,7 +499,7 @@ describe("the source", () => {
     ]);
   });
 
-  it("sets type only on the steps of index.css: title, head, name, num, lbl (SW5b); the answer's 18 px is the one size of its own", () => {
+  it("sets type only on the steps of index.css: the preview's six sizes: figure 44, title 28, head 20, lead 16, name and body 14, num and lbl 12 (SW5b); the answer's 18 px is the one size of its own", () => {
     // A px size, or one of Tailwind's own size names (text-sm is 14 px, off the steps).
     const off = /(?<![\w-])text-(\[\d+(\.\d+)?px\]|xs|sm|base|lg|[2-9]?xl)(?![\w-])/;
     const sized = (line: string) => off.test(line);

@@ -577,18 +577,18 @@ export function FactSheet({
       {marks && (
         <ul aria-label="İşaretler" className="flex flex-wrap items-center gap-2">
           {clash !== null && (
-            <li className="lbl inline-flex h-6 items-center gap-1.5 border border-grey-3 px-2 text-paper">
+            <li className="lbl-plain inline-flex h-6 items-center gap-1.5 border border-grey-3 px-2 text-paper">
               <NeedsMark />
               {WORDS.clashing}
             </li>
           )}
           {state !== undefined && (
-            <li className="lbl inline-flex h-6 items-center border border-grey-3 px-2 text-paper">
+            <li className="lbl-plain inline-flex h-6 items-center border border-grey-3 px-2 text-paper">
               {state}
             </li>
           )}
           {spans !== undefined && (
-            <li className="lbl inline-flex h-6 items-center border border-grey-2 px-2 text-grey-6">
+            <li className="lbl-plain inline-flex h-6 items-center border border-grey-2 px-2 text-grey-6">
               {WORDS.personalMark}
             </li>
           )}

@@ -100,7 +100,7 @@ function Head({ line, quiet, other }: { line: QueueLine; quiet: boolean; other?:
       ) : (
         <NeedsMark />
       )}
-      <span className="lbl flex-none">{kindWord(line)}</span>
+      <span className="lbl-plain flex-none">{kindWord(line)}</span>
       <span className="num min-w-0 truncate text-grey-5">{line.brain?.name}</span>
       <span className="num flex-none text-grey-5">· {age(line.created_at)}</span>
     </p>
@@ -143,7 +143,7 @@ function ClashSides({ sides }: { sides: NonNullable<QueueLine["sides"]> }) {
           aria-label={i === 0 ? W.newName : W.oldName}
           className="grid min-w-0 gap-1"
         >
-          <span className="lbl text-grey-5">{i === 0 ? W.newName : W.oldName}</span>
+          <span className="lbl-plain text-grey-5">{i === 0 ? W.newName : W.oldName}</span>
           <p className="line-clamp-2 leading-normal">{readDates(side.body)}</p>
           <p className="num truncate text-grey-5">
             {side.source ?? W.noSource} · {dayWord(side.at)}

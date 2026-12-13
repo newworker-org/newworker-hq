@@ -60,7 +60,7 @@ function FlowBody() {
             className={`flex gap-3 px-4 py-2.5 ${i === 1 ? "bg-grey-2 text-paper" : i === 0 ? "text-grey-6" : "text-grey-5"}`}
           >
             <span
-              className={`lbl grid size-5 flex-none place-items-center border ${i === 1 ? "border-paper bg-paper text-night" : i === 0 ? "border-grey-3 bg-grey-3 text-paper" : "border-grey-4"}`}
+              className={`lbl-plain grid size-5 flex-none place-items-center border ${i === 1 ? "border-paper bg-paper text-night" : i === 0 ? "border-grey-3 bg-grey-3 text-paper" : "border-grey-4"}`}
             >
               {i === 0 ? "✓" : i + 1}
             </span>
@@ -76,7 +76,7 @@ function FlowBody() {
         <p className="text-lead mt-2 text-grey-6">
           Örnek cümle: sorunun altında tek bir açıklama satırı durur.
         </p>
-        <div className="mt-8 grid grid-cols-4 gap-px border border-grey-2 bg-grey-2">
+        <div className="mt-8 grid grid-cols-2 gap-px border border-grey-2 bg-grey-2">
           {[
             ["31", "Örnek okunacak"],
             ["5", "Örnek beyinde"],
@@ -84,8 +84,8 @@ function FlowBody() {
             ["12,4 MB", "Örnek toplam"],
           ].map(([n, label]) => (
             <div key={label} className="grid gap-2 bg-grey-1 px-4 py-5">
-              <b className="text-figure leading-none font-medium">{n}</b>
-              <span className="lbl text-grey-5">{label}</span>
+              <b className="text-figure leading-none font-medium tracking-[-0.02em] whitespace-nowrap">{n}</b>
+              <span className="lbl truncate text-grey-5">{label}</span>
             </div>
           ))}
         </div>
