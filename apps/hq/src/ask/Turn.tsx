@@ -200,11 +200,14 @@ export function Turn({
   turn,
   flagOpen,
   setFlagOpen,
+  onOpen,
 }: {
   turn: TurnData;
   /** The "…" menu of this answer is open (`w` opens it; the Conversation holds which). */
   flagOpen: boolean;
   setFlagOpen: (open: boolean) => void;
+  /** Where a source opens when the paper is not the side panel's (the Sor window draws its own). */
+  onOpen?: (n: number) => void;
 }) {
   const ask = useAsk();
   const panel = usePanel();
@@ -220,7 +223,8 @@ export function Turn({
   // The paper: beside, in the side panel; on a phone, a bottom sheet. Esc closes the sheet.
   const openPaper = (n: number) => {
     ask.select(answer.id);
-    if (phone) setSheet(n);
+    if (onOpen) onOpen(n);
+    else if (phone) setSheet(n);
     else panel.open("proof", { answerId: answer.id, n });
   };
   useEffect(() => {
