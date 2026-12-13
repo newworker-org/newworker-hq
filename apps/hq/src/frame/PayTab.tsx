@@ -6,11 +6,11 @@
 // a change of tab or closing the window forgets it for good. A draft Brain shows the one block: no link
 // is given before it is approved.
 //
-// Not drawn, because nothing reads it yet (SPEC part D): "Kim ne gördü", a link's "kimin için" and its
-// questions. The links take the whole body width. `PayTab` has the reads and writes, `PayView` is the
+// "Kimin için" (F5.5): the form asks who the link is for, and a row that has it leads with it.
+// Not drawn, because nothing reads it yet (SPEC part D): "Kim ne gördü" and a link's questions. The links take the whole body width. `PayTab` has the reads and writes, `PayView` is the
 // drawing (the bench draws it from samples).
 
-import type { BrainCard, linkView } from "@hq/contracts";
+import { type BrainCard, type linkView, SHARE_LINK_MADE_FOR_MAX } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -85,7 +85,7 @@ export function PayView({
   initial,
 }: {
   /** The bench: where the tab starts (the form open, a link just made, a row asking to close). */
-  initial?: { days?: number; fresh?: Fresh; ask?: string; copied?: string };
+  initial?: { days?: number; who?: string; fresh?: Fresh; ask?: string; copied?: string };
   name: string;
   share: NonNullable<BrainCard["share"]>;
   /** null while the read is pending, "failed" when it did not answer. */
@@ -93,14 +93,15 @@ export function PayView({
   /** A room edition to share exists. */
   canMake: boolean | null;
   now: number;
-  onMake: (days: number) => Promise<Fresh>;
+  /** `madeFor` is who the link is for, trimmed; "" leaves it out. */
+  onMake: (days: number, madeFor: string) => Promise<Fresh>;
   onExtend: (id: string) => Promise<void>;
   onRevoke: (id: string) => Promise<void>;
   onOpenDraft: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState<{ days: number } | null>(
-    initial?.days ? { days: initial.days } : null,
+  const [form, setForm] = useState<{ days: number; who: string } | null>(
+    initial?.days ? { days: initial.days, who: initial.who ?? "" } : null,
   );
   const [fresh, setFresh] = useState<Fresh | null>(initial?.fresh ?? null);
   const [copied, setCopied] = useState<string | null>(initial?.copied ?? null);
@@ -109,6 +110,13 @@ export function PayView({
   // The line of what failed: under the form ("make") or under a row (its id).
   const [fail, setFail] = useState<{ at: string; line: string } | null>(null);
   const [focus, setFocus] = useState<{ scope: string; words: string } | null>(null);
+  // Yeni bağlantı puts the focus in "Kimin için", once the form is drawn.
+  const [wantWho, setWantWho] = useState(false);
+  useEffect(() => {
+    if (!wantWho) return;
+    root.current?.querySelector<HTMLInputElement>("[data-form] input")?.focus();
+    setWantWho(false);
+  }, [wantWho]);
   // True from a press until the answer: two presses can land before a draw.
   const busy = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -167,7 +175,7 @@ export function PayView({
     busy.current.add("make");
     setFail(null);
     try {
-      const made = await onMake(form.days);
+      const made = await onMake(form.days, form.who.trim());
       setForm(null);
       setFresh(made);
       setCopied(null);
@@ -238,10 +246,10 @@ export function PayView({
             label={PAY.newLink}
             icon="plus"
             onPress={() => {
-              setForm({ days: 5 });
+              setForm({ days: 5, who: "" });
               setFresh(null);
               setFail(null);
-              setFocus({ scope: "[data-form]", words: "5" });
+              setWantWho(true);
             }}
           />
         )}
@@ -271,6 +279,17 @@ export function PayView({
           className="mb-4 grid gap-3 border border-grey-3 bg-night p-4"
         >
           <div className="flex items-end justify-between gap-4">
+            <label className="min-w-0 flex-1">
+              <span className={`${label} mb-2 block`}>{PAY.forWho}</span>
+              <input
+                type="text"
+                value={form.who}
+                maxLength={SHARE_LINK_MADE_FOR_MAX}
+                placeholder={PAY.forWhoHint}
+                onChange={(e) => setForm({ ...form, who: e.target.value })}
+                className="h-8 w-full border border-grey-3 bg-night px-2 text-paper placeholder:text-grey-5"
+              />
+            </label>
             <div>
               <span className={`${label} mb-2 block`}>{PAY.howMany}</span>
               <fieldset aria-label={PAY.howMany} className="m-0 flex border-0 p-0">
@@ -280,22 +299,22 @@ export function PayView({
                     label={String(d)}
                     pressed={form.days === d}
                     className={`w-8 px-0! ${d > 1 ? "-ml-px" : ""}`}
-                    onPress={() => setForm({ days: d })}
+                    onPress={() => setForm({ ...form, days: d })}
                   />
                 ))}
               </fieldset>
             </div>
-            <div className="flex gap-2">
-              <Button
-                label={PAY.cancel}
-                onPress={() => {
-                  setForm(null);
-                  setFail(null);
-                  setFocus({ scope: "", words: PAY.newLink });
-                }}
-              />
-              <Button kind="main" label={PAY.make} onPress={() => void make()} />
-            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              label={PAY.cancel}
+              onPress={() => {
+                setForm(null);
+                setFail(null);
+                setFocus({ scope: "", words: PAY.newLink });
+              }}
+            />
+            <Button kind="main" label={PAY.make} onPress={() => void make()} />
           </div>
           {fail?.at === "make" && <p role="alert">{fail.line}</p>}
         </div>
@@ -348,6 +367,12 @@ export function PayView({
             const last = !over && ms < DAY;
             const asking = ask === l.id;
             const opens = l.opens ?? 0;
+            const seen =
+              opens > 0
+                ? `${PAY.opened(opens)}${l.last_opened_at ? ` · ${PAY.and(lastOpened(l.last_opened_at, now))}` : ""}`
+                : l.made_for
+                  ? PAY.opened(0)
+                  : PAY.never;
             const word = l.locked ? PAY.locked : PAY.over;
             const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";
             const rowFail = fail?.at === l.id ? fail.line : null;
@@ -368,12 +393,19 @@ export function PayView({
               >
                 <div className="flex min-h-18 items-center gap-6 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-lead font-medium">
-                      {opens > 0
-                        ? `${PAY.opened(opens)}${l.last_opened_at ? ` · ${PAY.and(lastOpened(l.last_opened_at, now))}` : ""}`
-                        : PAY.never}
-                    </div>
-                    <div className="mt-1 text-grey-5">{PAY.ends(endsAt(l.expires_at))}</div>
+                    {l.made_for ? (
+                      <>
+                        <div data-for="" className="truncate text-lead font-medium">
+                          {l.made_for}
+                        </div>
+                        <div className="mt-1 truncate text-grey-6">{seen}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="truncate text-lead font-medium">{seen}</div>
+                        <div className="mt-1 text-grey-5">{PAY.ends(endsAt(l.expires_at))}</div>
+                      </>
+                    )}
                   </div>
                   <div className="flex w-34 flex-none items-center gap-2">
                     <Squares n={over ? 0 : daysLeft(ms)} />
@@ -456,9 +488,13 @@ export function PayTab({ brain }: { brain: BrainCard }) {
       }
       canMake={editions.isPending || editions.isError ? null : edition !== null}
       now={Date.now()}
-      onMake={async (days) => {
+      onMake={async (days, madeFor) => {
         if (!edition) throw new Error("no edition");
-        const reply = await api.makeLink(slug, { report_id: edition.id, days });
+        const reply = await api.makeLink(slug, {
+          report_id: edition.id,
+          days,
+          ...(madeFor !== "" ? { made_for: madeFor } : {}),
+        });
         // Not awaited: the code is shown first, whatever the refresh does.
         void refresh();
         return { id: reply.link.id, path: reply.path, code: reply.code };

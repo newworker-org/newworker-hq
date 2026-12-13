@@ -190,6 +190,42 @@ describe("making a link", () => {
     expect(within(win).getByRole("button", { name: "Oluştur" })).toBeTruthy();
   });
 
+  it("Kimin için (F5.5): the form asks who it is for and sends it trimmed; a row that has it leads with it", async () => {
+    const { user, calls } = app(brainOf(share()), {
+      [LINKS]: [
+        200,
+        {
+          links: [
+            view(1, 3 * D, {
+              made_for: "Örnek Yönetici · genel müdür",
+              opens: 2,
+              last_opened_at: new Date(Date.now() - 2 * H).toISOString(),
+            }),
+            view(2, 4 * D, { made_for: "Satın alma müdürü" }),
+          ],
+        },
+      ],
+      [MAKE]: [403, { error: "not_allowed" }],
+    });
+    await headingIs("Örnek Kimya");
+    const win = await pay(user);
+    const first = (await within(win).findByText("Örnek Yönetici · genel müdür")).closest("li");
+    expect(first?.textContent).toMatch(/2 kez açıldı · son /);
+    const second = within(win).getByText("Satın alma müdürü").closest("li");
+    expect(second?.textContent).toContain("0 kez açıldı");
+    await user.click(within(win).getByRole("button", { name: "Yeni bağlantı" }));
+    const who = within(win).getByLabelText("Kimin için");
+    await waitFor(() => expect(document.activeElement).toBe(who));
+    await user.type(who, "  Örnek Muhasebe Müdürü ");
+    await user.keyboard("{Enter}");
+    await within(win).findByRole("alert");
+    expect(calls.find((c) => c.call === MAKE)?.body).toEqual({
+      report_id: id(90),
+      days: 5,
+      made_for: "Örnek Muhasebe Müdürü",
+    });
+  });
+
   it("Esc in the form closes the form, not the window", async () => {
     const { user } = app(brainOf(share()));
     await headingIs("Örnek Kimya");

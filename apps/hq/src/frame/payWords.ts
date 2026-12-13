@@ -80,6 +80,8 @@ export const PAY = {
   label: "Bağlantılar",
   newLink: "Yeni bağlantı",
   howMany: "Kaç gün",
+  forWho: "Kimin için",
+  forWhoHint: "ör. Örnek Yönetici · genel müdür",
   cancel: "Vazgeç",
   make: "Oluştur",
   address: "Bağlantı",

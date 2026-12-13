@@ -97,7 +97,10 @@ const link = (n: number, ms: number, opens = 0, rest: Partial<PayLink> = {}): Pa
   last_opened_at: opens > 0 ? new Date(NOW - 18 * HOUR).toISOString() : null,
   ...rest,
 });
-const TWO = [link(1, 76 * HOUR, 2), link(2, 116 * HOUR)];
+const TWO = [
+  link(1, 76 * HOUR, 2, { made_for: "Örnek Yönetici · genel müdür" }),
+  link(2, 116 * HOUR, 0, { made_for: "Satın alma müdürü" }),
+];
 const FRESH: Fresh = { id: link(3, 0).id, path: "/p/Ornek_bench_token_0123456789", code: "274619" };
 const PAY_LINKS: Record<string, PayLink[]> = {
   "pay-iki": TWO,
@@ -165,7 +168,7 @@ function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) 
           onOpenDraft={() => {}}
           initial={
             state === "pay-yeni"
-              ? { days: 5 }
+              ? { days: 3, who: "Örnek Muhasebe Müdürü" }
               : state === "pay-kod"
                 ? { fresh: FRESH, copied: "code" }
                 : state === "pay-kapat"
