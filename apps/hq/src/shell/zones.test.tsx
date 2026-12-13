@@ -6,11 +6,11 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
-import { POINT_MS } from "./Strip.js";
 
 const side = () => screen.getByRole("complementary", { hidden: true });
 const handle = () => screen.getByRole("button", { name: "Yan paneli aç" });
 const strip = () => screen.getByRole("contentinfo");
+const jobs = () => strip().querySelector("[data-zone=jobs]") as HTMLButtonElement;
 const frame = () => document.querySelector("[data-panel]") as HTMLElement;
 
 const feed = (...steps: unknown[]) =>
@@ -210,12 +210,11 @@ describe("the deck", () => {
   async function peek() {
     const app = open("/brains", feed(...many));
     await headingIs("Beyinler");
-    await within(strip()).findByText("Denetçi", { selector: "[data-newest] span" });
-    await app.user.hover(strip());
-    await waitFor(
-      () => expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true"),
-      { timeout: POINT_MS * 4 },
+    await waitFor(() =>
+      expect(strip().querySelector("[data-live]")?.textContent).toContain("Denetçi"),
     );
+    await app.user.click(jobs());
+    expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true");
     return app;
   }
 
@@ -251,12 +250,11 @@ describe("the deck", () => {
     ];
     const app = open("/brains", feed(...steps));
     await headingIs("Beyinler");
-    await within(strip()).findByText("Denetçi", { selector: "[data-newest] span" });
-    await app.user.hover(strip());
-    await waitFor(
-      () => expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true"),
-      { timeout: POINT_MS * 4 },
+    await waitFor(() =>
+      expect(strip().querySelector("[data-live]")?.textContent).toContain("Denetçi"),
     );
+    await app.user.click(jobs());
+    expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true");
     const list = () => within(strip()).getAllByRole("listitem", { hidden: true });
     // Two tasks, two rows: the reader's newest step (read) and the checker's.
     expect(list().map((li) => li.textContent?.slice(5, 14))).toEqual(["Denetçior", "Okuyucuor"]);
@@ -287,12 +285,10 @@ describe("the deck", () => {
   it("a quiet Sorunlar says so in one line", async () => {
     const app = open("/brains", feed(sample.step(1)));
     await headingIs("Beyinler");
-    await within(strip()).findByText("Model denemesi", { selector: "[data-newest] span" });
-    await app.user.hover(strip());
-    await waitFor(
-      () => expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true"),
-      { timeout: POINT_MS * 4 },
+    await waitFor(() =>
+      expect(strip().querySelector("[data-live]")?.textContent).toContain("Model denemesi"),
     );
+    await app.user.click(jobs());
     await app.user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
     expect(within(strip()).getByText("Durmuş ya da olmamış bir iş yok.")).toBeTruthy();
   });
@@ -300,15 +296,15 @@ describe("the deck", () => {
   it("Sabit takes its room above the strip, is kept in this browser, and under 760 px it is a sheet", async () => {
     const { user } = await peek();
     const grown = () => strip().querySelector("[data-grown]") as HTMLElement;
-    expect(grown().className).toContain("absolute");
+    expect(grown().className).toContain("relative");
     expect(grown().className).toContain("max-rail:fixed");
     await user.click(within(strip()).getByRole("button", { name: "Alt şeridi sabitle" }));
     expect(localStorage.getItem("hq.deck")).toBe("pin");
-    expect(grown().className).not.toContain("absolute bottom-full");
-    expect(grown().className).toContain("relative");
+    // Kept Sabit, a press on İŞLER does not fold it away: the choice stays until the pin is pressed again.
+    expect(grown().getAttribute("data-grown")).toBe("true");
     expect(
       within(strip())
-        .getByRole("button", { name: /Canlı şerit/ })
+        .getByRole("button", { name: "Alt şeridi sabitle" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
   });

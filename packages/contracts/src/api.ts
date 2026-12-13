@@ -34,6 +34,7 @@ import {
   CLASH_GROUP_STATES,
   COPY_WHY,
   DANGER_ACTIONS,
+  DATA_COLORS,
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
@@ -247,6 +248,12 @@ export const brainCard = brain
       })
       .nullable()
       .optional(),
+    /**
+     * Contract line F3.1 (13 Dec 2026), migration 0077: the Brain's colour square, one of the six data colours. Null
+     * for our own Brain. Stored, so it never changes when the list changes. Sent by GET /api/brains and
+     * GET /api/brains/:slug (and every other reply that carries a card).
+     */
+    color: z.enum(DATA_COLORS).nullable().optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 

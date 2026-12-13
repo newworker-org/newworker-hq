@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { partsToRun } from "./ci-parts.js";
 import { REPO_ROOT } from "./config.js";
 
-const all = { "unit-ts": true, "unit-py": true, db: true };
+const all = { "unit-ts": true, "unit-py": true, db: true, pictures: true };
 
 describe("partsToRun", () => {
   it("runs everything when it is told no file", () => {
@@ -17,6 +17,7 @@ describe("partsToRun", () => {
       "unit-ts": true,
       "unit-py": false,
       db: false,
+      pictures: false,
     });
   });
 
@@ -25,6 +26,7 @@ describe("partsToRun", () => {
       "unit-ts": true,
       "unit-py": false,
       db: false,
+      pictures: false,
     });
   });
 
@@ -33,6 +35,7 @@ describe("partsToRun", () => {
       "unit-ts": false,
       "unit-py": true,
       db: true,
+      pictures: false,
     });
   });
 
@@ -41,6 +44,7 @@ describe("partsToRun", () => {
       "unit-ts": true,
       "unit-py": false,
       db: true,
+      pictures: false,
     });
   });
 
@@ -59,17 +63,42 @@ describe("partsToRun", () => {
     for (const f of [
       "package.json",
       "pnpm-lock.yaml",
-      "newfolder/a.ts",
       ".github/workflows/ci.yml",
       "scripts/check.sh",
       "scripts/lib/ci-parts.ts",
     ]) {
       expect(partsToRun(["apps/hq/src/a.tsx", "services/record/a.py", f])).toEqual(all);
     }
+    // A new folder runs every part but the frozen pictures, which read only what they list.
+    expect(partsToRun(["newfolder/a.ts"])).toEqual({ ...all, pictures: false });
+  });
+
+  it("runs the frozen pictures only for the screen book, its walk, a root file or the check", () => {
+    for (const f of [
+      "design/screen-book/sitting-1/index.html",
+      "design/screen-book/sitting-1/pictures/1536/a1-hq.webp",
+      "scripts/screen-book.ts",
+      "scripts/lib/pictures.ts",
+      "apps/hq/package.json",
+      "pnpm-lock.yaml",
+      ".github/workflows/ci.yml",
+      "scripts/lib/ci-parts.ts",
+    ]) {
+      expect(partsToRun(["services/record/a.py", f]).pictures).toBe(true);
+    }
+    for (const f of [
+      "design/README.md",
+      "design/screen-book-old/a.html",
+      "apps/hq/src/a.tsx",
+      "scripts/lib/pictures.test.ts",
+      "docs/a.md",
+    ]) {
+      expect(partsToRun([f]).pictures).toBe(false);
+    }
   });
 
   it("does not take a folder for one that only starts the same way", () => {
-    expect(partsToRun(["apps-old/a.ts"])).toEqual(all);
+    expect(partsToRun(["apps-old/a.ts"])).toEqual({ ...all, pictures: false });
     expect(partsToRun(["services/recorder/a.ts"])["unit-ts"]).toBe(true);
   });
 
@@ -78,6 +107,6 @@ describe("partsToRun", () => {
       input: "apps/hq/src/router.tsx\n",
       encoding: "utf8",
     });
-    expect(out).toBe("unit-ts=true\nunit-py=false\ndb=false\n");
+    expect(out).toBe("unit-ts=true\nunit-py=false\ndb=false\npictures=false\n");
   });
 });

@@ -9,6 +9,7 @@ import {
   type BrainLife,
   type BrainState,
   brainCard,
+  type DataColor,
   type MapReply,
   PHASE_GATE_OWNER,
   PHASE_GATES,
@@ -47,11 +48,13 @@ export type BrainRow = {
   hold_level3: boolean;
   /** Contract list 7, line 16: the first day the hand erase may run; only on a Brain marked for deletion. */
   delete_after: string | null;
+  /** 0077 (contract line F3.1): the colour square; null only for our own Brain. */
+  color: DataColor | null;
 };
 
 export const BRAIN_COLUMNS = `id, kind, slug, name, state, life, sector,
   to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3,
-  to_char(delete_after, 'YYYY-MM-DD') as delete_after`;
+  to_char(delete_after, 'YYYY-MM-DD') as delete_after, color`;
 
 /**
  * Contract list 7, line 16. Who asked for a Brain's deletion and when: its newest erase request (danger_request,
@@ -180,6 +183,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     gaps: counts.gaps,
     hold_level3: row.hold_level3,
     delete_after: row.delete_after,
+    color: row.color,
     ...(counts.holes === undefined ? {} : { holes: counts.holes }),
     // The newest claim's moment, of any state, or the Brain's own when it has none.
     updated_at: (counts.newest ?? row.created_at).toISOString(),
