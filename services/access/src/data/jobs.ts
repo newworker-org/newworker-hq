@@ -260,7 +260,7 @@ export function uploadSteps(counts: Record<string, number>) {
  * F3.4), the files the record service skipped as duplicates move from `file:skipped` to `upload:seen` in the same
  * statement, as GET batches/:id moves them, so the job's Okunamayan and the review's agree.
  */
-async function dropCounts(tx: Tx, brainId: string, batchId: string, duplicates = false) {
+export async function dropCounts(tx: Tx, brainId: string, batchId: string, duplicates = false) {
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ key: string; n: string }>(
       duplicates

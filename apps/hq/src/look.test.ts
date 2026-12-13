@@ -437,6 +437,7 @@ describe("the source", () => {
       "ui/parts/HqMenu.tsx",
       "team/TeamView.tsx",
       "team/TeamWindow.tsx",
+      "ui/parts/PublicTag.tsx",
       "ui/parts/Window.tsx",
     ]);
     const yellow = /(?<![\w-])(fill|bg|text|border|outline)-yellow/;
@@ -516,6 +517,8 @@ describe("the source", () => {
       'ui/parts/HqMenu.tsx: className={`block size-2 flex-none ${word === "izle" ? "bg-yellow" : "bg-risk"}`}',
       'ui/parts/HqMenu.tsx: <b className="font-medium text-yellow">{p.waiting}</b> bekliyor',
       // The window part (S3.1a, SPEC B1): the small square on a tab whose view waits for the person (needs you).
+      // F3: the public tag's time left in its last day, as the chip's.
+      'ui/parts/PublicTag.tsx: <span className={`font-medium ${tag.last ? "text-yellow" : "text-paper"}`}>',
       'ui/parts/Window.tsx: {t.dot && <i aria-hidden="true" className="block size-1.5 flex-none bg-yellow" />}',
     ]);
   });

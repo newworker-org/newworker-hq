@@ -6,16 +6,7 @@
 
 import type { MapFact } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Crosshair,
-  Eye,
-  Layers as LayersIcon,
-  Maximize,
-  Pause,
-  Play,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { Crosshair, Maximize, Pause, Play, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
@@ -23,12 +14,21 @@ import { openSor } from "../ask/sorWindow.js";
 import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
 import type { LiveState } from "../research/live/useLiveRound.js";
 import { Button } from "../ui/parts/Button.js";
-import { Menu } from "../ui/parts/Menu.js";
+import { PickPanel } from "../ui/parts/PickPanel.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BORDER, pick } from "./colours.js";
-import { FACT_TRUST_STEPS, NO_SOURCE, NOT_LOADED, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
+import {
+  FACT_TRUST_STEPS,
+  LAYERS_LINE,
+  NO_SOURCE,
+  NOT_LOADED,
+  PICK_TOPIC,
+  SOURCE_STEPS,
+  VIEW_LINE,
+} from "./keys.js";
+import { changedCount, LayersPanel, ViewPanel } from "./LookPanels.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
   COLOURING_WORD,
@@ -37,7 +37,6 @@ import {
   FRESH_BG,
   FRESH_STEPS,
   type Layers,
-  type Names,
   NEEDS_C2,
   paint,
   SOURCE_BG,
@@ -151,6 +150,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   const [shut, setShut] = useState(true);
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
+  const [tool, setTool] = useState<"look" | "layers" | null>(null);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
   const [saved, setLayersState] = useState<Layers>(savedLayers);
   // Above 300 listed topics the Map opens with topics only (part 13). That is this Brain's opening
@@ -643,51 +643,47 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
               onPress={() => handle?.zoom(1.25)}
             />
             <i aria-hidden="true" className="mx-0.5 h-5 w-px bg-grey-3" />
-            <Menu
-              label="Görünüm"
-              glyph={Eye}
-              items={offered.map((value) => ({
-                label: COLOURING_WORD[value],
-                current: look === value,
-                onPick: () => setColouring(value),
-              }))}
-            />
-            <Menu
-              label="Katmanlar"
-              glyph={LayersIcon}
-              items={[
-                ...(
-                  [
-                    ["yok", "Adlar: yok"],
-                    ["büyükler", "Adlar: büyükler"],
-                    ["hepsi", "Adlar: hepsi"],
-                  ] as [Names, string][]
-                ).map(([value, label]) => ({
-                  label,
-                  current: layers.names === value,
-                  onPick: () => setLayers({ ...layers, names: value }),
-                })),
-                // A Brain with no link: the switch is off and cannot be pressed (part 13).
-                placed.ties.length === 0
-                  ? { label: "Bağ çizgileri", on: false, divider: true, closed: "bağ yok" }
-                  : {
-                      label: "Bağ çizgileri",
-                      on: layers.ties,
-                      divider: true,
-                      onPick: () => setLayers({ ...layers, ties: !layers.ties }),
-                    },
-                {
-                  label: "Bilinmeyenler",
-                  on: layers.holes,
-                  onPick: () => setLayers({ ...layers, holes: !layers.holes }),
-                },
-                {
-                  label: "Yalnız konular",
-                  on: layers.topicsOnly,
-                  onPick: () => setLayers({ ...layers, topicsOnly: !layers.topicsOnly }),
-                },
-              ]}
-            />
+            <PickPanel
+              open={tool === "look"}
+              onOpenChange={(o) => setTool(o ? "look" : (p) => (p === "look" ? null : p))}
+              title="Görünüm"
+              line={VIEW_LINE}
+              label={
+                <span>
+                  Görünüm: <span className="text-paper">{COLOURING_WORD[look]}</span>
+                </span>
+              }
+            >
+              <ViewPanel
+                value={look}
+                onPick={setColouring}
+                hasC2={hasC2}
+                hasTopic={realTopic !== undefined}
+                areaColours={placed.areas.map((a) => a.colour)}
+              />
+            </PickPanel>
+            <PickPanel
+              open={tool === "layers"}
+              onOpenChange={(o) => setTool(o ? "layers" : (p) => (p === "layers" ? null : p))}
+              title="Katmanlar"
+              line={LAYERS_LINE}
+              label={
+                <span>
+                  Katmanlar
+                  {changedCount(layers) > 0 && (
+                    <span className="text-paper"> · {changedCount(layers)}</span>
+                  )}
+                </span>
+              }
+            >
+              <LayersPanel
+                layers={layers}
+                onChange={setLayers}
+                ties={placed.ties.length}
+                holes={map.total.holes}
+                big={big}
+              />
+            </PickPanel>
           </div>
         )}
         {end}
