@@ -13,6 +13,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  batchThingsReply,
   brainReply,
   brainsReply,
   brainTeamsReply,
@@ -1045,6 +1046,16 @@ export function apiRoutes(
     );
   });
 
+  // Haritada gör (contract line F5.4): the things and fact ids a drop wrote, for the Map to light.
+  api.get("/brains/:slug/batches/:id/things", async (c) => {
+    const brain = await brainOf(c);
+    const id = c.req.param("id");
+    if (brain === null || !ID.safeParse(id).success) return notFound(c);
+    const read = await data.batchThings(brain.id, id, hideOf(c));
+    if (read === null) return notFound(c);
+    return c.json(batchThingsReply.parse(read));
+  });
+
   api.post("/brains/:slug/files/seen", small, async (c) => {
     const brain = await brainOf(c);
     if (brain === null) return notFound(c);
@@ -1350,8 +1361,10 @@ export function apiRoutes(
       asked.data.filter,
       after,
       asked.data.limit,
+      hideOf(c),
     );
     const files = page.lines.map((l) => ({
+      sections: l.sections,
       id: l.id,
       name: l.name,
       state: l.state,

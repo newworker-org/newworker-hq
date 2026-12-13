@@ -24,6 +24,7 @@ import {
   BrainLine,
   DisChip,
   type DisState,
+  ShareButton,
 } from "../ui/parts/BrainButton.js";
 import { HqButton, HqMenu } from "../ui/parts/HqMenu.js";
 import { type MenuBrain, menuRows } from "../ui/parts/hqMenuRows.js";
@@ -137,6 +138,7 @@ export function BarSample({
                 </span>
               )}
               {dis && <DisChip dis={dis} />}
+              {dis?.state === "open" && <ShareButton />}
             </>
           }
           middle={<Tabs tabs={tabs} active={house ? 0 : 1} />}
@@ -196,6 +198,7 @@ export function menuSample(n: 4 | 100): MenuBrain[] {
       colour: 3,
       phase: 1,
       word: PHASE_WORD.P1,
+      public: { left: "3 gün" },
     },
     {
       id: "og",

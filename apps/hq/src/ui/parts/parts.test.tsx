@@ -14,7 +14,10 @@ import {
   stuckLine,
   waitLine,
 } from "./Flow.js";
+import { HqMenu } from "./HqMenu.js";
+import { menuRows } from "./hqMenuRows.js";
 import { Menu } from "./Menu.js";
+import { type PublicState, PublicTag, publicOf } from "./PublicTag.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
 import {
@@ -772,5 +775,71 @@ describe("Menu, a switch that cannot be pressed now", () => {
     expect(row.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(row);
     expect(pick).not.toHaveBeenCalled();
+  });
+});
+
+describe("PublicTag (F3)", () => {
+  const now = Date.parse("2026-12-13T10:00:00Z");
+  const share = (state: "draft" | "open" | "ended", expires_at: string | null) => ({
+    state,
+    link_id: null,
+    expires_at,
+    opens: 0,
+    last_opened_at: null,
+  });
+  it("shows the time left of an open link, in yellow on the last day", () => {
+    const open = publicOf(share("open", "2026-12-16T10:30:00Z"), now);
+    expect(open).toEqual({ left: "3 gün", last: false });
+    const { container, rerender } = render(<PublicTag tag={open as PublicState} />);
+    expect(container.textContent).toBe("Paylaşımda· 3 gün");
+    expect(container.querySelector(".text-yellow")).toBeNull();
+    const last = publicOf(share("open", "2026-12-13T15:30:00Z"), now);
+    rerender(<PublicTag tag={last as PublicState} />);
+    expect(container.textContent).toBe("Paylaşımda· 5 sa");
+    expect(container.querySelector(".text-yellow")?.textContent).toBe("· 5 sa");
+  });
+  it("shows nothing for a draft, an ended link, a spent time or no share", () => {
+    expect(publicOf(share("draft", null), now)).toBeNull();
+    expect(publicOf(share("ended", "2026-12-20T00:00:00Z"), now)).toBeNull();
+    expect(publicOf(share("open", "2026-12-12T00:00:00Z"), now)).toBeNull();
+    expect(publicOf(null, now)).toBeNull();
+    expect(publicOf(undefined, now)).toBeNull();
+  });
+});
+
+describe("HQ menu public tag (F3)", () => {
+  it("draws the tag on a public Brain's row only, and the row stays one line", () => {
+    const brain = (slug: string, name: string, tag: PublicState | null) => ({
+      id: slug,
+      slug,
+      name,
+      ours: false,
+      colour: 3 as const,
+      phase: 1,
+      word: "Görüşüldü",
+      public: tag,
+    });
+    const brains = [brain("a", "Örnek Market", { left: "3 gün" }), brain("b", "Örnek Gıda", null)];
+    render(
+      <HqMenu
+        rows={() =>
+          menuRows({
+            pages: [],
+            brains,
+            recent: [],
+            text: "",
+            here: { page: "/today" },
+            phaseWords: [],
+          })
+        }
+        current
+        onGo={() => {}}
+        defaultOpen
+      />,
+    );
+    const market = screen.getByText("Örnek Market").closest('[role="option"]') as HTMLElement;
+    const food = screen.getByText("Örnek Gıda").closest('[role="option"]') as HTMLElement;
+    expect(within(market).getByText("Paylaşımda")).toBeTruthy();
+    expect(within(food).queryByText("Paylaşımda")).toBeNull();
   });
 });

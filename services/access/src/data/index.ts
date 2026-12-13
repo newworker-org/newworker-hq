@@ -997,13 +997,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => up.staleUploads(tx, brainId, days, limit)),
     tallyBacklog: (brainId: string) => work(pool, (tx) => up.tallyBacklog(tx, brainId)),
     tallyCompact: (brainId: string) => work(pool, (tx) => up.tallyCompact(tx, brainId)),
+    batchThings: (brainId: string, batchId: string, hide: readonly string[] = [], cap?: number) =>
+      work(pool, (tx) => up.batchThings(tx, brainId, batchId, hide, cap)),
     dropLines: (
       brainId: string,
       batchId: string,
       filter: up.FileFilter,
       after: [string, string] | null,
       limit: number,
-    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit)),
+      hide: readonly string[] = [],
+    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit, hide)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
     queueFetches: (input: {
       brainId: string;
