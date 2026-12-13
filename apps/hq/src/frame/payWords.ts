@@ -7,6 +7,21 @@ import type { DisState } from "../ui/parts/BrainButton.js";
 
 const DAY = 86_400_000;
 
+const PAY_FOCUS = "hq:pay-focus";
+let payFocusWanted = false;
+/** Paylaş asks for the focus on the tab's link action: now if the tab stands, else when it mounts. */
+export function askPayFocus() {
+  payFocusWanted = true;
+  window.dispatchEvent(new Event(PAY_FOCUS));
+}
+/** The tab takes the ask: true once if one is waiting. */
+export function takePayFocus(): boolean {
+  const was = payFocusWanted;
+  payFocusWanted = false;
+  return was;
+}
+export const PAY_FOCUS_EVENT = PAY_FOCUS;
+
 /** The time left: "3 gün 4 sa", "3 gün" on the hour, "5 sa" in the last day (A1.4). */
 export function chipTime(ms: number): string {
   const days = Math.floor(ms / DAY);

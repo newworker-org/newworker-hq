@@ -20,7 +20,17 @@ import { brainQuery, brainsQuery, linksQuery, reportsQuery } from "../api/querie
 import { Icon } from "../shell/icons.js";
 import { Button } from "../ui/parts/Button.js";
 import { windows } from "../ui/parts/Window.js";
-import { chipTime, daysLeft, endsAt, grouped, lastOpened, PAY, shareable } from "./payWords.js";
+import {
+  chipTime,
+  daysLeft,
+  endsAt,
+  grouped,
+  lastOpened,
+  PAY,
+  PAY_FOCUS_EVENT,
+  shareable,
+  takePayFocus,
+} from "./payWords.js";
 
 export type PayLink = z.infer<typeof linkView>;
 /** A link just made: the code is in memory here and nowhere else. */
@@ -109,12 +119,34 @@ export function PayView({
       for (const t of set) clearTimeout(t);
     };
   }, []);
+  // Paylaş: the focus on the copy of a fresh link, else on Yeni bağlantı once that button is drawn.
+  const [wantFocus, setWantFocus] = useState(false);
+  useEffect(() => {
+    const go = () => takePayFocus() && setWantFocus(true);
+    go();
+    window.addEventListener(PAY_FOCUS_EVENT, go);
+    return () => window.removeEventListener(PAY_FOCUS_EVENT, go);
+  }, []);
   useEffect(() => {
     if (!focus) return;
     const scope = focus.scope === "" ? root.current : root.current?.querySelector(focus.scope);
     focusButton(scope ?? null, focus.words);
     setFocus(null);
   }, [focus]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the tab's buttons change
+  useEffect(() => {
+    if (!wantFocus) return;
+    const fresh = root.current?.querySelector("[data-fresh]");
+    const words = fresh ? PAY.copy : PAY.newLink;
+    const found = [...((fresh ?? root.current)?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent?.trim() === words,
+    );
+    if (found) {
+      found.focus({ preventScroll: true });
+      setWantFocus(false);
+    }
+  }, [wantFocus, links, canMake, form, fresh]);
 
   const after = (ms: number, fn: () => void) => {
     const t = setTimeout(() => {

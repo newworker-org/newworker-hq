@@ -25,6 +25,7 @@ import {
   Plus,
   QuestionMark,
   Search,
+  Share2,
   SquareExclamationPoint,
   SquareSquare,
   X,
@@ -57,6 +58,7 @@ const ICONS = {
   /** The key map. */
   help: QuestionMark,
   link: Link2,
+  share: Share2,
   today: CalendarDays,
   brains: SquareSquare,
   measure: ChartColumn,
