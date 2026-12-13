@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
+  CalendarDays,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +15,7 @@ import {
   Copy,
   Flag,
   Info,
+  Link2,
   Lock,
   Maximize2,
   Menu,
@@ -23,6 +26,7 @@ import {
   QuestionMark,
   Search,
   SquareExclamationPoint,
+  SquareSquare,
   X,
 } from "lucide-react";
 
@@ -52,6 +56,10 @@ const ICONS = {
   warn: SquareExclamationPoint,
   /** The key map. */
   help: QuestionMark,
+  link: Link2,
+  today: CalendarDays,
+  brains: SquareSquare,
+  measure: ChartColumn,
 } as const;
 
 export function Icon({

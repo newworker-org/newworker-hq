@@ -41,6 +41,7 @@ import { STEP_GATE, STEP_LINE, STEPS as UPLOAD_STEPS } from "../upload/steps.js"
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
 import { type Confirmed, Identity, who } from "./Identity.js";
+import { NEW_BRAIN_EVENT } from "./newBrainEvent.js";
 import { notEnded, type Round, Rounds, roundStuck } from "./Rounds.js";
 import {
   DEPTH_ORDER,
@@ -1344,6 +1345,11 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   useEffect(() => {
     if (startOpen) setOpen(true);
   }, [startOpen]);
+  useEffect(() => {
+    const again = () => setOpen(true);
+    window.addEventListener(NEW_BRAIN_EVENT, again);
+    return () => window.removeEventListener(NEW_BRAIN_EVENT, again);
+  }, []);
   const close = (made: string | null) => {
     setOpen(false);
     // Opened by the address, the window's own address is replaced, so Back does not open it again.
