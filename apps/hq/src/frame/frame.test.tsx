@@ -67,16 +67,20 @@ describe("the kind of frame", () => {
   });
 });
 
+/** The Brain's own picker (its name or its arrow), not the word HQ, which opens the same list. */
+const BRAIN_PICK = /^(?!HQ:).*Beyin seç/;
+
 describe("the tabs follow the scope", () => {
   it("the HQ: the mark, the word HQ and the picker's arrow, then Bugün, Beyinler, Geçmiş; no Brain name, no card, no phase", async () => {
     open("/today", replies);
     await headingIs("Bugün");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
-    expect(banner().getByRole("link", { name: "HQ" }).getAttribute("href")).toBe("/today");
-    // The picker is the arrow beside HQ alone: no Brain name stands in the bar.
+    // The mark goes to Bugün; the word HQ is the picker (his word of 5 Dec): no Brain name stands in the bar.
+    expect(banner().getByRole("link", { name: "HQ, ana sayfa" }).getAttribute("href")).toBe("/today");
+    expect(banner().queryByRole("link", { name: "HQ" })).toBeNull();
     expect(screen.getAllByRole("button", { name: /Beyin seç/ }).map((b) => b.textContent)).toEqual([
-      "",
+      "HQ",
     ]);
     expect(screen.queryByRole("button", { name: /şirket kartı/ })).toBeNull();
     expect(document.querySelector("[data-band]")).toBeNull();
@@ -108,7 +112,7 @@ describe("the tabs follow the scope", () => {
     // Our own Brain has no company card and no phase: its name opens the picker, as the arrow does.
     expect(within(bar()).queryByRole("button", { name: "Şirket kartı" })).toBeNull();
     expect(bar().querySelector("[data-phase]")).toBeNull();
-    const name = screen.getByRole("button", { name: /Beyin seç/ });
+    const name = screen.getByRole("button", { name: BRAIN_PICK });
     expect(name.textContent).toBe("newworker");
     // A name is neither alive nor waiting: our square in the bar is paper, never yellow.
     expect(name.querySelector("i")?.className).toContain("bg-paper");
@@ -137,7 +141,8 @@ describe("the tabs follow the scope", () => {
     ]);
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
-    await user.click(banner().getByRole("link", { name: "HQ" }));
+    await user.click(banner().getByRole("button", { name: "HQ: Beyin seç" }));
+    await user.click(screen.getByRole("option", { name: "HQ" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
@@ -155,7 +160,8 @@ describe("the tabs follow the scope", () => {
         "page",
       ),
     );
-    await user.click(banner().getByRole("link", { name: "HQ" }));
+    await user.click(banner().getByRole("button", { name: "HQ: Beyin seç" }));
+    await user.click(screen.getByRole("option", { name: "HQ" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
   });
@@ -206,7 +212,7 @@ describe("the tabs follow the scope", () => {
     ]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
-    expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: BRAIN_PICK })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
     expect(tabs()).toEqual(["Bugün", "Beyin", "Raporlar", "Ekipler", "Geçmiş", "Kurallar"]);
     // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
@@ -214,7 +220,7 @@ describe("the tabs follow the scope", () => {
     expect(screen.getByRole("banner").textContent).not.toMatch(
       /P[0-5]|Veri yükleniyor|Görüşüldü|Aday/,
     );
-    expect(screen.queryByRole("button", { name: /Beyin seç/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: BRAIN_PICK })).toBeNull();
     // In Onlar the name still opens the customer's own card.
     expect(banner().getByRole("button", { name: /Örnek Tekstil/ })).toBeTruthy();
     // Beyin is the Map. Bugün of theirs is the waiting list of that Brain.
@@ -297,7 +303,7 @@ describe("the tabs follow the scope", () => {
     expect(await screen.findByRole("dialog", { name: /Örnek Tekstil/ })).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(screen.getByRole("button", { name: /Beyin seç/ }));
+    await user.click(screen.getByRole("button", { name: BRAIN_PICK }));
     expect(await screen.findByRole("combobox", { name: "Beyin ara" })).toBeTruthy();
   });
 
@@ -325,7 +331,8 @@ describe("the tabs follow the scope", () => {
 });
 
 describe("the picker", () => {
-  const trigger = () => screen.getByRole("button", { name: /Beyin seç/ });
+  // Inside a Brain its own picker; at the HQ the word HQ, the only one there.
+  const trigger = () => screen.getAllByRole("button", { name: /Beyin seç/ }).at(-1) as HTMLElement;
   const names = () => screen.getAllByRole("option").map((o) => o.textContent ?? "");
 
   it("opens on a press: a search field, HQ first, then newworker, customers before public Brains, the archived one left out, and the two foot rows", async () => {
@@ -475,7 +482,8 @@ describe("the picker", () => {
 });
 
 describe("Yeni Beyin", () => {
-  const trigger = () => screen.getByRole("button", { name: /Beyin seç/ });
+  // Inside a Brain its own picker; at the HQ the word HQ, the only one there.
+  const trigger = () => screen.getAllByRole("button", { name: /Beyin seç/ }).at(-1) as HTMLElement;
   const yeni = async (user: ReturnType<typeof open>["user"]) => {
     await user.click(trigger());
     await user.click(await screen.findByRole("option", { name: "Yeni Beyin" }));
