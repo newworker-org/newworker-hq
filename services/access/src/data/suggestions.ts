@@ -43,7 +43,7 @@ async function factsOf(
   input: { now: Date; month: BrainMonth; settings: SuggestionSettings },
 ): Promise<Facts> {
   const counts = await claimCounts(tx, row.id, row.kind);
-  const extras = await listExtras(tx, row);
+  const extras = await listExtras(tx, row, input.now);
   const spend = await brainMonthSpend(tx, row.id, input.month);
   // The cap the money wrapper holds the Brain's work to: its allowance less Ask's reserve (model/index.ts).
   const allowance =
