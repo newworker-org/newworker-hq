@@ -52,6 +52,7 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { SOR_STATES, SorStage, type SorState } from "./sor.js";
 import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
 import { TEAM_STATES, TeamStage, type TeamState } from "./team.js";
 import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
@@ -754,6 +755,13 @@ export const PARTS: PartDef[] = [
     kinds: [["serbest", "Şimdi, Yaptıkları"]],
     states: [...TEAM_STATES],
     draw: (_kind, state, ctx) => <TeamStage state={state as TeamState} wide={ctx.wide} />,
+  },
+  {
+    id: "sor",
+    name: "Sor",
+    kinds: [["serbest", "Bir Beyin, HQ'da, iki pencere"]],
+    states: [...SOR_STATES],
+    draw: (_kind, state, ctx) => <SorStage state={state as SorState} wide={ctx.wide} />,
   },
   {
     id: "strip",

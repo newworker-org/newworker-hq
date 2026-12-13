@@ -3,10 +3,11 @@
 
 import type { BrainCard } from "@hq/contracts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, later, OWN, open, signedIn } from "../test/open.js";
 import { DisChip, type DisState } from "../ui/parts/BrainButton.js";
+import { windows } from "../ui/parts/Window.js";
 import { BUILT } from "./built.js";
 import { frameKind, menuOrder } from "./kind.js";
 import { chipTime, disOf } from "./payWords.js";
@@ -627,23 +628,28 @@ describe("a customer's Brain: the card from the Brain button", () => {
   });
 });
 
+afterEach(() => windows.reset());
+
 describe("Sor in a Brain", () => {
-  it("is one bar: typing and Enter asks this Brain in the one Ask, and the column opens", async () => {
+  it("is one window: typing and Enter asks this Brain in the one Ask, and the Ask page holds the same conversation", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const field = screen.getByRole("textbox", { name: "Örnek Tekstil Beynine sor" });
+    await user.keyboard(",");
+    const field = await screen.findByRole("textbox", { name: "Örnek Tekstil Beynine sor" });
     await user.type(field, "Siparişler nerede?{Enter}");
-    const side = screen.getByRole("complementary", { hidden: true });
-    await waitFor(() => expect(side.getAttribute("aria-hidden")).toBe("false"));
-    // The same conversation the column holds: the question is its turn. No second chat.
-    await waitFor(() =>
-      expect(within(side).getAllByText("Siparişler nerede?").length).toBeGreaterThan(0),
+    const win = within(document.querySelector('[data-win-id="sor-ornek-tekstil"]') as HTMLElement);
+    expect(await win.findByText("Siparişler nerede?")).toBeTruthy();
+    // The side column stays shut: no second chat.
+    expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
+      "true",
     );
-    expect(screen.queryByRole("textbox", { name: "Örnek Tekstil Beynine sor" })).toBeNull();
-    // It went to this Brain: the column's Brain pick names it.
-    expect(side.querySelector("[data-brain]")?.textContent).toContain("Örnek Tekstil");
-    // The column's Büyüt opens the Ask page that is built.
-    await user.click(within(side).getByRole("button", { name: "Büyüt" }));
+    await user.click(win.getByRole("button", { name: "Kapat" }));
+    await user.keyboard("gs");
     await waitFor(() => expect(document.querySelector("[data-ask='page']")).toBeTruthy());
+    expect(
+      within(document.querySelector("[data-ask='page']") as HTMLElement).getAllByText(
+        "Siparişler nerede?",
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

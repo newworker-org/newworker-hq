@@ -286,6 +286,8 @@ describe("the source", () => {
       .map((at) => at.replace(/:\d+$/, ""))
       .sort();
     expect(users).toEqual([
+      // Sor's working sign (F1.s, B4): the blink before the step that runs now.
+      "ask/Sor.tsx",
       "places/Brain.tsx",
       "reports/Raporlar.tsx",
       "reports/ReportPage.tsx",
@@ -427,6 +429,7 @@ describe("the source", () => {
     // The files this branch added are listed by the content of the line, not its number, so an edit above
     // does not move them (the others keep their numbers).
     const byContent = new Set([
+      "ask/Sor.tsx",
       "frame/Bar.tsx",
       "frame/PayTab.tsx",
       "frame/YolTab.tsx",
@@ -447,6 +450,8 @@ describe("the source", () => {
         );
     });
     expect(found).toEqual([
+      // Sor's send button (F1.s, B4): yellow only while the field holds text, the question about to start work.
+      'ask/Sor.tsx: const SEND_ON = "cursor-pointer bg-yellow text-night";',
       "ask/Working.tsx:232",
       // Change sets (B10D): the one square on a set that needs the person or is alive (changes/ChangeCard.tsx Mark).
       "changes/ChangeCard.tsx:38",
@@ -460,7 +465,7 @@ describe("the source", () => {
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
       // the first day's next step, and İşler's marks. Alive, or needs you.
-      "shell/FrameRail.tsx:162",
+      "shell/FrameRail.tsx:163",
       "shell/Isler.tsx:44",
       "shell/Isler.tsx:47",
       // The bottom strip (S3.1d, sitting 1 A6): one name for its yellow, the live and the waiting square and the

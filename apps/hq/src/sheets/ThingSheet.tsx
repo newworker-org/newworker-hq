@@ -7,6 +7,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { brainQuery, mapQuery, queueQuery, thingQuery, useAsked } from "../api/queries.js";
+import { openSor } from "../ask/sorWindow.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
@@ -340,9 +341,7 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
                     kind="quiet"
                     size="S"
                     label={WORDS.ask}
-                    onPress={() =>
-                      panel.open("conversation", { text: `${thing.name}: ${h.label}` })
-                    }
+                    onPress={() => openSor({ text: `${thing.name}: ${h.label}` })}
                   />
                 )}
               </li>

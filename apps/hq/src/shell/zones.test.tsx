@@ -68,10 +68,9 @@ describe("the side zone", () => {
 
   it("a press on its pin makes it Sabit and keeps the choice; a press on Sabit tucks it again", async () => {
     localStorage.setItem("hq.side", "tuck");
-    const { user } = open("/brains");
+    const { user } = open("/brains?ask=empty&open=1");
     await headingIs("Beyinler");
-    await user.keyboard(",");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
+    await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"));
     // Tucked, an opened panel lies over the page and takes no room.
     expect(side().className).not.toContain("side:w-panel");
     await user.click(within(side()).getByRole("button", { name: "Yan paneli sabitle" }));
@@ -153,9 +152,9 @@ describe("the side zone, tucked and let in from the edge", () => {
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(432);
     HTMLElement.prototype.animate = animate as never;
     try {
-      const { user } = open("/brains");
+      const { user } = open("/brains?ask=empty&open=1");
       await headingIs("Beyinler");
-      await user.keyboard(",");
+      await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"));
       const spacer = () => document.querySelector("[data-spacer]") as HTMLElement;
       expect(side().getAttribute("aria-hidden")).toBe("false");
       // Gizli to Sabit: the column comes into the flow, the spacer carries minus its width to nothing.
