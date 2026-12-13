@@ -34,7 +34,7 @@ begin
   if new.kind = 'own' or new.color is not null then
     return new;
   end if;
-  perform pg_advisory_xact_lock(hashtext('public.brain.color'));
+  perform pg_advisory_xact_lock(hashtextextended('public.brain.color', 0));
   select c.color into new.color
     from (values ('data-1'), ('data-2'), ('data-3'), ('data-4'), ('data-5'), ('data-6')) as c (color)
     left join public.brain b on b.color = c.color and b.life in ('active', 'paused')

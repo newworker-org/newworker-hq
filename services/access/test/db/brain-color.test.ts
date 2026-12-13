@@ -47,7 +47,7 @@ describe("a Brain's colour (F3.1)", () => {
     await c.connect();
     try {
       await c.query("begin");
-      await c.query("select pg_advisory_xact_lock(hashtext('public.brain.color'))");
+      await c.query("select pg_advisory_xact_lock(hashtextextended('public.brain.color', 0))");
       const least = async () =>
         (
           await c.query<{ color: string }>(
@@ -86,6 +86,60 @@ describe("a Brain's colour (F3.1)", () => {
     } finally {
       await c.query("rollback");
       await c.end();
+    }
+  });
+
+  it("makes a second Brain made at the same time wait for the first, and count it", async () => {
+    const a = new pg.Client({ connectionString: OWNER_URL });
+    const b = new pg.Client({ connectionString: OWNER_URL });
+    await a.connect();
+    await b.connect();
+    try {
+      const insert =
+        "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Renk') returning id::text, color";
+      await a.query("begin");
+      const first = (await a.query<{ id: string; color: string }>(insert, [unique("ornek-renk")]))
+        .rows[0];
+      expect(DATA_COLORS).toContain(first?.color);
+
+      const bPid = (await b.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]?.pid;
+      await b.query("begin");
+      const second = b.query<{ id: string; color: string }>(insert, [unique("ornek-renk")]);
+
+      // B's pick is held on the lock A took, until A ends.
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        const r = await a.query(
+          "select 1 from pg_locks where pid = $1 and locktype = 'advisory' and not granted",
+          [bPid],
+        );
+        waiting = r.rowCount === 1;
+        if (!waiting) await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(waiting).toBe(true);
+
+      await a.query("commit");
+      const made = (await second).rows[0];
+      // B still holds the lock, so nothing else is made while it counts: its colour is the least used
+      // among every other Brain that is not archived, A's included.
+      const least = (
+        await b.query<{ color: string }>(
+          `select c.color from unnest($1::text[]) as c (color)
+             left join brain x on x.color = c.color and x.life in ('active', 'paused') and x.id <> $2::uuid
+            group by c.color order by count(x.id), c.color limit 1`,
+          [DATA_COLORS, made?.id],
+        )
+      ).rows[0]?.color;
+      const seesA = await b.query("select 1 from brain where id = $1::uuid", [first?.id]);
+      expect(seesA.rowCount).toBe(1);
+      expect(made?.color).toBe(least);
+      await b.query("rollback");
+      if (first) await a.query("delete from brain where id = $1::uuid", [first.id]);
+    } finally {
+      await b.query("rollback").catch(() => {});
+      await a.query("rollback").catch(() => {});
+      await a.end();
+      await b.end();
     }
   });
 
