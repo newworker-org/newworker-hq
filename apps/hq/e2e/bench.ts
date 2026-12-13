@@ -26,6 +26,7 @@ function reply(path: string): { status: number; body: unknown } {
   if (path === "/api/me") return { status: 200, body: sample.me };
   if (path === "/api/month") return { status: 200, body: sample.month };
   if (path === "/api/brains") return { status: 200, body: { brains: sample.brains } };
+  if (path === "/api/batches") return { status: 200, body: sample.recentBatches };
   if (path.startsWith("/api/live"))
     return { status: 200, body: { steps: [], cursor: "0", reset: false } };
   return { status: 404, body: { error: { code: "not_found", message: "Bench: no such sample." } } };
