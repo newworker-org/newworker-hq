@@ -39,7 +39,63 @@ beforeAll(async () => {
   // The Answerer's card: a question's budget is read from it.
   expect(await workersSync({ ACCESS_DATABASE_URL: ACCESS_URL }, () => {})).toBe(0);
 });
-afterAll(() => h.end());
+/** The Brains this file made: removed at the end, so the shared database's Brain list does not grow (each round of the
+ * print loop in customer-face.test.ts walks every Brain). */
+const made: string[] = [];
+afterAll(async () => {
+  try {
+    if (made.length > 0) await removeBrains(made);
+  } finally {
+    await h.end();
+  }
+});
+
+/**
+ * Removes Brains this file made, with every row that names them: each table with a brain_id, again and again until a
+ * pass deletes nothing (as the erase path, hq.danger_clear, so frozen reports may go), so the order of the keys between them does not matter. A table that refuses a delete (a key
+ * not yet free, a trigger that keeps rows) is tried again on the next pass. Table names come from the catalogue; the
+ * ids are a parameter.
+ */
+async function removeBrains(ids: string[]): Promise<void> {
+  const c = new pg.Client({ connectionString: OWNER_URL });
+  await c.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    await c.query(`create function pg_temp.remove_brains(ids uuid[]) returns void language plpgsql as $f$
+      declare t text; n int; total int; one uuid;
+      begin
+        foreach one in array ids loop
+        -- A frozen report's links may go only on the erase path (0067), which names the Brain it clears.
+        perform set_config('hq.danger_clear', one::text, true);
+        for pass in 1..20 loop
+          total := 0;
+          for t in select c.table_name from information_schema.columns c
+                     join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name
+                    where c.table_schema = 'public' and c.column_name = 'brain_id' and x.table_type = 'BASE TABLE' loop
+            begin
+              execute format('delete from public.%I where brain_id = $1', t) using one;
+              get diagnostics n = row_count;
+              total := total + n;
+            exception when others then null;
+            end;
+          end loop;
+          begin
+            delete from public.brain where id = one;
+            get diagnostics n = row_count;
+            total := total + n;
+          exception when others then null;
+          end;
+          exit when total = 0;
+        end loop;
+        end loop;
+      end $f$`);
+    await c.query("select pg_temp.remove_brains($1::uuid[])", [ids]);
+    await c.query("commit");
+  } finally {
+    await c.end();
+  }
+}
 
 // ---------- planting, as the owner ----------
 
@@ -63,7 +119,9 @@ async function madeBrain() {
     body: { name: `Örnek Soran ${unique("x")}`, kind: "company" },
   });
   expect(reply.status, reply.text).toBe(201);
-  return (reply.json as { brain: { id: string; slug: string } }).brain;
+  const brain = (reply.json as { brain: { id: string; slug: string } }).brain;
+  made.push(brain.id);
+  return brain;
 }
 
 const one = async (c: pg.Client, sql: string, values: unknown[]) =>
