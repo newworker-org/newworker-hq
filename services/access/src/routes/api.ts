@@ -131,6 +131,15 @@ import { sheetRoutes } from "./sheets.js";
 import { subgroupRoutes } from "./subgroups.js";
 import { workerRoutes } from "./workers.js";
 
+/**
+ * Contract line F3.6: `today.usd` only for a role that sees money; the route nulls it, not the screen. No role through
+ * our door lacks money today (founder and engineer both see it), so this is a belt: test/no-money.test.ts pins it.
+ */
+export const noMoney = <T extends { today?: { jobs: number; usd: number | null } }>(
+  c: T,
+  money: boolean,
+): T => (money || !c.today ? c : { ...c, today: { ...c.today, usd: null } });
+
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
 /** The worker an Ask queues: the Answerer, and only it. */
@@ -284,12 +293,6 @@ export function apiRoutes(
     const ownBrain = await data.ownBrain();
     return c.json(meReply.parse({ person: { id, name, email, role }, own_brain: ownBrain }));
   });
-
-  // Contract line F3.6: `today.usd` only for a role that sees money; the route nulls it, not the screen.
-  const noMoney = <T extends { today?: { jobs: number; usd: number | null } }>(
-    c: T,
-    money: boolean,
-  ): T => (money || !c.today ? c : { ...c, today: { ...c.today, usd: null } });
 
   api.get("/brains", async (c) => {
     const money = moneyOf(c);
