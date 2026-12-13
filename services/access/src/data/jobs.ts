@@ -992,6 +992,52 @@ export async function jobStatsOfBrain(tx: Tx, brainId: string): Promise<WorkerJo
   );
 }
 
+/**
+ * Contract line F5.9: how long a team's job takes. `pairs` are (team key, worker) for every step worker of the teams
+ * asked about. A job counts for a team when its first task's worker is one of the team's workers (as open_jobs
+ * counts), in any Brain, when it ended done (the first task done and no task of the job open) and began in the last
+ * 90 days. Its time is from the first task's start to the last moment of any of its tasks (the newest log line, or
+ * the task's start). Per team: the median in minutes, rounded up, at least 1, and the number of jobs; a team with
+ * fewer than TAKES_MIN_JOBS jobs has no entry. One statement for all teams. `task` is not sealed.
+ */
+export const TAKES_MIN_JOBS = 5;
+export const TAKES_DAYS = 90;
+export type TeamTakes = { team: string; minutes: number; jobs: number };
+
+export async function teamTakes(
+  tx: Tx,
+  pairs: { team: string; worker: string }[],
+): Promise<TeamTakes[]> {
+  if (pairs.length === 0) return [];
+  return tx.query<TeamTakes>(
+    `with tw as (
+       select distinct team, worker from unnest($1::text[], $2::text[]) as x(team, worker)),
+     roots as (
+       select r.id, r.worker, r.created_at
+         from task r
+        where r.parent_id is null and r.state = 'done'
+          and r.worker = any($2::text[])
+          and r.created_at >= now() - make_interval(days => $3::int)),
+     jobs as (
+       select r.id, r.worker, r.created_at,
+              max(coalesce(s.last_at, t.created_at)) as ended_at,
+              bool_or(t.state in ('queued', 'running', 'waiting', 'person')) as open
+         from roots r
+         join task t on t.root_id = r.id
+         left join lateral (select max(x.at) as last_at from run_step x where x.task_id = t.id) s on true
+        group by r.id, r.worker, r.created_at)
+     select tw.team,
+            greatest(1, ceil(percentile_cont(0.5) within group
+              (order by greatest(extract(epoch from j.ended_at - j.created_at), 0)) / 60))::int as minutes,
+            count(*)::int as jobs
+       from tw join jobs j on j.worker = tw.worker and not j.open
+      group by tw.team
+     having count(*) >= $4::int
+      order by tw.team`,
+    [pairs.map((p) => p.team), pairs.map((p) => p.worker), TAKES_DAYS, TAKES_MIN_JOBS],
+  );
+}
+
 /** Contract list 6, A2-R2: the most jobs one page of a team's jobs returns. */
 export const TEAM_JOBS_MAX = 50;
 

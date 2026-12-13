@@ -170,6 +170,7 @@ import {
   stuckJobs,
   teamJobsAll,
   teamJobsOfBrain,
+  teamTakes,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -1352,6 +1353,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             paused: await pausesOfBrain(tx, brain.id),
           };
         }),
+      /** F5.9: how long each team's jobs take, over every Brain (one statement). */
+      takes: (pairs: { team: string; worker: string }[]) =>
+        work(pool, (tx) => teamTakes(tx, pairs)),
       /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
       ofTeam: (
         slug: string,

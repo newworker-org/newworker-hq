@@ -457,44 +457,53 @@ export function apiRoutes(
       found.paused.map((p) => [p.team, { reason: p.reason, by: p.by, at: p.at }]),
     );
     const stats = new Map(found.stats.map((r) => [r.worker, r]));
+    const here = platform.teams.filter((t) => teamOfBrain(t, found.brain));
+    // Contract line F5.9: one time for each team, from its done jobs of the last 90 days in every Brain.
+    const takesOf = new Map(
+      (
+        await data.jobs.takes(
+          here.flatMap((t) =>
+            [...new Set(t.steps.map((s) => s.worker))].map((worker) => ({ team: t.key, worker })),
+          ),
+        )
+      ).map((r) => [r.team, { minutes: r.minutes, jobs: r.jobs }]),
+    );
     return c.json(
       brainTeamsReply.parse({
-        teams: platform.teams
-          .filter((t) => teamOfBrain(t, found.brain))
-          .map((t) => {
-            const workers = [...new Set(t.steps.map((s) => s.worker))];
-            const mine = workers.flatMap((w) => {
-              const row = stats.get(w);
-              return row ? [row] : [];
-            });
-            const oldest = mine
-              .filter((r) => r.oldest_job !== null && r.oldest_since !== null)
-              .sort(
-                (a, b) => Date.parse(a.oldest_since ?? "") - Date.parse(b.oldest_since ?? ""),
-              )[0];
-            const last = mine
-              .map((r) => r.last_at)
-              .filter((at): at is string => at !== null)
-              .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
-            return {
-              key: t.key,
-              mark: t.mark,
-              name: t.name,
-              starts: t.starts_on,
-              open_jobs: workers.reduce((n, w) => n + (byWorker.get(w) ?? 0), 0),
-              // A2-R1 (contract list 6).
-              line: t.line ?? null,
-              steps: t.steps.map(stepView),
-              waiting: mine.reduce((n, r) => n + r.waiting, 0),
-              oldest_waiting:
-                oldest?.oldest_job && oldest.oldest_since
-                  ? { job_id: oldest.oldest_job, since: oldest.oldest_since }
-                  : null,
-              last_job_at: last ?? null,
-              // A1.3 (0053).
-              paused: pausedOf.get(t.key) ?? null,
-            };
-          }),
+        teams: here.map((t) => {
+          const workers = [...new Set(t.steps.map((s) => s.worker))];
+          const mine = workers.flatMap((w) => {
+            const row = stats.get(w);
+            return row ? [row] : [];
+          });
+          const oldest = mine
+            .filter((r) => r.oldest_job !== null && r.oldest_since !== null)
+            .sort((a, b) => Date.parse(a.oldest_since ?? "") - Date.parse(b.oldest_since ?? ""))[0];
+          const last = mine
+            .map((r) => r.last_at)
+            .filter((at): at is string => at !== null)
+            .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+          return {
+            key: t.key,
+            mark: t.mark,
+            name: t.name,
+            starts: t.starts_on,
+            open_jobs: workers.reduce((n, w) => n + (byWorker.get(w) ?? 0), 0),
+            // A2-R1 (contract list 6).
+            line: t.line ?? null,
+            steps: t.steps.map(stepView),
+            waiting: mine.reduce((n, r) => n + r.waiting, 0),
+            oldest_waiting:
+              oldest?.oldest_job && oldest.oldest_since
+                ? { job_id: oldest.oldest_job, since: oldest.oldest_since }
+                : null,
+            last_job_at: last ?? null,
+            // A1.3 (0053).
+            paused: pausedOf.get(t.key) ?? null,
+            // F5.9.
+            takes: takesOf.get(t.key) ?? null,
+          };
+        }),
       }),
     );
   });
