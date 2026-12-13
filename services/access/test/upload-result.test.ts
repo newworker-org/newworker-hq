@@ -1,6 +1,6 @@
 // Contract line F3.4: an upload's result in numbers, from the drop's counts alone. No database.
 
-import { jobUpload } from "@hq/contracts";
+import { jobUpload, RECORD_STATES } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
 import { UPLOAD_STEP_STATES, unreadableOf, uploadSteps, uploadView } from "../src/data/jobs.js";
 
@@ -25,6 +25,12 @@ describe("the four steps of a drop", () => {
   });
 
   it("name only record states, each later step a part of the one before", () => {
+    const named = [
+      ...UPLOAD_STEP_STATES.read,
+      ...UPLOAD_STEP_STATES.sorted,
+      ...UPLOAD_STEP_STATES.understood,
+    ];
+    expect(named.every((s) => (RECORD_STATES as readonly string[]).includes(s))).toBe(true);
     expect(UPLOAD_STEP_STATES.sorted.every((s) => UPLOAD_STEP_STATES.read.includes(s))).toBe(true);
     expect(UPLOAD_STEP_STATES.understood.every((s) => UPLOAD_STEP_STATES.sorted.includes(s))).toBe(
       true,

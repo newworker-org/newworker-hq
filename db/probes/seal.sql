@@ -29,6 +29,7 @@
 -- Probes 693 to 697 came with migration 0064 (a Brain's copies) inside 0052's savepoint, after 0063's.
 -- Probes 715 to 718 came with migration 0069 (nothing unchecked on a card, a report or a deck) before part 7.
 -- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
+-- Probes 737 to 740 came with migration 0078 (the links a drop made) and stand in part 6y.
 -- Probes 726 to 731 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
 -- Probe 732 came with migration 0074 (a re-sort applied and undone), beside 0073's.
 -- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
