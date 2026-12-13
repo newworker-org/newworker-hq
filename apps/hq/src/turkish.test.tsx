@@ -3,7 +3,14 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { claimSheet, QUEUE_ITEM_KINDS, queueLine, queueReply, thingSheet } from "@hq/contracts";
+import {
+  claimSheet,
+  PHASE_GATES,
+  QUEUE_ITEM_KINDS,
+  queueLine,
+  queueReply,
+  thingSheet,
+} from "@hq/contracts";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -165,6 +172,33 @@ describe("the screens", () => {
     await page.user.click(screen.getByRole("button", { name: "HQ" }));
     await screen.findByRole("listbox", { name: "HQ" });
     noEnglish("a public Brain, HQ menu open");
+  });
+
+  it("the Brain window's Yol tab, at P0", async () => {
+    const pub = {
+      ...(sample.brains[3] as (typeof sample.brains)[number]),
+      slug: "ornek-kimya",
+      name: "Örnek Kimya",
+      phase: "P0",
+    } as (typeof sample.brains)[number];
+    const page = open("/brains/ornek-kimya", {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: [...sample.brains.filter((b) => b.id !== pub.id), pub] }],
+      "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
+      "GET /api/brains/ornek-kimya/phase": [
+        200,
+        {
+          phase: "P0",
+          items: PHASE_GATES.P0.map((i) => ({ ...i, tick: null })),
+          moves: [],
+        },
+      ],
+    });
+    await page.user.click(await screen.findByRole("button", { name: /şirket kartı/ }));
+    const win = await screen.findByRole("dialog");
+    await page.user.click(await within(win).findByRole("tab", { name: "Yol" }));
+    await within(win).findByRole("list", { name: "Geçiş listesi" });
+    noEnglish("Brain window, Yol tab");
   });
 
   it("a fact sheet", async () => {
