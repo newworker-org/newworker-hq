@@ -129,7 +129,7 @@ export function KartBody({
           <h3 className={`${label} border-b border-grey-2 pb-2 pl-2`}>Kendi sözleriyle</h3>
           {card.voice?.value ? (
             <>
-              <blockquote className="mt-4 mb-2 pl-2 text-title leading-[1.35] text-paper">
+              <blockquote className="mt-4 mb-2 pl-2 text-head leading-[1.35] text-paper">
                 “{card.voice.value}”
               </blockquote>
               {card.voice.state && (

@@ -660,7 +660,7 @@ export function EklePanel({
         type="button"
         disabled
         title="Önce dosya seçin"
-        className="lbl inline-flex h-8 cursor-default items-center gap-2 border border-grey-3 px-3 text-grey-4"
+        className="lbl-plain inline-flex h-8 cursor-default items-center gap-2 border border-grey-3 px-3 text-grey-4"
       >
         İleri
         <Icon name="go" />

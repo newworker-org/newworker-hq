@@ -50,6 +50,7 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
 import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
 
 export type Ctx = { size: DataSize; seat: Seat; wide: boolean };
@@ -731,6 +732,27 @@ export const PARTS: PartDef[] = [
     ),
   },
   {
+    id: "strip",
+    name: "Sol şerit ve İşler",
+    kinds: [
+      ["slim", "Şerit, dar (72)"],
+      ["wide", "Şerit, geniş (264)"],
+      ["isler", "İşler, serbest pencere"],
+    ],
+    states: [...STRIP_STATES, ...ISLER_STATES],
+    draw: (kind, state, ctx) => {
+      const strip = (STRIP_STATES as readonly string[]).includes(state);
+      if (kind === "isler") {
+        return strip ? null : (
+          <IslerSample state={state as (typeof ISLER_STATES)[number]} wide={ctx.wide} />
+        );
+      }
+      return strip ? (
+        <LeftStripSample state={state as (typeof STRIP_STATES)[number]} wide={kind === "wide"} />
+      ) : null;
+    },
+  },
+  {
     id: "dialog",
     name: "Diyalog",
     kinds: [
@@ -988,20 +1010,24 @@ export const PARTS: PartDef[] = [
     id: "frame.strip",
     name: "Çerçeve · alt şerit",
     kinds: [
-      ["quiet", "Sakin"],
-      ["research", "Araştırma sürüyor"],
-      ["upload", "Yükleme sürüyor"],
-      ["waiting", "Bir ekip bekliyor"],
-      ["paused", "Bir ekip duraklatıldı"],
-      ["grown", "Büyümüş"],
-      ["pinned", "Sabitlenmiş"],
+      ["hq", "HQ: işler, ekipler, bütün beyinler"],
+      ["brain", "Beyin içinde"],
+      ["quiet", "Sessiz"],
+      ["running", "Bir iş sürüyor"],
+      ["stuck", "Bir iş takıldı"],
+      ["teams", "Ekip çalışıyor, bekliyor, duraklatıldı"],
       ["overflow", "Taşan: +N ekip"],
+      ["teams-list", "Ekip listesi açık"],
+      ["nums-list", "Sayılar açık (HQ)"],
+      ["brain-nums", "Sayılar açık (Beyin)"],
+      ["big", "100 Beyin"],
+      ["customer", "Onlar: para yok"],
     ],
     states: ["rest"],
+    press: () => true,
+    pressAt: "button[data-zone=teams], button[data-zone=nums]",
     draw: (kind, _state, ctx) => (
-      <div className={kind === "grown" || kind === "pinned" ? "pt-[340px]" : ""}>
-        <StripSample state={kind as StripState} money={ctx.seat === "ours"} />
-      </div>
+      <StripSample state={kind as StripState} money={ctx.seat === "ours" && kind !== "customer"} />
     ),
   },
   {

@@ -95,17 +95,17 @@
   --font-mono: var(--nw-mono);
 
   --text-*: initial;
-  --text-lbl: 11px;
+  --text-lbl: 12px;
   --text-num: 12px;
-  --text-name: 13px;
-  /* The screen book's steps (sitting 1, base.css --t-body and --t-lead): the window part (B1), the top bar
-     and the HQ menu (A1, A2). The others move onto them with their own pass. */
+  --text-name: 14px;
+  /* The app stands on the ruled preview's six sizes (sitting 1, base.css): label 12, body 14, lead 16,
+     block 20, page 28, figure 44. The token names stay; num is 12 (the label's size), name is 14 (body). */
   --text-body: 14px;
   --text-lead: 16px;
-  --text-head: 17px;
-  --text-title: 22px;
-  /* The figure of a track tile: a count, large. */
-  --text-figure: 32px;
+  --text-head: 20px;
+  --text-title: 28px;
+  /* The figure of a track tile: a count, large (the preview's figure). */
+  --text-figure: 44px;
 
   --spacing-bar: 48px;
   --spacing-sub: 40px;
@@ -120,7 +120,7 @@
      --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
      (1024 px) the middle narrows by 432. Under that the panel lies over the page.
      shell/layout.test.ts checks the sums. */
-  --spacing-rail: 48px;
+  --spacing-rail: 72px;
   --spacing-panel: 432px;
   --spacing-page: 1168px;
 
@@ -129,7 +129,7 @@
   --breakpoint-bar: 1100px;
   --breakpoint-desk: 861px;
   --breakpoint-side: 1024px;
-  --breakpoint-wide: 1648px;
+  --breakpoint-wide: 1672px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -162,7 +162,7 @@
 /* A pinned rail (Sabit) takes 220 px; the frame says so with data-rail-pinned and the page middle
    counts from what is left (page-left below). */
 [data-rail-pinned] {
-  --rail-w: 220px;
+  --rail-w: 264px;
 }
 
 @layer base {
@@ -230,9 +230,18 @@
   }
 }
 
-/* A label: Archivo (--nw-sans), small, in sentence case. Words on screen are Archivo; the mono face
-   is not the screen's voice (design/README.md, section 2; SW5). */
+/* A label, as the ruled preview draws it (.lab): Archivo, 12, 500, capitals, .07em apart. The one place
+   in the app that changes case, by CSS only (html is lang="tr", so i becomes İ); never in code. Words
+   on screen are Archivo; the mono face is not the screen's voice (design/README.md, section 2; SW5). */
 @utility lbl {
+  font: 500 var(--text-lbl) / 1.2 var(--font-sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The same size and weight, in sentence case: a button word, a chip, a name, a phrase. */
+@utility lbl-plain {
   font: 500 var(--text-lbl) / 1.2 var(--font-sans);
   white-space: nowrap;
 }

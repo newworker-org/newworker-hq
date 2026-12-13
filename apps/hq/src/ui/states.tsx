@@ -172,7 +172,9 @@ export function NoAccess({
 export function NotSaved({ onRetry }: { onRetry?: () => void }) {
   return (
     <p role="status" className="flex items-center gap-3">
-      <span className="lbl border border-grey-5 px-1.5 pt-1 pb-[3px] text-paper">Kaydedilmedi</span>
+      <span className="lbl-plain border border-grey-5 px-1.5 pt-1 pb-[3px] text-paper">
+        Kaydedilmedi
+      </span>
       {onRetry && (
         <button type="button" className={button()} onClick={onRetry}>
           Yeniden dene

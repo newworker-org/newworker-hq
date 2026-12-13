@@ -21,11 +21,11 @@ const css = readFileSync(join(import.meta.dirname, "..", "index.css"), "utf8");
 const px = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px;`).exec(css)?.[1]);
 
 describe("the widths (one place: index.css)", () => {
-  it("the panel is 432 px, and the wide screen starts at 1648 px (1600 and the 48 px rail)", () => {
+  it("the panel is 432 px, and the wide screen starts at 1672 px (1600 and the 72 px rail)", () => {
     expect(px("--spacing-panel")).toBe(432);
-    expect(px("--breakpoint-wide")).toBe(1648);
+    expect(px("--breakpoint-wide")).toBe(1672);
   });
-  it("from 1648 the middle keeps its width: its top width is 1648 minus the rail and the panel", () => {
+  it("from 1672 the middle keeps its width: its top width is 1672 minus the rail and the panel", () => {
     expect(px("--spacing-page")).toBe(
       px("--breakpoint-wide") - px("--spacing-rail") - px("--spacing-panel"),
     );

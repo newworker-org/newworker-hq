@@ -256,7 +256,10 @@ export function ReportCard({
                 {FORMAT}
               </button>
             ) : (
-              <a href={pdf} className="lbl relative mt-auto self-start text-paper hover:underline">
+              <a
+                href={pdf}
+                className="lbl-plain relative mt-auto self-start text-paper hover:underline"
+              >
                 {FORMAT}
               </a>
             ))}
