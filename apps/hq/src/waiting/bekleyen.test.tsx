@@ -374,7 +374,7 @@ describe("the count in the bar", () => {
       ...withQueue({ [FIRST]: [200, page([])] }),
       "GET /api/queue?state=open": [200, page([line(1), line(2)])],
     });
-    await user.click(await screen.findByRole("link", { name: "bekliyor" }));
+    await user.click(await screen.findByRole("link", { name: "2 bekliyor" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
   });
 });
