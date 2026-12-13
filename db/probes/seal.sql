@@ -5444,6 +5444,44 @@ select pg_temp.same('p709 a request runs once: the same Boşalt a second time is
   'x: ok');
 rollback to savepoint probe_clear;
 
+-- ---------- 6y. a drop counts the links it made, since 0078 (F3.4) ----------
+-- links:live is a batch key: the live claims of kind relation whose record is in the batch. It is a line of
+-- tally_claim_keys, so the claim triggers, the file trigger and the recount all keep it. Probes p737 to p740.
+savepoint probe_links;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, batch_id, state) values
+  ('00000000-0000-0000-0000-0000000c2701', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek links file', 3, '00000000-0000-0000-0000-0000000c27b1', 'read');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, about_id, to_id, relation, state) values
+  ('00000000-0000-0000-0000-0000000c2711', '00000000-0000-0000-0000-00000000000a', 'relation', 'B', 'Örnek link 1', 'x', 'hand', '00000000-0000-0000-0000-0000000c2701', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e3', 'manages', 'live'),
+  ('00000000-0000-0000-0000-0000000c2712', '00000000-0000-0000-0000-00000000000a', 'relation', 'B', 'Örnek link 2', 'x', 'hand', '00000000-0000-0000-0000-0000000c2701', '00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1', 'manages', 'live'),
+  ('00000000-0000-0000-0000-0000000c2713', '00000000-0000-0000-0000-00000000000a', 'relation', 'B', 'Örnek link 3', 'x', 'hand', '00000000-0000-0000-0000-0000000c2701', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e3', 'works_in', 'proposed'),
+  ('00000000-0000-0000-0000-0000000c2714', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek fact', 'x', 'hand', '00000000-0000-0000-0000-0000000c2701', '00000000-0000-0000-0000-0000000000e1', null, null, 'live');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p737 a live link written from a file of a drop counts under links:live of the drop; a waiting link and a fact do not, and the Brain has no such key',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select coalesce(sum(n), 0)::text from tally_sum where batch_id = '00000000-0000-0000-0000-0000000c27b1' and key = 'links:live'$q$) || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select count(*)::text from tally_sum where batch_id is null and key = 'links:live'$q$),
+  '2 0');
+select set_config('hq.all_brains', 'on', true) as _;
+update claim set state = 'rejected' where id = '00000000-0000-0000-0000-0000000c2711';
+update claim set state = 'live' where id = '00000000-0000-0000-0000-0000000c2713';
+update claim set state = 'closed' where id = '00000000-0000-0000-0000-0000000c2712';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p738 a link that leaves live leaves links:live, and one that goes live joins it',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select coalesce(sum(n), 0)::text from tally_sum where batch_id = '00000000-0000-0000-0000-0000000c27b1' and key = 'links:live'$q$),
+  '1');
+select set_config('hq.all_brains', 'on', true) as _;
+update record set batch_id = '00000000-0000-0000-0000-0000000c27b2' where id = '00000000-0000-0000-0000-0000000c2701';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p739 a file that moves to another drop takes its links with it',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select coalesce(sum(n) filter (where batch_id = '00000000-0000-0000-0000-0000000c27b1'), 0)::text || ' ' || coalesce(sum(n) filter (where batch_id = '00000000-0000-0000-0000-0000000c27b2'), 0)::text from tally_sum where key = 'links:live'$q$),
+  '0 1');
+select pg_temp.same('p740 with links counted, every count equals a recount, and the owner''s rebuild leaves no difference',
+  pg_temp.tally_drift() || ' ' ||
+  (select count(*)::text from (select set_config('hq.all_brains', 'on', true), tally_rebuild('00000000-0000-0000-0000-00000000000a')) z) || ' ' ||
+  pg_temp.tally_drift(),
+  '0 1 0');
+rollback to savepoint probe_links;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

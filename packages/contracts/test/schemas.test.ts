@@ -537,6 +537,7 @@ describe("the summary of one batch", () => {
       3 + // files, bytes, pages
       RECORD_STATES.length + // file:<state>
       3 + // facts, facts:live, facts:proposed
+      1 + // links:live (0078)
       CLAIM_CHANGE_KINDS.length + // change:<kind>
       areas + // area:<code>
       3 + // spot, spot:right, spot:wrong
