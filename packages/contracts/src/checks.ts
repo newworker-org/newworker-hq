@@ -83,6 +83,14 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     // 0080 (contract line F5.5). mirrored by shareLink.made_for and linkBody.made_for (madeFor): trimmed, 1 to 80, no control character
     "CHECK (((made_for = btrim(made_for)) AND ((char_length(made_for) >= 1) AND (char_length(made_for) <= 80)) AND (made_for !~ '[\\x01-\\x1f\\x7f]'::text)))",
   ],
+  // 0082 (contract line F5.8). mirrored by cardEdit in tables.ts: the label trimmed, 1 to 80, no control character;
+  // before and after each a JSON object or null, never both null
+  card_edit: [
+    "CHECK (((label = btrim(label)) AND ((char_length(label) >= 1) AND (char_length(label) <= 80)) AND (label !~ '[\\x01-\\x1f\\x7f]'::text)))",
+    "CHECK (((before IS NULL) OR (jsonb_typeof(before) = 'object'::text)))",
+    "CHECK (((after IS NULL) OR (jsonb_typeof(after) = 'object'::text)))",
+    "CHECK (((before IS NOT NULL) OR (after IS NOT NULL)))",
+  ],
   // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
   team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],
   // 0019. mirrored by phaseEvent in tables.ts: a tick or an untick names its item and no phases; a move names two

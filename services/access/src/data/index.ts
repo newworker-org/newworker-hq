@@ -71,6 +71,7 @@ import {
   makeBrain,
 } from "./brains.js";
 import { liftCapWaits } from "./cap-waits.js";
+import * as cardEdits from "./card-edits.js";
 import { currentCard, syncCards } from "./cards.js";
 import * as changeSets from "./changes.js";
 import {
@@ -810,6 +811,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       // Contract line C4: what rests on a fact and what a fix would touch (data/claim-rests.ts).
       rests: (slug: string, id: string, personId: string, view: AskerView | null = null) =>
         work(pool, (tx) => claimRests(tx, slug, id, personId, view)),
+    },
+
+    // ---------- Şirket kartı: a person's own edits and their history (contract line F5.8; data/card-edits.ts) ----------
+    cardEdits: {
+      edit: (slug: string, personId: string, edit: cardEdits.CardFieldEdit) =>
+        cardEdits.editCardField(pool, slug, personId, edit),
+      history: (slug: string, limit: number) => cardEdits.cardHistory(pool, slug, limit),
     },
 
     // ---------- Share links: making and extending (S4B; data/share-links.ts). The guest side is data/guest.ts ----------
