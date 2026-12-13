@@ -1,7 +1,9 @@
 // The three indexes of 0079 (F3.8) are the ones the reads take. One transaction as the owner, rolled back at the end:
 // a Brain of its own with 20,000 files in two drops, 50 share links with 400 opens each and 5,000 jobs with 20,000
-// queue items, then analyze (whose figures roll back with the rows) and the plan of each read. Made-up "Örnek" data.
-// The statements are the shapes of the reads they stand for.
+// queue items, then analyze, then the plan of each read as the app reads it (role hq_app, the Brain named). Made-up
+// "Örnek" data. The statements are the shapes of the reads they stand for. The rows and their pg_statistic roll back;
+// reltuples and relpages of the five tables stay as analyze left them, which only moves later plans' estimates a
+// little.
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,7 +63,9 @@ beforeAll(async () => {
     [brainId],
   );
   await client.query("analyze record, share_link, share_open, task, queue_item");
-});
+  await client.query("set local role hq_app");
+  await client.query("select set_config('hq.brain', $1, true)", [brainId]);
+}, 30_000);
 
 afterAll(async () => {
   await client.query("rollback");
@@ -95,14 +99,15 @@ describe("0079: the reads of F3 take their indexes", () => {
     expect(lateral).not.toMatch(/Seq Scan on share_open/);
   });
 
-  it("a drop's duplicate count (GET batches/:id, dropCounts) reads record_batch_duplicate alone", async () => {
+  it("a drop's duplicate count (GET batches/:id, dropCounts) reads record_batch_duplicate", async () => {
     const shown = await plan(
       `select count(*) from record
         where brain_id = $1 and batch_id = $2 and state = 'skipped'
           and meta ->> 'reason' = 'duplicate'`,
       [brainId, batchId],
     );
-    expect(shown).toMatch(/Index Only Scan using record_batch_duplicate/);
+    expect(shown).toContain("record_batch_duplicate");
+    expect(shown).not.toMatch(/Seq Scan on record/);
   });
 
   it("a Brain's gates of every state (team outputs) read queue_approve_brain", async () => {

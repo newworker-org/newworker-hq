@@ -7,7 +7,7 @@ set local hq.all_brains = 'on';
 
 -- 1. A share link's opens (F3.2). The Brain card's share state (`shareFacts`) and the list of a Brain's links count a
 -- link's share_open rows and take the newest `at`, on every read. share_open (0001) had no index at all, so each read
--- scanned every open of every link. With (link_id, at) both the count and max(at) read the index alone.
+-- scanned every open of every link. With (link_id, at) both the count and max(at) are read through the index.
 create index share_open_link on share_open (link_id, at);
 
 -- 2. A drop's duplicates (F3.4). GET batches/:id and a job's drop counts (`dropCounts`) count the files of a batch the
@@ -21,5 +21,6 @@ create index record_batch_duplicate on record (brain_id, batch_id)
 
 -- 3. A Brain's gates (F3.5). A team's outputs find every approve item of the Brain, open or decided, by task.
 -- queue_open_brain (0019) holds open items only, so decided gates were found by scanning the Brain's whole queue.
--- Only kind 'approve' is ever read this way, so the index holds only those.
+-- Only kind 'approve' is ever read this way, so the index holds only those. task_id serves a later look-up of one
+-- job's gate (queue_item has no task_id index at all); today's read uses brain_id.
 create index queue_approve_brain on queue_item (brain_id, task_id) where kind = 'approve';
