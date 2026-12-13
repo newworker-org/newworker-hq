@@ -2261,6 +2261,16 @@ export const batchRead = z.object({
   summary: reportView.nullable(),
 });
 
+/**
+ * GET batches/:id/things (contract line F5.4): the things a drop wrote facts about and those facts' ids, for
+ * Haritada gör. At most BATCH_THINGS_CAP fact ids in all; `more` is true when the list stopped there.
+ */
+export const BATCH_THINGS_CAP = 2000;
+export const batchThingsReply = z.object({
+  things: z.array(z.object({ id, section_code: z.string(), facts: z.array(id) })),
+  more: z.boolean(),
+});
+
 /** GET files?batch=&after=&limit=&filter=: the lines of a drop, bounded. */
 export const FILES_LIMIT_MAX = 500;
 export const filesQuery = z.object({
