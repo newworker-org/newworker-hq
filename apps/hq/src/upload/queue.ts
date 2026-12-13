@@ -520,12 +520,12 @@ export function createUploadStore(options: Options = {}) {
       const ask = async () => {
         const list = waiting.splice(0);
         if (list.length === 0) return;
-        let have = new Set<string>();
+        let have = new Map<string, string>();
         try {
           for (let at = 0; at < list.length; at += SEEN_MAX_HASHES) {
             const hashes = [...new Set(list.slice(at, at + SEEN_MAX_HASHES).map((x) => x.sha256))];
             const reply = await retrying(() => api.seen(slug, hashes));
-            have = new Set([...have, ...reply.seen.map((x) => x.sha256)]);
+            have = new Map([...have, ...reply.seen.map((x) => [x.sha256, x.record_id] as const)]);
           }
         } catch {
           // The Brain says "seen" again when the file is sent.
@@ -534,7 +534,11 @@ export function createUploadStore(options: Options = {}) {
         if (!current) return;
         for (const { key, sha256 } of list) {
           const f = current.files.find((x) => x.key === key);
-          if (f && have.has(sha256)) f.verdict = "seen";
+          const record = have.get(sha256);
+          if (f && record !== undefined) {
+            f.verdict = "seen";
+            f.record = record;
+          }
         }
         bump(slug, {});
       };

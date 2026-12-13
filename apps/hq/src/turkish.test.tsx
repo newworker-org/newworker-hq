@@ -163,7 +163,7 @@ describe("the screens", () => {
     await screen.findByText("Dış Beyin");
     noEnglish("a public Brain");
     // The picker open: its group heads are the phase words.
-    await page.user.click(screen.getByRole("button", { name: /Beyin seç/ }));
+    await page.user.click(screen.getByRole("button", { name: /^(?!HQ:).*Beyin seç/ }));
     await screen.findByRole("listbox", { name: "Beyinler" });
     noEnglish("a public Brain, picker open");
   });

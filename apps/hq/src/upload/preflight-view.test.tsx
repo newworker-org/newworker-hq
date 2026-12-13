@@ -206,4 +206,34 @@ describe("a drop where no file is new", () => {
     await userEvent.click(screen.getByRole("button", { name: "Kapat" }));
     expect(closed).toHaveBeenCalledOnce();
   });
+
+  it("leaves a next step: each file opens as the Brain holds it (G0, 12 Dec)", async () => {
+    const seen: PlanState = {
+      ...plan,
+      files: files
+        .slice(0, 2)
+        .map((f, i) => ({ ...f, verdict: "seen" as const, record: `rec-${i}` })),
+    };
+    const opened = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Preflight
+          plan={seen}
+          onStart={() => {}}
+          onCancel={() => {}}
+          onTakeOut={() => {}}
+          onTakeOutFolder={() => {}}
+          onOpen={opened}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText(
+        "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok; her birini aşağıdan açabilirsiniz.",
+      ),
+    ).toBeTruthy();
+    // The list stands open by itself, each line with its "Beyinde aç".
+    await userEvent.click(screen.getByRole("button", { name: "Beyinde aç: Örnek 1.pdf" }));
+    expect(opened).toHaveBeenCalledWith("rec-1");
+  });
 });

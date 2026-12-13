@@ -86,8 +86,9 @@ export function squareFill(brain: Pick<BrainCard, "kind" | "phase">): string {
 }
 
 /** At the HQ the picker is the arrow beside the word HQ: the way into a Brain, and Yeni Beyin, from the bar. */
+/** The word HQ beside the mark: it opens the picker (his word of 5 Dec: "the wordmark is a dropdown"). The mark goes to Bugün. */
 export function HqPicker() {
-  return <PickerMenu name="HQ" arrowOnly />;
+  return <PickerMenu name="HQ" arrowOnly={false} />;
 }
 
 /** What the bar shows of a Brain after "HQ /": its square and name, and (but in Onlar) the picker's arrow. */
@@ -224,11 +225,11 @@ function PickerMenu({
           arrowOnly ? "flex-none px-1.5" : "-ml-1.5 max-w-[min(40vw,320px)] px-1.5"
         }`}
       >
-        {!arrowOnly && brain && (
-          <>
-            <BrainSquare brain={brain} />
-            <span className="truncate text-head font-medium">{name}</span>
-          </>
+        {!arrowOnly && brain && <BrainSquare brain={brain} />}
+        {!arrowOnly && (
+          <span data-hq={brain ? undefined : ""} className="truncate text-head font-medium">
+            {name}
+          </span>
         )}
         <Icon name="down" size={12} />
       </button>
