@@ -201,8 +201,9 @@ const claimCall = (id: string) => `GET /api/brains/${SLUG}/claims/${id}`;
 // The bar's own count of open items (a queue read with no kind) is not the review's.
 const ours = (calls: { call: string }[]) =>
   calls
-    // GET /api/queues is the bottom strip's (W2.1), on every page.
+    // GET /api/queues is the bottom strip's (W2.1), on every page; so is its count of open clashes (S3.1d).
     .filter((c) => /\/batches\/|\/queue(?!s)|clash-groups/.test(c.call))
+    .filter((c) => !/kind=clash&limit=1$/.test(c.call))
     .filter((c) => !/\/queue\?state=open(&brain=[^&]*)?$/.test(c.call))
     .map((c) => c.call);
 

@@ -374,7 +374,7 @@ describe("the count in the bar", () => {
       ...withQueue({ [FIRST]: [200, page([])] }),
       "GET /api/queue?state=open": [200, page([line(1), line(2)])],
     });
-    await user.click(await screen.findByRole("link", { name: "bekliyor" }));
+    await user.click(await screen.findByRole("link", { name: "2 bekliyor" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
   });
 });
@@ -1166,8 +1166,12 @@ describe("every row says what it is about", () => {
     );
     await headingIs("10.000 iş sizi bekliyor.");
     expect(document.querySelectorAll('[aria-label="Sizi bekleyen"] > li').length).toBe(3);
-    // GET /api/queues is the bottom strip's wait (W2.1), not this list.
-    expect(calls.filter((c) => c.call.includes("/api/queue?")).length).toBe(1);
+    // GET /api/queues is the bottom strip's wait (W2.1), and its clash count one line of the clash items (S3.1d):
+    // neither is this list.
+    expect(
+      calls.filter((c) => c.call.includes("/api/queue?") && !c.call.endsWith("kind=clash&limit=1"))
+        .length,
+    ).toBe(1);
   });
 
   it("a pinned open row has its own height: the panel is in the flow, not over the next row", async () => {

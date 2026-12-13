@@ -62,13 +62,19 @@ describe("what the count readout is made of", () => {
       "GET /api/queue?state=open": [200, queue(50, "2026-11-27T10:00:00Z")],
     });
     await headingIs("Beyinler");
-    await waitFor(() => expect(line()).toMatch(/50\+ bekliyor tüm Beyinlerde$/));
+    await waitFor(() => expect(line()).toBe("50+ bekliyor"));
+    // At the HQ the count is every Brain's: its tip says so.
+    expect(document.querySelector("[data-counts]")?.getAttribute("title")).toBe(
+      "50+ bekliyor tüm Beyinlerde",
+    );
   });
 
   it("at the HQ: no bilgi, bağ or boşluk (the HQ has no Map), only bekliyor of every Brain", async () => {
     open("/brains", { ...signedIn, "GET /api/queue?state=open": [200, queue(13)] });
     await headingIs("Beyinler");
-    await waitFor(() => expect(line()).toBe("13 bekliyor tüm Beyinlerde"));
+    await waitFor(() => expect(line()).toBe("13 bekliyor"));
+    // The number is yellow: something needs you (A1).
+    expect(document.querySelector("[data-counts] b")?.className).toContain("text-yellow");
   });
 
   it("on Bugün the heading says what waits, so the bar does not", async () => {

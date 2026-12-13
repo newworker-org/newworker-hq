@@ -64,6 +64,7 @@ const line = "flex h-row items-center gap-3 border-b border-grey-2 px-gutter las
 export const TEAM_STATE_WORD: Record<StripTeam["state"], string> = {
   person: "Sizi bekliyor",
   working: "Çalışıyor",
+  paused: "Duraklatıldı",
   idle: "Boşta",
 };
 
@@ -71,7 +72,7 @@ export const TEAM_STATE_WORD: Record<StripTeam["state"], string> = {
 export function TeamMark({ team }: { team: Pick<StripTeam, "state"> }) {
   return (
     <span title={TEAM_STATE_WORD[team.state]} className="flex flex-none">
-      {team.state === "idle" ? (
+      {team.state === "idle" || team.state === "paused" ? (
         // A filled grey square, never a hollow one: a hollow square reads as a box to tick.
         <i aria-hidden="true" data-idle="" className="block size-square flex-none bg-grey-4" />
       ) : (

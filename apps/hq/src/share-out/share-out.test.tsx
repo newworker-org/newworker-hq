@@ -293,15 +293,24 @@ describe("the Dış Beyin chip", () => {
     [REPORTS]: reports([]),
   };
 
-  it("with no link made: Dış Beyin alone", async () => {
+  it("with no approved edition and no link: Dış Beyin · taslak, in grey-5", async () => {
     open(`/brains/${SLUG}`, replies);
     await headingIs("Örnek Kimya");
-    const chip = screen.getByRole("button", { name: "Dış Beyin" });
+    const chip = await screen.findByRole("button", { name: /taslak/ });
+    expect(chip.textContent).toBe("Dış Beyin ·taslak");
+    expect(chip.className).toContain("text-grey-5");
+    cleanup();
+  });
+
+  it("with an approved edition and no link made: Dış Beyin alone (a link's time left is not read yet)", async () => {
+    open(`/brains/${SLUG}`, { ...replies, [REPORTS]: reports([edition(2, true, true)]) });
+    await headingIs("Örnek Kimya");
+    const chip = await screen.findByRole("button", { name: "Dış Beyin" });
     expect(chip.textContent).toBe("Dış Beyin");
     cleanup();
   });
 
-  it("a link made 3 days ago shows 2 gün, no yellow, and opens the dialog", async () => {
+  it("a link made 3 days ago shows 1 gün 23 sa, no yellow, and opens the dialog", async () => {
     const madeAt = Date.now() - 3 * DAY;
     remember(SLUG, {
       id: LINK_ID,
@@ -311,8 +320,16 @@ describe("the Dış Beyin chip", () => {
     });
     const { user } = open(`/brains/${SLUG}`, replies);
     await headingIs("Örnek Kimya");
-    const chip = screen.getByRole("button", { name: /^Dış Beyin/ });
-    expect(chip.textContent).toBe("Dış Beyin2 gün");
+    const chip = await screen.findByRole("button", { name: /^Dış Beyin/ });
+    expect(chip.textContent).toBe("Dış Beyin1 gün 23 sa");
+    // Five day squares: two left, paper; three spent, grey-3.
+    expect([...chip.querySelectorAll("i")].map((i) => i.className.includes("bg-paper"))).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
     expect(chip.outerHTML).not.toMatch(/yellow/);
     await user.click(chip);
     const box = await screen.findByRole("dialog");

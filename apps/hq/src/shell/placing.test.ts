@@ -165,9 +165,9 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
   // not-found page keeps the middle.
   const pages = ["/nowhere"];
   const widths: [number, number][] = [
-    [1648, 48],
-    [1920, 320],
-    [2560, 720],
+    [1672, 72],
+    [1944, 344],
+    [2584, 744],
   ];
 
   for (const path of pages) {
@@ -199,14 +199,14 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     }
   }
 
-  // Sabit: the rail is 220 px and the frame carries --rail-w. From 1648 to 1820 px the middle must not
+  // Sabit: the rail is 264 px and the frame carries --rail-w. From 1692 to 1864 px the middle must not
   // narrow by more than the panel needs, and its left edge stays where it was.
   const pinned: [number, number, number][] = [
-    [1648, 220, 996],
-    [1700, 220, 1048],
-    [1820, 220, 1168],
-    [1920, 320, 1168],
-    [2560, 806, 1168],
+    [1692, 264, 996],
+    [1744, 264, 1048],
+    [1864, 264, 1168],
+    [1964, 364, 1168],
+    [2604, 850, 1168],
   ];
   for (const [width, left, opened] of pinned) {
     it(`pinned rail, /nowhere at ${width} px: left edge ${left}, 1168 closed, ${opened} with the panel open`, async () => {
@@ -226,7 +226,7 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
           await run(
             `getComputedStyle(document.querySelector('[data-panel]')).getPropertyValue('--rail-w')`,
           ),
-        ).toBe("220px");
+        ).toBe("264px");
         expect(JSON.parse(String(await measure()))).toEqual([[left, 1168]]);
         await open();
         expect(await run(`document.querySelector('aside').getAttribute('data-open')`)).toBe("true");

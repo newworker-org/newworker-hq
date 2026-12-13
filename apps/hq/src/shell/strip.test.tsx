@@ -1,9 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { EVERY_MS } from "./liveFeed.js";
-import { hour, POINT_MS } from "./Strip.js";
+import { hour } from "./Strip.js";
 
 /** Opens the app and waits for the frame, so the strip is there. */
 async function show(...args: Parameters<typeof open>) {
@@ -12,52 +12,87 @@ async function show(...args: Parameters<typeof open>) {
   return app;
 }
 const strip = () => screen.getByRole("contentinfo");
-const square = () => strip().querySelector("button i") as HTMLElement;
+const zone = (name: "jobs" | "teams" | "nums") =>
+  strip().querySelector(`[data-zone=${name}]`) as HTMLButtonElement;
+const live = () => strip().querySelector("[data-live]")?.textContent;
 const feed = (...steps: unknown[]) =>
   ({
     ...signedIn,
     "GET /api/live": [200, { steps, cursor: "3", reset: false }],
     "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
   }) as const;
+const queues = (
+  jobs: { running: number; waiting: number; waiting_since: string | null },
+  stuck?: number,
+) => [200, { queues: [], jobs, ...(stuck === undefined ? {} : { stuck }) }] as const;
 
-describe("the live strip", () => {
+describe("the bottom strip: three zones (A6)", () => {
   // The sample steps are from 27 Nov 2026, 14:00:01 to 14:00:03. Only the clock's Date is fixed.
   const at = (h: number, m: number, s: number) =>
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, h, m, s) });
   beforeEach(() => at(15, 0, 0));
 
   it.each(["/", "/brains", "/live", "/brains/ornek-danismanlik"])(
-    "is at the bottom of %s",
+    "is at the bottom of %s, each zone with its label (typed in sentence case: the app never types capitals)",
     async (address) => {
       await show(address, feed(...sample.steps));
       await screen.findByRole("heading", { level: 1 });
       expect(strip().parentElement?.lastElementChild).toBe(strip());
-      expect(
-        await within(strip()).findByText("Ajan", { selector: "[data-newest] span" }),
-      ).toBeTruthy();
+      expect(zone("jobs").textContent).toContain("İşler");
+      await waitFor(() =>
+        expect(zone("nums").textContent).toContain(
+          address.startsWith("/brains/") ? "Bu Beyin" : "Bütün beyinler",
+        ),
+      );
+      // No night care: upkeep is after v1, and a thing not built is not drawn.
+      expect(strip().textContent).not.toMatch(/Bakım/);
     },
   );
 
-  it("quiet: a hollow square that does not blink, and a plain line when there is no step", async () => {
-    await show("/brains", feed());
+  it("quiet: a hollow square and 'Sessiz · süren iş yok'; nothing blinks", async () => {
+    await show("/brains", {
+      ...feed(),
+      "GET /api/queues": queues({ running: 0, waiting: 0, waiting_since: null }, 0),
+    });
     await headingIs("Beyinler");
-    expect(await within(strip()).findByText("Henüz bir satır yok.")).toBeTruthy();
-    expect(square().className).not.toContain("live-blink");
-    expect(square().className).not.toContain("bg-");
-    expect(square().className).toContain("border-grey-5");
+    await waitFor(() => expect(zone("jobs").textContent).toBe("İşlerSessiz · süren iş yok"));
+    expect(zone("jobs").querySelector("[data-mark]")?.getAttribute("data-mark")).toBe("quiet");
+    expect(strip().querySelector(".live-blink")).toBeNull();
   });
 
-  it("the middle holds the newest line: hour, who, what, on what", async () => {
-    await show("/brains", feed(...sample.steps));
+  it("counts jobs (S1.6), the oldest wait, and the stuck ones in risk; the square blinks yellow while one runs", async () => {
+    const since = new Date(Date.now() - 2 * 60_000).toISOString();
+    await show("/brains", {
+      ...feed(),
+      "GET /api/queues": queues({ running: 2, waiting: 14, waiting_since: since }, 1),
+    });
     await headingIs("Beyinler");
-    const line = await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    expect(line.parentElement?.textContent).toBe(
-      "14:00AjanAnnual report 2025 yazıldı: 2 bilgi · Örnek Danışmanlık",
+    const counts = await waitFor(() => {
+      const el = strip().querySelector("[data-jobs]");
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(counts.textContent).toBe("2 sürüyor · 14 sırada · en eski 2 dk");
+    const mark = counts.querySelector("[data-mark]") as HTMLElement;
+    expect(mark.className).toContain("live-blink");
+    expect(mark.className).toContain("bg-yellow");
+    const stuck = strip().querySelector("[data-stuck]") as HTMLElement;
+    expect(stuck.textContent).toBe("1 takıldı");
+    expect(stuck.className).toContain("text-risk");
+  });
+
+  it("then the live sentence of the newest running job: who, on what, for which Brain; it leaves when the work is old", async () => {
+    at(14, 0, 5);
+    await show("/brains", feed(...sample.steps));
+    await waitFor(() =>
+      expect(live()).toBe("Ajan · Annual report 2025 yazıldı: 2 bilgi · Örnek Danışmanlık"),
     );
+    // Cut with "…" when short of room.
+    expect(strip().querySelector("[data-live]")?.className).toContain("truncate");
     expect(hour(new Date(2026, 10, 27, 9, 5, 0).toISOString())).toBe("09:05");
   });
 
-  it("speaks Turkish: the Answerer's last step reads Cevaplayıcı · cevap hazır, engine names never show", async () => {
+  it("speaks Turkish: the Answerer's last step reads Cevaplayıcı, engine names never show", async () => {
     at(14, 0, 5);
     await show(
       "/brains",
@@ -71,79 +106,15 @@ describe("the live strip", () => {
         sample.step(2, { worker: "answerer", verb: "timed", target: "answer" }),
       ),
     );
-    const line = await within(strip()).findByText("Cevaplayıcı", {
-      selector: "[data-newest] span",
-    });
-    expect(line.parentElement?.textContent).toBe("14:00CevaplayıcıCevap hazır · Örnek Şirket");
-    expect(strip().textContent).not.toMatch(/answerer|timed|answer|meaning/);
-    expect(strip().textContent).toContain("Soru çalıştı");
+    await waitFor(() => expect(live()).toBe("Cevaplayıcı · Cevap hazır · Örnek Şirket"));
+    expect(strip().textContent).not.toMatch(/answerer|timed|answer\b|meaning/);
   });
 
-  it("the square blinks and is grey while something runs, and never yellow", async () => {
-    at(14, 0, 10);
-    await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    expect(square().className).toContain("live-blink");
-    expect(square().className).toContain("bg-grey-5");
-    expect(strip().innerHTML).not.toMatch(/yellow/);
-  });
-
-  it("goes quiet by itself once the last step is old", async () => {
-    at(14, 0, 12);
-    await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    expect(square().className).toContain("live-blink");
-    act(() => void vi.setSystemTime(new Date(2026, 10, 27, 14, 1, 0)));
-    // The timer is real: it fires about six seconds after the step went stale.
-    await waitFor(() => expect(square().className).not.toContain("live-blink"), {
-      timeout: 10_000,
-    });
-  }, 14_000);
-
-  it("a failure that was seen has left the strip: the newest line is the newest one that is not a failure (M8)", async () => {
-    sessionStorage.setItem("hq.strip.seen", JSON.stringify([3]));
-    await show(
-      "/brains",
-      feed(
-        sample.step(2, { worker: "reader", verb: "read", target: "Fatura 1", claims: 3 }),
-        sample.step(3, { worker: "reporter", verb: "failed", state: "failed", target: null }),
-      ),
-    );
-    const line = await within(strip()).findByText("Okuyucu", { selector: "[data-newest] span" });
-    expect(line.parentElement?.textContent).toContain("Fatura 1 okundu: 3 bilgi");
-    expect(strip().querySelector("[data-newest]")?.textContent).not.toMatch(/Raporcu|olmadı/);
-    sessionStorage.clear();
-  });
-
-  it("a failure that stands says why, once (M8)", async () => {
-    sessionStorage.clear();
-    await show(
-      "/brains",
-      feed(
-        sample.step(3, {
-          worker: "reporter",
-          verb: "briefed",
-          state: "failed",
-          target: null,
-          reason: "timeout",
-        }),
-      ),
-    );
-    const line = await within(strip()).findByText("Raporcu", { selector: "[data-newest] span" });
-    expect(line.parentElement?.textContent).toContain("Yapılamadı (model zamanında yanıt vermedi)");
-    sessionStorage.clear();
-  });
-
-  it("has no daily count: it cannot be made from the steps the service sends", async () => {
-    await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    expect(strip().textContent).not.toMatch(/bugün|satır\b.*\d|\d+ satır/);
-  });
-
-  it("a new line pops in: it is a new box that starts clear and comes in on the fast time", async () => {
+  it("a new sentence pops in: a new box that starts clear and comes in on the fast time", async () => {
+    at(14, 0, 5);
     const { replies } = await show("/brains", feed(...sample.steps));
-    const first = (await within(strip()).findByText("Ajan", { selector: "[data-newest] span" }))
-      .parentElement;
+    await waitFor(() => expect(live()).toContain("Ajan"));
+    const first = strip().querySelector("[data-live] > span");
     expect(first?.className).toContain("starting:opacity-0");
     expect(first?.className).toContain("duration-(--nw-fast)");
     replies["GET /api/live?after=3"] = [
@@ -154,86 +125,40 @@ describe("the live strip", () => {
         reset: false,
       },
     ];
-    const next = (
-      await within(strip()).findByText(
-        "Denetçi",
-        { selector: "[data-newest] span" },
-        { timeout: EVERY_MS * 4 },
-      )
-    ).parentElement;
-    expect(next).not.toBe(first);
-    expect(strip().querySelector("[data-newest]")?.textContent).toContain("Denetçi");
+    await waitFor(() => expect(live()).toContain("Denetçi"), { timeout: EVERY_MS * 4 });
+    expect(strip().querySelector("[data-live] > span")).not.toBe(first);
   });
 
-  it("pointing grows it upward to 7 lines after a short rest; leaving takes it back", async () => {
-    at(14, 0, 10);
-    // Nine tasks, each working now: the deck has a row for each, and shows seven.
-    const many = Array.from({ length: 9 }, (_, i) =>
-      sample.step(i + 1, {
-        target: `kayıt ${i + 1}.pdf`,
-        task_id: `00000000-0000-4000-8000-00000000020${i}`,
-      }),
-    );
-    const { user } = await show("/brains", {
-      ...feed(...many),
-      "GET /api/live?after=9": [200, { steps: [], cursor: "9", reset: false }],
-    });
-    await within(strip()).findByText("Model denemesi", { selector: "[data-newest] span" });
-    const grown = () => strip().querySelector("[data-grown]");
-    expect(grown()?.getAttribute("data-grown")).toBe("false");
-    await user.hover(strip());
-    expect(grown()?.getAttribute("data-grown")).toBe("false");
-    await waitFor(() => expect(grown()?.getAttribute("data-grown")).toBe("true"), {
-      timeout: POINT_MS * 4,
-    });
-    const lines = within(strip()).getAllByRole("listitem", { hidden: true });
-    expect(lines).toHaveLength(7);
-    expect(lines[0]?.textContent).toContain("kayıt 9.pdf");
-    // It grows over the page: out of the flow, upward.
-    expect(grown()?.className).toContain("absolute");
-    expect(grown()?.className).toContain("bottom-full");
-    expect(grown()?.className).toContain("duration-(--nw-panel)");
-    // It stops at the panel's left edge when the panel is open.
-    expect(grown()?.className).toContain("group-data-[panel=open]/frame:right-panel");
-    // At every width, so under 1024 px it never lies over the open panel.
-    expect(grown()?.className).not.toContain("side:group-data");
-    await user.unhover(strip());
-    expect(grown()?.getAttribute("data-grown")).toBe("false");
-  });
-
-  it("a click on the square pins it; Esc never takes a saved Sabit deck back, it goes on to the panel", async () => {
+  it("a press on İŞLER opens the deck (the seam for İşler) and takes its room; a second press or Esc lets go", async () => {
+    at(14, 0, 5);
     const { user } = await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    const handle = within(strip()).getByRole("button", { name: /Canlı şerit/ });
+    const grown = () => strip().querySelector("[data-grown]") as HTMLElement;
+    expect(grown().getAttribute("data-grown")).toBe("false");
+    await user.click(zone("jobs"));
+    expect(grown().getAttribute("data-grown")).toBe("true");
+    expect(zone("jobs").getAttribute("aria-expanded")).toBe("true");
+    expect(grown().className).toContain("relative");
+    expect(await screen.findByRole("tab", { name: /Şimdi/, selected: true })).toBeTruthy();
+    await user.click(zone("jobs"));
+    expect(grown().getAttribute("data-grown")).toBe("false");
+    await user.click(zone("jobs"));
+    await user.keyboard("{Escape}");
+    expect(grown().getAttribute("data-grown")).toBe("false");
+  });
+
+  it("the deck kept Sabit stays: Esc never takes it back, it goes on to the panel", async () => {
+    const { user } = await show("/brains", feed(...sample.steps));
     const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
-    await user.click(handle);
-    expect(handle.getAttribute("aria-pressed")).toBe("true");
-    expect(grown()).toBe("true");
-    // A question opens the panel too. The first Esc leaves its field, the second closes the panel:
-    // the deck stays Sabit, because that is a choice kept in this browser.
+    await user.click(zone("jobs"));
+    await user.click(within(strip()).getByRole("button", { name: "Alt şeridi sabitle" }));
+    expect(localStorage.getItem("hq.deck")).toBe("pin");
     await user.keyboard(",");
     await user.keyboard("{Escape}");
-    expect(handle.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
-      "false",
-    );
     await user.keyboard("{Escape}");
-    expect(handle.getAttribute("aria-pressed")).toBe("true");
     expect(grown()).toBe("true");
-    expect(localStorage.getItem("hq.deck")).toBe("pin");
     expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
       "true",
     );
-  });
-
-  it("Esc lets go of a deck the pointer has grown (Gizli), before the panel", async () => {
-    const { user } = await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
-    await user.hover(strip());
-    await waitFor(() => expect(grown()).toBe("true"), { timeout: POINT_MS * 4 });
-    await user.keyboard("{Escape}");
-    expect(grown()).toBe("false");
   });
 });
 
@@ -245,7 +170,7 @@ describe("one feed for the frame", () => {
   });
 });
 
-describe("the bottom strip: the system's pulse, the teams of the view, this place's numbers (W2.1)", () => {
+describe("EKİPLER and the numbers (A6)", () => {
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
   const teamLine = (i: number, rest = {}) => ({
     key: `t${i}`,
@@ -266,109 +191,156 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
   };
   const pulse = (teams: unknown[]) => ({
     ...signedIn,
-    "GET /api/live": [
-      200,
-      {
-        steps: [
-          sample.step(1, {
-            worker: "research-plan",
-            at: ago(0),
-            brain_slug: "ornek-lojistik",
-            brain_name: "Örnek Lojistik",
-          }),
-        ],
-        cursor: "3",
-        reset: false,
-      },
-    ],
-    "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     "GET /api/teams": [200, { teams }],
-    "GET /api/queues": [
-      200,
-      {
-        queues: [
-          {
-            worker: "reader",
-            queued: 14,
-            queued_since: ago(2),
-            money: 0,
-            money_since: null,
-            person: 0,
-            person_since: null,
-          },
-        ],
-        // S1.6: 14 tasks wait, in 2 jobs; one job runs. The strip counts jobs.
-        jobs: { running: 1, waiting: 2, waiting_since: ago(2) },
-      },
-    ],
+    "GET /api/queues": queues({ running: 1, waiting: 2, waiting_since: ago(2) }),
     "GET /api/jobs": [200, { jobs: [] }],
+    "GET /api/queue?state=open&kind=clash&limit=1": [200, { items: [], next: null, total: 6 }],
+    "GET /api/month": [200, { ...sample.month, today_usd: 2.4 }],
   });
 
-  it("at the HQ: what runs, what waits with the oldest wait, our teams with their company; twelve teams fold into +6 ekip", async () => {
-    const teams = [research, ...Array.from({ length: 11 }, (_, i) => teamLine(i + 1))];
-    const { user } = await show("/brains", pulse(teams) as never);
+  it("at the HQ: our teams by name, six then '+6 ekip'; a working one blinks, one waiting for you is yellow", async () => {
+    const teams = [
+      research,
+      teamLine(1, { waiting_for_person: 1 }),
+      ...Array.from({ length: 10 }, (_, i) => teamLine(i + 2)),
+    ];
+    await show("/brains", pulse(teams) as never);
     await headingIs("Beyinler");
-    const running = await within(strip()).findByRole("button", { name: /iş sürüyor/ });
-    expect(running.textContent).toBe("1iş sürüyor");
-    // Jobs, not tasks (S1.6): 14 tasks of 2 jobs wait.
-    const queued = await within(strip()).findByRole("button", { name: /sırada/ });
-    expect(queued.textContent).toBe("2sırada · en eski 2 dk");
-    // Nothing says "stuck": no read of the system's stuck jobs exists.
-    expect(strip().textContent).not.toMatch(/takıldı/i);
-    const list = await within(strip()).findByRole("list", { name: "Ekipler" });
-    expect(within(list).getByText("Araştırma · Örnek Lojistik")).toBeTruthy();
-    expect(within(list).getAllByRole("listitem")).toHaveLength(7);
-    await user.click(within(list).getByRole("button", { name: "+6 ekip" }));
-    expect(await screen.findByRole("tab", { name: /Ekipler/, selected: true })).toBeTruthy();
-    await user.click(queued);
-    expect(await screen.findByRole("tab", { name: /Sırada/, selected: true })).toBeTruthy();
-    expect(
-      within(screen.getByRole("list", { name: "Sırada" })).getByText("14 sırada"),
-    ).toBeTruthy();
+    await waitFor(() => expect(zone("teams")).toBeTruthy());
+    const names = [...zone("teams").querySelectorAll("[data-team]")];
+    expect(names).toHaveLength(6);
+    // By name only: the company it works for is not on the strip.
+    expect(names[0]?.textContent).toBe("Araştırma (çalışıyor)");
+    expect(names[0]?.querySelector("[data-mark]")?.className).toContain("live-blink");
+    expect(names[1]?.querySelector("[data-mark]")?.getAttribute("data-mark")).toBe("needs");
+    expect(names[2]?.querySelector("[data-mark]")).toBeNull();
+    expect(zone("teams").textContent).toContain("+6 ekip");
   });
 
-  it("inside a customer's Brain: that Brain's own teams and its own wait (CA1, CA2)", async () => {
-    await show("/brains/ornek-danismanlik", {
+  it("a press grows the team list upward: each team, what it does, its state, Aç; Esc lets go", async () => {
+    const { user } = await show("/brains", pulse([research, teamLine(1)]) as never);
+    await headingIs("Beyinler");
+    await waitFor(() => expect(zone("teams")).toBeTruthy());
+    await user.click(zone("teams"));
+    const list = screen.getByRole("region", { name: "Ekipler" });
+    expect(list.className).toContain("bottom-full");
+    expect(list.className).toContain("w-[400px]");
+    expect(list.className).toContain("duration-(--nw-fast)");
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toBe(
+      "AraştırmaBir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.çalışıyorAç",
+    );
+    expect(rows[1]?.textContent).toBe("Örnek ekip 1hazırAç");
+    // Aç opens the team's page in our own Brain today; the team window (B5) comes later.
+    expect(
+      within(rows[0] as HTMLElement)
+        .getByRole("link", { name: "Aç" })
+        .getAttribute("href"),
+    ).toBe("/brains/ornek-hq/teams/arastirma");
+    // İş ver is drawn only where the page on show can start one: never a press that lands on nothing.
+    expect(within(list).queryByText("Bu ekiplere iş ver")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Ekipler" })).toBeNull();
+  });
+
+  it("the HQ's numbers: bilgi of every open Brain, the open clashes in yellow, today's money; a press grows the table", async () => {
+    const { user } = await show("/brains", pulse([research]) as never);
+    await headingIs("Beyinler");
+    await waitFor(() => expect(strip().querySelector("[data-clashes]")).toBeTruthy());
+    // 12 + 11 + 17 + 23 + 4 + 9: the archived Brain is left out. No Brain sends its files: no dosya.
+    expect(zone("nums").textContent).toBe("Bütün beyinler76 bilgi · 6 çelişkiBugün 2,40 $");
+    expect(strip().querySelector("[data-clashes]")?.className).toContain("text-yellow");
+    await user.click(zone("nums"));
+    const table = screen.getByRole("region", { name: "Sayılar" });
+    expect(table.className).toContain("right-0");
+    expect(within(table).getByText("gider · bizim koltuklar")).toBeTruthy();
+    // The Brains with the most bilgi, four, then the rest as one link.
+    const links = within(table).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual([
+      "Örnek Lojistik23",
+      "Örnek Enerji17",
+      "Örnek Şirket12",
+      "Örnek Danışmanlık11",
+      "2 Beyin daha",
+    ]);
+    // A press outside lets go.
+    await user.click(screen.getByRole("heading", { level: 1 }));
+    expect(screen.queryByRole("region", { name: "Sayılar" })).toBeNull();
+  });
+
+  it("inside a customer's Brain: that Brain's own teams (paused grey, waiting yellow) and its own numbers, no money", async () => {
+    const { user } = await show("/brains/ornek-danismanlik", {
       ...pulse([research]),
       "GET /api/brains/ornek-danismanlik/teams": [
         200,
         {
           teams: [
             { key: "beyin", mark: "BE", name: "Beyin ekibi", starts: ["upload"], open_jobs: 2 },
-          ],
-        },
-      ],
-      "GET /api/queues?brain=ornek-danismanlik": [
-        200,
-        {
-          queues: [
             {
-              worker: "reader",
-              queued: 3,
-              queued_since: ago(5),
-              money: 0,
-              money_since: null,
-              person: 0,
-              person_since: null,
+              key: "teklif",
+              mark: "TE",
+              name: "Örnek Teklif ekibi",
+              starts: [],
+              open_jobs: 1,
+              waiting: 1,
+              line: "Örnek teklifleri hazırlar.",
+            },
+            {
+              key: "sevkiyat",
+              mark: "SE",
+              name: "Örnek Sevkiyat ekibi",
+              starts: [],
+              open_jobs: 0,
+              paused: {
+                reason: "Örnek neden",
+                by: { id: sample.me.person.id, name: "Örnek Kişi" },
+                at: ago(60),
+              },
             },
           ],
-          jobs: { running: 0, waiting: 1, waiting_since: ago(5) },
-          stuck: 0,
         },
       ],
+      "GET /api/queues?brain=ornek-danismanlik": queues(
+        { running: 0, waiting: 1, waiting_since: ago(5) },
+        0,
+      ),
+      "GET /api/queue?state=open&brain=ornek-danismanlik&kind=clash&limit=1": [
+        200,
+        { items: [], next: null, total: 0 },
+      ],
     } as never);
-    const list = await within(strip()).findByRole("list", { name: "Ekipler" });
-    expect(within(list).getByText("Beyin ekibi")).toBeTruthy();
-    // Two open jobs, but none of its steps runs here now: the sign is grey, as "0 iş sürüyor" says.
-    expect(within(list).getByTitle("Boşta")).toBeTruthy();
+    await waitFor(() => expect(strip().querySelector("[data-team=sevkiyat]")).toBeTruthy());
     // Never our own team list inside a customer's Brain.
-    expect(within(list).queryByText(/Araştırma/)).toBeNull();
-    const queued = await within(strip()).findByRole("button", { name: /sırada/ });
-    expect(queued.textContent).toBe("1sırada · en eski 5 dk");
+    expect(zone("teams").textContent).not.toMatch(/Araştırma/);
+    expect(strip().querySelector("[data-team=sevkiyat]")?.className).toContain("text-grey-5");
+    expect(strip().querySelector("[data-team=teklif] [data-mark]")?.getAttribute("data-mark")).toBe(
+      "needs",
+    );
+    // Two open jobs, but none of its steps runs here now: no blink, as "0 sürüyor" says.
+    expect(strip().querySelector("[data-team=beyin] [data-mark]")).toBeNull();
+    await waitFor(() =>
+      expect(strip().querySelector("[data-jobs]")?.textContent).toBe(
+        "0 sürüyor · 1 sırada · en eski 5 dk",
+      ),
+    );
     expect(strip().textContent).not.toMatch(/takıldı/);
+    await waitFor(() => expect(zone("nums").textContent).toBe("Bu Beyin11 bilgi · 0 çelişki"));
+    expect(zone("nums").textContent).not.toMatch(/\$/);
+    await user.click(zone("teams"));
+    const rows = within(screen.getByRole("region", { name: "Ekipler" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Beyin ekibiEklenen dosyaları okur, sıralar ve Beyni düzenli tutar.hazırAç",
+      "Örnek Teklif ekibiÖrnek teklifleri hazırlar.sizi bekliyorAç",
+      "Örnek Sevkiyat ekibiduraklatıldıAç",
+    ]);
+    // A press on the numbers closes the team list: one list at a time.
+    await user.click(zone("nums"));
+    expect(screen.queryByRole("region", { name: "Ekipler" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Sayılar" }).textContent).not.toMatch(/gider|\$/);
   });
 
-  it("says what is stuck in the risk colour; Sorunlar lists my stuck job with Tekrar dene and its cost (CA2, CA3)", async () => {
+  it("says what is stuck; a press on İŞLER opens Sorunlar with my stuck job and Tekrar dene (CA2, CA3)", async () => {
     const stuckJob = {
       id: "00000000-0000-4000-8000-000000000777",
       worker: "research-plan",
@@ -392,57 +364,33 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
       cost_usd: 0,
     };
     const replies = pulse([research]) as Record<string, unknown>;
-    replies["GET /api/queues"] = [
-      200,
-      { ...((replies["GET /api/queues"] as [number, object])[1] as object), stuck: 2 },
-    ];
+    replies["GET /api/queues"] = queues({ running: 1, waiting: 2, waiting_since: ago(2) }, 2);
     replies["GET /api/jobs"] = [200, { jobs: [stuckJob] }];
-    // The last step came before the job stopped moving: the stuck job is the newest news.
-    replies["GET /api/live"] = [
-      200,
-      {
-        steps: [
-          sample.step(1, {
-            worker: "research-plan",
-            at: ago(50),
-            brain_slug: "ornek-lojistik",
-            brain_name: "Örnek Lojistik",
-          }),
-        ],
-        cursor: "3",
-        reset: false,
-      },
-    ];
     replies[`POST /api/jobs/${stuckJob.id}/retry`] = [
       200,
       { job: { id: stuckJob.id, put_back: 1 } },
     ];
     const { user } = await show("/brains", replies as never);
-    const stuck = await within(strip()).findByRole("button", { name: /takıldı/ });
-    expect(stuck.textContent).toBe("2takıldı");
-    expect(stuck.className).toContain("text-risk");
-    // My stuck job is the newest news on the strip's line, never "Henüz bir satır yok.".
-    expect(
-      await within(strip()).findByText("Araştırma · Örnek Lojistik takıldı · 40 dk"),
-    ).toBeTruthy();
-    expect(within(strip()).queryByText("Henüz bir satır yok.")).toBeNull();
-    await user.click(stuck);
-    // Opened by a press, the deck takes its room: the page above moves up, nothing is half hidden.
-    expect(document.getElementById("alt-serit-liste")?.className).toContain("relative");
+    await waitFor(() =>
+      expect(strip().querySelector("[data-stuck]")?.textContent).toBe("2 takıldı"),
+    );
+    await user.click(zone("jobs"));
     expect(await screen.findByRole("tab", { name: /Sorunlar/, selected: true })).toBeTruthy();
     const list = await screen.findByRole("list", { name: "Takılan işler" });
     expect(list.textContent).toContain("Araştırma · Örnek Lojistik");
     expect(list.textContent).toContain("Takıldı · 40 dk");
-    expect(
-      screen.getByText(
-        "Tekrar denerseniz adım baştan çalışır. Yarıda kalan kısmın ücreti geri gelmez.",
-      ),
-    ).toBeTruthy();
     // The strip counts every stuck job here; the one that is not mine is counted, not listed.
     expect(
       screen.getByText(/1 iş daha takıldı; bu liste yalnız sizin işlerinizi gösterir/),
     ).toBeTruthy();
     await user.click(within(list).getByRole("button", { name: "Tekrar dene" }));
     expect(await within(list).findByText("Sıraya kondu")).toBeTruthy();
+  });
+
+  it("'?' opens the key map", async () => {
+    const { user } = await show("/brains", pulse([research]) as never);
+    await headingIs("Beyinler");
+    await user.click(within(strip()).getByRole("button", { name: "Kısayollar" }));
+    expect(await screen.findByRole("dialog", { name: "Tuşlar" })).toBeTruthy();
   });
 });

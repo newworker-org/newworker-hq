@@ -31,6 +31,7 @@
 -- Probes 722 to 725 came with migration 0071 (what a fact carries, looked) inside 0052's savepoint, after 0064's.
 -- Probes 726 to 731 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
 -- Probe 732 came with migration 0074 (a re-sort applied and undone), beside 0073's.
+-- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -4998,6 +4999,45 @@ select pg_temp.same('p642 only the record service may ask team_held and only the
   || ' ' || team_paused('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000071')::text,
   'hq_ingest hq_app true false true false');
 rollback to savepoint probe_team_pause;
+
+-- ---------- 6x. a Brain's colour, since 0077 (F3.1) ----------
+-- brain.color: one of data-1 to data-6, none on our own Brain, given at creation (the least used among Brains that
+-- are not archived, ties the lowest number). The access service reads it and gives it only by making a Brain; upkeep
+-- reads it; the record service and a share link see nothing of it. Probes p733 to p736.
+savepoint probe_color;
+select pg_temp.same('p733 a Brain''s colour is one of the six data colours: a seventh is refused',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$insert into brain (kind, slug, name, color) values ('company', 'ornek-renk-7', 'Örnek Renk', 'data-7')$q$,
+    $q$insert into brain (kind, slug, name, color) values ('company', 'ornek-renk-g', 'Örnek Renk', 'grey-4')$q$]),
+  'x: ok');
+select pg_temp.same('p734 our own Brain has no colour, and no other Brain is without one',
+  pg_temp.all_fail('x', '23514', 'hq_app', '', array[
+    $q$reset role; update brain set color = 'data-1' where kind = 'own'$q$,
+    $q$reset role; update brain set color = null where id = '00000000-0000-0000-0000-00000000000a'$q$]),
+  'x: ok');
+update brain set color = 'data-1' where kind <> 'own';
+update brain set color = 'data-2' where id = '00000000-0000-0000-0000-00000000000c';  -- archived: not counted
+select pg_temp.same('p735 a new Brain gets the colour the fewest Brains that are not archived have (ties the lowest), whoever makes it; our own none',
+  pg_temp.read_as('hq_app', '',
+    $q$insert into brain (kind, slug, name) values ('company', 'ornek-renk', 'Örnek Renk') returning color$q$)
+  || ' ' || (select string_agg(coalesce(color, 'none'), ' ' order by kind) from brain where kind = 'own'),
+  'data-2 none');
+select pg_temp.same('p736 the access service reads a colour and never changes one; upkeep reads it; a share link and the record service neither read nor write it',
+  (select string_agg(r.rolname || ' ' || concat_ws(' ',
+            case when has_column_privilege(r.oid, 'public.brain', 'color', 'SELECT') then 'select' end,
+            case when has_column_privilege(r.oid, 'public.brain', 'color', 'INSERT') then 'insert' end,
+            case when has_column_privilege(r.oid, 'public.brain', 'color', 'UPDATE') then 'update' end), ', ' order by r.rolname)
+     from pg_roles r
+    where r.rolname like 'hq\_%' and has_column_privilege(r.oid, 'public.brain', 'color', 'SELECT, INSERT, UPDATE'))
+  || ' ' || pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    'select color from brain',
+    $q$update brain set color = 'data-1'$q$], 'good-token')
+  || ' ' || pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    'select color from brain',
+    $q$update brain set color = 'data-1'$q$])
+  || ' ' || pg_temp.must_fail('x', '42501', 'hq_app', '', $q$update brain set color = 'data-3' where id = '00000000-0000-0000-0000-00000000000a'$q$),
+  'hq_app select insert, hq_maint select x: ok x: ok x: ok');
+rollback to savepoint probe_color;
 
 -- ---------- 0054: one source per address, one origin for one text (contract list 3 line 6, task R1.2) ----------
 -- A web page read from the web is one record per address in its Brain; a page that repeats another's text names the

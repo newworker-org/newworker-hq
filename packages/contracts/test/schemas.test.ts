@@ -138,11 +138,16 @@ describe("row schemas", () => {
       unit: null,
       since: null,
       team_pauses: {}, // 0053
+      color: "data-2", // 0077
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
     expect(brainProblems({ kind: "own", phase: null, pack: "ulasim" })).toHaveLength(1);
     expect(brainProblems({ kind: "company", phase: "P3", pack: "ulasim" })).toEqual([]);
+    expect(brainProblems({ kind: "own", phase: null, color: "data-1" })).toHaveLength(1);
+    expect(brainProblems({ kind: "company", phase: "P0", color: null })).toHaveLength(1);
+    expect(brainProblems({ kind: "company", phase: "P0", color: "data-6" })).toEqual([]);
+    expect(() => brain.parse({ ...row, color: "data-7" })).toThrow();
     expect(brainProblems({ kind: "own", phase: null })).toEqual([]);
     expect(brainProblems({ kind: "company", phase: "P3" })).toEqual([]);
     expect(row.next_meeting).toBe("2026-12-01");
