@@ -4,11 +4,49 @@
 import { useState } from "react";
 import { type AreaRow, MapSearch, type ThingRow } from "../map/MapSearch.js";
 import { place } from "../map/place.js";
-import { sampleMap } from "../map/sample.js";
+import type { MapReply } from "../map/types.js";
 
 export const MAPSEARCH_STATES = ["rest", "alanlar", "alan", "yazma", "isaret", "yok"] as const;
 export type MapSearchState = (typeof MAPSEARCH_STATES)[number];
 
+// An invented Map, small, written here: the app's own sample never goes into a production build.
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const AREAS: [string, string, string, string[]][] = [
+  [
+    "M",
+    "Pazar",
+    "data-3",
+    ["Örnek Kimya", "Örnek Gıda", "Örnek Enerji", "Örnek Yapı", "Örnek Lojistik", "Örnek Mobilya"],
+  ],
+  ["T", "Teklifler", "data-1", ["Örnek Sunum", "Örnek Sözleşme taslağı", "Örnek Fiyat listesi"]],
+  ["O", "Operasyon", "data-4", ["Örnek Sevkiyat", "Örnek Depo"]],
+];
+let seq = 0;
+const sampleMap: MapReply = {
+  brain: { slug: "ornek-danismanlik", name: "Örnek Danışmanlık", kind: "company", phase: null },
+  sections: AREAS.map(([code, name, color, names], pos) => ({
+    code,
+    name,
+    pos: pos + 1,
+    us_only: false,
+    color,
+    claims: names.reduce((n, _, k) => n + 300 - k * 40, 0),
+    holes: 2,
+  })),
+  things: AREAS.flatMap(([code, , , names]) =>
+    names.map((name, k) => ({
+      id: uuid(++seq),
+      name,
+      section_code: code,
+      kind: "company",
+      claims: 300 - k * 40,
+      latest_at: null,
+    })),
+  ),
+  ties: [],
+  holes: [],
+  total: { claims: 4000, ties: 0, holes: 6 },
+};
 const placed = place(sampleMap);
 const indexed: ThingRow[] = placed.things.map((t, at) => ({ t, at }));
 const order: AreaRow[] = placed.areas

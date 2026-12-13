@@ -469,7 +469,7 @@ describe("the panel and the page", () => {
   it("a Brain's Map stays while the panel opens and closes beside it", async () => {
     const { user } = open("/brains/ornek-danismanlik");
     await headingIs("Örnek Danışmanlık");
-    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(await screen.findByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     const frame = document.querySelector("[data-panel]");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
     await openGit(user);
@@ -477,7 +477,7 @@ describe("the panel and the page", () => {
     expect(frame?.getAttribute("data-panel")).toBe("open");
     await user.keyboard("{Escape}{Escape}");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
-    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
   });
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {

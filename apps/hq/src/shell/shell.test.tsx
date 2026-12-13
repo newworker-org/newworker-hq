@@ -277,7 +277,7 @@ describe("our own Brain", () => {
     );
     expect(document.querySelector("[data-counts]")?.textContent ?? "").not.toMatch(/bilgi/);
     // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
-    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(await screen.findByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);
   });
 
