@@ -80,6 +80,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   share_link: [
     "CHECK (((code_sha256 IS NULL) OR (code_sha256 <> ''::text)))",
     "CHECK ((tries >= 0))",
+    // 0080 (contract line F5.5). mirrored by shareLink.made_for and linkBody.made_for (madeFor): trimmed, 1 to 80, no control character
+    "CHECK (((made_for = btrim(made_for)) AND ((char_length(made_for) >= 1) AND (char_length(made_for) <= 80)) AND (made_for !~ '[\\x01-\\x1f\\x7f]'::text)))",
   ],
   // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
   team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],

@@ -385,6 +385,7 @@ describe("at scale", () => {
       personId,
       tokenHash: sha("t-scale"),
       codeHash: sha("c-scale"),
+      madeFor: null,
     });
     const ms = performance.now() - started;
     console.log(

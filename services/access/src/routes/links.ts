@@ -42,6 +42,7 @@ export function linkRoutes(platform: Platform, data: Data) {
       personId: c.get("person").id,
       tokenHash: await platform.crypto.sha256Hex(token),
       codeHash: await platform.crypto.sha256Hex(code),
+      madeFor: body.data.made_for ?? null,
     });
     if ("refused" in made) {
       if (made.refused === "not_found") return notFound(c);
