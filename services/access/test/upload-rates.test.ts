@@ -21,15 +21,15 @@ describe("uploadRates", () => {
 
   it("from the pages it needs on, gives each rate with the day and what it was measured on", () => {
     const r = uploadRates({ files: 3, pages: 300, usd: 0.9, seconds: 180 }, NOW, true);
-    const source = "3 files, 300 pages, read in the last 30 days";
+    const source = "3 PDF and deck files, 300 pages, uploaded in the last 30 days";
     expect(r.seconds_per_page).toEqual({ value: 0.6, measured_on: "2026-12-13", source });
     expect(r.usd_per_page).toEqual({ value: 0.003, measured_on: "2026-12-13", source });
   });
 
-  it("keeps dollars to the millionth and seconds to the tenth", () => {
+  it("keeps dollars to the millionth and seconds to the hundredth", () => {
     const r = uploadRates({ files: 1, pages: 300, usd: 1, seconds: 100 }, NOW, true);
     expect(r.usd_per_page.value).toBe(0.003333);
-    expect(r.seconds_per_page.value).toBe(0.3);
+    expect(r.seconds_per_page.value).toBe(0.33);
   });
 
   it("leaves the dollars out for a role that sees no money, and keeps the time", () => {

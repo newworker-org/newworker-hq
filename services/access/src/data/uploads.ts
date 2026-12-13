@@ -106,37 +106,50 @@ export async function listBatches(
 
 export type UploadRateFacts = { files: number; pages: number; usd: number; seconds: number };
 
+/** The kinds whose page count the reader takes from the file itself (a PDF's pages, a deck's slides). */
+const PAGED_MIMES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
+
 /**
- * Contract line F5.1: what reading a page has cost, from the uploaded files of the last `days` days whose whole work
- * has ended. A file counts when it was read (`read`), has pages, its work ran for real (no dry run) and none of its
- * tasks still waits or runs. Its work is its parser task (`parse:<record id>`, the root) and everything under it
- * (`root_id`): the parts, the Reader, the Checker, the Linker, the Sorter. Its money is their `spent_usd`; its time runs
- * from the parser task's making to the last step written under it. `record` is sealed, so each Brain is named in turn;
+ * Contract line F5.1: what reading a page has cost, from the uploaded files of the last `days` days whose work has
+ * ended. A file counts when it was read (`read`), is a PDF or a deck (other kinds are one page each to the reader, so
+ * their cost would land on one page), has pages, ran for real (no dry run) and none of its tasks still waits or runs.
+ * Its work is its parser task (`parse:<record id>`, the root) and everything under it (`root_id`): the parts, the
+ * Reader, the Checker, the Linker, the Sorter. Its money is their steps' `cost_usd` (never `spent_usd`, events.md
+ * rule 7); its time is their steps' working time (`ms`), not the wait in the queue, so the screen's "pages times
+ * seconds over readers" holds. `record` is sealed, so each Brain with a parser task in the window is named in turn;
  * `task` and `run_step` are not. The sums are returned; the rates are worked out by the caller.
  */
 export async function uploadRateFacts(tx: Tx, days: number): Promise<UploadRateFacts> {
-  const brains = await tx.query<{ id: string }>("select id::text from brain");
+  const brains = await tx.query<{ id: string }>(
+    `select distinct brain_id::text as id from task
+      where worker = 'parser' and parent_id is null and brain_id is not null
+        and created_at >= now() - $1::int * interval '1 day'`,
+    [days],
+  );
   const sum: UploadRateFacts = { files: 0, pages: 0, usd: 0, seconds: 0 };
   for (const b of brains) {
     const rows = await inBrain(tx, b.id, () =>
       tx.query<{ files: number; pages: string; usd: string; seconds: string }>(
         `select count(*)::int as files, coalesce(sum(r.pages), 0)::text as pages,
-                coalesce(sum(w.usd), 0)::text as usd, coalesce(sum(d.seconds), 0)::text as seconds
+                coalesce(sum(d.usd), 0)::text as usd, (coalesce(sum(d.ms), 0) / 1000.0)::text as seconds
            from task p
            join record r on r.brain_id = $1 and r.id::text = p.input ->> 'record_id'
            cross join lateral (
-             select sum(t.spent_usd) as usd,
-                    bool_or(t.state in ('queued', 'running', 'waiting', 'person') or t.dry_run) as open
+             select bool_or(t.state in ('queued', 'running', 'waiting', 'person') or t.dry_run) as open
                from task t where t.root_id = p.id) w
            cross join lateral (
-             select extract(epoch from max(s.at) - p.created_at) as seconds
+             select coalesce(sum(s.cost_usd), 0) as usd, coalesce(sum(s.ms), 0) as ms
                from task t join run_step s on s.task_id = t.id where t.root_id = p.id) d
           where p.brain_id = $1 and p.worker = 'parser' and p.parent_id is null
             and p.dedupe = 'parse:' || r.id::text
             and p.created_at >= now() - $2::int * interval '1 day'
             and r.batch_id is not null and r.state = 'read' and r.pages > 0
-            and not w.open and d.seconds is not null`,
-        [b.id, days],
+            and r.mime = any ($3::text[])
+            and not w.open`,
+        [b.id, days, PAGED_MIMES],
       ),
     );
     const r = rows[0];
@@ -154,16 +167,16 @@ const NO_RATE: Rate = { value: null, measured_on: null, source: null };
 
 /**
  * Contract line F5.1, pure: the two rates from the sums. Each stays null (every field) until the files measured hold
- * UPLOAD_RATE_MIN_PAGES pages, so no rate is ever a guess. Dollars are kept to the millionth, seconds to the tenth.
+ * UPLOAD_RATE_MIN_PAGES pages, so no rate is ever a guess. Dollars are kept to the millionth, seconds to the hundredth.
  * `money` false (a role that sees no money) leaves the dollars out.
  */
 export function uploadRates(f: UploadRateFacts, now: Date, money: boolean) {
   const enough = f.pages >= UPLOAD_RATE_MIN_PAGES;
   const measured_on = now.toISOString().slice(0, 10);
-  const source = `${f.files} files, ${f.pages} pages, read in the last ${UPLOAD_RATE_DAYS} days`;
+  const source = `${f.files} PDF and deck files, ${f.pages} pages, uploaded in the last ${UPLOAD_RATE_DAYS} days`;
   const rate = (value: number): Rate => (enough ? { value, measured_on, source } : NO_RATE);
   return {
-    seconds_per_page: rate(Math.round((f.seconds / Math.max(f.pages, 1)) * 10) / 10),
+    seconds_per_page: rate(Math.round((f.seconds / Math.max(f.pages, 1)) * 100) / 100),
     usd_per_page: money ? rate(Math.round((f.usd / Math.max(f.pages, 1)) * 1e6) / 1e6) : NO_RATE,
     files: f.files,
     pages: f.pages,
