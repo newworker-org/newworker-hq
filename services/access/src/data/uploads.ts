@@ -4,7 +4,12 @@
 // row in another.
 
 import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
-import { UPLOAD_PART_BYTES, UPLOAD_RATE_DAYS, UPLOAD_RATE_MIN_PAGES } from "@hq/contracts";
+import {
+  BATCH_THINGS_CAP,
+  UPLOAD_PART_BYTES,
+  UPLOAD_RATE_DAYS,
+  UPLOAD_RATE_MIN_PAGES,
+} from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
@@ -647,6 +652,8 @@ export type DropLine = {
   bytes: number | null;
   pages: number | null;
   summary: string | null;
+  /** Contract line F5.3: the areas of the file's live facts, most facts first, then code. */
+  sections: string[];
   key: [string, string];
 };
 
@@ -656,12 +663,18 @@ type LineRow = Omit<DropLine, "key" | "claims" | "bytes" | "pages"> & {
   pages: number | null;
   made_key: string;
   sort_id: string;
+  sections: string[] | null;
 };
 
 /** What a line shows for an upload that has no record yet (or never will). */
 const STATE_OF_UPLOAD = `case u.state when 'refused' then 'skipped' when 'failed' then 'failed'
                                  when 'aborted' then 'failed' else 'received' end`;
 
+// The areas of a file's live facts (the same set CLAIMS counts), most facts first, then code; $7 is the areas to leave out.
+const SECTIONS = `coalesce((select array_agg(s.code order by s.n desc, s.code)
+                              from (select c.section_code as code, count(*) as n from claim c
+                                     where c.brain_id = r.brain_id and c.record_id = r.id and c.state = 'live'
+                                       and c.section_code <> all($7::text[]) group by c.section_code) s), '{}')`;
 const CLAIMS = `(select count(*) from claim c where c.brain_id = r.brain_id and c.record_id = r.id and c.state = 'live')`;
 // A file waits for its person while its sort item is open, or while any of its facts waits.
 const NEEDS_YOU = `exists (select 1 from queue_item q where q.brain_id = r.brain_id and q.record_id = r.id
@@ -680,6 +693,7 @@ export async function dropLines(
   filter: FileFilter,
   after: [string, string] | null,
   limit: number,
+  hide: readonly string[] = [],
 ): Promise<{ lines: DropLine[]; more: boolean }> {
   return inBrain(tx, brainId, async () => {
     const hasUploads =
@@ -709,6 +723,7 @@ export async function dropLines(
                   case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
                   case when u.state = 'seen' then 'seen' else coalesce(u.reason, r.meta ->> 'reason') end as reason,
                   coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
+                  case when r.id is null or u.state = 'seen' then '{}'::text[] else ${SECTIONS} end as sections,
                   u.made_at::text as made_key, u.id::text as sort_id
              from upload u
              left join record r on r.brain_id = u.brain_id and r.id = u.record_id
@@ -719,12 +734,13 @@ export async function dropLines(
                            else true end)
             order by u.made_at, u.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1, [...hide]],
         )
       : await tx.query<LineRow>(
           `select r.id, null::uuid as upload_id, r.title as name, r.state, r.doc_kind,
                   ${CLAIMS} as claims, ${NEEDS_YOU} as needs_you,
                   r.meta ->> 'reason' as reason, r.bytes::text as bytes, r.pages, r.summary,
+                  ${SECTIONS} as sections,
                   r.fetched_at::text as made_key, r.id::text as sort_id
              from record r
             where r.brain_id = $1 and r.batch_id = $2 and r.removed_at is null
@@ -735,7 +751,7 @@ export async function dropLines(
                            else true end)
             order by r.fetched_at, r.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1, [...hide]],
         );
     const page = rows.slice(0, limit).map(
       (r): DropLine => ({
@@ -750,6 +766,7 @@ export async function dropLines(
         bytes: r.bytes === null ? null : Number(r.bytes),
         pages: r.pages,
         summary: r.summary,
+        sections: r.sections ?? [],
         key: [r.made_key, r.sort_id],
       }),
     );
@@ -781,5 +798,78 @@ export async function tallyCompact(tx: Tx, brainId: string): Promise<number> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ folded: string }>("select tally_compact()::text as folded");
     return Number(rows[0]?.folded ?? 0);
+  });
+}
+
+// ---------- Haritada gör: the things a drop touched (api.md, GET batches/:id/things; contract line F5.4) ----------
+
+export type BatchThing = { id: string; section_code: string; facts: string[] };
+
+/**
+ * The live facts written from a drop's files, grouped under the things they are about, for the Map to light. The
+ * drop's records are found as `dropLines` finds them: through `upload_batch` (the uploads' records) and through
+ * `record_batch` (a drop made before F1), both by index. Then the claims by `claim_record`. A link is listed under
+ * both its things. A merge never moves a claim, so a fact of a merged thing is listed under the thing it went into
+ * (the root, through any chain, as the Map counts it); a fact whose two ends meet in one root is listed once.
+ * Facts in the areas of `hide` are left out, as the Map leaves them out. One statement; the cap is read plus one
+ * to know whether `more` is true. Things: most listed facts first, then id; facts: newest first, then id.
+ */
+export async function batchThings(
+  tx: Tx,
+  brainId: string,
+  batchId: string,
+  hide: readonly string[] = [],
+  cap: number = BATCH_THINGS_CAP,
+): Promise<{ things: BatchThing[]; more: boolean } | null> {
+  return inBrain(tx, brainId, async () => {
+    const found = await tx.query<{ id: string }>(
+      "select id::text from batch where brain_id = $1 and id = $2",
+      [brainId, batchId],
+    );
+    if (found.length === 0) return null;
+    const rows = await tx.query<{ thing_id: string; section_code: string; claim_id: string }>(
+      `with recursive recs as (
+         select r.id from record r where r.brain_id = $1 and r.batch_id = $2 and r.removed_at is null
+         union
+         select u.record_id from upload u
+          where u.brain_id = $1 and u.batch_id = $2 and u.record_id is not null
+       ), cl as (
+         select c.id, c.about_id, c.to_id, c.created_at from claim c
+          where c.brain_id = $1 and c.state = 'live' and c.record_id in (select id from recs)
+            and c.section_code <> all($3::text[])
+       ), ends as (
+         select id, created_at, about_id as tid from cl where about_id is not null
+         union
+         select id, created_at, to_id from cl where to_id is not null
+       ), up (start, id, merged_into) as (
+         select t.id, t.id, t.merged_into from thing t
+          where t.brain_id = $1 and t.id in (select tid from ends)
+         union all
+         select u.start, t.id, t.merged_into from up u join thing t on t.brain_id = $1 and t.id = u.merged_into
+       ), listed as (
+         select distinct r.id as thing_id, e.id as claim_id, e.created_at
+           from ends e
+           join up s on s.start = e.tid and s.merged_into is null
+           join thing r on r.id = s.id and r.brain_id = $1
+          where r.section_code <> all($3::text[])
+       ), ranked as (
+         select thing_id, claim_id, created_at,
+                count(*) over (partition by thing_id) as n
+           from listed
+       )
+       select k.thing_id::text, t.section_code, k.claim_id::text
+         from ranked k join thing t on t.id = k.thing_id and t.brain_id = $1
+        order by k.n desc, k.thing_id, k.created_at desc, k.claim_id desc
+        limit $4`,
+      [brainId, batchId, hide, cap + 1],
+    );
+    const more = rows.length > cap;
+    const things: BatchThing[] = [];
+    for (const row of rows.slice(0, cap)) {
+      const last = things[things.length - 1];
+      if (last && last.id === row.thing_id) last.facts.push(row.claim_id);
+      else things.push({ id: row.thing_id, section_code: row.section_code, facts: [row.claim_id] });
+    }
+    return { things, more };
   });
 }

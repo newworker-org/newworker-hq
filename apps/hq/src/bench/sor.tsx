@@ -224,7 +224,7 @@ function seed(state: SorState, store: Windows) {
         turns={turns}
         draft={state === "typed" ? "Teslim süresi ne?" : ""}
       >
-        <SorBody slug={slug} name={name} claims={228} first={first} />
+        <SorBody slug={slug} name={name} claims={228} first={first} store={store} />
       </Recorded>
     ),
     ...extra,

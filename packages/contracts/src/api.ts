@@ -867,6 +867,8 @@ export const fileLine = z.object({
   // Contract PR 4 (C13, SL1b): the record's level and who set it (`record.sorted_by`, null while unsorted). Optional.
   level: z.number().int().min(1).max(4).optional(),
   level_by: z.enum(["rule", "model", "hand"]).nullable().optional(),
+  /** Contract line F5.3: the distinct areas of the file's live facts, most facts first, then code. Empty when it gave none. */
+  sections: z.array(z.string()).optional(),
 });
 /** Contract PR 4 (C13, SL1b): POST files/:id/level. A person sets a file's level; the reply says it is theirs. */
 export const fileLevelBody = z.object({ level: z.number().int().min(1).max(4) });
@@ -1306,6 +1308,14 @@ export const brainTeamLine = z.object({
   last_job_at: moment.nullable().optional(),
   /** 0053 (A1.3), optional: set while the team is paused in this Brain; null when it runs. */
   paused: teamPauseView.nullable().optional(),
+  /**
+   * F5.9, optional: how long one of this team's jobs takes, from its done jobs of the last 90 days in every Brain
+   * (median, rounded up to a whole minute, at least 1; `jobs` is how many it came from). Null with fewer than 5.
+   */
+  takes: z
+    .object({ minutes: z.number().int().min(1), jobs: z.number().int().min(5) })
+    .nullable()
+    .optional(),
 });
 /** 0053 (A1.3): POST /api/brains/:slug/teams/:team/pause asks one line of reason. */
 export const teamPauseBody = z.object({
@@ -2369,6 +2379,16 @@ export const batchRead = z.object({
   settled: z.boolean(),
   counts: z.record(tallyKey, count),
   summary: reportView.nullable(),
+});
+
+/**
+ * GET batches/:id/things (contract line F5.4): the things a drop wrote facts about and those facts' ids, for
+ * Haritada gör. At most BATCH_THINGS_CAP fact ids in all; `more` is true when the list stopped there.
+ */
+export const BATCH_THINGS_CAP = 2000;
+export const batchThingsReply = z.object({
+  things: z.array(z.object({ id, section_code: z.string(), facts: z.array(id) })),
+  more: z.boolean(),
 });
 
 /** GET files?batch=&after=&limit=&filter=: the lines of a drop, bounded. */

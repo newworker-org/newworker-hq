@@ -172,6 +172,7 @@ import {
   stuckJobs,
   teamJobsAll,
   teamJobsOfBrain,
+  teamTakes,
   waitForPerson,
 } from "./jobs.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -1013,13 +1014,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => up.staleUploads(tx, brainId, days, limit)),
     tallyBacklog: (brainId: string) => work(pool, (tx) => up.tallyBacklog(tx, brainId)),
     tallyCompact: (brainId: string) => work(pool, (tx) => up.tallyCompact(tx, brainId)),
+    batchThings: (brainId: string, batchId: string, hide: readonly string[] = [], cap?: number) =>
+      work(pool, (tx) => up.batchThings(tx, brainId, batchId, hide, cap)),
     dropLines: (
       brainId: string,
       batchId: string,
       filter: up.FileFilter,
       after: [string, string] | null,
       limit: number,
-    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit)),
+      hide: readonly string[] = [],
+    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit, hide)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
     queueFetches: (input: {
       brainId: string;
@@ -1372,6 +1376,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             paused: await pausesOfBrain(tx, brain.id),
           };
         }),
+      /** F5.9: how long each team's jobs take, over every Brain (one statement). */
+      takes: (pairs: { team: string; worker: string }[]) =>
+        work(pool, (tx) => teamTakes(tx, pairs)),
       /** A2-R2: one team's jobs in one Brain, newest first. Null: no such Brain. */
       ofTeam: (
         slug: string,
