@@ -66,6 +66,8 @@ bytes_per_page:
 # What a page costs in time and in dollars. NOT MEASURED: they stay null until P1 measures them on staging,
 # and while one is null the screen shows no line that needs it. Never fill them in by guessing.
 # measured_on is a date (YYYY-MM-DD) and source says where the number came from.
+# Since contract line F5.1 the service measures both from the files read in the last 30 days (GET /api/upload-rates,
+# null until 200 pages are measured); these nulls are the screen's fallback when that read has nothing.
 seconds_per_page:
   value: null
   measured_on: null

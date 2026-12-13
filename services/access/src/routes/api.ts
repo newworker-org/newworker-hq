@@ -80,9 +80,11 @@ import {
   turnsReply,
   UPLOAD_ABORT_DAYS,
   UPLOAD_PART_BYTES,
+  UPLOAD_RATE_DAYS,
   uploadFields,
   uploadFinishReply,
   uploadGetReply,
+  uploadRatesReply,
   uploadReply,
   uploadStartBody,
   uploadStartReply,
@@ -99,7 +101,7 @@ import { trustedDate } from "../data/records.js";
 import { isRoundCursor } from "../data/round-live.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
-import { settledOf, viewOf } from "../data/uploads.js";
+import { settledOf, uploadRates, viewOf } from "../data/uploads.js";
 import { identify } from "../identity/door.js";
 import { identitySearch } from "../identity/search.js";
 import { brainMonthOf, MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
@@ -1007,6 +1009,12 @@ export function apiRoutes(
     const before = asked.data.before === undefined ? null : new Date(asked.data.before);
     const batches = await data.listBatches(brain.id, before, asked.data.limit);
     return c.json(batchesReply.parse({ batches }));
+  });
+
+  // Contract line F5.1: what reading a page has cost, measured (Ekle's "yaklaşık" foot). Not in FACE.
+  api.get("/upload-rates", async (c) => {
+    const f = await data.uploadRateFacts(UPLOAD_RATE_DAYS);
+    return c.json(uploadRatesReply.parse(uploadRates(f, new Date(), moneyOf(c))));
   });
 
   // Contract line F5.2: the newest drops across every Brain (Ekle's "Son yüklemeler" at the HQ). Not in FACE: a
