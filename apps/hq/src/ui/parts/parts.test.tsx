@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Plus } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LAYER, LAYERS } from "../layers.js";
@@ -17,11 +17,19 @@ import {
 import { Menu } from "./Menu.js";
 import { STATES } from "./state.js";
 import { toasts } from "./Toast.js";
-import { MAX_WINDOWS, type Win, windows } from "./Window.js";
+import {
+  createWindows,
+  MAX_WINDOWS,
+  MIN_H,
+  MIN_W,
+  type Win,
+  WindowLayer,
+  windows,
+} from "./Window.js";
 
 const win = (id: string, pinned = false): Win => ({
   id,
-  kind: "chat",
+  mode: "serbest",
   title: `Örnek ${id}`,
   brain: { name: "Örnek Lojistik", colour: 2 },
   pinned,
@@ -215,6 +223,380 @@ describe("the windows", () => {
     expect(windows.get()[0]?.closing).toBe(true);
     windows.remove("a");
     expect(windows.get()).toEqual([]);
+  });
+});
+
+describe("the one window part (B1)", () => {
+  beforeEach(() => toasts.remove());
+
+  const odak = (id: string, extra: Partial<Win> = {}): Win => ({
+    id,
+    mode: "odak",
+    title: `Örnek ${id}`,
+    brain: { name: "Örnek Lojistik", colour: 2 },
+    body: <Field label="Örnek alan" />,
+    foot: { sum: "31 örnek dosya", actions: <Button kind="main" label="İleri" /> },
+    ...extra,
+  });
+
+  it("odak: one at a time, a new one takes the old one's place", () => {
+    const store = createWindows();
+    const gone = vi.fn();
+    store.open(odak("a", { onClose: gone }));
+    store.open(odak("b"));
+    expect(store.get().map((w) => w.id)).toEqual(["b"]);
+    expect(gone).toHaveBeenCalledWith("replace");
+  });
+
+  it("odak with a running job: Esc folds it into the tile the caller names, or closes it when there is none", () => {
+    const store = createWindows();
+    const tile = document.createElement("div");
+    store.open(odak("a", { running: true, foldTo: () => tile }));
+    store.escape("a");
+    expect(store.get()[0]?.folding).toBe(true);
+    store.open(odak("b", { running: true, foldTo: () => null }));
+    store.escape("b");
+    expect(store.get().find((w) => w.id === "b")?.closing).toBe(true);
+    store.open(odak("c"));
+    store.escape("c");
+    expect(store.get().find((w) => w.id === "c")?.closing).toBe(true);
+  });
+
+  it("odak, drawn: the page dims, the first field has the focus, Tab stays inside, Esc closes and the focus goes back", () => {
+    const store = createWindows();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    try {
+      render(<WindowLayer store={store} stage follow={false} />);
+      opener.focus();
+      act(() => store.open(odak("a")));
+      const box = screen.getByRole("dialog", { name: "Örnek Lojistik · Örnek a" });
+      expect(box.getAttribute("aria-modal")).toBe("true");
+      expect(document.querySelector("[data-win-dim]")).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByLabelText("Örnek alan"));
+      expect(within(box).getByText("31 örnek dosya")).toBeTruthy();
+      // Tab from the last control comes back to the first.
+      const all = [...box.querySelectorAll<HTMLElement>("button,input")];
+      all[all.length - 1]?.focus();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab" });
+      expect(box.contains(document.activeElement)).toBe(true);
+      fireEvent.keyDown(box, { key: "Escape" });
+      // No motion in the test's page: it is gone at once.
+      expect(store.get()).toEqual([]);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it("odak: a press on the dimmed page closes it", () => {
+    const store = createWindows();
+    render(<WindowLayer store={store} stage follow={false} />);
+    act(() => store.open(odak("a")));
+    fireEvent.pointerDown(document.querySelector("[data-win-dim]") as Element, { button: 0 });
+    expect(store.get()).toEqual([]);
+  });
+
+  it("serbest: no dim; Küçült folds it to its head, a press opens it; Sabitle and Büyüt are switches", () => {
+    const store = createWindows();
+    render(<WindowLayer store={store} stage follow={false} />);
+    act(() => store.open(win("a")));
+    expect(document.querySelector("[data-win-dim]")).toBeNull();
+    const box = screen.getByRole("region", { name: /Örnek a/ });
+    fireEvent.click(within(box).getByRole("button", { name: "Sabitle" }));
+    expect(store.get()[0]?.pinned).toBe(true);
+    expect(
+      within(box).getByRole("button", { name: "Sabiti kaldır" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(within(box).getByRole("button", { name: "Büyüt" }));
+    expect(store.get()[0]?.max).toBe(true);
+    // Grown, the same place says "Küçült" (to its own size again), as the ruled preview's tip does.
+    fireEvent.click(within(box).getAllByRole("button", { name: "Küçült" })[1] as HTMLElement);
+    expect(store.get()[0]?.max).toBe(false);
+    fireEvent.click(within(box).getByRole("button", { name: "Küçült" }));
+    expect(store.get()[0]?.folded).toBe(true);
+    expect(box.querySelector("[data-win-body]")).toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Örnek a: aç" }));
+    expect(store.get()[0]?.folded).toBe(false);
+  });
+
+  it("serbest: opened again it remembers where it was left", () => {
+    const store = createWindows();
+    store.remember("a", { x: 40, y: 50, w: 500, h: 400 });
+    expect(store.place("a")).toEqual({ x: 40, y: 50, w: 500, h: 400 });
+  });
+
+  it("tabs: a press shows that view; the picker names the Brain the window works on", () => {
+    const store = createWindows();
+    const picked = vi.fn();
+    render(<WindowLayer store={store} stage follow={false} />);
+    act(() =>
+      store.open(
+        odak("a", {
+          brain: null,
+          pick: [
+            { id: "ol", name: "Örnek Lojistik", colour: 2 },
+            { id: "om", name: "Örnek Market", colour: 3 },
+          ],
+          onPick: picked,
+          tabs: [
+            { key: "x", label: "Örnek bir" },
+            { key: "y", label: "Örnek iki" },
+          ],
+          body: (w: Win) => <p>{w.tab === "y" ? "Örnek iki gövde" : "Örnek bir gövde"}</p>,
+        }),
+      ),
+    );
+    expect(screen.getByText("Hangi Beyne?")).toBeTruthy();
+    expect(screen.getByText("Örnek bir gövde")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Örnek iki" }));
+    expect(screen.getByText("Örnek iki gövde")).toBeTruthy();
+    act(() => store.pick("a", "om"));
+    expect(picked).toHaveBeenCalledWith("om");
+    expect(screen.getByRole("dialog", { name: "Örnek Market · Örnek a" })).toBeTruthy();
+  });
+
+  it("a fourth serbest closes the oldest unpinned, and Geri aç opens it again", () => {
+    const store = createWindows();
+    for (const id of ["a", "b", "c"]) store.open(win(id));
+    store.open(win("d"));
+    expect(store.get().map((w) => w.id)).toEqual(["b", "c", "d"]);
+    expect(toasts.get()?.line).toBe("Örnek a kapandı");
+    act(() => toasts.get()?.action?.run());
+    expect(store.get().map((w) => w.id)).toEqual(["c", "d", "a"]);
+  });
+
+  it("an odak window does not count among the three", () => {
+    const store = createWindows();
+    for (const id of ["a", "b", "c"]) store.open(win(id));
+    store.open(odak("o"));
+    expect(store.get()).toHaveLength(4);
+  });
+});
+
+describe("the window part, drawn (review of #389)", () => {
+  beforeEach(() => toasts.remove());
+
+  /** jsdom has no layout: offsets read what the part wrote, and the layer is 1000 × 800. */
+  const layout = () => {
+    const prop = (el: Element, k: string) =>
+      Number.parseFloat(getComputedStyle(el).getPropertyValue(`--win-${k}`)) || 0;
+    const proto = HTMLElement.prototype;
+    const was = Object.getOwnPropertyDescriptors(proto);
+    const rect = Element.prototype.getBoundingClientRect;
+    Object.defineProperty(proto, "offsetLeft", {
+      configurable: true,
+      get() {
+        return prop(this, "x");
+      },
+    });
+    Object.defineProperty(proto, "offsetTop", {
+      configurable: true,
+      get() {
+        return prop(this, "y");
+      },
+    });
+    Object.defineProperty(proto, "offsetWidth", {
+      configurable: true,
+      get() {
+        return prop(this, "w");
+      },
+    });
+    Object.defineProperty(proto, "offsetHeight", {
+      configurable: true,
+      get() {
+        return prop(this, "h");
+      },
+    });
+    Element.prototype.getBoundingClientRect = function () {
+      const big = this.hasAttribute("data-win-layer");
+      return {
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: big ? 1000 : 0,
+        bottom: big ? 800 : 0,
+        width: big ? 1000 : 0,
+        height: big ? 800 : 0,
+        toJSON() {},
+      } as DOMRect;
+    };
+    return () => {
+      for (const k of ["offsetLeft", "offsetTop", "offsetWidth", "offsetHeight"] as const)
+        if (was[k]) Object.defineProperty(proto, k, was[k]);
+        else Reflect.deleteProperty(proto, k);
+      Element.prototype.getBoundingClientRect = rect;
+    };
+  };
+  const at = (el: HTMLElement, k: string) => getComputedStyle(el).getPropertyValue(`--win-${k}`);
+
+  it("drag moves a serbest window by its head, and it opens there next time", () => {
+    const undo = layout();
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open(win("a")));
+      const box = screen.getByRole("region", { name: /Örnek a/ });
+      const head = box.querySelector("[data-win-head]") as HTMLElement;
+      expect(head.className).toContain("touch-none");
+      expect(head.getAttribute("style")).toBeNull();
+      const x0 = Number.parseFloat(at(box, "x"));
+      const y0 = Number.parseFloat(at(box, "y"));
+      fireEvent.pointerDown(head, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(window, { clientX: 130, clientY: 120 });
+      expect(box.getAttribute("data-moving")).toBe("move");
+      fireEvent.pointerUp(window);
+      expect(box.hasAttribute("data-moving")).toBe(false);
+      expect(at(box, "x")).toBe(`${x0 + 30}px`);
+      expect(at(box, "y")).toBe(`${y0 + 20}px`);
+      expect(store.place("a")?.x).toBe(x0 + 30);
+      act(() => store.remove("a"));
+      act(() => store.open(win("a")));
+      expect(at(screen.getByRole("region", { name: /Örnek a/ }), "x")).toBe(`${x0 + 30}px`);
+    } finally {
+      undo();
+    }
+  });
+
+  it("resize from the corner never goes under 360 × 320", () => {
+    const undo = layout();
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open(win("a")));
+      const box = screen.getByRole("region", { name: /Örnek a/ });
+      const corner = box.querySelector("[data-win-size]") as HTMLElement;
+      fireEvent.pointerDown(corner, { button: 0, clientX: 500, clientY: 500 });
+      fireEvent.pointerMove(window, { clientX: -2000, clientY: -2000 });
+      fireEvent.pointerUp(window);
+      expect(at(box, "w")).toBe(`${MIN_W}px`);
+      expect(at(box, "h")).toBe(`${MIN_H}px`);
+      expect(store.place("a")).toMatchObject({ w: MIN_W, h: MIN_H });
+    } finally {
+      undo();
+    }
+  });
+
+  it("a frame that goes away in the middle of a drag leaves no listener on the window", () => {
+    const undo = layout();
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    try {
+      const store = createWindows();
+      const view = render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open(win("a")));
+      const head = document.querySelector("[data-win-head]") as HTMLElement;
+      const before = add.mock.calls.filter(([t]) => t === "pointermove").length;
+      fireEvent.pointerDown(head, { button: 0, clientX: 10, clientY: 10 });
+      expect(add.mock.calls.filter(([t]) => t === "pointermove").length).toBe(before + 1);
+      view.unmount();
+      expect(remove.mock.calls.filter(([t]) => t === "pointermove").length).toBeGreaterThanOrEqual(
+        1,
+      );
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+      undo();
+    }
+  });
+
+  it("opened again while it closes: it stays, with its opener, after the timers run", () => {
+    vi.useFakeTimers();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() => store.open(win("a"), opener));
+      act(() => store.close("a"));
+      expect(store.opener("a")).toBeNull();
+      act(() => store.open(win("a"), opener));
+      expect(store.opener("a")).toBe(opener);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(store.get().map((w) => [w.id, w.closing ?? false])).toEqual([["a", false]]);
+      expect(screen.getByRole("region", { name: /Örnek a/ })).toBeTruthy();
+    } finally {
+      opener.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("three pinned and a fourth asked: a toast says so and nothing opens", () => {
+    const store = createWindows();
+    for (const id of ["a", "b", "c"]) store.open(win(id, true));
+    store.open(win("d"));
+    expect(store.get().map((w) => w.id)).toEqual(["a", "b", "c"]);
+    expect(toasts.get()?.line).toBe("Üç sabit pencere açık. Birini kapatın.");
+  });
+
+  it("leaving the page clears the openers and the pending removals of what it closes", () => {
+    vi.useFakeTimers();
+    try {
+      const store = createWindows();
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      store.open(win("a"), opener);
+      store.open(win("p", true), opener);
+      store.close("a");
+      store.leavePage();
+      expect(store.opener("a")).toBeNull();
+      expect(store.opener("p")).toBe(opener);
+      store.open(win("a"));
+      vi.advanceTimersByTime(400);
+      expect(store.get().map((w) => w.id)).toEqual(["p", "a"]);
+      opener.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("odak: Tab skips what is hidden, and from the page behind the dim it comes into the window", () => {
+    const store = createWindows();
+    const page = document.createElement("button");
+    document.body.append(page);
+    try {
+      render(<WindowLayer store={store} stage follow={false} />);
+      act(() =>
+        store.open({
+          id: "o",
+          mode: "odak",
+          title: "Örnek o",
+          body: (
+            <div>
+              <button type="button">Birinci</button>
+              <div hidden>
+                <button type="button">Gizli</button>
+              </div>
+              <div {...({ hidden: "until-found" } as object)}>
+                <button type="button">Bulunca</button>
+              </div>
+              <div inert>
+                <button type="button">Donuk</button>
+              </div>
+              <div {...({ style: { display: "none" } } as object)}>
+                <button type="button">Yok</button>
+              </div>
+              <button type="button">Son</button>
+            </div>
+          ),
+        }),
+      );
+      const box = screen.getByRole("dialog");
+      screen.getByRole("button", { name: "Son" }).focus();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab" });
+      // The first reachable one is the head's Kapat; none of the hidden ones is ever chosen.
+      expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Kapat" }));
+      page.focus();
+      fireEvent.keyDown(page, { key: "Tab" });
+      expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Kapat" }));
+      // Shift+Tab from the page goes to the last reachable one, never a hidden one.
+      page.focus();
+      fireEvent.keyDown(page, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Son" }));
+    } finally {
+      page.remove();
+    }
   });
 });
 
