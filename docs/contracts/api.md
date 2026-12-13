@@ -426,6 +426,12 @@ A company Brain's phase (`P0` to `P5`, migration 0015) has a gate for each phase
 | `POST phase/ticks` with `{ item, on, note? }` | `200 { item }`: one `tick` row (`on: true`) or one `untick` row (`on: false`), by the person. Only an item with `auto: false` takes a hand tick. A tick on an item already ticked, or an untick on one not ticked, writes nothing and answers `200` with the item as it stands (contract PR 3, as `tickItem` does it) | `400 bad_request` (an unknown item, an auto item, `on` not a boolean, a note over 500 characters). `404`. `409 brain_archived` |
 | `POST phase/move` with `{ to, note? }` | `200 { phase, missing }`: sets `brain.phase` and writes one `move` row in the same piece of work, with the items of every gate it crosses that have no tick (`missing`). A skip and a move backwards are allowed; a move backwards leaves none missing | `400 bad_request` (the same phase, not a phase, a note over 500 characters). `404`. `409 brain_archived`. `403 not_allowed` (not a founder or an engineer; checked first, before anything is read or written). |
 
+**Contract line F3.3 (his yes of 13 Dec 2026, 2:32 PM): a Brain's phase history (Yol geçmişi).** `GET phase` also sends, all optional in the shape so an older screen keeps working:
+
+- `entered`: `{ P0, P1, P2, P3, P4, P5 }`, each the moment the Brain last entered that phase (the newest `move` into it) or `null`; the current phase with no move into it carries the Brain's `created_at`.
+- `history`: the newest 50 `phase_event` rows of the Brain, every kind, newest first, each `{ id, at, kind: 'tick' | 'untick' | 'move', item, from, to, missing, by, source, note }`. `item` is null on a move, `from` and `to` are null on a tick; `by` is `{ id, name }`, or `null` when the system wrote the row. Paged as a team's jobs are: `?before=<moment>&before_id=<id>&limit=<1..50>` (default 50) and `next`, `next_id`, both `null` at the end; a `before_id` with no `before`, or a bad moment, id or limit, is `400 bad_request`. Read inside the Brain by the Brain's key and sorted; a Brain holds few rows, so there is no new index and no migration.
+- A customer never reads `phase` (it is not in the customer's face, so the call is refused to them); the person's name is sent only where `GET phase` already sends one.
+
 A system tick is written by the access service with no person and a `source` (`{ code, id }`: which fact or row the system saw). Which job writes them is the lead's call, and the handlers are a job of their own after this contract (B1c).
 
 ### Groups

@@ -2009,10 +2009,32 @@ export const phaseMove = z.object({
 });
 /** GET phase: the current phase's gate with its latest ticks, and the newest 20 moves. Our own Brain answers 404. */
 export const PHASE_MOVES_SHOWN = 20;
+/** Contract line F3.3: one row of the Brain's phase history, any kind, newest first. */
+export const PHASE_HISTORY_PAGE = 50;
+export const phaseHistoryLine = z.object({
+  id,
+  at: moment,
+  kind: z.enum(["tick", "untick", "move"]),
+  /** A tick or untick names its item; a move names none. */
+  item: z.string().nullable(),
+  from: phase.nullable(),
+  to: phase.nullable(),
+  missing: z.array(phaseItemId),
+  /** Null when the system wrote it. */
+  by: who.nullable(),
+  source: phaseSource.nullable(),
+  note: z.string().nullable(),
+});
 export const phaseReply = z.object({
   phase,
   items: z.array(phaseItem),
   moves: z.array(phaseMove).max(PHASE_MOVES_SHOWN),
+  /** Contract line F3.3: when the Brain last entered each phase (null: never). Old screens ignore it. */
+  entered: z.record(phase, moment.nullable()).optional(),
+  /** Contract line F3.3: the newest 50 rows of every kind, newest first, paged by `before`/`before_id`. */
+  history: z.array(phaseHistoryLine).max(PHASE_HISTORY_PAGE).optional(),
+  next: moment.nullable().optional(),
+  next_id: id.nullable().optional(),
 });
 /** POST phase/ticks. Only an item with `auto: false` takes a hand tick. */
 export const tickBody = z.object({ item: handItemId, on: z.boolean(), note: phaseNote.optional() });
