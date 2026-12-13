@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { brainsQuery, mapQuery } from "../api/queries.js";
+import { openSor } from "../ask/sorWindow.js";
 import { Kbd, Tip } from "../ui/bits.js";
 import { foldName } from "../ui/fold.js";
 import { Icon } from "./icons.js";
@@ -55,16 +56,9 @@ export function GitList() {
 
   function go(row: Row) {
     if (row.type === "ask") {
-      // A question. It goes to the panel, and it is never lost: Esc keeps it for reopen().
-      panel.open("conversation", { text: row.text });
+      // A question. It goes to the Sor window of the Brain I am in, and the window takes the focus.
+      openSor({ text: row.text });
       leave(false);
-      // The focus goes to the panel, not back to the page.
-      requestAnimationFrame(() => {
-        // Only when nothing else took the focus meanwhile (a person who moved on keeps theirs).
-        if (document.activeElement === document.body) {
-          document.querySelector<HTMLElement>("aside")?.focus();
-        }
-      });
       return;
     }
     if (row.type === "thing") {
