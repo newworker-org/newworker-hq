@@ -17,6 +17,8 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 ## Phase 1
 
+**Contract line F3.7 (his yes of 13 Dec 2026, 2:32 PM): the job on a live step.** `LiveStep` has an optional `job: { id, worker, kind } | null`: `id` is the step's task's `root_id` (the job), `worker` and `kind` are those of the job's first task (the task with that id). It is `null` only when no task row is found (`task.root_id` is never empty, a first task is its own job), so in practice always set. It is read in the same statement as the steps (the step's task and its root, both by the primary key of `task`; `task` and `run_step` are not sealed for `hq_app`), so there is no extra statement per step. The cursor rules do not change. The strip's EKİPLER zone maps `job.worker` to teams through `config/teams.yaml`, as `open_jobs` does; a worker that is a step of two teams belongs to both. `GET /api/live/since-yesterday` and `GET /api/live/today` do not need it (they count Geçmiş lines and steps, not running jobs). `/api/live` is not in a customer's face, so a customer still gets `403` and sees no job.
+
 | Call | Success | Refusals |
 |---|---|---|
 | `GET /api/health` | `200 { ok: true }` | none. No sign-in needed |
