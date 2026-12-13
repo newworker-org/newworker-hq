@@ -435,6 +435,7 @@ describe("the source", () => {
       "frame/YolTab.tsx",
       "ui/parts/BrainButton.tsx",
       "ui/parts/HqMenu.tsx",
+      "team/TeamView.tsx",
       "ui/parts/Window.tsx",
     ]);
     const yellow = /(?<![\w-])(fill|bg|text|border|outline)-yellow/;
@@ -464,21 +465,29 @@ describe("the source", () => {
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
       // the first day's next step, and İşler's marks. Alive, or needs you.
-      "shell/FrameRail.tsx:162",
+      "shell/FrameRail.tsx:163",
       "shell/Isler.tsx:44",
       "shell/Isler.tsx:47",
       // The bottom strip (S3.1d, sitting 1 A6): one name for its yellow, the live and the waiting square and the
       // open clashes' number (alive or needs you).
-      "shell/Strip.tsx:88",
-      "shell/StripView.tsx:74",
-      "shell/StripView.tsx:76",
-      "shell/StripView.tsx:119",
-      "shell/StripView.tsx:282",
-      "shell/StripView.tsx:322",
-      "shell/StripView.tsx:326",
-      "shell/StripView.tsx:332",
-      "shell/StripView.tsx:356",
-      "shell/StripView.tsx:526",
+      "shell/Strip.tsx:89",
+      "shell/StripView.tsx:75",
+      "shell/StripView.tsx:77",
+      "shell/StripView.tsx:120",
+      "shell/StripView.tsx:283",
+      "shell/StripView.tsx:344",
+      "shell/StripView.tsx:348",
+      "shell/StripView.tsx:354",
+      "shell/StripView.tsx:378",
+      "shell/StripView.tsx:550",
+      // A team's window (F1.k, sitting 1 B5): the blink of the node at work (alive), the square, the words and the edge of
+      // what waits for the person (needs you), and the "Bekliyor" of an output not decided.
+      'team/TeamView.tsx: <i aria-hidden="true" className="live-blink block size-2 bg-yellow" />',
+      'team/TeamView.tsx: <i aria-hidden="true" className="block size-2 bg-yellow" />',
+      'team/TeamView.tsx: <span className={`mt-1 block ${state === "wait" ? "text-yellow" : "text-grey-6"}`}>',
+      'team/TeamView.tsx: className={`flex flex-col gap-1 border p-4 pl-6 ${card.waiting ? "border-yellow" : "border-grey-3"}`}',
+      'team/TeamView.tsx: <span className={`truncate ${row.hot ? "text-yellow" : ""}`}>{row.fate}</span>',
+      'team/TeamView.tsx: <p className="flex items-center gap-2 font-medium text-yellow">',
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

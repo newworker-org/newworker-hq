@@ -9,6 +9,7 @@ import { LAYER } from "../ui/layers.js";
 import { Button } from "../ui/parts/Button.js";
 import { popupBox } from "../ui/parts/Menu.js";
 import { Swatch } from "../ui/parts/Swatch.js";
+import { look } from "../ui/parts/state.js";
 import { Icon } from "./icons.js";
 import type { CardAct, CardFig, CardView, TileView, Tone } from "./stripWords.js";
 
@@ -294,6 +295,7 @@ function Card({
   view,
   anchor,
   onAct,
+  onTeam,
   over,
   out,
   leave,
@@ -301,6 +303,8 @@ function Card({
   view: CardView;
   anchor: Element | null;
   onAct: (id: CardAct["id"]) => void;
+  /** The team's name in the card opens its window. */
+  onTeam?: (team: NonNullable<CardView["team"]>) => void;
   over: () => void;
   out: () => void;
   /** Focus left the card for somewhere that is not a tile or the card. */
@@ -312,7 +316,25 @@ function Card({
         {view.colour && <Swatch colour={view.colour} />}
         <b className="truncate font-medium">{view.head}</b>
       </div>
-      {view.who && <p className="mt-1 text-grey-5">{view.who}</p>}
+      {view.who && (
+        <p className="mt-1 text-grey-5">
+          {view.team && onTeam && view.who.startsWith(view.team.name) ? (
+            <>
+              <button
+                type="button"
+                data-card-team={view.team.key}
+                onClick={() => view.team && onTeam(view.team)}
+                className={`text-grey-6 underline decoration-grey-4 underline-offset-2 hov:text-paper ${look.motion} ${look.focus}`}
+              >
+                {view.team.name}
+              </button>
+              {view.who.slice(view.team.name.length)}
+            </>
+          ) : (
+            view.who
+          )}
+        </p>
+      )}
       <ol className={`mt-4 grid gap-1 ${COLS[view.steps.length]}`}>
         {view.steps.map((s) => {
           const bar =
@@ -424,6 +446,8 @@ export type StripProps = {
   onIsler: () => void;
   onTile: (id: string) => void;
   onTileAct: (id: string, act: CardAct["id"]) => void;
+  /** A card's team name opens that team's window (B5). */
+  onTeam?: (team: NonNullable<CardView["team"]>) => void;
   pins: PinView[];
   onPin: (key: string) => void;
   onUnpin: (key: string) => void;
@@ -609,6 +633,7 @@ export function StripView(p: StripProps) {
           view={tile.card}
           anchor={open.el}
           onAct={(a) => (a === "open" ? p.onTile(tile.id) : p.onTileAct(tile.id, a))}
+          {...(p.onTeam ? { onTeam: p.onTeam } : {})}
           over={() => clearTimeout(rest.current)}
           out={() => later(() => setOpen(null), CARD_LEAVE_MS)}
           leave={leave}
