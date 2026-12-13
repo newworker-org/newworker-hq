@@ -44,4 +44,24 @@ describe("the sample company", () => {
   it("refuses text that is not JSON", () => {
     expect(() => parseSampleCompany("{")).toThrow(/not valid JSON/);
   });
+
+  it("matches the screen book: Örnek Lojistik in Sınanıyor, beside newworker and Örnek Market", () => {
+    expect(SAMPLE_COMPANY.short).toBe("Örnek Lojistik");
+    expect(SAMPLE_COMPANY.phase).toBe("Sınanıyor");
+    expect(SAMPLE_COMPANY.others.map((b) => b.name)).toEqual(["newworker", "Örnek Market"]);
+    expect(SAMPLE_COMPANY.teams.map((t) => t.name)).toEqual(["Teklif ekibi", "Sevkiyat ekibi"]);
+  });
+
+  it("refuses another Brain without Örnek, unless it is our own", () => {
+    expect(() =>
+      parseSampleCompany(
+        changed(
+          (o) =>
+            (o.others = [
+              { name: "Market", phase: "Görüşüldü", kind: "Dış Beyin", sector: "perakende" },
+            ]),
+        ),
+      ),
+    ).toThrow(/others/);
+  });
 });
