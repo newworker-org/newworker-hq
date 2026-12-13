@@ -209,7 +209,7 @@ export async function listSeen(pool: DbPool, slug: string): Promise<SeenRow[] | 
            from share_link l
            join share_open o on o.link_id = l.id
           where l.brain_id = $1
-          order by o.at desc, o.part nulls first
+          order by o.at desc, o.part nulls first, l.id
           limit $2`,
         [brain.id, SEEN_LINES],
       );
@@ -219,7 +219,8 @@ export async function listSeen(pool: DbPool, slug: string): Promise<SeenRow[] | 
         made_for: r.made_for,
         kind: r.part === null ? ("open" as const) : ("part" as const),
         part: r.part,
-        seconds: r.seconds,
+        // A page open has no length (a guest could write seconds on one before 0081; the service never did).
+        seconds: r.part === null ? null : r.seconds,
       }));
     });
   });

@@ -217,8 +217,25 @@ describe("contract line F5.6: POST /api/p/:token/seen", () => {
       headers: { "x-share-code": l.code },
     });
     expect(raw.status).toBe(400);
+    const big = await seen(l, l.code, { part: "map", pad: "x".repeat(2000) });
+    expect(big.status).toBe(400);
     expect(await tries(l.id)).toBe(0);
     expect(await rows(l.id)).toEqual([]);
+  });
+
+  it("a part noted in a minute does not hold back the page open of that minute, nor another part", async () => {
+    const b = await madeBrain();
+    const report = await plant(b.id, { card: false });
+    const l = await link(b.id, report);
+    expect((await seen(l, l.code, { part: "map", seconds: 3 })).status).toBe(200);
+    const page = await h.call(`/api/p/${l.token}/page`, { headers: { "x-share-code": l.code } });
+    expect(page.status).toBe(200);
+    expect((await seen(l, l.code, { part: "report", seconds: 4 })).status).toBe(200);
+    expect(await rows(l.id)).toEqual([
+      { part: "map", seconds: 3 },
+      { part: null, seconds: null },
+      { part: "report", seconds: 4 },
+    ]);
   });
 });
 
@@ -275,6 +292,33 @@ describe("contract line F5.6: the opens count only page opens; GET links/seen", 
     ]);
     const times = got.map((s) => Date.parse(s.at));
     expect([...times].sort((x, y) => y - x)).toEqual(times);
+  });
+
+  it("two openings of the same moment come in the same order on every read", async () => {
+    const b = await madeBrain();
+    const report = await plant(b.id, { card: false });
+    const made = [];
+    for (let i = 0; i < 6; i++) made.push(await link(b.id, report));
+    const at = "2026-12-13T12:00:00Z";
+    for (const l of made) {
+      await asOwner("insert into share_open (link_id, at) values ($1, $2)", [l.id, at], true);
+    }
+    const read = async () =>
+      linksSeenReply
+        .parse((await h.call(`/api/brains/${b.slug}/links/seen`)).json)
+        .seen.map((s) => s.link_id);
+    const first = await read();
+    expect(first).toHaveLength(5);
+    expect(first).toEqual([...first].sort());
+    expect(await read()).toEqual(first);
+  });
+
+  it("our Onlar view (a customer's face) cannot read it", async () => {
+    const b = await madeBrain();
+    const r = await h.call(`/api/brains/${b.slug}/links/seen`, {
+      headers: { "x-hq-view": "owner" },
+    });
+    expect(r.status).toBe(403);
   });
 
   it("a Brain with no openings gives none; no such Brain is 404", async () => {
