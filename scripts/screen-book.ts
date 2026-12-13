@@ -143,12 +143,30 @@ async function finish(page: Page): Promise<void> {
 }
 
 // Before a picture: the browser's own frames (resize observers, the end of a transition) still run
-// on real time, so give them a moment, then end every finite animation again.
+// on real time, and a resize observer may draw again a moment later. So wait until the page is
+// quiet: no change to the document for 120 ms of real time (at most 3 s), ending every finite
+// animation on the way. Without this, CI once caught 2570 b4-source before its source chip was
+// drawn as open (970 pixels), while the baseline run had caught it after.
+const WATCH = `{
+  const w = globalThis;
+  if (!w.__sbChanges) {
+    w.__sbChanges = 0;
+    new MutationObserver((m) => { w.__sbChanges += m.length; }).observe(document, {
+      subtree: true, childList: true, attributes: true, characterData: true,
+    });
+  }
+  w.__sbChanges;
+}`;
 async function steady(page: Page): Promise<void> {
+  let seen = (await page.evaluate(WATCH)) as number;
+  for (let waited = 0; waited < 3_000; waited += 120) {
+    await finish(page);
+    await page.waitForTimeout(120);
+    const now = (await page.evaluate(WATCH)) as number;
+    if (now === seen) break;
+    seen = now;
+  }
   await finish(page);
-  await page.waitForTimeout(80);
-  await finish(page);
-  await page.waitForTimeout(40);
 }
 
 // BOOK.go(id), or BOOK.clean() when id is null, moving the clock on until it settles: both wait on
