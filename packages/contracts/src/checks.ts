@@ -408,6 +408,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((length(legal_outside) >= 1) AND (length(legal_outside) <= 253)))",
     // 0053 (A1.3). mirrored by brain.team_pauses: an object keyed by team
     "CHECK ((jsonb_typeof(team_pauses) = 'object'::text))",
+    // 0077 (F3.1). mirrored by brainProblems in tables.ts: our own Brain has no colour, every other Brain has one
+    "CHECK (((kind = 'own'::text) = (color IS NULL)))",
   ],
   // 0016. mirrored by thingType in tables.ts: every word is filled in
   thing_type: [

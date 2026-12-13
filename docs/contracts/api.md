@@ -37,6 +37,8 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 `BrainCard` is `{ id, kind, slug, name, state, sector, phase, next_meeting, claims, gaps, updated_at }` and, since contract PR 3, optional: `holes` (the number the Map's `total.holes` gives, worked out the same way; A3) and `hold_level3` (change 17). `phase` is `Phase` or `null` (migration 0015; our own Brain is always `null`). `claims` counts live claims, `gaps` counts live claims of kind `gap`, `updated_at` is the moment the newest claim was written, in any state, or the Brain's own when it has none.
 
+**A Brain's colour (contract line F3.1, his yes of 13 Dec 2026, 2:32 PM; migration 0077).** Every `BrainCard` gains `color`, optional in the shape: `"data-1"` to `"data-6"`, the Brain's colour square, or `null` for our own Brain. `GET /api/brains`, `GET /api/brains/:slug`, `POST /api/brains` and every other reply that carries a card send it. The database gives it when the Brain is made (data.md, "A Brain's colour") and it never changes: there is no route to change it, because no ruled screen draws one. A customer's face sends it as it is (a colour is not secret); a share link reads nothing new.
+
 **Beyinler's columns (contract line C1, his yes of 10 Dec 2026, ledger W30).** In `GET /api/brains`, each `BrainCard` gains, all optional: `files` (the files in the Brain's drops, in any state, failed and unreadable ones too: the sum of its drops' `files` counts in `tally_sum`); `waiting` (its open Bekleyen items, `queue:open`: the number `GET /api/queue?brain=` totals); `next_step: { item, owner, since } | null` (the first item of its phase's gate, in `PHASE_GATES` order, whose newest tick or untick is not a tick; `owner` from `PHASE_GATE_OWNER`: `us` bizde, `them` onlarda, `team` ekipte; `since` the Brain's newest `phase_event`, or when it was made; null for our own Brain, a Brain with no phase, P5 and a gate all ticked); `health: { word, rule } | null` (`HEALTH_WORDS`: iyi, izle, zayif; **null until page 7's health rules are written**: the field is fixed so the screen builds to it). One statement per Brain, inside its Brain, whatever its phase. `GET /api/brains/:slug` does not send them.
 
 `SectionCount` is `{ code, name, color, us_only, pos, claims }`.
@@ -546,6 +548,7 @@ Contract PR 4, written by task C13. The owner's yes: esad, 8 Dec 2026, "yes on t
 |---|---|---|
 | `POST files/:id/level` with `{ level }` (1 to 4) (SL1b) | `200 { level, level_by: "hand" }`. In one statement it writes `record.sensitivity`, `sorted_by = 'hand'` and `sort_conf = null`, on an `upload`, `import` or `share_link` record that is not removed, and writes one `audit` line `file.level` with `{ from, to }` only. The database moves the file's passages and facts at once. A level a person set is never changed by the model. Shapes `fileLevelBody`, `fileLevelReply` | `400 bad_request`. `403 not_allowed` (lowering needs a person of level 4; raising is open to any signed-in person; until wave 5 every signed-in person is 4). `404`. `409 brain_archived` |
 | `GET links` (S4 need 1) | `200 { links: LinkView[] }`: the Brain's links, newest first, at most 20, without hashes (`linksReply`) | `404` |
+| `GET /api/brains/:slug/links` and `GET links`: what they add (contract line F3.2, his yes of 13 Dec 2026, 2:32 PM) | Every `LinkView` may carry `opens` (the number of `share_open` rows of the link) and `last_opened_at` (the newest `at`, or `null` for a link nobody opened; the screen's "Henüz açılmadı"). The list reads them in the same one statement as the links, newest first, at most 20. The reply to making a link carries `opens: 0` and `last_opened_at: null`. Signed-in only; a customer's face does not list this path | as above |
 | `POST /api/links/:id/revoke` (S4 need 1) | `200 { link }` (`revokeReply`): `revoked_at` is set once, and one `audit` line `share_link.revoke`. The link stops reading from the next statement | `404`. `409 already_decided` (already revoked) |
 | `GET /api/p/:token/claims/:id` with the code in `X-Share-Code` (S4 need 6) | `200 { short, body, record: { title, url, doc_date } \| null }` (`sharedClaimReply`): one fact named in a line of the body that `share_room_report()` returns (the guest has no right on `report_claim`), read by the guest account under the row rules of "What a share link reads". It runs `share_unlock()` first, as every guest request does | `404` (not a fact of the link's report, or not one the link may read). `423 locked`. `403 wrong_code`. `429 too_many_requests` |
 | `GET find?q=&limit=<1..8>` (Git search) | `200 { things: { id, name, section_code }[], records: { id, title }[] }` (`findReply`), at most `limit` of each, read at the asker's level: case-insensitive in Turkish (`lower` under `tr-TR`), anywhere in a thing's `name` and `aliases` and a record's `title`; merged things and removed records left out; things before records, most bilgi first. `q` is 2 to 200 characters, wildcards escaped | `400 bad_request`. `404` |
@@ -684,3 +687,19 @@ A removed person's sessions end at once (0052); their next call answers `401 not
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.
+
+## Contract line F3.2: a Brain's share state (his yes of 13 Dec 2026, 2:32 PM)
+
+`BrainCard.share` is optional. It is `null` when the Brain is not public, else `{ state, link_id, expires_at, opens, last_opened_at }`. `GET /api/brains` works it out inside the one statement per Brain it already makes (`listExtras`); `GET /api/brains/:slug` sends it too. A customer's face removes it (they see no links).
+
+**Public.** A Brain is public when its phase is `P0` or `P1` (a Dış Beyin) and it has a room edition (a `report` with `room = true`, frozen or not) or a share link. A customer's Brain (P2 to P5), our own Brain and a sector Brain are never public: `share` is `null`.
+
+**The three states** (the link that counts is the newest one that reads today; "reads today" means not revoked, not locked and not run out):
+
+| `state` | When | Fields |
+|---|---|---|
+| `draft` (screen word "taslak") | No link reads today and there never was one: a room edition not approved yet, or approved and no link made yet | `link_id`, `expires_at` `null`; `opens` 0; `last_opened_at` `null` |
+| `open` ("açık") | A link reads today | that link's `link_id`, `expires_at`, `opens`, `last_opened_at` |
+| `ended` ("bitti") | There were links and none reads today | the newest link's fields |
+
+"son gün" is not a state: the screen shows it when `state` is `open` and `expires_at` is under 24 hours away.
