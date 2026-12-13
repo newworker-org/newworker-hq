@@ -1,10 +1,10 @@
 // The person's own pins: a Brain, a task or a saved question, kept in this browser only
 // (localStorage, in try/catch). The rail lists them under the teams. Only Brains can be pinned from
-// the bar today; the other two kinds have their shapes ready for the pages that pin them.
+// the left strip (SPEC A4.3: Sabit is the one place a pin is made, seen or removed): Brains and teams.
 
 import { useCallback, useSyncExternalStore } from "react";
 
-export type PinKind = "brain" | "task" | "question";
+export type PinKind = "brain" | "team" | "task" | "question";
 export type Pin = { kind: PinKind; id: string; name: string; to: string };
 
 const KEY = "hq.pins";
@@ -27,7 +27,7 @@ function read(): Pin[] {
         (p): p is Pin =>
           typeof p === "object" &&
           p !== null &&
-          ["brain", "task", "question"].includes(p.kind) &&
+          ["brain", "team", "task", "question"].includes(p.kind) &&
           typeof p.id === "string" &&
           typeof p.name === "string" &&
           typeof p.to === "string" &&

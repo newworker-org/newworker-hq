@@ -17,6 +17,9 @@ export type LinkRow = {
   revoked_at: string | null;
   locked: boolean;
   tries: number;
+  /** Contract line F3.2: the rows of `share_open` of this link, and the newest one's moment. */
+  opens: number;
+  last_opened_at: string | null;
 };
 
 export type MakeLink = {
@@ -102,6 +105,8 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
             revoked_at: iso(row.revoked_at),
             locked: row.locked_at !== null,
             tries: row.tries,
+            opens: 0,
+            last_opened_at: null,
           },
         };
       });
@@ -111,6 +116,51 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
     if ((cause as { code?: string } | null)?.code === "23514") return { refused: "bad_request" };
     throw cause;
   }
+}
+
+/**
+ * Contract line F3.2, GET links: the Brain's links, newest first, at most 20, with their opens in the same one
+ * statement (no hash is read). Null: no such Brain.
+ */
+export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] | null> {
+  return work(pool, async (tx) => {
+    const brains = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
+      slug,
+    ]);
+    const brain = brains[0];
+    if (!brain) return null;
+    return inBrain(tx, brain.id, async () => {
+      const rows = await tx.query<
+        Omit<LinkRow, "expires_at" | "revoked_at" | "last_opened_at"> & {
+          expires_at: Date;
+          revoked_at: Date | null;
+          last_opened_at: Date | null;
+          locked_at: Date | null;
+        }
+      >(
+        `select l.id::text, l.report_id::text, l.sections, l.expires_at, l.revoked_at, l.locked_at, l.tries,
+                coalesce(o.opens, 0)::int as opens, o.last_opened_at
+           from share_link l
+           left join lateral (select count(*) as opens, max(at) as last_opened_at
+                                from share_open where link_id = l.id) o on true
+          where l.brain_id = $1
+          order by l.created_at desc, l.id desc
+          limit 20`,
+        [brain.id],
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        report_id: r.report_id,
+        sections: r.sections,
+        expires_at: r.expires_at.toISOString(),
+        revoked_at: iso(r.revoked_at),
+        locked: r.locked_at !== null,
+        tries: r.tries,
+        opens: r.opens,
+        last_opened_at: iso(r.last_opened_at),
+      }));
+    });
+  });
 }
 
 /** Five days further, through share_extend (its audit line is the database's). */

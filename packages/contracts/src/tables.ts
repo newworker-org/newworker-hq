@@ -212,6 +212,9 @@ export const brain = z.object({
   // 0053 (A1.3): the teams paused in this Brain ("Duraklat"), by team key; a team that runs has no key. The
   // database checks only that it is an object; each entry has the shape of brainTeamPause below.
   team_pauses: jsonObject,
+  // 0077 (contract line F3.1): the Brain's colour square, one of the six data colours; null only for our own Brain.
+  // Given when the Brain is made (the least used), never changed after.
+  color: z.enum(DATA_COLORS).nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -220,6 +223,7 @@ export function brainProblems(
     pack?: string | null;
     life?: z.infer<typeof brain>["life"];
     delete_after?: string | null;
+    color?: z.infer<typeof brain>["color"];
   },
 ): string[] {
   const problems: string[] = [];
@@ -233,6 +237,9 @@ export function brainProblems(
     (b.life === "to_be_deleted") !== (b.delete_after !== null)
   )
     problems.push("A Brain has an erase day exactly while it is to be deleted.");
+  // 0077 (contract line F3.1): our own Brain has no colour; every other Brain has one.
+  if (b.color !== undefined && (b.kind === "own") !== (b.color === null))
+    problems.push("Our own Brain has no colour, and every other Brain has one.");
   return problems;
 }
 

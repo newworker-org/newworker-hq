@@ -873,6 +873,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "measure_result.decision": MEASURE_DECISIONS,
   "section.color": SECTION_COLORS,
   "brain_section.color": DATA_COLORS,
+  "brain.color": DATA_COLORS,
   "house_beat.part": HOUSE_PARTS,
   "alarm.code": ALARM_CODES,
   "danger_request.action": DANGER_ACTIONS,

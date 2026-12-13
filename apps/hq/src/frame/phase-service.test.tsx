@@ -44,6 +44,13 @@ const replies = {
   "POST /api/brains/ornek-tekstil/phase/move": [200, { phase: "P1", missing: ["p0-dis-beyin"] }],
 } as const;
 const bar = () => within(screen.getByRole("banner"));
+/** Yol: from the Brain button, through the company card (until the Brain window holds both as tabs). */
+async function openYol(user: ReturnType<typeof open>["user"]) {
+  await user.click(await bar().findByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+  const card = await screen.findByRole("dialog");
+  await user.click(await within(card).findByRole("button", { name: "Yol" }));
+  return screen.findByRole("dialog", { name: /Yol/ });
+}
 
 describe("the client", () => {
   it("builds the three paths, parses the answers and refuses a bad slug", async () => {
@@ -78,8 +85,7 @@ describe("the bar with the service behind it", () => {
   it("with the phase read answering, the phase's name opens the panel, which shows the ticks", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
-    const win = await screen.findByRole("dialog");
+    const win = await openYol(user);
     const item = (id: string) => win.querySelector(`[data-item="${id}"]`) as HTMLElement;
     expect(item("p0-gorusme").textContent).toContain("elle · Örnek Kişi · 5 Ara");
     expect(item("p0-not").textContent).toContain("sistem · 4 Ara");
@@ -92,8 +98,7 @@ describe("the bar with the service behind it", () => {
   it("an elle box posts { item, on } and the phase is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
-    const win = await screen.findByRole("dialog");
+    const win = await openYol(user);
     const reads = count("GET /api/brains/ornek-tekstil/phase");
     await user.click(within(win).getByRole("checkbox", { name: "Görüşme yapıldı" }));
     await waitFor(() =>
@@ -110,8 +115,7 @@ describe("the bar with the service behind it", () => {
   it("Yine de geç posts { to } and the Brain list is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: "Yol: Aday" }));
-    const win = await screen.findByRole("dialog");
+    const win = await openYol(user);
     const lists = count("GET /api/brains");
     const brainReads = count("GET /api/brains/ornek-tekstil");
     await user.click(
@@ -129,35 +133,54 @@ describe("the bar with the service behind it", () => {
     );
   });
 
-  it("with the phase read failing, only the squares and the name", async () => {
-    open("/brains/ornek-tekstil", {
+  it("with the phase read failing, the button opens the card and the card has no Yol", async () => {
+    const { user } = open("/brains/ornek-tekstil", {
       ...replies,
       "GET /api/brains/ornek-tekstil/phase": [500, { error: "unavailable" }],
     });
     await headingIs("Örnek Tekstil");
     await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
-    expect(bar().queryByRole("button", { name: /Aday/ })).toBeNull();
-    // The phase opens no dialog: the openers left are the Dış Beyin chip (Paylaş, S4D) and the card tile.
-    expect(
-      Array.from(document.querySelectorAll('[aria-haspopup="dialog"]')).map(
-        (b) => b.getAttribute("aria-label") ?? b.textContent,
-      ),
-    ).toEqual(["Dış Beyin", "Şirket kartı"]);
+    await user.click(bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+    const card = await screen.findByRole("dialog");
+    await waitFor(() => expect(card.textContent).toMatch(/Şirket kartı henüz yok|Kim/));
+    expect(within(card).queryByRole("button", { name: "Yol" })).toBeNull();
+  });
+
+  it("with every ask met, the current square is yellow and the word reads geçebilir", async () => {
+    const all = {
+      ...phaseRead,
+      items: phaseRead.items.map((i) => ({
+        ...i,
+        tick: i.tick ?? { by: null, at: "2026-12-06T10:00:00.000Z", source: null },
+      })),
+    };
+    open("/brains/ornek-tekstil", {
+      ...replies,
+      "GET /api/brains/ornek-tekstil/phase": [200, all],
+    });
+    await headingIs("Örnek Tekstil");
+    await waitFor(() =>
+      expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday · geçebilir"),
+    );
+    const now = document.querySelector("[data-step=ready]") as HTMLElement;
+    expect(now.className).toContain("bg-yellow");
   });
 });
 
-describe("the public Brain has one control for the phase dialog (M17), in the band", () => {
-  it("Dış Beyin in the bar, the card and Yol in the band open dialogs, no Sıradaki line; Dış Beyin opens Paylaş", async () => {
+describe("the public Brain's bar: one button for the card and the road, the chip for Paylaş", () => {
+  it("the Brain button and the Dış Beyin chip open dialogs, no Sıradaki line; the chip opens Paylaş", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const phase = await screen.findByRole("button", { name: "Yol: Aday" });
-    const chip = screen.getByRole("button", { name: "Dış Beyin" });
-    const card = screen.getByRole("button", { name: "Şirket kartı" });
-    const openers = Array.from(document.querySelectorAll('[aria-haspopup="dialog"]'));
-    expect(openers).toEqual([chip, card, phase]);
+    const button = bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ });
+    const chip = await bar().findByRole("button", { name: /Dış Beyin/ });
+    const openers = Array.from(
+      screen.getByRole("banner").querySelectorAll('[aria-haspopup="dialog"]'),
+    );
+    expect(openers).toEqual([button, chip]);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
-    // A label, not a framed control: only the phase name beside it reads as a button.
-    expect(chip.className).not.toMatch(/border|px-/);
+    // The chip: 24 high, a 1 px grey-3 edge.
+    expect(chip.className).toContain("h-6");
+    expect(chip.className).toContain("border-grey-3");
     await user.click(chip);
     expect((await screen.findByRole("dialog")).textContent).toMatch(/^Paylaş · Örnek Tekstil/);
   });

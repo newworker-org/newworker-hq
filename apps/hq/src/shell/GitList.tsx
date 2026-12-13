@@ -111,7 +111,7 @@ export function GitList() {
         aria-expanded={gitOpen}
         aria-haspopup="listbox"
         onClick={() => (gitOpen ? leave() : openGit())}
-        className="group relative flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-expanded:bg-grey-3 aria-expanded:text-paper"
+        className="group relative grid size-8 flex-none cursor-pointer place-items-center text-grey-6 transition-colors hover:bg-grey-2 hover:text-paper active:bg-grey-3 active:transition-none aria-expanded:bg-grey-3 aria-expanded:text-paper"
       >
         <Icon name="find" />
         <span className="sr-only">Git</span>

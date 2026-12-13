@@ -2,7 +2,7 @@
 // for ticks or a move yet (api.md, Phase 3), so these tests give the panel a source of their own.
 
 import type { BrainCard, Phase } from "@hq/contracts";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -217,65 +217,52 @@ describe("in the app: phases and the card by scope", () => {
   } as const;
   const bar = () => within(screen.getByRole("banner"));
 
-  const band = () => document.querySelector("[data-band]") as HTMLElement | null;
+  const button = () => screen.getByRole("banner").querySelector("[data-part=brain-button]");
 
-  it("in Biz a customer's Brain has the band: the card tile with its counts and Yol with the phase", async () => {
+  it("in Biz a customer's Brain has the Brain button: colour, name, the six-phase track and the phase word; no band", async () => {
     open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const strip = band() as HTMLElement;
-    expect(strip.className).toContain("h-14");
-    expect(strip.className).toContain("border-dashed");
-    // No label and no icon: the dashed edge says it is ours.
-    expect(strip.textContent).not.toMatch(/Bizim için/);
-    const card = await within(strip).findByRole("button", { name: "Şirket kartı" });
-    await waitFor(() => expect(card.textContent).toMatch(/^Şirket kartı\d+ alan · \d+ onaylı$/));
-    expect(strip.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
-    // The service has no call for ticks or a move: Yol is plain, no button opens the panel.
-    expect(within(strip).queryByRole("button", { name: /Yol/ })).toBeNull();
-    // The card drawing, the field counts and the phase have left the bar.
-    expect(
-      within(screen.getByRole("banner")).queryByRole("list", { name: "Kart alanları" }),
-    ).toBeNull();
+    expect(document.querySelector("[data-band]")).toBeNull();
+    const b = button() as HTMLElement;
+    expect(b.tagName).toBe("BUTTON");
+    expect(b.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
+    const steps = [...b.querySelectorAll("[data-track] i")].map((i) => i.getAttribute("data-step"));
+    expect(steps).toEqual(["passed", "passed", "passed", "now", "coming", "coming"]);
+    // The service has no call for ticks or a move: the Brain cannot be ready, so no yellow.
+    expect(b.innerHTML).not.toMatch(/yellow/);
     expect(screen.getByRole("banner").querySelectorAll("[data-phase]")).toHaveLength(1);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
   });
 
-  it("the band stands at every width: nothing of it goes into the menu", async () => {
-    open("/brains/ornek-tekstil", replies);
-    await headingIs("Örnek Tekstil");
-    expect(band()?.closest(".max-bar\\:hidden")).toBeNull();
-  });
-
-  it("in Onlar there is no band: no phase, no counts; the name still opens their card", async () => {
+  it("in Onlar: no phase, no track; the name only, opening nothing", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     await user.click(bar().getByRole("button", { name: "Onlar" }));
-    expect(band()).toBeNull();
     expect(document.querySelector("[data-phase]")).toBeNull();
-    expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();
-    expect(bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ })).toBeTruthy();
+    expect(document.querySelector("[data-track]")).toBeNull();
+    expect(button()?.tagName).toBe("SPAN");
+    expect(button()?.textContent).toBe("Örnek Tekstil");
     expect(screen.getByRole("banner").textContent).not.toMatch(/P[0-5]|Sıradaki/);
   });
 
-  it("at the HQ there is no band", async () => {
+  it("at the HQ there is no Brain button", async () => {
     open("/brains", replies);
     await headingIs("Beyinler");
-    expect(band()).toBeNull();
+    expect(button()).toBeNull();
   });
 
-  it("a Brain at the start (P1) shows its phase to newworker too, as plain text", async () => {
+  it("a Brain at the start (P1) shows its phase to newworker too", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
     expect(document.querySelector("[data-phase]")?.textContent).toBe("Görüşüldü");
-    expect(bar().queryByRole("button", { name: "Görüşüldü" })).toBeNull();
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
   });
 
-  it("our own Brain has no phase and no card, so no band yet", async () => {
+  it("our own Brain has no phase and no card: Bizim Beyin, no track", async () => {
     open(OWN, replies);
     await headingIs("Örnek Şirket");
-    expect(band()).toBeNull();
-    expect(document.querySelector("[data-phase]")).toBeNull();
-    expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();
+    expect(button()?.textContent).toBe("newworkerBizim Beyin");
+    expect(document.querySelector("[data-track]")).toBeNull();
+    expect(bar().queryByRole("button", { name: /şirket kartı/ })).toBeNull();
   });
 });
