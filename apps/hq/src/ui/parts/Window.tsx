@@ -182,7 +182,12 @@ export function createWindows() {
     open(win: Win, from?: HTMLElement | null) {
       const there = open.find((w) => w.id === win.id);
       if (there) {
+        // Opened again while it was going: the pending removal is cancelled (the frame's own motion
+        // end checks the window is still closing), and it gets its opener back for the focus.
         cancelRemoval(win.id);
+        const back = from ?? document.activeElement;
+        if (!openers.has(win.id) && back instanceof HTMLElement && back !== document.body)
+          openers.set(win.id, back);
         // Opened again: it comes to the front, unfolded, with what it was given now.
         patch(win.id, { ...win, closing: false, folding: false, folded: false, z: ++z } as Win);
         return;
@@ -201,7 +206,11 @@ export function createWindows() {
         const serbest = next.filter((w) => modeOf(w) === "serbest" && !w.closing);
         if (serbest.length >= MAX_WINDOWS) {
           const oldest = [...serbest].sort((a, b) => a.z - b.z).find((w) => !w.pinned);
-          if (!oldest) return; // Three pinned: nothing is closed behind the person's back.
+          if (!oldest) {
+            // Three pinned: nothing is closed behind the person's back, and the person is told.
+            toasts.show({ line: "Üç sabit pencere açık. Birini kapatın." });
+            return;
+          }
           next = next.filter((w) => w !== oldest);
           oldest.onClose?.("evict");
           openers.delete(oldest.id);
@@ -284,7 +293,12 @@ export function createWindows() {
     },
     /** Leaving the page or the Brain: the unpinned ones close; the pinned stay. */
     leavePage() {
-      for (const w of open) if (!w.pinned) w.onClose?.("page");
+      for (const w of open) {
+        if (w.pinned) continue;
+        w.onClose?.("page");
+        cancelRemoval(w.id);
+        openers.delete(w.id);
+      }
       set(open.filter((w) => w.pinned));
     },
     /** The open ones that are not on their way out. */
@@ -321,10 +335,11 @@ function tokenMs(el: Element, name: "--nw-fast" | "--nw-panel", fallback: number
 function move(el: HTMLElement, frames: Keyframe[], ms: number, done?: () => void) {
   if (reduced() || typeof el.animate !== "function") {
     done?.();
-    return;
+    return undefined;
   }
   const motion = el.animate(frames, { duration: ms, easing: EASE });
   if (done) motion.finished.then(done, done);
+  return motion;
 }
 
 /**
@@ -466,6 +481,19 @@ function originOf(el: HTMLElement, from: HTMLElement | null): string {
 
 const FOCUSABLE =
   'button:not([disabled]),input:not([disabled]):not([type=hidden]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])';
+/** Focusables that can be reached now: not hidden, inert, display none, or inside hidden="until-found". */
+function reachable(root: HTMLElement): HTMLElement[] {
+  const measured = root.getClientRects().length > 0;
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => {
+    if (node.closest("[hidden],[inert]")) return false;
+    for (let n: HTMLElement | null = node; n && n !== root.parentElement; n = n.parentElement)
+      if (getComputedStyle(n).display === "none" || getComputedStyle(n).visibility === "hidden")
+        return false;
+    // Zero size, where the room can be measured at all (jsdom has no layout).
+    if (measured && node.getClientRects().length === 0) return false;
+    return true;
+  });
+}
 const FIELD =
   "input:not([type=hidden]):not([disabled]),textarea:not([disabled]),[autofocus],[data-autofocus]";
 
@@ -593,7 +621,7 @@ function Head({
       onPointerDown={folded ? undefined : onDrag}
       className={`relative flex h-12 min-w-0 flex-none items-center gap-3 pr-2 pl-4 select-none ${
         folded ? "" : "border-b border-grey-2"
-      } ${modeOf(win) === "serbest" && !folded && !win.max ? "cursor-move" : ""}`}
+      } ${modeOf(win) === "serbest" && !folded && !win.max ? "cursor-move touch-none" : ""}`}
     >
       {folded ? (
         // Folded: the head is one press that opens it again.
@@ -698,6 +726,9 @@ export function WindowFrame({
   const keepY = useRef<number | null>(null);
   const first = useRef(true);
   const was = useRef({ folded: !!win.folded, max: !!win.max });
+  /** Ends a drag in progress (listeners off), also when the frame goes away in the middle of it. */
+  const endDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDrag.current?.(), []);
 
   // Placed before it is painted; placed again when it folds, grows, changes tab or the room changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are the changes that move it.
@@ -746,15 +777,23 @@ export function WindowFrame({
     if (!el) return;
     if (win.closing) {
       const origin = originOf(el, store.opener(win.id));
-      move(
+      // Opened again while it goes: the effect's cleanup cancels this motion and its end does nothing.
+      let stale = false;
+      const motion = move(
         el,
         [
           { opacity: 1, transform: "none", transformOrigin: origin },
           { opacity: 0, transform: "translateY(8px) scale(.96)", transformOrigin: origin },
         ],
         tokenMs(el, "--nw-fast", 180),
-        () => store.remove(win.id),
+        () => {
+          if (!stale) store.remove(win.id);
+        },
       );
+      return () => {
+        stale = true;
+        motion?.cancel();
+      };
     } else if (win.folding) {
       const tile = win.foldTo?.() ?? null;
       const done = () => {
@@ -811,10 +850,14 @@ export function WindowFrame({
         put(el, "y", `${Math.round(clamp(y0 + dy, 0, room.height - h0))}px`);
       }
     };
-    const up = () => {
+    const stop = () => {
       window.removeEventListener("pointermove", follow);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      endDrag.current = null;
+    };
+    const up = () => {
+      stop();
       el.removeAttribute("data-moving");
       store.remember(win.id, {
         x: el.offsetLeft,
@@ -823,6 +866,7 @@ export function WindowFrame({
         h: el.offsetHeight,
       });
     };
+    endDrag.current = stop;
     window.addEventListener("pointermove", follow);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -838,8 +882,8 @@ export function WindowFrame({
       return;
     }
     if (event.key === "Tab" && odak) {
-      // Tab stays inside an odak window.
-      const all = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      // Tab stays inside an odak window, over what can be reached and seen.
+      const all = reachable(el);
       if (all.length === 0) {
         event.preventDefault();
         el.focus();
@@ -901,7 +945,7 @@ export function WindowFrame({
           aria-hidden="true"
           data-win-size=""
           onPointerDown={(e) => drag(e, true)}
-          className="absolute right-0 bottom-0 z-2 size-4 cursor-nwse-resize after:absolute after:right-[3px] after:bottom-[3px] after:size-[7px] after:border-r after:border-b after:border-grey-4 hover:after:border-paper"
+          className="absolute right-0 bottom-0 z-2 size-4 cursor-nwse-resize touch-none after:absolute after:right-[3px] after:bottom-[3px] after:size-[7px] after:border-r after:border-b after:border-grey-4 hover:after:border-paper"
         />
       )}
     </section>
@@ -990,6 +1034,27 @@ export function WindowLayer({
         const at = order.findIndex((el) => el.contains(document.activeElement));
         order[(at + 1) % order.length]?.focus();
         event.preventDefault();
+        return;
+      }
+      // Tab with the focus on the page behind an odak window's dim: it comes into the window.
+      if (event.key === "Tab") {
+        const odak = store.live().find((w) => modeOf(w) === "odak");
+        const box = odak
+          ? document.querySelector<HTMLElement>(`[data-win-id="${CSS.escape(odak.id)}"]`)
+          : null;
+        const away = document.activeElement;
+        // A menu's popup lies elsewhere in the page and keeps its own Tab.
+        if (
+          box &&
+          !box.contains(away) &&
+          !away?.closest("[role=menu],[role=listbox],[data-win-pick]") &&
+          !event.defaultPrevented
+        ) {
+          const all = reachable(box);
+          event.preventDefault();
+          (event.shiftKey ? all[all.length - 1] : all[0])?.focus();
+          if (!all.length) box.focus();
+        }
         return;
       }
       // Esc with the focus nowhere (after a press on the page) still reaches an odak window.
