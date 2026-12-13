@@ -727,6 +727,18 @@ merged until someone says yes on a card. A merge can be undone exactly, but the 
 for that yet, so say yes only when sure. The log shows only how many
 cards were made. Tick it again after you have answered the cards to get the next ones.
 
+The things count also prints how many links our Brain has, by state.
+
+## Give our Brain's older files their links
+
+The link step reads a file only right after the Reader has read it. Files read before it was
+switched on for our Brain have no links. Two inputs fix that. Set "relink" to "plan" to see how many
+files have no links, how many pieces the link step would read, and what that should cost. It queues
+nothing, and may run with "status only". Then set "relink" to "run" and "relink cap usd" to the most
+you will spend, like 1.50, on a normal deploy run. It queues the link step for those files and
+refuses, queueing nothing, when there is no cap or the cost would be over it. The log shows numbers
+only. Running it twice is safe: a file that already has a link task is left alone.
+
 ## See what the worker loop is doing
 
 Use this when research or file reading does not move. It only reads. It changes nothing and

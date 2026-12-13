@@ -5,8 +5,8 @@
 //                                                    person to read. Remove a group or a line to leave it out.
 // pnpm engine:things <brain> --report <file.md>      the same, and the count and the list written to <file.md> as
 //                                                    a page a person reads before saying yes. Nothing is merged.
-// pnpm engine:things <brain> --numbers               the count and the size of the merge list as numbers only: no
-//                                                    thing's name or kind. For a public log (the deploy workflow:
+// pnpm engine:things <brain> --numbers               the count, the size of the merge list and the links by state
+//                                                    (S1.5), as numbers only: no thing's name or kind. For a public log (the deploy workflow:
 //                                                    the repository is public, so its run logs are too).
 // pnpm engine:things <brain> --suggest               the merge list as "Aynı mı?" cards in Bekleyen, biggest groups
 //                                                    first, at most 20 open at a time, never a card twice. Nothing is
@@ -186,6 +186,11 @@ export async function engineThings(
       say(`  named as the Brain itself: ${c.ownBalls.length}`);
       say(
         `Merge list: ${groups.length} groups, ${groups.reduce((n, g) => n + g.into.length, 0)} merges. Nothing was merged. The names: pnpm engine:things ${which} --report <file.md>, on a machine of ours.`,
+      );
+      // S1.5: the links (claims of kind relation), by state.
+      const links = await data.linkCounts(brain);
+      say(
+        `Links: ${Object.values(links).reduce((n, v) => n + v, 0)} (proposed ${links.proposed}, live ${links.live}, closed ${links.closed}, superseded ${links.superseded}, rejected ${links.rejected})`,
       );
       return 0;
     }
