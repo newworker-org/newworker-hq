@@ -285,14 +285,24 @@ export function apiRoutes(
     return c.json(meReply.parse({ person: { id, name, email, role }, own_brain: ownBrain }));
   });
 
-  api.get("/brains", async (c) => c.json(brainsReply.parse({ brains: await data.brainCards() })));
+  // Contract line F3.6: `today.usd` only for a role that sees money; the route nulls it, not the screen.
+  const noMoney = <T extends { today?: { jobs: number; usd: number | null } }>(
+    c: T,
+    money: boolean,
+  ): T => (money || !c.today ? c : { ...c, today: { ...c.today, usd: null } });
+
+  api.get("/brains", async (c) => {
+    const money = moneyOf(c);
+    const brains = await data.brainCards(platform.clock.now());
+    return c.json(brainsReply.parse({ brains: brains.map((b) => noMoney(b, money)) }));
+  });
 
   api.get("/brains/:slug", async (c) => {
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = await data.brainPage(slug, hideOf(c));
+    const page = await data.brainPage(slug, hideOf(c), platform.clock.now());
     if (!page) return c.json({ error: "not_found" }, 404);
-    return c.json(brainReply.parse(page));
+    return c.json(brainReply.parse({ ...page, brain: noMoney(page.brain, moneyOf(c)) }));
   });
 
   const small = bodyLimit({

@@ -215,6 +215,12 @@ export const brainCard = brain
       .object({ item: z.string(), owner: z.enum(GATE_OWNERS), since: moment })
       .nullable()
       .optional(),
+    /** Contract line F3.6: the Brain's open clash items (`queue:open:clash`), the count GET /api/queue?state=open&kind=clash totals. */
+    clashes: z.number().int().min(0).optional(),
+    /** Contract line F3.6: jobs started today (Istanbul day) and what its steps cost today; `usd` null for a role that sees no money. */
+    today: z
+      .object({ jobs: z.number().int().min(0), usd: z.number().min(0).nullable() })
+      .optional(),
     /** The health word and the rule that gave it (page 7). Null until the health rules are written. */
     health: z
       .object({ word: z.enum(HEALTH_WORDS), rule: z.string() })

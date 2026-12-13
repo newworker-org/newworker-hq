@@ -193,10 +193,42 @@ export function brainOrder(a: Pick<BrainCard, "kind" | "name" | "id">, b: typeof
   return byName.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/**
+ * Contract line F3.6: the Brain's jobs started today (first tasks, uploads too) and its steps' cost today, the day in
+ * Europe/Istanbul that `spentToday` and GET /api/live/today count in. $1 is the Brain; `n` is the number of the
+ * parameter that holds now. Only a parameter number goes into the text. Indexes: task_brain, run_step_brain.
+ */
+const todaySql = (n: number) => {
+  const start = `(($${n}::timestamptz at time zone 'Europe/Istanbul')::date::timestamp at time zone 'Europe/Istanbul')`;
+  const end = `$${n}::timestamptz + interval '1 millisecond'`;
+  return `(select count(*)::int from task
+                     where brain_id = $1 and parent_id is null and created_at >= ${start} and created_at < ${end}) as jobs_today,
+            (select coalesce(sum(cost_usd), 0)::text from run_step
+              where brain_id = $1 and at >= ${start} and at < ${end}) as usd_today`;
+};
+
+type TodayRow = { clashes: number; jobs_today: number; usd_today: string };
+const todayOf = (r: TodayRow | undefined) => ({
+  clashes: r?.clashes ?? 0,
+  today: { jobs: r?.jobs_today ?? 0, usd: Number(r?.usd_today ?? 0) as number | null },
+});
+
+/** Contract line F3.6 for one Brain's page (the list folds the same two into its one statement). The caller names the Brain. */
+async function clashesToday(tx: Tx, brainId: string, now: Date) {
+  const rows = await tx.query<TodayRow>(
+    `select ${kept("'queue:open:clash'")} as clashes, ${todaySql(2)}`,
+    [brainId, now],
+  );
+  return todayOf(rows[0]);
+}
+
 /** Contract line C1: what Beyinler shows beside the counts. */
 export type ListExtras = {
   files: number;
   waiting: number;
+  /** Contract line F3.6. `today.usd` is always worked out here; the route nulls it for a role that sees no money. */
+  clashes: number;
+  today: { jobs: number; usd: number | null };
   next_step: NextStep | null;
   health: null;
 };
@@ -206,25 +238,34 @@ export type ListExtras = {
  * each of its drops (one row per drop, by key); `waiting` is its kept `queue:open`; `next_step` comes from its gate.
  * `health` stays null until page 7's health rules are written (the field is fixed so the screen builds to it).
  */
-export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
+export async function listExtras(
+  tx: Tx,
+  row: BrainRow,
+  now: Date = new Date(),
+): Promise<ListExtras> {
   // One statement per Brain, whatever its phase (brain-card.test.ts counts them).
   const gate = row.kind === "own" ? [] : gateItems(row.phase);
   const rows = await tx.query<{
     files: number;
     waiting: number;
+    clashes: number;
+    jobs_today: number;
+    usd_today: string;
     since: string | null;
     ticked: string[] | null;
   }>(
     `select coalesce((select sum(t.n) from tally_sum t
                        where t.brain_id = $1 and t.batch_id is not null and t.key = 'files'), 0)::int as files,
             ${kept("'queue:open'")} as waiting,
+            ${kept("'queue:open:clash'")} as clashes,
+            ${todaySql(3)},
             (select to_char(max(e.at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
                from phase_event e where e.brain_id = $1) as since,
             (select array_agg(w.item) from unnest($2::text[]) as w(item)
               where (select e.kind from phase_event e
                       where e.brain_id = $1 and e.kind <> 'move' and e.item = w.item
                       order by e.at desc, e.id desc limit 1) = 'tick') as ticked`,
-    [row.id, gate],
+    [row.id, gate, now],
   );
   const r = rows[0];
   const ticked = new Set(r?.ticked ?? []);
@@ -232,6 +273,7 @@ export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
   return {
     files: r?.files ?? 0,
     waiting: r?.waiting ?? 0,
+    ...todayOf(r),
     next_step:
       open === undefined
         ? null
@@ -245,13 +287,13 @@ export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
 }
 
 /** Every Brain's card. One transaction: each Brain is named in turn for its counts. */
-export async function brainCards(tx: Tx): Promise<BrainCard[]> {
+export async function brainCards(tx: Tx, now: Date = new Date()): Promise<BrainCard[]> {
   const brains = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain`);
   const cards: BrainCard[] = [];
   for (const row of brains) {
     const [counts, extras, asked] = await inBrain(tx, row.id, async () => [
       await claimCounts(tx, row.id, row.kind),
-      await listExtras(tx, row),
+      await listExtras(tx, row, now),
       await deleteAsked(tx, row),
     ]);
     cards.push(brainCard.parse({ ...card(row, counts), ...extras, delete_asked: asked }));
@@ -266,6 +308,7 @@ export async function brainPage(
   tx: Tx,
   slug: string,
   hide: readonly string[] = [],
+  now: Date = new Date(),
 ): Promise<BrainPage | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
@@ -281,6 +324,7 @@ export async function brainPage(
           : await seenCounts(tx, row.id, row.kind, hide),
       ),
       delete_asked: await deleteAsked(tx, row),
+      ...(await clashesToday(tx, row.id, now)),
     },
     summary: row.summary,
     sections: (await sectionCounts(tx, row.id, row.kind)).filter((s) => !hide.includes(s.code)),
