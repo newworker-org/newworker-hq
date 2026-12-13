@@ -47,6 +47,7 @@ const edition = {
   written_by: "raporcu",
 };
 const LINKS = `GET /api/brains/${SLUG}/links`;
+const SEEN = `GET /api/brains/${SLUG}/links/seen`;
 const MAKE = `POST /api/brains/${SLUG}/links`;
 const REPORTS = `GET /api/brains/${SLUG}/reports?scope=brain`;
 
@@ -226,6 +227,47 @@ describe("making a link", () => {
     });
   });
 
+  it("Kim ne gördü (F5.6): the last openings, newest first, with who and what; none says so", async () => {
+    const at = (h: number) => new Date(Date.now() - h * H).toISOString();
+    const line = (h: number, rest: object) => ({
+      at: at(h),
+      link_id: id(1),
+      made_for: "Örnek Yönetici",
+      kind: "part",
+      part: null,
+      seconds: null,
+      ...rest,
+    });
+    const { user } = app(brainOf(share()), {
+      [LINKS]: [200, { links: [view(1, 3 * D, { made_for: "Örnek Yönetici" })] }],
+      [SEEN]: [
+        200,
+        {
+          seen: [
+            line(1, { part: "map", seconds: 360 }),
+            line(2, { kind: "open" }),
+            line(3, { part: "report", seconds: 40, made_for: null }),
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Kimya");
+    const win = await pay(user);
+    const column = await within(win).findByRole("complementary", { name: "Kim ne gördü" });
+    await waitFor(() => expect(column.querySelectorAll("[data-seen]").length).toBe(3));
+    const rows = [...column.querySelectorAll("[data-seen]")].map((r) => r.textContent);
+    expect(rows[0]).toMatch(/Örnek YöneticiHaritayı açtı · 6 dk$/);
+    expect(rows[1]).toMatch(/Örnek YöneticiSayfayı açtı$/);
+    expect(rows[2]).toMatch(/Adı verilmemiş bağlantıRaporu açtı · 40 sn$/);
+  });
+
+  it("Kim ne gördü with no openings says so", async () => {
+    const { user } = app(brainOf(share()), { [SEEN]: [200, { seen: [] }] });
+    await headingIs("Örnek Kimya");
+    const win = await pay(user);
+    expect(await within(win).findByText("Henüz kimse açmadı.")).toBeTruthy();
+  });
+
   it("Esc in the form closes the form, not the window", async () => {
     const { user } = app(brainOf(share()));
     await headingIs("Örnek Kimya");
@@ -396,6 +438,7 @@ describe("the words of a link", () => {
         name="Örnek Kimya"
         share={share()}
         links={null}
+        seen={null}
         canMake
         now={Date.now()}
         onMake={vi.fn(async (): Promise<Fresh> => ({ id: "x", path: "/p/x", code: "1" }))}

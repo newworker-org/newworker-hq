@@ -81,6 +81,18 @@ export const PAY = {
   newLink: "Yeni bağlantı",
   howMany: "Kaç gün",
   forWho: "Kimin için",
+  seenLabel: "Kim ne gördü",
+  seenNone: "Henüz kimse açmadı.",
+  noName: "Adı verilmemiş bağlantı",
+  seenOpen: "Sayfayı açtı",
+  seenPart: {
+    map: "Haritayı açtı",
+    report: "Raporu açtı",
+    card: "Şirket kartını açtı",
+    questions: "Soruları açtı",
+  } as Record<string, string>,
+  /** How long a part stood in view: "40 sn", "6 dk". */
+  stood: (seconds: number) => (seconds < 60 ? `${seconds} sn` : `${Math.round(seconds / 60)} dk`),
   forWhoHint: "ör. Örnek Yönetici · genel müdür",
   cancel: "Vazgeç",
   make: "Oluştur",
