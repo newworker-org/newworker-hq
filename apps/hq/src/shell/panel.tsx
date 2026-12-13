@@ -126,6 +126,20 @@ export type Panel = {
 
 const PanelContext = createContext<Panel | null>(null);
 
+/** What had the focus outside the panel when it last opened: Esc gives the focus back to it (G0, 12 Dec). */
+let opener: HTMLElement | null = null;
+function noteOpener() {
+  const active = document.activeElement;
+  const inside = document.querySelector("aside[aria-label='Yan panel']");
+  if (active instanceof HTMLElement && active !== document.body && !inside?.contains(active)) {
+    opener = active;
+  }
+}
+/** The element the focus goes back to when the panel closes, while it is still drawn; else null. */
+export function panelOpener(): HTMLElement | null {
+  return opener?.isConnected ? opener : null;
+}
+
 /** C2.3: true in the customer's frame, which has no conversation: nothing there offers to ask ("Sor"). */
 const NoTalkContext = createContext(false);
 export const NoTalkProvider = ({ children }: { children: ReactNode }) => (
@@ -138,10 +152,16 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   const panel = useMemo<Panel>(
     () => ({
       state,
-      open: (kind, payload) => send({ type: "open", kind, payload }),
+      open: (kind, payload) => {
+        noteOpener();
+        send({ type: "open", kind, payload });
+      },
       back: () => send({ type: "back" }),
       close: () => send({ type: "close" }),
-      reopen: () => send({ type: "reopen" }),
+      reopen: () => {
+        noteOpener();
+        send({ type: "reopen" });
+      },
       markReady: () => send({ type: "ready" }),
       foldAway: () => send({ type: "close" }),
     }),
