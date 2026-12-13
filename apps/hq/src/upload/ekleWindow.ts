@@ -31,3 +31,27 @@ export function useEkleOpen(slug: string): [boolean, (on: boolean) => void] {
   const change = useCallback((next: boolean) => (next ? openEkle(slug) : closeEkle(slug)), [slug]);
   return [on, change];
 }
+
+// An upload whose Sonuç the window shows from its job's numbers (SON YÜKLEMELER, a finished tile), by Brain.
+let shown: Readonly<Record<string, string>> = {};
+
+/** Opens the Ekle window of a Brain on one upload's Sonuç, even when the queue holds none of its files. */
+export function openEkleResult(slug: string, batch: string) {
+  shown = { ...shown, [slug]: batch };
+  for (const tell of listeners) tell();
+  openEkle(slug);
+}
+
+/** The upload whose Sonuç this Brain's window shows, and the way back to Dosyalar (null). */
+export function useEkleResult(slug: string): [string | null, (batch: string | null) => void] {
+  const batch = useSyncExternalStore(subscribe, () => shown[slug] ?? null);
+  const change = useCallback(
+    (next: string | null) => {
+      const { [slug]: _gone, ...rest } = shown;
+      shown = next === null ? rest : { ...shown, [slug]: next };
+      for (const tell of listeners) tell();
+    },
+    [slug],
+  );
+  return [batch, change];
+}

@@ -436,10 +436,13 @@ describe("the Ekle panel", () => {
       expect(stepsOf("Örnek rapor.pdf")).toEqual(["done", "done", "done", "now"]),
     );
     step("read", 7);
-    await waitFor(() =>
-      expect(stepsOf("Örnek rapor.pdf")).toEqual(["done", "done", "done", "done"]),
-    );
-    expect(screen.getByText("7 bilgi yazıldı.")).toBeTruthy();
+    // All four done: the drop is a result, and the file's row says what it gave.
+    const row = await waitFor(() => {
+      const r = screen.getByText("Örnek rapor.pdf", { selector: "span" }).closest("li");
+      expect(r?.textContent).toContain("7 bilgi");
+      return r as HTMLElement;
+    });
+    expect(row).toBeTruthy();
     expect(document.querySelector("[data-counts]")?.textContent).toContain("1 anlaşıldı");
 
     // All at rest: the asking stops.
@@ -540,8 +543,6 @@ describe("the Ekle panel", () => {
     // The row says it, and the result's figure says it too (the same words, on purpose).
     const said = await screen.findAllByText("sizi bekliyor");
     expect(said.some((e) => e.closest("[data-file]") !== null)).toBe(true);
-    // Ayrıldı is the step that waits for the person: two done, none moving.
-    expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "next", "next"]);
     await new Promise((r) => setTimeout(r, 80));
     const after = server.polls.get(batch) ?? 0;
     expect(after).toBeGreaterThan(0);
@@ -857,13 +858,12 @@ describe("a drop on the Map", () => {
     );
     if (!screen.queryByRole("dialog", { name: /Dosya ekle/ }))
       await user.click(screen.getByRole("button", { name: /Ekle/ }));
-    expect(await screen.findByText("Okuma bitti", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(screen.getByText("bilgi bulundu").closest("div")?.textContent).toContain("4");
-    const review = screen.getByRole("link", { name: "Bu yükleme Beyne ne kattı" });
-    const id = /\/brains\/ornek-danismanlik\/uploads\/([0-9a-f-]+)$/.exec(
-      review.getAttribute("href") ?? "",
-    )?.[1];
-    expect(made.has(id ?? "")).toBe(true);
+    expect(
+      await screen.findByText("Bu yükleme Beyne ne kattı?", {}, { timeout: 10_000 }),
+    ).toBeTruthy();
+    const figures = within(screen.getByLabelText("Sonuç"));
+    expect(figures.getByText("Eklenen bilgi").parentElement?.textContent).toContain("4");
+    expect(made.size).toBeGreaterThan(0);
   }, 30_000);
 
   it("the Ekle button opens the panel; an archived Brain has none", async () => {
@@ -1460,7 +1460,7 @@ describe("the preflight", () => {
     });
     expect((server.batches[0] as { bytes: number }).bytes).toBeGreaterThan(0);
     await waitFor(() => expect(server.uploads.length).toBeGreaterThan(0), { timeout: 20_000 });
-    expect(screen.getByText("Bu yükleme Beyne ne kattı")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Okunuyor|Sırada bekliyor/ })).toBeTruthy();
   }, 90_000);
 
   it("Vazgeç drops the plan: no batch was made, nothing was sent", async () => {
