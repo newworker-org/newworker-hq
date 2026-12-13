@@ -1001,7 +1001,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       filter: up.FileFilter,
       after: [string, string] | null,
       limit: number,
-    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit)),
+      hide: readonly string[] = [],
+    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit, hide)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
     queueFetches: (input: {
       brainId: string;

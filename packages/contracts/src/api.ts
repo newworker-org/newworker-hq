@@ -822,6 +822,8 @@ export const fileLine = z.object({
   // Contract PR 4 (C13, SL1b): the record's level and who set it (`record.sorted_by`, null while unsorted). Optional.
   level: z.number().int().min(1).max(4).optional(),
   level_by: z.enum(["rule", "model", "hand"]).nullable().optional(),
+  /** Contract line F5.3: the distinct areas of the file's live facts, most facts first, then code. Empty when it gave none. */
+  sections: z.array(z.string()).optional(),
 });
 /** Contract PR 4 (C13, SL1b): POST files/:id/level. A person sets a file's level; the reply says it is theirs. */
 export const fileLevelBody = z.object({ level: z.number().int().min(1).max(4) });
