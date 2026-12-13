@@ -2,10 +2,12 @@
 // into a Brain; each file shows its four steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). The state is the hook's
 // (useUpload) and the queue lives outside React, so the drop goes on while the window is closed or folded.
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { FilePlus2 } from "lucide-react";
+import { FilePlus2, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { api } from "../api/client.js";
+import { batchesQuery } from "../api/queries.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useOptionalPanel } from "../shell/panel.js";
@@ -13,8 +15,6 @@ import { useBrainWait } from "../shell/wait.js";
 import { waitingWords } from "../shell/waitWords.js";
 import { Button } from "../ui/parts/Button.js";
 import {
-  FlowFigures,
-  type FlowNow,
   type FlowState,
   type FlowStep,
   type PlanNode,
@@ -26,106 +26,82 @@ import { colourOf } from "../ui/parts/Swatch.js";
 import { type WinPickBrain, windows } from "../ui/parts/Window.js";
 import { Alive } from "./Alive.js";
 import { fromList, type Picked } from "./collect.js";
-import { aboutMinutes, Dosyalar, EkleBody, Kontrol, Question } from "./EkleParts.js";
+import { aboutMinutes, Dosyalar, EkleBody, Kontrol, Question, whenWords } from "./EkleParts.js";
+import {
+  AGENTS,
+  Bars,
+  type BarView,
+  FoundFigure,
+  ListHead,
+  NowLine,
+  type NowTone,
+  type ResultRow,
+  Sonuc,
+  Squares,
+} from "./EkleRead.js";
+import { useEkleResult } from "./ekleWindow.js";
 import { num, sizeWords, tally } from "./preflight.js";
 import { RATES } from "./rates.js";
 import { Storage } from "./Storage.js";
-import { STEP_GATE, STEP_LINE, STEPS, type WaitIn, whereIs } from "./steps.js";
+import { reasonWords, STEP_GATE, STEP_LINE, STEPS, type WaitIn, whereIs } from "./steps.js";
 import { IDLE_MS, type Item, stoppable, type Upload } from "./useUpload.js";
-
-/** A link to a drop's review. Where the window stands with no router (a test), it is a plain link. */
-function ReviewLink({
-  slug,
-  batch,
-  children,
-}: {
-  slug: string;
-  batch: string;
-  children: ReactNode;
-}) {
-  const router = useRouter({ warn: false });
-  const className = "cursor-pointer text-paper underline hover:text-grey-6";
-  if (!router) {
-    return (
-      <a className={className} href={`/brains/${slug}/uploads/${batch}`}>
-        {children}
-      </a>
-    );
-  }
-  return (
-    <Link className={className} to="/brains/$slug/uploads/$batch" params={{ slug, batch }}>
-      {children}
-    </Link>
-  );
-}
 
 /** How many lines the list draws at most before it says "…ve N dosya daha" (design/README.md, section 7). */
 export const SHOWN = 50;
 /** How many files the window shows before "N dosya daha". */
 export const FIRST = 8;
 
-function Steps({ item, stalled, wait }: { item: Item; stalled: boolean; wait: WaitIn }) {
-  const at = whereIs(item, stalled, wait);
-  return (
-    <ol aria-label="Adımlar" className="mt-1.5 flex gap-3">
-      {STEPS.map((name, n) => {
-        const done = n < at.done;
-        const now = at.working === n;
-        return (
-          <li
-            key={name}
-            data-step={name}
-            data-state={done ? "done" : now ? "now" : "next"}
-            className={`flex items-center gap-1.5 text-num ${done ? "text-paper" : "text-grey-5"}`}
-          >
-            {now ? (
-              <Alive className="live-blink" />
-            ) : (
-              <span
-                aria-hidden="true"
-                className={`block size-[9px] flex-none ${done ? "bg-paper" : "border border-grey-4"}`}
-              />
-            )}
-            {name}
-            <span className="sr-only">{done ? ": tamam" : now ? ": şimdi" : ": sırada"}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Line({
+function ReadRow({
   item,
   retry,
   stop,
   stalled,
   wait,
+  noRetry = false,
 }: {
   item: Item;
   retry: () => void;
   stop: () => void;
   stalled: boolean;
   wait: WaitIn;
+  /** The foot already says Tekrar dene for every file: no second button on the row. */
+  noRetry?: boolean;
 }) {
   const at = whereIs(item, stalled, wait);
+  const finished = at.done >= 4;
+  const claims = item.line?.claims ?? 0;
   return (
-    <li data-file={item.name} className="border-t border-grey-2 py-2.5 first:border-t-0">
-      <div className="flex items-baseline justify-between gap-3">
+    <li data-file={item.name} className="border-b border-grey-2 py-1.5">
+      <div className="flex h-7 items-center gap-3 px-3">
+        <FileText
+          aria-hidden="true"
+          size={16}
+          strokeWidth={1.5}
+          className="flex-none text-grey-5"
+        />
         <span
-          className="min-w-0 truncate text-name"
+          className={`min-w-0 flex-1 truncate ${finished ? "text-paper" : "text-grey-6"}`}
           title={item.path ? `${item.path}/${item.name}` : item.name}
         >
           {item.name}
         </span>
         {item.path !== "" && (
-          <span className="max-w-[45%] flex-none truncate text-num text-grey-5">{item.path}</span>
+          <span className="max-w-[30%] flex-none truncate text-lbl text-grey-5">{item.path}</span>
         )}
         {stoppable(item) && item.telling !== true && (
           <Button size="S" label="Durdur" onPress={stop} />
         )}
+        {!at.stopped || at.done > 0 ? (
+          <Squares done={at.done} working={at.working} finished={finished} />
+        ) : null}
+        <span className="w-[72px] flex-none text-right text-lbl text-grey-5">
+          {at.done >= 3 && claims > 0 ? (
+            <>
+              <b className="text-body font-medium text-paper">{num(claims)}</b> bilgi
+            </>
+          ) : null}
+        </span>
       </div>
-      {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} wait={wait} /> : null}
       {item.phase === "sending" && item.parts !== undefined && (
         <progress
           aria-label="Parçalar"
@@ -135,18 +111,18 @@ function Line({
           aria-valuetext={`${item.parts.done} / ${item.parts.total} parça`}
           value={item.parts.done}
           max={item.parts.total}
-          className="mt-1.5 block h-[3px] w-full appearance-none bg-grey-2 [&::-moz-progress-bar]:bg-paper [&::-webkit-progress-bar]:bg-grey-2 [&::-webkit-progress-value]:bg-paper"
+          className="mx-3 mt-1 block h-[3px] w-[calc(100%-1.5rem)] appearance-none bg-grey-2 [&::-moz-progress-bar]:bg-paper [&::-webkit-progress-bar]:bg-grey-2 [&::-webkit-progress-value]:bg-paper"
         />
       )}
       {at.note !== null && (
         <p
-          className={`mt-1.5 flex items-center gap-2 text-num ${
+          className={`mt-1 flex items-center gap-2 px-3 pl-10 text-lbl ${
             at.needsYou ? "text-paper" : unreadable(item) ? "text-risk" : "text-grey-6"
           }`}
         >
           {at.needsYou && <Alive />}
           {at.note}
-          {at.retry && (
+          {at.retry && !noRetry && (
             <span className="ml-auto">
               <Button size="S" label="Tekrar dene" onPress={retry} />
             </span>
@@ -237,6 +213,7 @@ export function EkleWindow({
   const [hint, setHint] = useState("");
   const [many, setMany] = useState(false);
   const { items, planned } = upload;
+  const [old, setOld] = useEkleResult(slug);
   const here = useBrainWait(slug);
   const live = useLiveState();
   const jobs = useJobs();
@@ -279,6 +256,14 @@ export function EkleWindow({
     .map((f) => f.record as string);
   const stashed = hq !== undefined && hq.picked === null && hq.stash.length > 0;
 
+  const viewingOld = old !== null && !planned && !going;
+  const startFailed =
+    !going &&
+    !planned &&
+    !viewingOld &&
+    items.length > 0 &&
+    items.every((i) => i.phase === "failed" && i.id === undefined && i.line === undefined);
+  const result = viewingOld || (!planned && !going && !startFailed && items.length > 0);
   const state: FlowState = planned
     ? "step"
     : going
@@ -287,19 +272,41 @@ export function EkleWindow({
         : waiting
           ? "waiting"
           : "running"
-      : items.length > 0
-        ? "result"
-        : "step";
-  const at = planned || stashed ? 1 : going ? 2 : items.length > 0 ? 3 : 0;
+      : startFailed
+        ? "failed"
+        : result
+          ? "result"
+          : "step";
+  const at = planned || stashed ? 1 : going || startFailed ? 2 : result ? 3 : 0;
+  const capped = waiting && (wait.reason === "cap" || wait.reason === "no_room");
 
-  const plan = (picked: Picked[], h: number) =>
-    hq && hq.picked === null ? hq.onStash(picked, h) : upload.plan(picked, h);
+  // The upload's job: its F3.4 numbers (steps, bilgi, changed, unreadable, links) where it has been read.
+  const batchId = old ?? upload.lastBatch;
+  const job = jobs?.find((j) => j.kind === "upload" && j.result?.id === batchId);
+  const up = job?.upload;
+  const batches = useQuery({
+    ...batchesQuery(slug === "" ? "x" : slug, 3),
+    enabled: slug !== "" && old !== null,
+  });
+  const oldFiles = useQuery({
+    queryKey: ["brains", slug, "batch-files", old],
+    queryFn: () => api.files(slug, old as string, undefined, { limit: 50 }),
+    enabled: slug !== "" && old !== null,
+  });
+  const oldBatch = batches.data?.batches.find((b) => b.id === old);
+
+  const plan = (picked: Picked[], h: number) => {
+    setOld(null);
+    if (hq && hq.picked === null) hq.onStash(picked, h);
+    else upload.plan(picked, h);
+  };
   const picked = (list: FileList | null, input: HTMLInputElement | null) => {
     const found = fromList(list);
     plan(found.picked, found.hidden);
     if (input) input.value = "";
   };
   const start = () => {
+    setOld(null);
     upload.start(hint);
     setHint("");
     setMany(false);
@@ -307,35 +314,64 @@ export function EkleWindow({
   const shut = () => {
     if (!going && telling === 0 && failed === 0 && upload.planned === null && items.length > 0)
       upload.clear();
+    setOld(null);
     onClose();
   };
-  const review = (batch: string | null = upload.lastBatch) => {
+  const review = (batch: string | null = batchId) => {
     if (batch === null) return;
-    onClose();
+    shut();
     if (router)
       void router.navigate({ to: "/brains/$slug/uploads/$batch", params: { slug, batch } });
     else window.location.assign(`/brains/${slug}/uploads/${batch}`);
   };
+  /** Haritada gör: the Brain's Map. (Lighting the new dots needs a seam the Map does not have yet.) */
+  const toMap = () => go("map");
+  const go = (where: "map" | "settings") => {
+    shut();
+    const path = where === "map" ? `/brains/${slug}` : `/brains/${slug}/settings`;
+    if (router)
+      void router.navigate(
+        where === "map"
+          ? { to: "/brains/$slug", params: { slug } }
+          : { to: "/brains/$slug/$tab", params: { slug, tab: "settings" } },
+      );
+    else window.location.assign(path);
+  };
 
-  // At each step: how many files are past it, and which step moves now.
+  // At each step: how many files are past it, and which step moves now. The upload's own numbers (F3.4) and
+  // the queue's lines are both true lower bounds, so the larger one stands: the job is read only now and then.
   const past = STEPS.map(
     (_, n) => items.filter((i) => whereIs(i, upload.stalled, wait).done > n).length,
   );
+  const theirs = up?.steps
+    ? [up.steps.arrived, up.steps.read, up.steps.sorted, up.steps.understood]
+    : [];
+  const seen = STEPS.map((_, n) => Math.max(past[n] ?? 0, theirs[n] ?? 0));
+  const total = viewingOld
+    ? (up?.steps?.arrived ?? 0)
+    : Math.max(items.length, up?.steps?.arrived ?? 0);
   const active = past.findIndex((n) => n < items.length);
+  const found = Math.max(up?.facts_added ?? 0, viewingOld ? 0 : upload.claims);
   const counting = going || state === "result";
+  const colour = slug === "" ? undefined : colourOf(slug);
   const road: PlanNode[] = STEPS.map((step, n) => ({
     name: step,
     line: STEP_LINE[n] as string,
-    value: counting ? num(past[n] ?? 0) : undefined,
+    value: counting ? `${num(seen[n] ?? 0)}/${num(total)}` : undefined,
     on: state === "running" && n === active,
     stuck: state === "stuck" && n === active,
-    past: counting && (past[n] ?? 0) >= items.length,
+    past: counting && total > 0 && (seen[n] ?? 0) >= total,
     gate: n === 3 ? STEP_GATE : undefined,
+    agent: n > 0 ? AGENTS[n] : undefined,
+    model: n > 1,
+    progress: counting && total > 0 ? Math.round(((seen[n] ?? 0) / total) * 100) : undefined,
   }));
   road.push({
     name: slug === "" ? "Hangi Beyne?" : `${name} Beyni`,
     line: "kaynağı olmayan bilgi girmez",
     end: true,
+    mark: colour,
+    value: counting && found > 0 ? `+${num(found)}` : undefined,
   });
 
   const steps: FlowStep[] = [
@@ -347,9 +383,14 @@ export function EkleWindow({
           ? `${num(hq?.stash.length ?? 0)} dosya`
           : items.length > 0
             ? `${num(items.length)} dosya`
-            : undefined,
+            : viewingOld && oldBatch?.files != null
+              ? `${num(oldBatch.files)} dosya`
+              : undefined,
     },
-    { name: "Kontrol", chose: t ? `${num(t.read)} okunacak` : undefined },
+    {
+      name: "Kontrol",
+      chose: t ? `${num(t.read)} okunacak` : viewingOld ? "kontrol edildi" : undefined,
+    },
     {
       name: "Okuma",
       chose: state === "result" ? "bitti" : going ? `${finished}/${items.length}` : undefined,
@@ -380,10 +421,10 @@ export function EkleWindow({
     </>
   );
 
-  // ---- Okuma and Sonuç: today's body, until F1.e2 draws them on the F3.4 numbers and the bad days ----
-  const counts = (
-    <div className="flex w-full flex-wrap items-center gap-2 text-num text-grey-6">
-      <span data-counts="" role="status" className="mr-auto">
+  // ---- Okuma and Sonuç (F1.e2) ----
+  const tools = (
+    <>
+      <span data-counts="" role="status">
         {`${num(items.length)} dosya · ${num(finished)} anlaşıldı`}
         {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
         {telling > 0 && ` · ${telling} dosya Beyne bildiriliyor`}
@@ -394,47 +435,21 @@ export function EkleWindow({
       {failed > 1 && (
         <Button size="S" label={`Tümünü tekrar dene (${failed})`} onPress={upload.retryAll} />
       )}
-      {upload.stalled && <Button size="S" label="Yenile" onPress={upload.refresh} />}
-    </div>
-  );
-  const list = (
-    <>
-      <ul aria-label="Dosyalar" className="w-full">
-        {shown.map((item) => (
-          <Line
-            key={item.key}
-            item={item}
-            stalled={upload.stalled}
-            wait={wait}
-            retry={() => upload.retry(item.key)}
-            stop={() => upload.stop(item.key)}
-          />
-        ))}
-        {many && items.length > SHOWN && (
-          <li className="border-t border-grey-2 py-2.5 text-num text-grey-5">
-            …ve {items.length - SHOWN} dosya daha
-          </li>
-        )}
-      </ul>
-      {!many && items.length > FIRST && (
-        <Button
-          size="S"
-          label={`${num(items.length - FIRST)} dosya daha`}
-          onPress={() => setMany(true)}
-        />
-      )}
     </>
   );
+  const more =
+    !many && items.length > FIRST ? (
+      <Button
+        size="S"
+        label={`${num(items.length - FIRST)} dosya daha`}
+        onPress={() => setMany(true)}
+      />
+    ) : many && items.length > SHOWN ? (
+      <p className="py-2.5 pl-3 text-lbl text-grey-5">…ve {items.length - SHOWN} dosya daha</p>
+    ) : undefined;
   const said = upload.nothing !== null && (
-    <p role="status" className="text-name text-grey-6">
+    <p role="status" className="mt-4 text-name text-grey-6">
       {upload.nothing}
-    </p>
-  );
-  const link = upload.lastBatch !== null && (
-    <p className="text-name">
-      <ReviewLink slug={slug} batch={upload.lastBatch}>
-        Bu yükleme Beyne ne kattı
-      </ReviewLink>
     </p>
   );
 
@@ -530,92 +545,190 @@ export function EkleWindow({
         <Button label="Başlat" closed />
       </>
     );
-  } else if (going) {
+  } else if (going || startFailed) {
     const stuck = state === "stuck";
-    const now: FlowNow = stuck
-      ? { tone: "stuck", line: `${stuckLine(stalledFor)} · Sayfa artık sormuyor` }
-      : waiting
-        ? { tone: "wait", line: waitLine(waitingWords(wait.reason).replace(/\.$/, ""), waited) }
-        : {
-            tone: "live",
-            line: sending
-              ? `Dosyalar gönderiliyor · ${finished}/${items.length} anlaşıldı`
-              : `Okunuyor · ${finished}/${items.length} anlaşıldı`,
-          };
+    const step = active < 0 ? 0 : active;
+    const sentence = ((): { tone: NowTone; node: ReactNode } => {
+      if (startFailed)
+        return {
+          tone: "failed",
+          node: <b className="font-medium text-paper">Hiçbir şey gönderilmedi.</b>,
+        };
+      if (stuck)
+        return {
+          tone: "stuck",
+          node: (
+            <>
+              <b className="font-medium text-paper">
+                {`${active < 0 ? "Okuma" : STEPS[step]} takıldı · ${stalledFor} dk.`}
+              </b>{" "}
+              Dosyalar güvende.
+            </>
+          ),
+        };
+      if (capped)
+        return {
+          tone: "cap",
+          node: (
+            <>
+              <b className="font-medium text-paper">Bu ayın okuma sınırına gelindi.</b>{" "}
+              {`${num(Math.max(0, items.length - finished))} dosya bekliyor.`}
+            </>
+          ),
+        };
+      if (waiting)
+        return {
+          tone: "wait",
+          node: waitLine(waitingWords(wait.reason).replace(/\.$/, ""), waited),
+        };
+      if (sending)
+        return {
+          tone: "live",
+          node: `Dosyalar gönderiliyor · ${finished}/${items.length} anlaşıldı`,
+        };
+      const doing = items.find((i) => whereIs(i, false, wait).working === step);
+      return {
+        tone: "live",
+        node: (
+          <>
+            <b className="font-medium text-paper">{AGENTS[step]}</b>
+            {doing ? ` · ${doing.name}` : ""}
+          </>
+        ),
+      };
+    })();
+    const bars: BarView[] = STEPS.map((nm, k) => ({
+      name: nm,
+      at: seen[k] ?? 0,
+      of: total,
+      on: state === "running" && k === active,
+      stuck: stuck && k === active,
+      wait: waiting && k === active ? waitLine(`${AGENTS[k]} sırada`, waited) : null,
+      stopped: stuck && k === active ? stuckLine(stalledFor) : null,
+    }));
     middle = (
       <>
-        <Question
-          q={stuck ? "Okuma takıldı" : waiting ? "Sırada bekliyor" : "Okunuyor"}
-          lead={`${num(items.length)} dosya dört adımdan geçiyor.`}
-        />
-        <p
-          role={stuck ? "alert" : waiting ? "status" : undefined}
-          data-now={now.tone}
-          className={`mt-4 flex items-center gap-2 border-l-2 py-1 pl-3 ${stuck ? "border-risk text-paper" : "border-grey-3 text-grey-6"}`}
-        >
-          {now.tone === "live" && <Alive className="live-blink" />}
-          {now.line}
-        </p>
-        <div className="mt-4 flex flex-col items-start gap-4">
-          <p className="text-name">Şimdiye kadar {num(upload.claims)} bilgi.</p>
-          {said}
-          {counts}
-          {list}
-          {link}
+        <div className="flex flex-none items-start gap-6">
+          <h3 className="min-w-0 flex-1 pt-2 text-title font-medium">
+            {startFailed
+              ? "Başlatılamadı."
+              : stuck
+                ? "Okuma takıldı."
+                : capped
+                  ? "Okuma durdu."
+                  : waiting
+                    ? "Sırada bekliyor."
+                    : "Okunuyor."}
+          </h3>
+          <FoundFigure n={found} />
         </div>
+        <NowLine
+          tone={sentence.tone}
+          pct={
+            sentence.tone === "live" && items.length > 0
+              ? Math.round((finished / items.length) * 100)
+              : null
+          }
+        >
+          {sentence.node}
+        </NowLine>
+        {!startFailed && <Bars bars={bars} />}
+        <ListHead label="Okunacak" count={items.length}>
+          {tools}
+        </ListHead>
+        <ul aria-label="Dosyalar" className="flex-none">
+          {shown.map((item) => (
+            <ReadRow
+              key={item.key}
+              item={item}
+              stalled={upload.stalled}
+              wait={wait}
+              noRetry={startFailed}
+              retry={() => upload.retry(item.key)}
+              stop={() => upload.stop(item.key)}
+            />
+          ))}
+        </ul>
+        {more}
+        {said}
       </>
     );
-    sum = stuck
-      ? [stuckLine(stalledFor)]
-      : [
-          `%${Math.round((finished / items.length) * 100)}`,
-          `${finished}/${items.length} dosya anlaşıldı`,
-        ];
-    actions = stuck ? (
+    sum = startFailed
+      ? ["Başlatılamadı"]
+      : stuck
+        ? [stuckLine(stalledFor)]
+        : capped
+          ? ["Okuma sınırında bekliyor"]
+          : ["Pencereyi kapatabilirsiniz.", "İş solda sürer."];
+    actions = startFailed ? (
+      <Button kind="main" label="Tekrar dene" onPress={upload.retryAll} />
+    ) : stuck ? (
       <>
         {fold && <Button label="Sola al" icon="shrink" onPress={fold} />}
         <Button kind="main" label="Tekrar dene" onPress={upload.refresh} />
       </>
+    ) : capped ? (
+      <>
+        {fold && <Button label="Sola al" icon="shrink" onPress={fold} />}
+        <Button kind="main" label="Sınırı yükselt" onPress={() => go("settings")} />
+      </>
     ) : (
       fold && <Button kind="main" label="Sola al" icon="shrink" onPress={fold} />
     );
-  } else if (items.length > 0) {
+  } else if (result) {
+    const rows: ResultRow[] = viewingOld
+      ? (oldFiles.data?.files ?? []).map((f) => {
+          const bad = f.state === "failed" || f.state === "needs_ocr";
+          return {
+            key: f.id,
+            name: f.name,
+            claims: f.claims,
+            bad: bad
+              ? (reasonWords(f.reason) ??
+                (f.state === "needs_ocr" ? "Taranmış sayfa: metni okunamadı." : "Okunamadı."))
+              : null,
+          };
+        })
+      : shown.map((i) => {
+          const w = whereIs(i, false, wait);
+          return {
+            key: i.key,
+            name: i.name,
+            claims: i.line?.claims ?? null,
+            bad: unreadable(i) ? w.note : null,
+            note: !unreadable(i) && (w.stopped || w.needsYou) ? w.note : null,
+            retry: w.retry ? () => upload.retry(i.key) : undefined,
+          };
+        });
     const bad = items.filter(unreadable).length;
+    const readFiles = up?.steps?.read ?? (viewingOld ? (oldBatch?.files ?? 0) : finished);
+    const waitingN = up?.facts_waiting ?? needs;
+    const when = viewingOld && oldBatch ? `${whenWords(oldBatch.made_at)} · ` : "";
     middle = (
-      <>
-        <Question
-          q="Okuma bitti"
-          lead={`${name} Beyni ${num(upload.claims)} yeni bilgi öğrendi.`}
-        />
-        <div className="mt-4 flex flex-col items-start gap-4">
-          <FlowFigures
-            items={[
-              { n: num(finished), label: "dosya okundu" },
-              { n: num(upload.claims), label: "bilgi bulundu" },
-              { n: num(needs), label: "sizi bekliyor", tone: needs > 0 ? "needs" : undefined },
-              { n: num(bad), label: "okunamadı", tone: bad > 0 ? "risk" : undefined },
-            ]}
-          />
-          {link}
-          {said}
-          {counts}
-          {list}
-        </div>
-      </>
+      <Sonuc
+        lead={`${when}${num(readFiles)} dosya okundu. ${name} Beyni artık bunları biliyor.`}
+        added={found}
+        changed={up?.changed ?? null}
+        waiting={waitingN}
+        unreadable={up?.unreadable ?? bad}
+        links={up?.links_added ?? null}
+        count={viewingOld ? (oldFiles.data?.files.length ?? 0) : items.length}
+        tools={viewingOld ? undefined : tools}
+        rows={rows}
+        more={viewingOld ? undefined : more}
+      />
     );
-    sum = [`${num(upload.claims)} bilgi`, `${num(items.length)} dosya`];
+    sum = [
+      `${num(found)} bilgi`,
+      `${num(viewingOld ? (oldBatch?.files ?? readFiles) : items.length)} dosya`,
+    ];
     actions = (
       <>
-        <Button label="Başka dosya ekle" icon="plus" onPress={() => files.current?.click()} />
-        {upload.lastBatch !== null &&
-          (needs > 0 ? (
-            <>
-              <Button label="Sonucu aç" onPress={() => review()} />
-              <Button kind="main" label="Bekleyenleri aç" icon="go" onPress={() => review()} />
-            </>
-          ) : (
-            <Button kind="main" label="Sonucu aç" icon="go" onPress={() => review()} />
-          ))}
+        {viewingOld && <Button label="Geri" icon="back" onPress={() => setOld(null)} />}
+        {batchId !== null && waitingN > 0 && (
+          <Button label={`Bekleyenleri aç · ${num(waitingN)}`} onPress={() => review()} />
+        )}
+        {slug !== "" && <Button kind="main" label="Haritada gör" icon="go" onPress={toMap} />}
       </>
     );
   } else {
@@ -626,7 +739,7 @@ export function EkleWindow({
           slug={slug}
           onFiles={() => files.current?.click()}
           onFolder={() => folder.current?.click()}
-          onOpen={(batch) => review(batch)}
+          onOpen={(batch) => setOld(batch)}
         />
         {said}
       </>
@@ -637,7 +750,7 @@ export function EkleWindow({
 
   const latest = useRef({ going, shut, onFold, onClose });
   latest.current = { going, shut, onFold, onClose };
-  const job = jobs?.find((j) => j.kind === "upload" && j.result?.id === upload.lastBatch)?.id;
+  const jobId = job?.id;
   const picking = hq !== undefined;
   const brain = slug === "" ? null : { name, colour: colourOf(slug) };
 
@@ -662,7 +775,7 @@ export function EkleWindow({
         : {}),
       controls: ["fold"],
       running: going,
-      foldTo: foldTarget(job),
+      foldTo: foldTarget(jobId),
       size: { w: 1080, h: 680, wl: 1160, hl: 740 },
       body: (
         <EkleBody

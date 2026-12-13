@@ -300,6 +300,7 @@ describe("the source", () => {
       // The flow window (W3.1): the live sign while a job moves, and the square on what needs the person.
       // Muhammed's yes, 10 Dec; parts.test.tsx fails if the part shows yellow anywhere else.
       "ui/parts/Flow.tsx",
+      "upload/EkleRead.tsx",
       "upload/EkleWindow.tsx",
     ]);
   });
@@ -473,6 +474,9 @@ describe("the source", () => {
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
+      // Ekle's Okuma and Sonuç (F1.e2): the square of a file's step that works now (alive), and the figure that waits for you.
+      "upload/EkleParts.tsx:312",
+      "upload/EkleRead.tsx:194",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:38",
       // The live round's money bar (R2.2, design 1, part 10.6): yellow from 80% of the cap, the warning before the
@@ -486,6 +490,8 @@ describe("the source", () => {
       "ui/parts/Card.tsx:425",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
       "ui/parts/Card.tsx:443",
+      // The road of a flow (F1.e2, sitting 1 B2): the small yellow square at the corner of a step that calls a model.
+      "ui/parts/Flow.tsx:173",
       // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
       'ui/parts/HqMenu.tsx: className={`block size-2 flex-none ${word === "izle" ? "bg-yellow" : "bg-risk"}`}',
       'ui/parts/HqMenu.tsx: <b className="font-medium text-yellow">{p.waiting}</b> bekliyor',

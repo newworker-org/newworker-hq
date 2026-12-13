@@ -44,6 +44,14 @@ export type PlanNode = {
   end?: boolean;
   /** A gate under the box: a person decides here ("emin olunmayan size sorulur"). */
   gate?: string;
+  /** The agent that does this step ("Okuyucu"), small, where no count stands yet. */
+  agent?: string;
+  /** A step that calls a model: the yellow square at the box's corner. */
+  model?: boolean;
+  /** 0 to 100: a hairline under the box that fills as the step does. */
+  progress?: number;
+  /** The Brain's colour square before the name (the end box). */
+  mark?: Colour;
 };
 
 /** The line under the question while a job runs: alive, waiting for something, stuck, failed. */
@@ -155,10 +163,17 @@ export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?
         <div key={node.name} className="grid">
           <div
             data-node={node.stuck ? "stuck" : node.on ? "on" : node.past ? "past" : "later"}
-            className={`flex items-center gap-2 border bg-grey-1 px-3 py-1.5 transition-colors ${
+            className={`relative flex items-center gap-2 overflow-hidden border bg-grey-1 px-3 py-1.5 transition-colors ${
               node.stuck ? "border-risk" : node.on ? "border-paper" : "border-grey-3"
             } ${node.end ? "m-1 outline outline-offset-[3px] outline-grey-3" : ""}`}
           >
+            {node.model && (
+              <i
+                aria-hidden="true"
+                className="absolute -top-px -left-px block size-[7px] bg-yellow"
+              />
+            )}
+            {node.mark && <Swatch colour={node.mark} />}
             <span className="min-w-0 flex-1">
               <span className={`block font-medium ${node.past ? "text-grey-6" : ""}`}>
                 {node.name}
@@ -167,9 +182,28 @@ export function Plan({ nodes, title = "Ne olacak" }: { nodes: PlanNode[]; title?
             </span>
             {(node.value || node.on) && (
               <span className="num flex flex-none items-center gap-2 font-medium">
+                {node.past && !node.end && <Icon name="check" size={14} className="text-grey-6" />}
                 {node.value}
                 {node.on && <LiveSign />}
               </span>
+            )}
+            {!node.value && !node.on && node.agent && (
+              <span className="flex-none text-lbl text-grey-5">{node.agent}</span>
+            )}
+            {node.progress !== undefined && (
+              <progress
+                aria-hidden="true"
+                data-node-bar=""
+                value={node.progress}
+                max={100}
+                className={`absolute bottom-0 left-0 block h-0.5 w-full appearance-none bg-transparent [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-(--nw-panel) [&::-webkit-progress-value]:ease-(--nw-ease) ${
+                  node.on
+                    ? "[&::-webkit-progress-value]:bg-paper [&::-moz-progress-bar]:bg-paper"
+                    : node.past
+                      ? "[&::-webkit-progress-value]:bg-grey-3 [&::-moz-progress-bar]:bg-grey-3"
+                      : "[&::-webkit-progress-value]:bg-grey-4 [&::-moz-progress-bar]:bg-grey-4"
+                }`}
+              />
             )}
           </div>
           {node.gate && (

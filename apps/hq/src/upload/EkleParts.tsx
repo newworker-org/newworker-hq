@@ -293,7 +293,7 @@ function useLanding(on: boolean, total: number): number {
 }
 
 /** One of the four figures; the first three jump to their group. */
-function Fig({
+export function Fig({
   n,
   label,
   unit,
@@ -303,20 +303,20 @@ function Fig({
   n: string;
   label: string;
   unit?: string;
-  tone?: "risk";
+  tone?: "risk" | "needs";
   onPress?: () => void;
 }) {
   const body = (
     <>
       <b
-        className={`text-figure leading-none font-medium tracking-[-0.02em] whitespace-nowrap ${tone === "risk" ? "text-risk" : ""}`}
+        className={`text-figure leading-none font-medium tracking-[-0.02em] whitespace-nowrap ${tone === "risk" ? "text-risk" : tone === "needs" ? "text-yellow" : ""}`}
       >
         {n}
         {unit && (
           <small className="ml-1 text-lead font-medium tracking-normal text-grey-5">{unit}</small>
         )}
       </b>
-      <span className="lbl truncate text-grey-5">{label}</span>
+      <span className="lbl text-grey-5">{label}</span>
     </>
   );
   const box = "grid content-start gap-2 bg-grey-1 p-4 text-left";
