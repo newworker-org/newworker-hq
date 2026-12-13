@@ -172,14 +172,14 @@ describe("the frame", () => {
         .filter((a) => a.getAttribute("aria-current") === "page");
       expect(marked.map((a) => a.textContent || a.getAttribute("aria-label"))).toContain(name);
       // The mark leads to Bugün, and is the current place only there.
-      const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
+      const mark = bar.getByRole("link", { name: "HQ · Bugün" });
       expect(mark.getAttribute("aria-current") === "page").toBe(title === "Bugün");
       expect(screen.getByRole("main")).toBeTruthy();
       expect(document.title).toBe(tab);
     },
   );
 
-  it("the bar's row of places is the HQ's three (Ölçüm is not built), at 44 px; search and the person on the right", async () => {
+  it("the bar's row of places is the HQ's three (Ölçüm is not built), at 48 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");

@@ -148,7 +148,7 @@ describe("the screens", () => {
     noEnglish("/today");
   });
 
-  it("a public Brain at P0, with the picker open", async () => {
+  it("a public Brain at P0, with the HQ menu open", async () => {
     const pub = {
       ...(sample.brains[3] as (typeof sample.brains)[number]),
       slug: "ornek-kimya",
@@ -160,12 +160,12 @@ describe("the screens", () => {
       "GET /api/brains": [200, { brains: [...sample.brains.filter((b) => b.id !== pub.id), pub] }],
       "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
     });
-    await screen.findByText("Dış Beyin");
+    await screen.findByRole("button", { name: /Dış Beyin/ });
     noEnglish("a public Brain");
-    // The picker open: its group heads are the phase words.
-    await page.user.click(screen.getByRole("button", { name: /^(?!HQ:).*Beyin seç/ }));
-    await screen.findByRole("listbox", { name: "Beyinler" });
-    noEnglish("a public Brain, picker open");
+    // The HQ menu open: its labels and the phase words.
+    await page.user.click(screen.getByRole("button", { name: "HQ" }));
+    await screen.findByRole("listbox", { name: "HQ" });
+    noEnglish("a public Brain, HQ menu open");
   });
 
   it("the phase panel on its own, at P0", async () => {

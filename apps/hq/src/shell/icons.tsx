@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
+  CalendarDays,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +15,7 @@ import {
   Copy,
   Flag,
   Info,
+  Link2,
   Lock,
   Maximize2,
   Menu,
@@ -21,6 +24,7 @@ import {
   Pin,
   Plus,
   Search,
+  SquareSquare,
   X,
 } from "lucide-react";
 
@@ -46,6 +50,10 @@ const ICONS = {
   down: ChevronDown,
   menu: Menu,
   pin: Pin,
+  link: Link2,
+  today: CalendarDays,
+  brains: SquareSquare,
+  measure: ChartColumn,
 } as const;
 
 export function Icon({

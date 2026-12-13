@@ -371,13 +371,13 @@ function Card({
   // The bench shows a card without a pointer: in place beside the strip.
   if (anchor === null)
     return (
-      <div
+      <section
         aria-label={view.head}
         data-strip-card=""
         className="absolute top-52 left-full z-10 ml-1 w-[336px] border border-grey-3 bg-grey-1 p-4"
       >
         {body}
-      </div>
+      </section>
     );
   return (
     <Popover.Root open modal={false}>

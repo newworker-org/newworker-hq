@@ -262,7 +262,8 @@ function Road({ phase, onPick }: { phase: Phase; onPick: (p: Phase) => void }) {
   );
 }
 
-function Panel({
+/** The phase panel (Yol) in the middle of the screen. Opened today from the company card's Yol; the Brain window takes it next. */
+export function PhaseWindow({
   brain,
   source,
   open,
@@ -416,7 +417,7 @@ export function PhaseTile({
       >
         {body}
       </button>
-      <Panel brain={brain} source={source} open={open} onOpenChange={setOpen} />
+      <PhaseWindow brain={brain} source={source} open={open} onOpenChange={setOpen} />
     </>
   );
 }
