@@ -5555,6 +5555,23 @@ select pg_temp.all_fail('p747 who a link was made for is never empty, blank, pad
         $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-5', array['B'], now() + interval '1 day', 'Örnek' || chr(10) || 'Alıcı')$q$,
         $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-6', array['B'], now() + interval '1 day', 'Örnek' || chr(127))$q$]);
 
+-- ---------- 6z3. which part of a share link's page a visitor opened, since 0081 (F5.6) ----------
+-- A part is noted for the link of the request only, from a list of four; the guest still reads nothing of share_open.
+select pg_temp.must_work('p748 a share link may note that a part of its page stood in view, and for how long', 'hq_share', '',
+  $q$select set_config('hq.share_token_sha256', 'good-token', true); select set_config('hq.share_code_sha256', 'good-code', true); insert into share_open (link_id, part, seconds) values ('00000000-0000-0000-0000-000000000051', 'map', 30)$q$);
+select pg_temp.must_fail('p749 a share link cannot note a part for another link', '42501', 'hq_share', '',
+  $q$insert into share_open (link_id, part, seconds) values ('00000000-0000-0000-0000-000000000054', 'map', 30)$q$, 'good-token');
+select pg_temp.all_fail('p750 a part is one of map, report, card and questions, and nothing else', '23514', 'hq_share', '', array[
+  $q$insert into share_open (link_id, part) values ('00000000-0000-0000-0000-000000000051', 'people')$q$,
+  $q$insert into share_open (link_id, part) values ('00000000-0000-0000-0000-000000000051', '')$q$,
+  $q$insert into share_open (link_id, part) values ('00000000-0000-0000-0000-000000000051', 'Map')$q$], 'good-token');
+select pg_temp.all_fail('p751 a share link still cannot read its openings or their parts', '42501', 'hq_share', '', array[
+  'select part from share_open', 'select count(*) from share_open where part is null'], 'good-token');
+select pg_temp.same('p752 the access service reads the part, and a link''s page opens have their own index, of rows with no part',
+  pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select (count(part) >= 0)::text from share_open$q$) || ' ' ||
+  (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'share_open_page'),
+  'true CREATE INDEX share_open_page ON public.share_open USING btree (link_id, at) WHERE (part IS NULL)');
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

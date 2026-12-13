@@ -469,7 +469,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   // 0040. mirrored by jobNote.body: never empty, at most 2,000 characters
   job_note: ["CHECK (((body <> ''::text) AND (char_length(body) <= 2000)))"],
   // mirrored by shareOpen.seconds: between no time and one day
-  share_open: ["CHECK (((seconds IS NULL) OR ((seconds >= 0) AND (seconds <= 86400))))"],
+  share_open: [
+    "CHECK (((seconds IS NULL) OR ((seconds >= 0) AND (seconds <= 86400))))",
+    // 0081 (contract line F5.6). mirrored by shareOpen.part (SHARE_PARTS): no part (a page open) or one of the four
+    "CHECK (((part IS NULL) OR (part = ANY (ARRAY['map'::text, 'report'::text, 'card'::text, 'questions'::text]))))",
+  ],
   section_summary: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
   // mirrored by person.email: not empty, no A to Z in capitals, no space, tab or line break
   person: [

@@ -1,9 +1,9 @@
-// The guest door: the two calls a prospect's page makes (api.md C11). No sign-in, no cookie read or set.
+// The guest door: the calls a prospect's page makes (api.md C11; the seen call, contract line F5.6). No sign-in, no cookie read or set.
 // It is mounted before the sign-in check in routes/api.ts. Every request here counts one try
 // through share_unlock() first (data/guest.ts); a closed or wrong link answers as the contract says.
 // The headers of every reply under /api/p/ come from share/headers.ts (mounted in app.ts).
 
-import { SHARE_CODE_HEADER, shareCode, unlockBody } from "@hq/contracts";
+import { SHARE_CODE_HEADER, shareCode, shareSeenBody, unlockBody } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createGuestData, type GuestData } from "../data/guest.js";
@@ -21,6 +21,8 @@ const PER_AREA = 40;
 export function shareRoutes(platform: Platform, guest?: GuestData) {
   const api = new Hono();
   const limiter = createOpenLimiter(() => platform.clock.now().getTime());
+  // Contract line F5.6: one seen row per link and part per window, on its own limiter so a part never eats the open.
+  const seenLimiter = createOpenLimiter(() => platform.clock.now().getTime());
   let data = guest;
   let warned = false;
 
@@ -90,6 +92,37 @@ export function shareRoutes(platform: Platform, guest?: GuestData) {
       return fault(c, cause);
     }
   });
+
+  // Contract line F5.6: a part of the page stood in view. Like the page call, it counts one try through share_unlock()
+  // first; the body is read before that, so a bad body counts nothing. Nothing of the body is logged.
+  api.post(
+    "/p/:token/seen",
+    bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => c.json({ error: "bad_request" }, 400) }),
+    async (c) => {
+      const token = c.req.param("token") ?? "";
+      if (!TOKEN.test(token)) return notFound(c);
+      const body = shareSeenBody.safeParse(await c.req.json().catch(() => undefined));
+      if (!body.success) return c.json({ error: "bad_request" }, 400);
+      const header = c.req.header(SHARE_CODE_HEADER);
+      const parsed = shareCode.safeParse(header);
+      const code = parsed.success ? parsed.data : (header ?? "");
+      const door_ = door();
+      if (!door_) return fault(c, new Error("no guest pool"));
+      try {
+        const answer = await door_.seen(
+          token,
+          code,
+          body.data.part,
+          body.data.seconds ?? null,
+          (key, part) => seenLimiter.allow(`${key}:${part}`),
+        );
+        if (answer === "absent") return c.json({ error: "bad_request" }, 400);
+        return answer === "ok" ? c.json({ ok: true as const }) : refusal(c, answer);
+      } catch (cause) {
+        return fault(c, cause);
+      }
+    },
+  );
 
   return api;
 }
