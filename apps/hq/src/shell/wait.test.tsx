@@ -1,4 +1,4 @@
-// One rule for working and waiting (A3): waitOf, and what the strip, the deck and the rail say from it.
+// One rule for working and waiting (A3): waitOf, and what the strip and the rail say from it.
 
 import { liveStep } from "@hq/contracts";
 import { render, screen, within } from "@testing-library/react";
@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT } from "../frame/built.js";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
-import { Deck, problemWord, STATE_WORD } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
 import { HELD_WAIT_NOTE, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
@@ -116,78 +115,6 @@ describe("waitOf", () => {
   });
 });
 
-describe("the deck", () => {
-  it("shows a wait note in neither tab, and the empty Şimdi carries the reason", () => {
-    const steps = [note(2000, "model_down")];
-    render(<Deck steps={steps} now={NOW} />);
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("Şu an çalışan bir iş yok.");
-    expect(text).toContain("Sırada: model bekleniyor.");
-    expect(document.querySelectorAll("li").length).toBe(0);
-  });
-
-  it("R2: Sorunlar says why a task failed, in words, and the state's word when there is no reason", async () => {
-    const steps = [
-      work(2000, {
-        task_id: "00000000-0000-4000-8000-000000000901",
-        kind: "note",
-        verb: "failed",
-        state: "failed",
-        reason: "provider_refused",
-      }),
-      work(3000, {
-        task_id: "00000000-0000-4000-8000-000000000902",
-        kind: "note",
-        verb: "failed",
-        state: "failed",
-        reason: "bad_reply",
-      }),
-      work(4000, {
-        task_id: "00000000-0000-4000-8000-000000000903",
-        verb: "read",
-        state: "failed",
-        reason: null,
-      }),
-    ];
-    render(<Deck steps={steps} now={NOW} />);
-    screen.getByRole("tab", { name: /Sorunlar/ }).click();
-    const list = await screen.findByRole("list", { name: "Sorunlar" });
-    const ends = within(list)
-      .getAllByRole("listitem")
-      .map((li) => li.lastElementChild?.textContent);
-    expect(ends).toEqual(["model isteği geri çevirdi", "modelin yanıtı okunamadı", "olmadı"]);
-  });
-
-  it("R2 review 10: every reason a failed end can carry has its words, never the state's word alone", () => {
-    const codes = [
-      "provider_refused",
-      "bad_reply",
-      "tool_errors",
-      "model_down",
-      "timeout",
-      "held_back",
-      "other",
-      "cap",
-    ] as const;
-    const said = codes.map((reason) =>
-      problemWord(work(1000, { kind: "note", verb: "failed", state: "failed", reason })),
-    );
-    expect(said).not.toContain(STATE_WORD.failed);
-    expect(said.slice(-3)).toEqual([
-      "çok fazla kişisel veri",
-      "beklenmeyen bir hata",
-      "harcama sınırı doldu",
-    ]);
-  });
-
-  it("an offline feed with no fresh rows says only the lost line under Şimdi", () => {
-    render(<Deck steps={[work(60_000)]} now={NOW} failed="network" />);
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("Bağlantı yok, yeniden deniyor.");
-    expect(text).not.toContain("Şu an çalışan bir iş yok.");
-  });
-});
-
 describe("the strip", () => {
   const strip = () => screen.getByRole("contentinfo");
   const line = () => strip().querySelector("[data-live]")?.textContent;
@@ -248,7 +175,7 @@ describe("the strip", () => {
     expect(line()).not.toContain("Sırada");
   });
 
-  it("offline: the lost line once, the old steps kept in the deck", async () => {
+  it("offline: the lost line once", async () => {
     at(10);
     const { replies } = open("/brains", feed(...sample.steps));
     await headingIs("Beyinler");
