@@ -308,4 +308,40 @@ describe("GET /api/live", () => {
     expect(mine?.target?.length).toBe(500);
     expect(mine?.error?.length).toBe(500);
   });
+
+  it("F3.7: a step carries its job: the root task's id, worker and kind; a job of two steps shares it", async () => {
+    const root =
+      (
+        await asOwner<{ id: string }>(
+          "insert into task (brain_id, worker, kind, trigger, state) values ($1, 'ornek-root', 'research', 'hand', 'running') returning id",
+          [a.id],
+        )
+      )[0]?.id ?? "";
+    const child =
+      (
+        await asOwner<{ id: string }>(
+          "insert into task (brain_id, worker, trigger, state, parent_id) values ($1, 'ornek-child', 'hand', 'running', $2) returning id",
+          [a.id, root],
+        )
+      )[0]?.id ?? "";
+    const s1 = await step(root, a.id);
+    const s2 = await step(child, a.id);
+    const got = await liveOk();
+    const one = got.steps.find((x) => x.seq === s1);
+    const two = got.steps.find((x) => x.seq === s2);
+    expect(one?.job).toEqual({ id: root, worker: "ornek-root", kind: "research" });
+    expect(two?.job).toEqual({ id: root, worker: "ornek-root", kind: "research" });
+    expect(two?.worker).toBe("ornek-worker");
+  });
+
+  it("F3.7: a first task is its own job; task.root_id is not null, so job is null only for a step with no task row", async () => {
+    const loose = await task(a.id);
+    const s = await step(loose, a.id);
+    const got = await liveOk();
+    expect(got.steps.find((x) => x.seq === s)?.job).toEqual({
+      id: loose,
+      worker: "ornek-worker",
+      kind: "research",
+    });
+  });
 });
