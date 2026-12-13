@@ -234,16 +234,16 @@ const READS = `(l.revoked_at is null and l.locked_at is null and l.expires_at > 
 /**
  * Contract line F3.2: the facts the share state is worked out from, in one scalar of the Brain's statement ($1 the
  * Brain, `on` the text of a boolean that says its phase may be public). The Brain's newest link that reads today, else
- * its newest link; its opens (`share_open` rows) and the newest. Null when the phase cannot be public.
+ * its newest link; its page opens (`share_open` rows with no part, F5.6) and the newest. Null when the phase cannot be public.
  */
 const shareFacts = (on: string) => `case when ${on} then (select jsonb_build_object(
     'room', exists(select 1 from report r where r.brain_id = $1 and r.room),
     'link', (select jsonb_build_object(
                'link_id', l.id, 'reads', ${READS},
                'expires_at', to_char(l.expires_at at time zone 'UTC', ${MOMENT}),
-               'opens', (select count(*) from share_open o where o.link_id = l.id)::int,
+               'opens', (select count(*) from share_open o where o.link_id = l.id and o.part is null)::int,
                'last_opened_at', (select to_char(max(o.at) at time zone 'UTC', ${MOMENT})
-                                    from share_open o where o.link_id = l.id))
+                                    from share_open o where o.link_id = l.id and o.part is null))
                from share_link l where l.brain_id = $1
               order by ${READS} desc, l.created_at desc, l.id desc limit 1))) end`;
 

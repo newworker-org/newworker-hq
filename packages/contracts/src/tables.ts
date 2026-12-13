@@ -98,6 +98,7 @@ import {
   RUN_STEP_STATES,
   SECTION_COLORS,
   SHARE_LINK_MADE_FOR_MAX,
+  SHARE_PARTS,
   TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
@@ -1932,6 +1933,8 @@ export const shareOpen = z.object({
   at: timestamp,
   section_code: text.nullable(),
   seconds: int.min(0).max(86400).nullable(),
+  // 0081 (contract line F5.6). The part of the page that stood in view; null: a page open.
+  part: z.enum(SHARE_PARTS).nullable(),
 });
 
 export const audit = z.object({

@@ -219,6 +219,13 @@ export const SHARE_LINK_MAX_TRIES = 10;
 export const SHARE_LINK_EXTEND_DAYS = 5;
 /** 0080 (contract line F5.5). "Kimin için": who a share link was made for, at most this many characters. */
 export const SHARE_LINK_MADE_FOR_MAX = 80;
+/**
+ * 0081 (contract line F5.6). The parts of a prospect's page a visit may note as seen ("Kim ne gördü"): the Map, the
+ * link's report, the company card, and the questions (asked by the guest, F5.7). A share_open row with no part is a
+ * page open.
+ */
+export const SHARE_PARTS = ["map", "report", "card", "questions"] as const;
+export type SharePart = (typeof SHARE_PARTS)[number];
 
 export const THING_KINDS = [
   "org",
