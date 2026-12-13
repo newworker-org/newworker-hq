@@ -17,6 +17,8 @@
   "frame/Bar.tsx",
   "frame/HoldSwitch.tsx",
   "map/BrainMapView.tsx",
+  "map/LookPanels.tsx",
+  "map/MapSearch.tsx",
   "places/Brain.tsx",
   "reports/Editions.tsx",
   "reports/Lines.tsx",

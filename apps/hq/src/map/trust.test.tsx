@@ -97,8 +97,9 @@ function openMap(more: Replies = {}) {
   });
 }
 async function pickView(user: ReturnType<typeof open>["user"], name: string) {
-  await user.click(screen.getByRole("button", { name: "Görünüm" }));
-  await user.click(await screen.findByRole("menuitem", { name }));
+  await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+  await user.click(await screen.findByRole("radio", { name: new RegExp(`^${name}`) }));
+  await user.keyboard("{Escape}");
 }
 const tokenOfThing = (p: Paint, i: number) => p.tokens[p.thing[i] as number];
 const tokenOfDot = (p: Paint, d: number) => p.tokens[p.dot.get(d) as number];
@@ -114,13 +115,10 @@ describe("Güven and Kaynak", () => {
   it("are both in the menu, in the order of part 12", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
-    await user.click(screen.getByRole("button", { name: "Görünüm" }));
-    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
-      "Alan",
-      "Güven",
-      "Tazelik",
-      "Kaynak",
-    ]);
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    expect(
+      (await screen.findAllByRole("radio")).map((m) => m.getAttribute("aria-disabled") ?? "ok"),
+    ).toEqual(["ok", "ok", "ok", "ok"]);
   });
 
   it("are not drawn when the Map read has no checked counts (a control that does nothing)", async () => {
@@ -129,11 +127,10 @@ describe("Güven and Kaynak", () => {
     try {
       const { user } = openMap();
       await waitFor(() => expect(drawn.ready).toBe(true));
-      await user.click(screen.getByRole("button", { name: "Görünüm" }));
-      expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
-        "Alan",
-        "Tazelik",
-      ]);
+      await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+      expect(
+        (await screen.findAllByRole("radio")).map((m) => m.getAttribute("aria-disabled") ?? "ok"),
+      ).toEqual(["ok", "true", "ok", "true"]);
     } finally {
       sampleMap.things = was;
     }

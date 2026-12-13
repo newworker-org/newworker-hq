@@ -265,7 +265,7 @@ describe("the screens", () => {
       ],
     };
     const page = open(`/brains/${slug}`, replies);
-    await screen.findByRole("list", { name: "Gruplar" });
+    await screen.findByRole("searchbox", { name: "Haritada ara" });
     await waitFor(() => expect(drawn.ready).toBe(true));
     drawn.events?.select(kimya.dot);
     const card = await screen.findByRole("region", { name: "Örnek Kimya" });
