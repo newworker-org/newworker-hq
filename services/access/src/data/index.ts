@@ -937,6 +937,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     listBatches: (brainId: string, before: Date | null, limit: number) =>
       work(pool, (tx) => up.listBatches(tx, brainId, before, limit)),
     uploadRateFacts: (days: number) => work(pool, (tx) => up.uploadRateFacts(tx, days)),
+    recentBatches: (limit: number) => work(pool, (tx) => up.recentBatches(tx, limit)),
     readBatch: (brainId: string, batchId: string, view: AskerView | null = null) =>
       work(pool, (tx) => up.readBatch(tx, brainId, batchId, view)),
     seenHashes: (brainId: string, hashes: string[]) =>

@@ -50,6 +50,8 @@ import {
   pickReply,
   REASON_CODES,
   RESEARCH_DEPTHS,
+  recentBatchesQuery,
+  recentBatchesReply,
   researchBody,
   researchPlanReply,
   researchReply,
@@ -1013,6 +1015,16 @@ export function apiRoutes(
   api.get("/upload-rates", async (c) => {
     const f = await data.uploadRateFacts(UPLOAD_RATE_DAYS);
     return c.json(uploadRatesReply.parse(uploadRates(f, new Date(), moneyOf(c))));
+  });
+
+  // Contract line F5.2: the newest drops across every Brain (Ekle's "Son yüklemeler" at the HQ). Not in FACE: a
+  // customer is answered 403 not_allowed.
+  api.get("/batches", async (c) => {
+    const query = queryOf(c);
+    const asked = query === null ? null : recentBatchesQuery.safeParse(query);
+    if (asked === null || !asked.success) return badRequest(c);
+    const batches = await data.recentBatches(asked.data.limit);
+    return c.json(recentBatchesReply.parse({ batches }));
   });
 
   api.get("/brains/:slug/batches/:id", async (c) => {
