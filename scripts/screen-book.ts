@@ -139,8 +139,7 @@ const FONTS_IN = `Promise.all([
   document.fonts.load("400 14px Archivo", "Aa İğş"),
   document.fonts.load("500 14px Archivo", "Aa İğş"),
 ]).then(() => document.fonts.ready).then(() => true)`;
-const NO_TRANSITIONS =
-  "*:not(#rail), *::before, *::after { transition: none !important; }";
+const NO_TRANSITIONS = "*:not(#rail), *::before, *::after { transition: none !important; }";
 // The book's own finishMotion: every animation with an end is set at its end.
 const FINISH = `{
   for (const a of document.getAnimations()) {
