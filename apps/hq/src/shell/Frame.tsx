@@ -14,6 +14,7 @@ import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { RailButton } from "../ask/Rail.js";
+import { SorHost } from "../ask/Sor.js";
 import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
@@ -104,6 +105,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         <div className="relative flex min-h-0 flex-1 overflow-clip">
           <WindowLayer contained />
           <EkleHost />
+          <SorHost />
           <FrameRail />
           <main
             tabIndex={-1}
