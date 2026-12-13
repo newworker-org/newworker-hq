@@ -7,6 +7,7 @@
 // Typing filters every row, folding Turkish letters. Nothing found: no row (the menu says "Bulunamadı").
 
 import { foldName } from "../fold.js";
+import type { PublicState } from "./PublicTag.js";
 import type { Colour } from "./Swatch.js";
 
 export type MenuIcon = "today" | "brains" | "history" | "measure";
@@ -34,11 +35,8 @@ export type MenuBrain = {
   word: string;
   /** İzle or Zayıf: a small yellow or risk square. */
   health?: "izle" | "zayif" | null;
-  /**
-   * F3: a public Brain (a Dış Beyin with a live share link) carries a clearly visible tag. The read
-   * that says so is a contract line not built yet (S3.3); the flag is here, drawn nowhere yet.
-   */
-  public?: boolean;
+  /** F3: a public Brain (an open Dış Beyin link) carries the tag; from `brain.share` (F3.2). */
+  public?: PublicState | null;
 };
 
 export type MenuRow =

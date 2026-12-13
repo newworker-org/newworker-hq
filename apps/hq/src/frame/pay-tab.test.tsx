@@ -97,6 +97,36 @@ describe("the tab and the chip", () => {
     expect(within(win).queryByRole("tab", { name: "Paylaşım" })).toBeNull();
   });
 
+  it("Paylaş stands after the chip only on a public Brain; a press opens Paylaşım on Yeni bağlantı", async () => {
+    const { user } = app(brainOf(share()));
+    await headingIs("Örnek Kimya");
+    const bar = within(screen.getByRole("banner"));
+    const go = await bar.findByRole("button", { name: "Paylaş" });
+    expect((await chip()).nextElementSibling).toBe(go);
+    await user.click(go);
+    const win = await screen.findByRole("dialog", { name: "Örnek Kimya" });
+    expect(within(win).getByRole("tab", { name: "Paylaşım" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    const make = await within(win).findByRole("button", { name: "Yeni bağlantı" });
+    await waitFor(() => expect(document.activeElement).toBe(make));
+  });
+
+  it("has no Paylaş for a draft, an ended link or no share", async () => {
+    for (const s of [
+      share({ state: "draft", expires_at: null }),
+      share({ state: "ended" }),
+      null,
+    ]) {
+      const { router } = app(brainOf(s));
+      await headingIs("Örnek Kimya");
+      expect(
+        within(screen.getByRole("banner")).queryByRole("button", { name: "Paylaş" }),
+      ).toBeNull();
+      cleanup();
+    }
+  });
+
   it("the chip follows brain.share: taslak, the time in its last day, süresi doldu", () => {
     const now = Date.now();
     expect(disOf(share({ state: "draft", expires_at: null }), now)).toEqual({ state: "draft" });

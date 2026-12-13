@@ -26,6 +26,7 @@ import { Mark } from "../ui/bits.js";
 import { BrainLine } from "../ui/parts/BrainButton.js";
 import { HqMenu, type MenuChoice } from "../ui/parts/HqMenu.js";
 import { type MenuBrain, type MenuPage, menuRows } from "../ui/parts/hqMenuRows.js";
+import { publicOf } from "../ui/parts/PublicTag.js";
 import { colourOf } from "../ui/parts/Swatch.js";
 import { LiveBrainButton, LiveDisChip, type OpenBrain } from "./BrainOpen.js";
 import { Counts, useCountParts, waitingCount } from "./Counts.js";
@@ -177,6 +178,7 @@ export function menuBrain(b: BrainCard): MenuBrain {
     phase: b.phase ? PHASE_LIST.indexOf(b.phase) : null,
     word: own ? "Bizim Beyin" : b.phase ? PHASE_WORD[b.phase] : "",
     health: health === "izle" || health === "zayif" ? health : null,
+    public: publicOf(b.share, Date.now()),
   };
 }
 
