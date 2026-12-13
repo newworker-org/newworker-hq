@@ -1,0 +1,28 @@
+# The sample company of config/sample-company.json: a logistics firm. About 300 files.
+company: Örnek Lojistik A.Ş.
+sector: lojistik ve depolama
+files: 300
+sections: [Satış, Operasyon, Depo, Finans, İnsan kaynakları]
+product_words: [Depolama, Taşıma, Gümrük, Dağıtım, Soğuk zincir, Paketleme, Sigorta, Takip]
+turkish_share: 0.7
+table_share: 0.15
+scan_share: 0.08
+question_sets: 3
+cases:
+  clash: 6
+  change: 7
+  duplicate: 6
+  scan: 5
+  chain: 6
+  unit_form: 6
+  number_format: 7
+  range: 6
+  list: 6
+  no_date: 6
+  two_values_one_day: 5
+  weak_date: 6
+  hedge: 6
+  told: 6
+  draft: 6
+  merge_undo: 5
+  retired: 5
