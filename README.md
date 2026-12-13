@@ -128,6 +128,7 @@ Parts of it, when you want one:
 | `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try`, the worker loop, `workers:sync` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 | `pnpm with-db bash -c "cd services/record && uv run pytest tests_db"` | The record service's tests that need a database: taking tasks, the lease, reading files into passages, the child's limits, the seal from the runner's side |
+| `pnpm pictures check` | The screen book's frozen pictures: walk the ruled sitting 1 and compare every picture with its baseline. Not part of `pnpm check`; CI runs it in its own job, in one pinned image (`design/screen-book/sitting-1/README.md`) |
 
 ### Run each service
 

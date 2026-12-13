@@ -1,7 +1,8 @@
 // The frame on every page. Every edge has one owner:
-//   top     the bar, 44 px (frame/Bar.tsx): the mark, the scope name that is the Brain picker, the
-//           tabs of the scope, the counts, Biz and Onlar, search (Git) and the person; on a phone two
-//           rows, with the Ask rail's button first on the Ask page
+//   top     the bar, 48 px (frame/Bar.tsx): the mark, HQ ⌄ (the HQ menu), the Brain button, the tabs
+//           of the scope centred, what waits, Biz and Onlar, search (Git) and the person; under it the
+//           Brain line in the Brain's colour. On a phone two rows, with the Ask rail's button first on
+//           the Ask page
 //   left    the rail, 48 px slim and 220 px open (FrameRail.tsx), the person's own teams and pins
 //   bottom  the live strip (Strip.tsx)
 //   left and middle  the page's own content
@@ -37,7 +38,7 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
       <Menu.Trigger
         aria-label={person.name}
         title={person.name}
-        className="flex h-7 min-w-7 flex-none cursor-pointer items-center justify-center border border-grey-2 px-1.5 font-medium text-grey-6 hover:bg-grey-2 data-[popup-open]:bg-grey-3"
+        className="ml-1 flex size-8 flex-none cursor-pointer items-center justify-center border border-grey-3 text-body font-medium text-paper transition-colors hover:bg-grey-2 active:bg-grey-3 data-[popup-open]:bg-grey-3"
       >
         {/* Only the first letter shows. The whole name is in the tooltip and is read out. */}
         <span aria-hidden="true">{Array.from(person.name.trim())[0] ?? "?"}</span>
