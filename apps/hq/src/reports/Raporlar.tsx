@@ -5,6 +5,7 @@
 
 import type { BrainCard, ReportListLine } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
+import { FileText } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api/client.js";
 import { brainQuery, reportListQuery, useAsked } from "../api/queries.js";
@@ -40,7 +41,10 @@ export function openReport(input: {
   const id = `report:${line.id}`;
   windows.open({
     id,
-    kind: "report",
+    mode: "serbest",
+    icon: FileText,
+    // As tall as the page box allows (less 24 a side), 720 wide as before.
+    size: { w: 720, h: 2000 },
     title: WORDS.head(WORDS.number(line.number), kindName(line.kind, made)),
     brain: { name: brain.name, colour: colourOf(brain.id), fill: squareFill(brain) },
     href: `/brains/${slug}/reports/${line.id}`,

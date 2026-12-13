@@ -98,11 +98,11 @@
   --text-lbl: 11px;
   --text-num: 12px;
   --text-name: 13px;
-  --text-head: 17px;
-  /* The screen book's steps (sitting 1, base.css --t-body and --t-lead), first used by the top bar and
-     the HQ menu (S3.1b): 14 the body, 16 the lead. The others move onto them with their own pass. */
+  /* The screen book's steps (sitting 1, base.css --t-body and --t-lead): the window part (B1), the top bar
+     and the HQ menu (A1, A2). The others move onto them with their own pass. */
   --text-body: 14px;
   --text-lead: 16px;
+  --text-head: 17px;
   --text-title: 22px;
   /* The figure of a track tile: a count, large. */
   --text-figure: 32px;

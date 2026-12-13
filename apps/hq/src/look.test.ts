@@ -393,7 +393,17 @@ describe("the source", () => {
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {
-    expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual([]);
+    // One line may: the window part's `put`, which writes where a window stands and how big it is
+    // (dragged, sized, remembered by the person, so not the look's), as four --win-* properties only.
+    const put = readFileSync(join(src, "ui", "parts", "Window.tsx"), "utf8")
+      .split("\n")
+      .flatMap((line, i) => (/\.style\b/.test(line) ? [`ui/parts/Window.tsx:${i + 1}`] : []));
+    expect(put).toHaveLength(1);
+    const line = readFileSync(join(src, "ui", "parts", "Window.tsx"), "utf8")
+      .split("\n")
+      .find((l) => /\.style\b/.test(l));
+    expect(line).toMatch(/el\.style\.setProperty\(`--win-\$\{k\}`, v\)/);
+    expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual(put);
   });
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
@@ -407,7 +417,12 @@ describe("the source", () => {
     // job tile on the left strip that waits for the person (needs you; the design thread's word).
     // The files this branch added are listed by the content of the line, not its number, so an edit above
     // does not move them (the others keep their numbers).
-    const byContent = new Set(["frame/Bar.tsx", "ui/parts/BrainButton.tsx", "ui/parts/HqMenu.tsx"]);
+    const byContent = new Set([
+      "frame/Bar.tsx",
+      "ui/parts/BrainButton.tsx",
+      "ui/parts/HqMenu.tsx",
+      "ui/parts/Window.tsx",
+    ]);
     const yellow = /(?<![\w-])(fill|bg|text|border|outline)-yellow/;
     const found = shipped.flatMap((file) => {
       const name = relative(src, file).split("\\").join("/");
@@ -448,6 +463,8 @@ describe("the source", () => {
       // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
       'ui/parts/HqMenu.tsx: className={`block size-2 flex-none ${word === "izle" ? "bg-yellow" : "bg-risk"}`}',
       'ui/parts/HqMenu.tsx: <b className="font-medium text-yellow">{p.waiting}</b> bekliyor',
+      // The window part (S3.1a, SPEC B1): the small square on a tab whose view waits for the person (needs you).
+      'ui/parts/Window.tsx: {t.dot && <i aria-hidden="true" className="block size-1.5 flex-none bg-yellow" />}',
     ]);
   });
 
