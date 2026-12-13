@@ -9,6 +9,7 @@
 import {
   type BrainLife,
   CARD_GROUPS,
+  CARD_LABEL_MAX,
   type CardField,
   type CompanyCard,
   companyCard,
@@ -56,6 +57,19 @@ export type CardEditLine = {
 export const VOICE_LABEL = "Ses";
 
 const fold = (s: string): string => s.trim().toLocaleLowerCase("tr-TR");
+
+/**
+ * The label a history row keeps: a stored label is not checked (research and older cards write any text), so it is
+ * cleaned to the row's rule (no control character, trimmed, at most 80 characters); an empty one takes the typed label.
+ */
+export function historyLabel(stored: string, typed: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are taken out of the history's label
+  const clean = Array.from(stored.replace(/[\u0000-\u001f\u007f]/g, " ").trim())
+    .slice(0, CARD_LABEL_MAX)
+    .join("")
+    .trim();
+  return clean === "" ? typed : clean;
+}
 
 export const emptyCard = (): CompanyCard => ({
   title: null,
@@ -154,18 +168,16 @@ export async function editCardField(
   edit: CardFieldEdit,
 ): Promise<CardEdited> {
   return work(pool, async (tx) => {
-    const brains = await tx.query<{ id: string; life: BrainLife }>(
-      "select id::text, life from brain where slug = $1",
+    // One statement: the Brain, its life and its card, under the card's row lock, so an archive that commits meanwhile
+    // is seen (archive locks the same row) and the card is never read stale.
+    const held = await tx.query<{ id: string; life: BrainLife; card: unknown }>(
+      "select id::text, life, card from brain where slug = $1 for update",
       [slug],
     );
-    const brain = brains[0];
+    const brain = held[0];
     if (!brain) return { refused: "not_found" as const };
     if (isClosedLife(brain.life)) return { refused: "brain_archived" as const };
-    const held = await tx.query<{ card: unknown }>(
-      "select card from brain where id = $1 for update",
-      [brain.id],
-    );
-    const stored = held[0]?.card ?? null;
+    const stored = brain.card ?? null;
     let card: CompanyCard;
     if (stored === null) card = emptyCard();
     else {
@@ -188,7 +200,7 @@ export async function editCardField(
           brain.id,
           personId,
           edit.group,
-          applied.label,
+          historyLabel(applied.label, edit.label),
           applied.before === null ? null : JSON.stringify(applied.before),
           applied.after === null ? null : JSON.stringify(applied.after),
         ],

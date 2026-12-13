@@ -16,6 +16,7 @@ import { z } from "zod";
 import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
+import { numberFacts, withScopeAndDate } from "../work/card-numbers.js";
 
 const BODY_LIMIT_BYTES = 4 * 1024;
 const HISTORY_LIMIT = z.coerce
@@ -45,7 +46,13 @@ export function cardRoutes(data: Data) {
         if (done.refused === "no_field") return c.json({ error: "no_field" }, 404);
         return c.json({ error: done.refused }, 409);
       }
-      return c.json(cardFieldReply.parse({ card: done.card }));
+      // As GET card answers it (R4.2): a number shows only with its scope and its date.
+      const ids = numberFacts(done.card);
+      const card = withScopeAndDate(
+        done.card,
+        ids.length > 0 ? await data.cardFacts(slug, ids) : new Map(),
+      );
+      return c.json(cardFieldReply.parse({ card }));
     },
   );
 

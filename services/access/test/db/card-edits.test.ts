@@ -184,6 +184,91 @@ describe("contract line F5.8: PUT card/field", () => {
     expect(await history(b.slug)).toEqual([]);
   });
 
+  it("keeps keys it does not know, removes a for_us row, and the reply is what GET card reads", async () => {
+    const b = await madeBrain();
+    await asOwner(
+      "update brain set card = $2::jsonb where id = $1",
+      [
+        b.id,
+        JSON.stringify({
+          title: null,
+          tags: [],
+          groups: [{ key: "what", fields: [] }],
+          voice: null,
+          for_us: [{ label: "Not", value: "Örnek" }],
+          ornek_extra: { kept: true },
+        }),
+      ],
+      true,
+    );
+    const r = await put(b.slug, { group: "for_us", label: "not", value: null, state: "ours" });
+    expect(r.status).toBe(200);
+    const reply = cardFieldReply.parse(r.json).card;
+    expect(reply.for_us).toEqual([]);
+    const raw = (await stored(b.id)) as CompanyCard & { ornek_extra?: unknown };
+    expect(raw.ornek_extra).toEqual({ kept: true });
+    const read = cardReply.parse((await h.call(`/api/brains/${b.slug}/card`)).json);
+    expect(reply).toEqual(read.card);
+  });
+
+  it("a stored card that is not a company card is 409 card_unreadable and stays as it is", async () => {
+    const b = await madeBrain();
+    await asOwner("update brain set card = $2::jsonb where id = $1", [b.id, '{"ornek": 1}'], true);
+    const r = await put(b.slug, { group: "what", label: "Örnek", value: "x", state: "ours" });
+    expect(r.status).toBe(409);
+    expect(r.json).toEqual({ error: "card_unreadable" });
+    expect(await stored(b.id)).toEqual({ ornek: 1 });
+  });
+
+  it("a stored label that breaks the history's rule is cleaned in the history, never a 500", async () => {
+    const b = await madeBrain();
+    const long = `Örnek ${"uzun ".repeat(30)}`;
+    await asOwner(
+      "update brain set card = $2::jsonb where id = $1",
+      [
+        b.id,
+        JSON.stringify({
+          title: null,
+          tags: [],
+          groups: [{ key: "what", fields: [{ label: ` ${long}`, value: "x", state: "ours" }] }],
+          voice: { label: " Örnek\tSes ", value: "x", state: "found" },
+          for_us: [],
+        }),
+      ],
+      true,
+    );
+    const r = await put(b.slug, {
+      group: "what",
+      label: long.trim().slice(0, 80),
+      value: "y",
+      state: "ours",
+    });
+    // The typed label (80 characters) does not match the longer stored one: it is a new field.
+    expect(r.status).toBe(200);
+    const v = await put(b.slug, { group: "voice", label: "x", value: "Örnek ses", state: "ours" });
+    expect(v.status).toBe(200);
+    const edits = await history(b.slug);
+    expect(edits.map((e) => [e.group, e.label])).toEqual([
+      ["voice", "Örnek Ses"],
+      ["what", long.trim().slice(0, 80)],
+    ]);
+  });
+
+  it("a body over 4 KB and a limit of 0 or not a number are 400", async () => {
+    const b = await madeBrain();
+    const big = await put(b.slug, {
+      group: "what",
+      label: "Örnek",
+      value: "x",
+      state: "ours",
+      pad: "x".repeat(5000),
+    });
+    expect(big.status).toBe(400);
+    for (const q of ["0", "abc", "1.5"]) {
+      expect((await h.call(`/api/brains/${b.slug}/card/history?limit=${q}`)).status, q).toBe(400);
+    }
+  });
+
   it("an archived Brain is 409 brain_archived; no such Brain is 404", async () => {
     const b = await madeBrain();
     await asOwner("update brain set life = 'archived' where id = $1", [b.id], true);
