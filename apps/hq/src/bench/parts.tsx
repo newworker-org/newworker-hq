@@ -41,6 +41,7 @@ import {
   StripSample,
   type StripState,
 } from "./frame.js";
+import { ISVER_STATES, IsverStage, type IsverState } from "./isver.js";
 import {
   COMMANDS,
   type DataSize,
@@ -738,6 +739,13 @@ export const PARTS: PartDef[] = [
     kinds: [["odak", "Dosyalar, Kontrol, HQ'da seçici, bırakma katmanı"]],
     states: [...EKLE_STATES],
     draw: (_kind, state, ctx) => <EkleStage state={state as EkleState} wide={ctx.wide} />,
+  },
+  {
+    id: "isver",
+    name: "İş ver",
+    kinds: [["odak", "Bir Beyinde, HQ'da"]],
+    states: [...ISVER_STATES],
+    draw: (_kind, state, ctx) => <IsverStage state={state as IsverState} wide={ctx.wide} />,
   },
   {
     id: "strip",
