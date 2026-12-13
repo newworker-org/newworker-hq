@@ -14,9 +14,9 @@ set local hq.all_brains = 'on';
 --    kept only while the fact is one claim_share lets through (its Brain, level 2 or lower, live, checked or
 --    confirmed, for the room, in a section the link shows that is not ours only and whose floor is 2 or lower) and
 --    while the link is open. It runs with the caller's rights: as hq_app it reads only the Brain the access service
---    named, so the Answerer narrows a guest's answer with it (data/answer.ts, data/passages.ts). share_claims() now
---    calls it for the request's own link; claim_share keeps its own conditions, so what a guest reads of claim does not
---    change.
+--    named, so the Answerer narrows a guest's answer with it (data/answer.ts, data/passages.ts). share_claims() is left
+--    as 0031 wrote it (the edition's cited ids only): claim_share adds the claim's conditions itself, and a join to
+--    claim there would scan the Brain's facts on every guest statement. So what a guest reads of claim does not change.
 -- 4. share_guest_spend(brain, link, since): what guest questions spent or hold, written once. For each answer asked
 --    through a link (one link, or every link of the Brain since a moment), its task's spending when the task has
 --    ended (done, failed, stopped), else the most it may still take: its budget, or what it spent and holds when that
@@ -91,17 +91,6 @@ create function share_claims_of(link uuid) returns setof uuid language sql stabl
                                and not s.us_only and s.sensitivity_floor <= 2)
 $$;
 
-create or replace function share_claims() returns setof uuid language plpgsql volatile security definer
-  set search_path = pg_catalog, public, pg_temp as $$
-declare
-  before  text := coalesce(current_setting('hq.all_brains', true), '');
-  link    uuid := public.share_link_id();
-begin
-  if link is null then return; end if;
-  perform set_config('hq.all_brains', 'on', true);
-  return query select public.share_claims_of(link);
-  perform set_config('hq.all_brains', before, true);
-end $$;
 
 -- 4. what guest questions spent or hold: one link (of_link), or every link of a Brain since a moment
 create function share_guest_spend(of_brain uuid, of_link uuid, since timestamptz) returns numeric language sql stable
