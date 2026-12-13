@@ -993,6 +993,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => up.staleUploads(tx, brainId, days, limit)),
     tallyBacklog: (brainId: string) => work(pool, (tx) => up.tallyBacklog(tx, brainId)),
     tallyCompact: (brainId: string) => work(pool, (tx) => up.tallyCompact(tx, brainId)),
+    batchThings: (brainId: string, batchId: string, hide: readonly string[] = [], cap?: number) =>
+      work(pool, (tx) => up.batchThings(tx, brainId, batchId, hide, cap)),
     dropLines: (
       brainId: string,
       batchId: string,
