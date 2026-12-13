@@ -19,6 +19,7 @@ import { api, failureCode } from "../api/client.js";
 import { brainQuery, brainsQuery, linksQuery, reportsQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
 import { windows } from "../ui/parts/Window.js";
 import {
   chipTime,
@@ -279,17 +280,13 @@ export function PayView({
           className="mb-4 grid gap-3 border border-grey-3 bg-night p-4"
         >
           <div className="flex items-end justify-between gap-4">
-            <label className="min-w-0 flex-1">
-              <span className={`${label} mb-2 block`}>{PAY.forWho}</span>
-              <input
-                type="text"
-                value={form.who}
-                maxLength={SHARE_LINK_MADE_FOR_MAX}
-                placeholder={PAY.forWhoHint}
-                onChange={(e) => setForm({ ...form, who: e.target.value })}
-                className="h-8 w-full border border-grey-3 bg-night px-2 text-paper placeholder:text-grey-5"
-              />
-            </label>
+            <Field
+              label={PAY.forWho}
+              example={PAY.forWhoHint}
+              value={form.who}
+              onChange={(who) => setForm({ ...form, who: who.slice(0, SHARE_LINK_MADE_FOR_MAX) })}
+              className="min-w-0 flex-1"
+            />
             <div>
               <span className={`${label} mb-2 block`}>{PAY.howMany}</span>
               <fieldset aria-label={PAY.howMany} className="m-0 flex border-0 p-0">
