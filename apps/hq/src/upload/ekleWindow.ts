@@ -42,6 +42,12 @@ export function openEkleResult(slug: string, batch: string) {
   openEkle(slug);
 }
 
+/** Sets the upload whose Sonuç a Brain's window shows, without opening that Brain's window (the HQ's own Ekle). */
+export function showEkleResult(slug: string, batch: string) {
+  shown = { ...shown, [slug]: batch };
+  for (const tell of listeners) tell();
+}
+
 /** The upload whose Sonuç this Brain's window shows, and the way back to Dosyalar (null). */
 export function useEkleResult(slug: string): [string | null, (batch: string | null) => void] {
   const batch = useSyncExternalStore(subscribe, () => shown[slug] ?? null);

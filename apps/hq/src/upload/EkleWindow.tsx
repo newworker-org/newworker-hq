@@ -48,7 +48,7 @@ import {
   Sonuc,
   Squares,
 } from "./EkleRead.js";
-import { useEkleResult } from "./ekleWindow.js";
+import { showEkleResult, useEkleResult } from "./ekleWindow.js";
 import { num, sizeWords, tally } from "./preflight.js";
 import { RATES } from "./rates.js";
 import { Storage } from "./Storage.js";
@@ -170,7 +170,8 @@ const NO_RATES = { seconds_per_page: NO_RATE, usd_per_page: NO_RATE, files: 0, p
 
 /** The HQ's way in: no Brain yet. The files wait here until a Brain is picked (then they become its plan). */
 export type EkleHq = {
-  brains: WinPickBrain[];
+  /** The Brains a drop can go to; `slug` finds the one a row of SON YÜKLEMELER names. */
+  brains: (WinPickBrain & { slug: string })[];
   picked: string | null;
   onPick: (id: string) => void;
   stash: Picked[];
@@ -771,6 +772,16 @@ export function EkleWindow({
           onFiles={() => files.current?.click()}
           onFolder={() => folder.current?.click()}
           onOpen={(batch) => setOld(batch)}
+          {...(hq
+            ? {
+                onOpenAt: (at: string, batch: string) => {
+                  const there = hq.brains.find((b) => b.slug === at);
+                  if (!there) return;
+                  showEkleResult(at, batch);
+                  hq.onPick(there.id);
+                },
+              }
+            : {})}
         />
         {said}
       </>

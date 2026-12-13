@@ -2,6 +2,7 @@
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as sample from "../test/fixtures.js";
 import { open, signedIn } from "../test/open.js";
 import { windows } from "../ui/parts/Window.js";
 
@@ -31,5 +32,25 @@ describe("Ekle at the HQ", () => {
     expect(within(win).getByRole("button", { name: "Başlat" }).getAttribute("aria-disabled")).toBe(
       "true",
     );
+  });
+
+  it("SON YÜKLEMELER at the HQ: the last drops across the Brains, each with its Brain; a press picks that Brain", async () => {
+    const { user } = open("/today", {
+      ...signedIn,
+      "GET /api/batches?limit=3": [200, { batches: sample.recentBatches.batches.slice(0, 2) }],
+    });
+    await user.click(await screen.findByRole("button", { name: /Beyne ekle/ }));
+    const win = await screen.findByRole("dialog", { name: /Dosya ekle/ });
+    const list = await within(win).findByRole("region", { name: "Son yüklemeler" });
+    expect(within(list).getByText("Son yüklemeler · 2")).toBeTruthy();
+    const rows = within(list).getAllByRole("button");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/110 dosya96 bilgi eklendi · 14 okunamadıÖrnek Danışmanlık$/),
+      expect.stringMatching(/3 dosya12 bilgi eklendiÖrnek Şirket$/),
+    ]);
+    await user.click(rows[0] as HTMLElement);
+    // The Brain is picked: the window names it, and the drop's result stands where Dosyalar was.
+    await waitFor(() => expect(within(win).queryByText("Hangi dosyalar eklenecek?")).toBeNull());
+    expect(within(win).getAllByText(/Örnek Danışmanlık/).length).toBeGreaterThan(0);
   });
 });

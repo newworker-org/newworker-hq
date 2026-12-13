@@ -209,3 +209,31 @@ export const researchPlan = {
 /** The keys the plan line lists, and so sends as `only`, for a depth of `researchPlan`. */
 export const planKeys = (depth: keyof typeof researchPlan.depths) =>
   researchPlan.questions.slice(0, researchPlan.depths[depth].questions).map((q) => q.key);
+
+/** GET /api/batches (F5.2): the newest drops across the Brains, for SON YÜKLEMELER at the HQ. */
+const recentDrop = (
+  n: number,
+  slug: string,
+  name: string,
+  files: number,
+  added: number,
+  bad: number,
+) => ({
+  id: uuid(900 + n),
+  hint: null,
+  files,
+  bytes: null,
+  pages: null,
+  made_at: `2026-12-1${n}T15:40:00.000Z`,
+  made_by: null,
+  brain: { slug, name },
+  facts_added: added,
+  unreadable: bad,
+});
+export const recentBatches = {
+  batches: [
+    recentDrop(2, "ornek-danismanlik", "Örnek Danışmanlık", 110, 96, 14),
+    recentDrop(1, "ornek-sirket", "Örnek Şirket", 3, 12, 0),
+    recentDrop(0, "ornek-danismanlik", "Örnek Danışmanlık", 38, 31, 2),
+  ],
+};
