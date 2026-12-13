@@ -12,6 +12,7 @@ import {
   runStep,
   SECTION_LETTER,
   section,
+  shareLinkMadeFor,
 } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
@@ -822,6 +823,8 @@ export const fileLine = z.object({
   // Contract PR 4 (C13, SL1b): the record's level and who set it (`record.sorted_by`, null while unsorted). Optional.
   level: z.number().int().min(1).max(4).optional(),
   level_by: z.enum(["rule", "model", "hand"]).nullable().optional(),
+  /** Contract line F5.3: the distinct areas of the file's live facts, most facts first, then code. Empty when it gave none. */
+  sections: z.array(z.string()).optional(),
 });
 /** Contract PR 4 (C13, SL1b): POST files/:id/level. A person sets a file's level; the reply says it is theirs. */
 export const fileLevelBody = z.object({ level: z.number().int().min(1).max(4) });
@@ -1920,6 +1923,8 @@ export const linkBody = z.object({
     .min(1)
     .optional(),
   days: z.number().int().min(1).max(30).optional(),
+  /** Contract line F5.5: "Kimin için", trimmed, 1 to 80 characters, no control character. Optional for old callers. */
+  made_for: z.string().trim().pipe(shareLinkMadeFor).optional(),
 });
 export const linkView = z.object({
   id,
@@ -1932,6 +1937,8 @@ export const linkView = z.object({
   /** Contract line F3.2: how many times the link was opened (rows of `share_open`), and the newest. Optional. */
   opens: count.optional(),
   last_opened_at: moment.nullable().optional(),
+  /** Contract line F5.5: who the link was made for; null on links made before it. Optional. */
+  made_for: z.string().nullable().optional(),
 });
 /** The code is shown once, here. */
 export const linkReply = z.object({
@@ -2218,6 +2225,40 @@ export const batchReply = z.object({ batch: batchView });
 export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
 export const batchesReply = z.object({ batches: z.array(batchView) });
 /**
+ * Contract line F5.1 (esad's choice of 13 Dec 2026, 10:01 PM: "yaklaşık", never a guessed rate): what reading a page
+ * has cost, measured from the files read in the last UPLOAD_RATE_DAYS days. `value` stays null until the files
+ * measured hold UPLOAD_RATE_MIN_PAGES pages. `measured_on` is the day of the read, `source` says what it was
+ * measured on. The same shape as a rate of config/preflight.yaml.
+ */
+export const uploadRate = z.object({
+  value: z.number().nonnegative().nullable(),
+  measured_on: day.nullable(),
+  source: z.string().nullable(),
+});
+export const UPLOAD_RATE_DAYS = 30;
+export const UPLOAD_RATE_MIN_PAGES = 200;
+/** GET /api/upload-rates. `usd_per_page` is null in every field for a role that sees no money. */
+export const uploadRatesReply = z.object({
+  seconds_per_page: uploadRate,
+  usd_per_page: uploadRate,
+  files: count,
+  pages: count,
+});
+/**
+ * Contract line F5.2: GET /api/batches, the newest drops across the Brains that can take files (life active or
+ * paused), for Ekle's "Son yüklemeler" at the HQ.
+ * Newest first by `made_at` then id; `limit` 1 to 10, default 3. No paging: the HQ shows the last few.
+ */
+export const recentBatchesQuery = z.object({ limit: pageSize(10, 3) });
+export const recentBatch = batchView.extend({
+  brain: z.object({ slug, name: z.string() }),
+  /** The drop's live facts (`facts:live`), as its upload job's `facts_added`. */
+  facts_added: count,
+  /** Okunamayan, as its upload job's `unreadable` (contract line F3.4). */
+  unreadable: count,
+});
+export const recentBatchesReply = z.object({ batches: z.array(recentBatch) });
+/**
  * GET batches/:id. `counts` is the batch's `tally_sum` rows, never a count of the batch's rows; there are at most
  * TALLY_ROWS_MAX of them (about 80 today). `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
  */
@@ -2226,6 +2267,16 @@ export const batchRead = z.object({
   settled: z.boolean(),
   counts: z.record(tallyKey, count),
   summary: reportView.nullable(),
+});
+
+/**
+ * GET batches/:id/things (contract line F5.4): the things a drop wrote facts about and those facts' ids, for
+ * Haritada gör. At most BATCH_THINGS_CAP fact ids in all; `more` is true when the list stopped there.
+ */
+export const BATCH_THINGS_CAP = 2000;
+export const batchThingsReply = z.object({
+  things: z.array(z.object({ id, section_code: z.string(), facts: z.array(id) })),
+  more: z.boolean(),
 });
 
 /** GET files?batch=&after=&limit=&filter=: the lines of a drop, bounded. */

@@ -97,6 +97,7 @@ import {
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
   SECTION_COLORS,
+  SHARE_LINK_MADE_FOR_MAX,
   TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
@@ -1893,6 +1894,17 @@ export const queueItem = z.object({
 });
 
 // ---------- sharing and the audit trail ----------
+/**
+ * 0080 (contract line F5.5). A share link's "for whom", as the check share_link_made_for holds it: 1 to
+ * SHARE_LINK_MADE_FOR_MAX characters, no control character, no space at either end (btrim). Brain data: never logged
+ * or audited.
+ */
+export const shareLinkMadeFor = text
+  .min(1)
+  .max(SHARE_LINK_MADE_FOR_MAX)
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: a "for whom" with a control character is refused
+  .regex(/^[^\u0000-\u001f\u007f]+$/)
+  .refine((v) => v === v.replace(/^ +| +$/g, ""), "no space at either end");
 export const shareLink = z.object({
   id: uuid,
   brain_id: uuid,
@@ -1911,6 +1923,8 @@ export const shareLink = z.object({
   // 0017. Wrong codes counted by share_unlock(); at SHARE_LINK_MAX_TRIES the link is locked.
   tries: int.min(0),
   locked_at: timestamp.nullable(),
+  // 0080 (contract line F5.5). Who the link was made for ("Kimin için"); null on links made before it. Set once.
+  made_for: shareLinkMadeFor.nullable(),
 });
 
 export const shareOpen = z.object({

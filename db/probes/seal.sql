@@ -5535,6 +5535,26 @@ select pg_temp.same('p743 a Brain''s gates of every state have an index, by Brai
   (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'queue_approve_brain'),
   'CREATE INDEX queue_approve_brain ON public.queue_item USING btree (brain_id, task_id) WHERE (kind = ''approve''::text)');
 
+-- ---------- 6z2. who a share link was made for, since 0080 (F5.5) ----------
+-- The "for whom" is a prospect's name: the guest never reads it, the access service sets it once and never changes it.
+select pg_temp.must_fail('p744 a share link cannot read who its link was made for', '42501', 'hq_share', '',
+  'select made_for from share_link', 'good-token');
+select pg_temp.must_fail('p745 the access service cannot change who a link was made for', '42501', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  $q$update share_link set made_for = 'Örnek Başka' where id = '00000000-0000-0000-0000-000000000051'$q$);
+select pg_temp.must_work('p746 the access service may say who a link is for when it makes it', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values
+       ('00000000-0000-0000-0000-00000000000a', 'made-for-token', array['B'], now() + interval '1 day', 'Örnek Alıcı')$q$);
+select pg_temp.all_fail('p747 who a link was made for is never empty, blank, padded, over 80 characters or holding a control character', '23514', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-1', array['B'], now() + interval '1 day', '')$q$,
+        $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-2', array['B'], now() + interval '1 day', '   ')$q$,
+        $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-3', array['B'], now() + interval '1 day', ' Örnek')$q$,
+        $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-4', array['B'], now() + interval '1 day', repeat('x', 81))$q$,
+        $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-5', array['B'], now() + interval '1 day', 'Örnek' || chr(10) || 'Alıcı')$q$,
+        $q$insert into share_link (brain_id, token_sha256, sections, expires_at, made_for) values ('00000000-0000-0000-0000-00000000000a', 'made-for-6', array['B'], now() + interval '1 day', 'Örnek' || chr(127))$q$]);
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

@@ -13,6 +13,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  batchThingsReply,
   brainReply,
   brainsReply,
   brainTeamsReply,
@@ -50,6 +51,8 @@ import {
   pickReply,
   REASON_CODES,
   RESEARCH_DEPTHS,
+  recentBatchesQuery,
+  recentBatchesReply,
   researchBody,
   researchPlanReply,
   researchReply,
@@ -78,9 +81,11 @@ import {
   turnsReply,
   UPLOAD_ABORT_DAYS,
   UPLOAD_PART_BYTES,
+  UPLOAD_RATE_DAYS,
   uploadFields,
   uploadFinishReply,
   uploadGetReply,
+  uploadRatesReply,
   uploadReply,
   uploadStartBody,
   uploadStartReply,
@@ -97,7 +102,7 @@ import { trustedDate } from "../data/records.js";
 import { isRoundCursor } from "../data/round-live.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
-import { settledOf, viewOf } from "../data/uploads.js";
+import { settledOf, uploadRates, viewOf } from "../data/uploads.js";
 import { identify } from "../identity/door.js";
 import { identitySearch } from "../identity/search.js";
 import { brainMonthOf, MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
@@ -1016,6 +1021,22 @@ export function apiRoutes(
     return c.json(batchesReply.parse({ batches }));
   });
 
+  // Contract line F5.1: what reading a page has cost, measured (Ekle's "yaklaşık" foot). Not in FACE.
+  api.get("/upload-rates", async (c) => {
+    const f = await data.uploadRateFacts(UPLOAD_RATE_DAYS);
+    return c.json(uploadRatesReply.parse(uploadRates(f, new Date(), moneyOf(c))));
+  });
+
+  // Contract line F5.2: the newest drops across every Brain (Ekle's "Son yüklemeler" at the HQ). Not in FACE: a
+  // customer is answered 403 not_allowed.
+  api.get("/batches", async (c) => {
+    const query = queryOf(c);
+    const asked = query === null ? null : recentBatchesQuery.safeParse(query);
+    if (asked === null || !asked.success) return badRequest(c);
+    const batches = await data.recentBatches(asked.data.limit);
+    return c.json(recentBatchesReply.parse({ batches }));
+  });
+
   api.get("/brains/:slug/batches/:id", async (c) => {
     const brain = await brainOf(c);
     const id = c.req.param("id");
@@ -1032,6 +1053,16 @@ export function apiRoutes(
         summary,
       }),
     );
+  });
+
+  // Haritada gör (contract line F5.4): the things and fact ids a drop wrote, for the Map to light.
+  api.get("/brains/:slug/batches/:id/things", async (c) => {
+    const brain = await brainOf(c);
+    const id = c.req.param("id");
+    if (brain === null || !ID.safeParse(id).success) return notFound(c);
+    const read = await data.batchThings(brain.id, id, hideOf(c));
+    if (read === null) return notFound(c);
+    return c.json(batchThingsReply.parse(read));
   });
 
   api.post("/brains/:slug/files/seen", small, async (c) => {
@@ -1339,8 +1370,10 @@ export function apiRoutes(
       asked.data.filter,
       after,
       asked.data.limit,
+      hideOf(c),
     );
     const files = page.lines.map((l) => ({
+      sections: l.sections,
       id: l.id,
       name: l.name,
       state: l.state,
