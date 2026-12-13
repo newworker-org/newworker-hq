@@ -29,6 +29,7 @@ import { Tabs } from "../ui/parts/Tabs.js";
 import { Tile } from "../ui/parts/Tile.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
 import { BRAIN_WINDOW_STATES, BrainWindowStage, type BrainWindowState } from "./brainWindow.js";
+import { EKLE_STATES, EkleStage, type EkleState } from "./ekle.js";
 import { FLOW_STATES, type FlowId, FlowSample } from "./flows.js";
 import {
   BarSample,
@@ -730,6 +731,13 @@ export const PARTS: PartDef[] = [
     draw: (_kind, state, ctx) => (
       <BrainWindowStage state={state as BrainWindowState} wide={ctx.wide} />
     ),
+  },
+  {
+    id: "ekle",
+    name: "Dosya ekle",
+    kinds: [["odak", "Dosyalar, Kontrol, HQ'da seçici, bırakma katmanı"]],
+    states: [...EKLE_STATES],
+    draw: (_kind, state, ctx) => <EkleStage state={state as EkleState} wide={ctx.wide} />,
   },
   {
     id: "strip",

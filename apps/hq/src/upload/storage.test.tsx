@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EklePanel } from "./EklePanel.js";
+import { WindowLayer, windows } from "../ui/parts/Window.js";
+import { EkleWindow } from "./EkleWindow.js";
 import { createUploadStore } from "./queue.js";
 import { percentEnding, warnLine } from "./Storage.js";
 import { UploadProvider, useUpload } from "./useUpload.js";
@@ -25,7 +26,12 @@ const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } 
 
 function Harness() {
   const upload = useUpload(SLUG);
-  return <EklePanel upload={upload} name="Örnek Depo" slug={SLUG} onClose={() => {}} />;
+  return (
+    <>
+      <EkleWindow upload={upload} name="Örnek Depo" slug={SLUG} onClose={() => {}} />
+      <WindowLayer follow={false} />
+    </>
+  );
 }
 
 function mount() {
@@ -40,6 +46,7 @@ function mount() {
 }
 
 beforeEach(() => {
+  windows.reset();
   Object.assign(server, { used: 0, storageCalls: 0, filePosts: 0, batchPosts: 0, fileAnswer: 201 });
   queries.clear();
   localStorage.clear();
