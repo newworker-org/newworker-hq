@@ -393,7 +393,17 @@ describe("the source", () => {
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {
-    expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual([]);
+    // One line may: the window part's `put`, which writes where a window stands and how big it is
+    // (dragged, sized, remembered by the person, so not the look's), as four --win-* properties only.
+    const put = readFileSync(join(src, "ui", "parts", "Window.tsx"), "utf8")
+      .split("\n")
+      .flatMap((line, i) => (/\.style\b/.test(line) ? [`ui/parts/Window.tsx:${i + 1}`] : []));
+    expect(put).toHaveLength(1);
+    const line = readFileSync(join(src, "ui", "parts", "Window.tsx"), "utf8")
+      .split("\n")
+      .find((l) => /\.style\b/.test(l));
+    expect(line).toMatch(/el\.style\.setProperty\(`--win-\$\{k\}`, v\)/);
+    expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual(put);
   });
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
@@ -428,6 +438,8 @@ describe("the source", () => {
       "ui/parts/Card.tsx:422",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
       "ui/parts/Card.tsx:440",
+      // The window part (S3.1a, SPEC B1): the small square on a tab whose view waits for the person (needs you).
+      "ui/parts/Window.tsx:667",
     ]);
   });
 
