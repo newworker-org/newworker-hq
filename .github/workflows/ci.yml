@@ -286,7 +286,7 @@ jobs:
 
       - name: Upload the pictures that differ
         if: ${{ failure() && !inputs.freeze }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-book-diff
           path: ${{ runner.temp }}/pictures-diff
@@ -301,7 +301,7 @@ jobs:
 
       - name: Upload the new baselines
         if: ${{ inputs.freeze }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-book-baselines
           path: design/screen-book/sitting-1/pictures
