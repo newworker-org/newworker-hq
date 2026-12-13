@@ -1,5 +1,5 @@
 // The Brain window (sitting 1, A3): one odak window on the window part, with tabs Şirket kartı and Yol
-// (Paylaşım is a later task: its reads are not on main; the tab list below is where it goes).
+// and, for a public Brain (its `share` is not null), Paylaşım.
 //
 // `BrainWindowHost` stands in the bar next to the Brain button. It opens the window when the button is
 // pressed (tab Şirket kartı) or when something asks for Yol through `askBrainWindow`, and publishes it
@@ -18,10 +18,11 @@ import { Button } from "../ui/parts/Button.js";
 import { colourOf, LINE_BG } from "../ui/parts/Swatch.js";
 import { type Win, type WinTab, windows } from "../ui/parts/Window.js";
 import { KartTab, SourceChip } from "./KartTab.js";
+import { PayTab } from "./PayTab.js";
 import { usePhaseSource } from "./phaseSource.js";
 import { YolTab, yolNeedsYou } from "./YolTab.js";
 
-export type BrainTab = "kart" | "yol";
+export type BrainTab = "kart" | "yol" | "pay";
 const EVENT = "hq:brain-window";
 
 /** Asks the bar's Brain window to open on a tab (the phase track, the left strip, a link). */
@@ -72,6 +73,7 @@ export function BrainWindowHost({ brain }: { brain: BrainCard }) {
   const open = useSyncExternalStore(windows.subscribe, windows.get);
   const tabNow = open.find((w) => w.id === id)?.tab;
   const yol = phase !== null && source.tick !== undefined && source.move !== undefined;
+  const pay = !own && brain.share != null;
   const dot = phase !== null && yol && yolNeedsYou(phase, source);
   const icon = useMemo(() => squareIcon(own, brain.id), [own, brain.id]);
   // The card is read once the window is asked for: the foot's legend needs nothing of it.
@@ -95,7 +97,7 @@ export function BrainWindowHost({ brain }: { brain: BrainCard }) {
     if (want === null) return;
     const tabs: WinTab[] = [{ key: "kart", label: "Şirket kartı" }];
     if (yol) tabs.push({ key: "yol", label: "Yol", dot });
-    // Paylaşım goes here when its reads are on main (F3.2).
+    if (pay) tabs.push({ key: "pay", label: "Paylaşım" });
     const wanted = tabNow ?? want;
     const tab = tabs.some((t) => t.key === wanted) ? wanted : "kart";
     const close = () => windows.close(id);
@@ -111,6 +113,8 @@ export function BrainWindowHost({ brain }: { brain: BrainCard }) {
       body:
         tab === "yol" && phase ? (
           <YolTab brain={brain} phase={phase} />
+        ) : tab === "pay" ? (
+          <PayTab brain={brain} />
         ) : (
           <KartTab slug={brain.slug} name={brain.name} />
         ),
@@ -150,7 +154,7 @@ export function BrainWindowHost({ brain }: { brain: BrainCard }) {
       onClose: gone,
     };
     windows.open(win);
-  }, [want, yol, dot, tabNow, brain, phase, icon, id, own, canResearch, gone]);
+  }, [want, yol, dot, pay, tabNow, brain, phase, icon, id, own, canResearch, gone]);
 
   // The Brain changed under an open window (the bar moved to another Brain): it goes.
   useEffect(() => () => windows.close(id), [id]);

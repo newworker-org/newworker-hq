@@ -428,6 +428,7 @@ describe("the source", () => {
     // does not move them (the others keep their numbers).
     const byContent = new Set([
       "frame/Bar.tsx",
+      "frame/PayTab.tsx",
       "frame/YolTab.tsx",
       "ui/parts/BrainButton.tsx",
       "ui/parts/HqMenu.tsx",
@@ -450,6 +451,8 @@ describe("the source", () => {
       "changes/ChangeCard.tsx:38",
       // The top bar (S3.1b, A1): the number of what waits for the person (needs you).
       'frame/Bar.tsx: <b className="font-medium text-yellow">{n}</b> bekliyor',
+      // Paylaşım (F1.p, A3): the time of a link in its last day (needs you, as the chip's).
+      'frame/PayTab.tsx: const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";',
       // Yol (F1.b, A3): the current phase's square when every ask is met and the move can be made (needs you).
       'frame/YolTab.tsx: {here && <i className={`block size-2.5 ${all ? "bg-yellow" : "bg-paper"}`} />}',
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
@@ -502,10 +505,7 @@ describe("the source", () => {
 
   it("shades no token by opacity, except the dialog scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
-    expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      // "Paylaş", the share dialog (S4D).
-      "share-out/ShareDialog.tsx:220",
-    ]);
+    expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([]);
   });
 
   it("sets type only on the steps of index.css: the preview's six sizes: figure 44, title 28, head 20, lead 16, name and body 14, num and lbl 12 (SW5b); the answer's 18 px is the one size of its own", () => {
