@@ -720,11 +720,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     endSession: (tokenSha256: string, now: Date) =>
       work(pool, (tx) => endSession(tx, tokenSha256, now)),
 
-    brainCards: () => work(pool, (tx) => brainCards(tx)),
+    brainCards: (now?: Date) => work(pool, (tx) => brainCards(tx, now)),
 
     /** "hide": areas left out of the answer (C1.2, a customer's). */
-    brainPage: (slug: string, hide: readonly string[] = []): Promise<BrainPage | null> =>
-      work(pool, (tx) => brainPage(tx, slug, hide)),
+    brainPage: (
+      slug: string,
+      hide: readonly string[] = [],
+      now?: Date,
+    ): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug, hide, now)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
     brainOfDomain: (domain: string) => work(pool, (tx) => brainOfDomain(tx, domain)),
