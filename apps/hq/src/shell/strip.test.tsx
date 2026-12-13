@@ -129,34 +129,19 @@ describe("the bottom strip: three zones (A6)", () => {
     expect(strip().querySelector("[data-live] > span")).not.toBe(first);
   });
 
-  it("a press on İŞLER opens the deck (the seam for İşler) and takes its room; a second press or Esc lets go", async () => {
+  it("a press on İŞLER opens the İşler window on Hepsi, Süren (A6); the strip keeps no deck", async () => {
     at(14, 0, 5);
-    const { user } = await show("/brains", feed(...sample.steps));
-    const grown = () => strip().querySelector("[data-grown]") as HTMLElement;
-    expect(grown().getAttribute("data-grown")).toBe("false");
+    const { user } = await show("/brains", {
+      ...feed(...sample.steps),
+      "GET /api/jobs": [200, { jobs: [] }],
+    } as never);
+    expect(strip().querySelector("[data-grown]")).toBeNull();
+    expect(zone("jobs").getAttribute("aria-haspopup")).toBe("dialog");
     await user.click(zone("jobs"));
-    expect(grown().getAttribute("data-grown")).toBe("true");
-    expect(zone("jobs").getAttribute("aria-expanded")).toBe("true");
-    expect(grown().className).toContain("relative");
-    expect(await screen.findByRole("tab", { name: /Şimdi/, selected: true })).toBeTruthy();
-    await user.click(zone("jobs"));
-    expect(grown().getAttribute("data-grown")).toBe("false");
-    await user.click(zone("jobs"));
-    await user.keyboard("{Escape}");
-    expect(grown().getAttribute("data-grown")).toBe("false");
-  });
-
-  it("the deck kept Sabit stays: Esc never takes it back, it goes on to the panel", async () => {
-    const { user } = await show("/brains", feed(...sample.steps));
-    const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
-    await user.click(zone("jobs"));
-    await user.click(within(strip()).getByRole("button", { name: "Alt şeridi sabitle" }));
-    expect(localStorage.getItem("hq.deck")).toBe("pin");
-    await user.keyboard(",");
-    await user.keyboard("{Escape}");
-    await user.keyboard("{Escape}");
-    expect(grown()).toBe("true");
-    expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
+    const win = await screen.findByRole("region", { name: "İşler" });
+    expect(await within(win).findByRole("tab", { name: /Süren/, selected: true })).toBeTruthy();
+    const kimin = within(win).getByRole("group", { name: "Kimin işleri" });
+    expect(within(kimin).getByRole("button", { name: "Hepsi" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
   });
@@ -340,7 +325,7 @@ describe("EKİPLER and the numbers (A6)", () => {
     expect(screen.getByRole("region", { name: "Sayılar" }).textContent).not.toMatch(/gider|\$/);
   });
 
-  it("says what is stuck; a press on İŞLER opens Sorunlar with my stuck job and Tekrar dene (CA2, CA3)", async () => {
+  it("says what is stuck; a press on İŞLER opens İşler, where my stuck job stands under Süren in risk (CA2)", async () => {
     const stuckJob = {
       id: "00000000-0000-4000-8000-000000000777",
       worker: "research-plan",
@@ -375,16 +360,9 @@ describe("EKİPLER and the numbers (A6)", () => {
       expect(strip().querySelector("[data-stuck]")?.textContent).toBe("2 takıldı"),
     );
     await user.click(zone("jobs"));
-    expect(await screen.findByRole("tab", { name: /Sorunlar/, selected: true })).toBeTruthy();
-    const list = await screen.findByRole("list", { name: "Takılan işler" });
-    expect(list.textContent).toContain("Araştırma · Örnek Lojistik");
-    expect(list.textContent).toContain("Takıldı · 40 dk");
-    // The strip counts every stuck job here; the one that is not mine is counted, not listed.
-    expect(
-      screen.getByText(/1 iş daha takıldı; bu liste yalnız sizin işlerinizi gösterir/),
-    ).toBeTruthy();
-    await user.click(within(list).getByRole("button", { name: "Tekrar dene" }));
-    expect(await within(list).findByText("Sıraya kondu")).toBeTruthy();
+    const win = await screen.findByRole("region", { name: "İşler" });
+    await waitFor(() => expect(win.textContent).toContain("40 dk"));
+    expect(win.textContent).toContain("Örnek Lojistik");
   });
 
   it("'?' opens the key map", async () => {

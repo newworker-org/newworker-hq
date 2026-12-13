@@ -1,4 +1,4 @@
-// Stuck jobs in the deck's Sorunlar tab, each with "Tekrar dene" (CA3, POST /api/jobs/:id/retry).
+// Stuck jobs and their "Tekrar dene" (the left strip's card, the job page, research rounds) (CA3, POST /api/jobs/:id/retry).
 // The list is the person's own jobs from GET /api/jobs that have not moved for STUCK_MINUTES
 // (jobs.ts): no read lists every stuck job of the system, only their count (GET /api/queues, CA2).
 // The service has the last word: a press on a job it does not call stuck says so in words.
@@ -60,52 +60,5 @@ export function RetryButton({ job }: { job: Pick<JobLine, "id"> }) {
       {...(refused ? { error: refused } : {})}
       onPress={() => retry.mutate()}
     />
-  );
-}
-
-function StuckRow({ job, minutes, name }: { job: JobLine; minutes: number; name?: string }) {
-  return (
-    <li className="flex min-h-row items-center gap-3 border-b border-grey-2 px-gutter py-1 last:border-b-0">
-      <span className="min-w-0 truncate font-medium">{name ?? jobName(job)}</span>
-      <span className="num flex-none text-risk">Takıldı · {minutes} dk</span>
-      <span className="ml-auto flex-none">
-        <RetryButton job={job} />
-      </span>
-    </li>
-  );
-}
-
-/** "Araştırma takıldı · 42 dk": the strip's news line while one of my jobs is stuck. */
-export const stuckNews = (name: string, minutes: number) => `${name} takıldı · ${minutes} dk`;
-
-/**
- * My stuck jobs with "Tekrar dene". `total` is how many the service counts stuck here (CA2); the ones
- * beyond mine are someone else's and are only counted, so the strip's number and this list agree.
- */
-export function StuckList({
-  stuck,
-  total,
-}: {
-  stuck: readonly { job: JobLine; minutes: number; name?: string }[];
-  total?: number | undefined;
-}) {
-  const others = Math.max(0, (total ?? 0) - stuck.length);
-  if (stuck.length === 0 && others === 0) return null;
-  return (
-    <div>
-      {stuck.length > 0 && <p className="px-gutter py-1 text-grey-5">{RETRY_NOTE}</p>}
-      {stuck.length > 0 && (
-        <ol aria-label="Takılan işler" className="grid">
-          {stuck.map(({ job, minutes, name }) => (
-            <StuckRow key={job.id} job={job} minutes={minutes} {...(name ? { name } : {})} />
-          ))}
-        </ol>
-      )}
-      {others > 0 && (
-        <p className="border-b border-grey-2 px-gutter py-1 text-grey-5">
-          {others} iş daha takıldı; bu liste yalnız sizin işlerinizi gösterir.
-        </p>
-      )}
-    </div>
   );
 }
