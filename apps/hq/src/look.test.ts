@@ -436,6 +436,7 @@ describe("the source", () => {
       "ui/parts/BrainButton.tsx",
       "ui/parts/HqMenu.tsx",
       "team/TeamView.tsx",
+      "team/TeamWindow.tsx",
       "ui/parts/PublicTag.tsx",
       "ui/parts/Window.tsx",
     ]);
@@ -489,6 +490,8 @@ describe("the source", () => {
       'team/TeamView.tsx: className={`flex flex-col gap-1 border p-4 pl-6 ${card.waiting ? "border-yellow" : "border-grey-3"}`}',
       'team/TeamView.tsx: <span className={`truncate ${row.hot ? "text-yellow" : ""}`}>{row.fate}</span>',
       'team/TeamView.tsx: <p className="flex items-center gap-2 font-medium text-yellow">',
+      // F1.x: the head's state word of a team's window, 6 px, only before "Çalışıyor" (alive).
+      'team/TeamWindow.tsx: <i aria-hidden="true" className="live-blink block size-1.5 flex-none bg-yellow" />',
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
