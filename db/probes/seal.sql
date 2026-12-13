@@ -5572,6 +5572,39 @@ select pg_temp.same('p752 the access service reads the part, and a link''s page 
   (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'share_open_page'),
   'true CREATE INDEX share_open_page ON public.share_open USING btree (link_id, at) WHERE (part IS NULL)');
 
+-- ---------- 6z4. a person's own edits of a Brain's company card, since 0082 (F5.8) ----------
+-- Sealed like every Brain table: one edit in Brain A and one in Brain B, as the owner. Probes p753 to p757.
+savepoint probe_card_edit;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into card_edit (brain_id, person_id, group_key, label, before, after) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', null, '{"label": "Ürün", "value": "Örnek", "state": "ours"}'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', null, '{"label": "Ürün", "value": "Örnek", "state": "ours"}');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p753 the access service reads the card edits of the Brain it named and of no other, and with no Brain named none; the owner without hq.all_brains sees none',
+  pg_temp.own_rows('card_edit') || ' ' || pg_temp.peek(current_user, '', 'select count(*)::text from card_edit'), '1 1 0 0');
+select pg_temp.same('p754 the access service adds a card edit only in the Brain it named, never sets its id or moment, and never changes or deletes one',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into card_edit (brain_id, person_id, group_key, label, before) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'for_us', 'Not', '{"label": "Not", "value": "Örnek"}')$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into card_edit (brain_id, person_id, group_key, label, after) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', '{}')$q$,
+    $q$insert into card_edit (brain_id, person_id, group_key, label, after, at) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', '{}', now() - interval '1 day')$q$,
+    $q$insert into card_edit (id, brain_id, person_id, group_key, label, after) values (gen_random_uuid(), current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', '{}')$q$,
+    $q$update card_edit set label = 'Örnek'$q$,
+    $q$delete from card_edit$q$]),
+  'x: ok x: ok');
+select pg_temp.all_fail('p755 a card edit names one of the six parts, a trimmed label of 1 to 80 characters with no control character, and a field on at least one side', '23514', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'tags', 'Ürün', '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', '', '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', ' Ürün', '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', repeat('x', 81), '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ür' || chr(10) || 'ün', '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ürün')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', '"Örnek"')$q$]);
+select pg_temp.same('p756 the record service and a share link reach no card edit', pg_temp.no_access('x', 'card_edit'), 'x: ok');
+select pg_temp.same('p757 the erase right reads and deletes card edits', pg_temp.maint_works('x', 'card_edit', 2), 'x: ok');
+rollback to savepoint probe_card_edit;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -5593,7 +5626,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
