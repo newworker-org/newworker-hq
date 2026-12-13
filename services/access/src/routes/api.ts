@@ -222,6 +222,10 @@ function liveStepOf(row: LiveRow) {
     brain_slug: row.brain_slug,
     brain_name: row.brain_name,
     reason: row.reason,
+    job:
+      row.job_id === null || row.job_worker === null || row.job_kind === null
+        ? null
+        : { id: row.job_id, worker: row.job_worker, kind: row.job_kind },
   };
 }
 
