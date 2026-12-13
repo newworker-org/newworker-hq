@@ -16,7 +16,8 @@
 //
 // run_step is not sealed per Brain for hq_app (data.md, "What the seal stops": Live shows every
 // Brain to a founder), so no Brain is named here. The Brain's slug and name come from "brain",
-// which holds no knowledge. The job (F3.7) joins task twice by its primary key: the step's task, then its root. The kept request and reply (run_step.message) are never read here.
+// which holds no knowledge. The job (F3.7) joins task twice by its primary key: the step's task,
+// then its root. The kept request and reply (run_step.message) are never read here.
 
 import type { Tx } from "./tx.js";
 
