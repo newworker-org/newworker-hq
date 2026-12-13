@@ -4,8 +4,8 @@
 //   İŞLER          "● 2 sürüyor · 14 sırada · en eski 2 dk", "⚠ 1 takıldı" in risk when something is stuck, then the
 //                  live sentence of the newest running job, cut with "…". The counts are jobs (GET /api/queues `jobs`,
 //                  S1.6), the stuck count is CA2's; inside a Brain all of it is that Brain's (?brain=). Quiet:
-//                  "Sessiz · süren iş yok". A press opens the deck (Deck.tsx: Şimdi, Sırada, Sorunlar) as it did before:
-//                  the seam where İşler (A5, a later task) comes in.
+//                  "Sessiz · süren iş yok". A press opens İşler (A5, Isler.tsx) on Hepsi, Süren. The old deck
+//                  (Şimdi, Sırada, Sorunlar) is not in the ruled book and left with this.
 //   EKİPLER        the teams of the view by name (teams.ts): at the HQ ours, inside a Brain that Brain's (CA1). A working
 //                  team has the live blink, one waiting for a person a yellow square, a paused one is grey-5. Six, then
 //                  "+N ekip". A press grows the team list upward, 400 wide: each row its name, what it does, its state
@@ -21,7 +21,7 @@
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   brainQueuesQuery,
   brainsQuery,
@@ -42,24 +42,19 @@ import { type Colour, colourOf, LINE_BG } from "../ui/parts/Swatch.js";
 import { press } from "../ui/parts/state.js";
 import { workerWord } from "../ui/words.js";
 import { age } from "../waiting/words.js";
-import { Deck, type DeckTab, hour, RUNNING_MS, workingNow } from "./Deck.js";
+import { hour, RUNNING_MS, workingNow } from "./Deck.js";
+import { openIsler } from "./Isler.js";
 import { Icon } from "./icons.js";
-import { useJobNamer } from "./jobNamer.js";
-import { useJobs } from "./jobs.js";
 import { useHandled, useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
-import { glide } from "./room.js";
-import { stuckJobs } from "./Stuck.js";
 import { stepLine } from "./stepLine.js";
 import { STRIP_TEAMS, type StripTeam, stripTeams, TEAM_WORKERS } from "./teams.js";
 import { useWait } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
-import { useZone } from "./zone.js";
 
 export { hour, RUNNING_MS };
 
 const f = (n: number) => n.toLocaleString("tr-TR");
-const DECK_ID = "alt-serit-liste";
 const LIST_ID = "alt-serit-acilan";
 
 /** What the İŞLER zone says: jobs (S1.6), the oldest wait already in words ("2 dk"), and the stuck count (CA2). */
@@ -312,7 +307,6 @@ export function StripView({
   brains,
   list,
   onList,
-  deckOpen = false,
   onJobs,
   onKeys,
   teamHref,
@@ -331,9 +325,8 @@ export function StripView({
   brains?: readonly StripBrain[];
   list: StripList | null;
   onList: (list: StripList | null) => void;
-  /** The deck İŞLER opens is open. */
-  deckOpen?: boolean;
-  onJobs?: () => void;
+  /** İŞLER's press: opens İşler, from the zone's button. */
+  onJobs?: (from: HTMLElement) => void;
   /** "?": the key map. Left out where there is none. */
   onKeys?: () => void;
   teamHref?: (key: string) => string | undefined;
@@ -377,9 +370,8 @@ export function StripView({
           type="button"
           {...press}
           data-zone="jobs"
-          aria-expanded={deckOpen}
-          aria-controls={DECK_ID}
-          onClick={onJobs}
+          aria-haspopup="dialog"
+          onClick={(event) => onJobs?.(event.currentTarget)}
           className={`${zone} max-w-full pl-4`}
         >
           <span className={label}>İşler</span>
@@ -669,46 +661,22 @@ export function Strip() {
   const teams = useStripTeams(steps, scope, ownSlug, only);
   const { place, numbers, brains } = useNumbers(scope);
   const ownName = useQuery(meQuery).data?.own_brain?.name;
-  const jobs = useJobs();
-  // One name for one job: inside a Brain the depth, not the Brain's name (jobNamer.ts).
-  const nameOf = useJobNamer(jobs);
-  const stuck = (jobs === undefined ? [] : stuckJobs(jobs, pulse.now, scope)).map((s) => ({
-    ...s,
-    name: nameOf(s.job),
-  }));
-  const [tab, setTab] = useState<DeckTab>("now");
-  // İŞLER opens the deck; EKİPLER and the numbers grow their own list. One open at a time.
-  const [opened, setOpened] = useState(false);
+  // EKİPLER and the numbers grow their own list, one open at a time; İŞLER opens the İşler window.
   const [list, setList] = useState<StripList | null>(null);
   const path = useLocation({ select: (l) => l.pathname });
   // What a press opened closes when the page changes.
   useEffect(() => {
     void path;
-    setOpened(false);
     setList(null);
   }, [path]);
   const keyboard = useKeyboard();
   const { pin } = keyboard;
-  const [mode] = useZone("deck");
-  const pinned = mode === "pin";
-  const { failed } = useLiveState();
   // Inside a Brain the reason is that Brain's own; in the all-Brains view it is named once.
   const wait = useWait(only, scope);
-  const grown = pinned || opened;
 
-  // Esc lets go of the open list first, then of a deck a press opened. A deck kept Sabit is a choice that stays:
-  // Esc never takes it back (keyboard.tsx puts pins before the panel in the Esc order).
-  const letGo = list !== null || (opened && !pinned);
-  useEffect(
-    () =>
-      letGo
-        ? pin(() => {
-            if (list !== null) setList(null);
-            else setOpened(false);
-          })
-        : undefined,
-    [letGo, list, pin],
-  );
+  // Esc lets go of the open list.
+  const open = list !== null;
+  useEffect(() => (open ? pin(() => setList(null)) : undefined), [open, pin]);
 
   // A press outside the open list closes it.
   const foot = useRef<HTMLElement>(null);
@@ -720,17 +688,6 @@ export function Strip() {
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [list]);
-
-  // Opened or kept Sabit, the deck takes its room and the page above moves up with it over --nw-panel (room.ts).
-  const deck = useRef<HTMLDivElement>(null);
-  const spacer = useRef<HTMLDivElement>(null);
-  const was = useRef(grown);
-  useLayoutEffect(() => {
-    const before = was.current;
-    was.current = grown;
-    if (before === grown || matchMedia?.("(max-width: 759px)").matches) return;
-    glide(spacer.current, grown ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
-  }, [grown]);
 
   // The newest running job's sentence: who works now, on what, and at the HQ for which Brain.
   const newest = steps === undefined ? undefined : workingNow(steps, Date.now())[0];
@@ -761,30 +718,6 @@ export function Strip() {
 
   return (
     <footer ref={foot} className="relative flex flex-none flex-col border-t border-grey-2 bg-night">
-      {/* Opened by İŞLER, or kept Sabit, the deck stands in the column above the strip and takes its room
-          (8 rows and a line). Under 760 px it is a sheet from the bar to the strip. */}
-      <div ref={spacer} aria-hidden="true" data-spacer="" className="flex-none" />
-      <div
-        ref={deck}
-        id={DECK_ID}
-        data-grown={grown}
-        className={`relative flex flex-col overflow-hidden border-grey-2 bg-night transition-[max-height] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:fixed max-rail:inset-x-0 max-rail:top-(--bar-h) max-rail:bottom-row max-rail:z-20 ${
-          grown ? "max-h-[calc(8*var(--spacing-row)+1px)] border-b max-rail:max-h-none" : "max-h-0"
-        }`}
-      >
-        <div inert={!grown} className="flex min-h-0 flex-col">
-          <Deck
-            steps={steps ?? []}
-            failed={failed}
-            wait={wait}
-            queues={pulse.queues}
-            stuck={stuck}
-            stuckTotal={pulse.stuck}
-            tab={tab}
-            onTab={setTab}
-          />
-        </div>
-      </div>
       <StripView
         jobs={pulse.jobs}
         live={live}
@@ -796,20 +729,10 @@ export function Strip() {
         numbers={numbers}
         brains={brains}
         list={list}
-        onList={(next) => {
-          setList(next);
-          if (next !== null && !pinned) setOpened(false);
-        }}
-        deckOpen={grown}
-        onJobs={() => {
+        onList={setList}
+        onJobs={(from) => {
           setList(null);
-          // What is stuck is what needs a hand: the deck opens on Sorunlar then, else on Şimdi.
-          const want: DeckTab = (pulse.jobs?.stuck ?? 0) > 0 || stuck.length > 0 ? "stops" : "now";
-          if (opened && tab === want) setOpened(false);
-          else {
-            setTab(want);
-            setOpened(true);
-          }
+          openIsler({ all: true, tab: "sur" }, from);
         }}
         onKeys={keyboard.openKeyMap}
         teamHref={teamHref}

@@ -77,7 +77,7 @@ function FileDate({ slug, id }: { slug: string; id: string }) {
 function Side({ name, children }: { name: string; children: ReactNode }) {
   return (
     <section aria-label={name} className="grid min-w-0 content-start gap-2">
-      <span className="lbl text-grey-5">{name}</span>
+      <span className="lbl-plain text-grey-5">{name}</span>
       {children}
     </section>
   );

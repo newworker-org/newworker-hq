@@ -2,7 +2,7 @@
 // invented Örnek data in the shapes of the contract.
 
 import { type BrainCard, brainReply, privacyReply } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
@@ -48,7 +48,7 @@ const replies = (more: ReturnType<typeof server>) =>
     "GET /api/queue?state=open&brain=ornek-tekstil&limit=50": [200, { items: [], next: null }],
   }) as const;
 
-// The company card opens from the Brain button in the bar (S3.1b; the Brain window comes next).
+// The company card opens from the Brain button in the bar (the Brain window, F1.b).
 const bar = () => screen.getByRole("banner");
 async function openWindow(more: ReturnType<typeof server>) {
   const app = open("/brains/ornek-tekstil", replies(more));
@@ -203,9 +203,9 @@ describe("the level 3 switch in the company window", () => {
       expect((box as HTMLInputElement).checked).toBe(false);
       expect((box as HTMLInputElement).disabled).toBe(false);
       expect(within(win).getByText(OFF)).toBeTruthy();
-      await user.keyboard("{Escape}");
+      await user.click(within(win).getByRole("button", { name: "Kapat" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      document.body.innerHTML = "";
+      cleanup();
     }
   });
 });

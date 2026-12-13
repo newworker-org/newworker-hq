@@ -1,4 +1,4 @@
-// The side zone and the deck: Sabit takes room, Gizli is a thin handle and a rest of the pointer
+// The side zone: Sabit takes room, Gizli is a thin handle and a rest of the pointer
 // slides it over the page without moving it. The choice is kept in this browser.
 
 import type { BrainCard } from "@hq/contracts";
@@ -10,7 +10,6 @@ import { headingIs, open, signedIn } from "../test/open.js";
 const side = () => screen.getByRole("complementary", { hidden: true });
 const handle = () => screen.getByRole("button", { name: "Yan paneli aç" });
 const strip = () => screen.getByRole("contentinfo");
-const jobs = () => strip().querySelector("[data-zone=jobs]") as HTMLButtonElement;
 const frame = () => document.querySelector("[data-panel]") as HTMLElement;
 
 const feed = (...steps: unknown[]) =>
@@ -180,137 +179,7 @@ describe("the side zone, tucked and let in from the edge", () => {
   });
 });
 
-describe("the deck", () => {
-  const at = (h: number, m: number, s: number) =>
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, h, m, s) });
-  beforeEach(() => at(14, 0, 5));
-
-  const many = [
-    sample.step(1, { task_id: "00000000-0000-4000-8000-000000000101" }),
-    sample.step(2, {
-      task_id: "00000000-0000-4000-8000-000000000102",
-      worker: "reader",
-      verb: "read",
-    }),
-    sample.step(3, {
-      task_id: "00000000-0000-4000-8000-000000000103",
-      worker: "reader",
-      verb: "fetched",
-      state: "failed",
-      target: "kayit.pdf",
-    }),
-    sample.step(4, {
-      task_id: "00000000-0000-4000-8000-000000000104",
-      worker: "checker",
-      verb: "checked",
-      state: "blocked",
-    }),
-  ];
-
-  async function peek() {
-    const app = open("/brains", feed(...many));
-    await headingIs("Beyinler");
-    await waitFor(() =>
-      expect(strip().querySelector("[data-live]")?.textContent).toContain("Denetçi"),
-    );
-    await app.user.click(jobs());
-    expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true");
-    return app;
-  }
-
-  it("pulled up it has the tabs that have a source, Şimdi and Sorunlar; Sırada waits for its source", async () => {
-    await peek();
-    const tabs = within(strip()).getAllByRole("tab", { hidden: true });
-    // Şimdi counts the tasks working now; Sorunlar reads only the latest lines, so it has no count.
-    expect(tabs.map((t) => t.textContent)).toEqual(["Şimdi4", "Sorunlar"]);
-    expect(within(strip()).queryByRole("tab", { name: "Sırada", hidden: true })).toBeNull();
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-  });
-
-  it("Şimdi lists the newest steps; Sorunlar lists the steps that failed or were blocked, with their state", async () => {
-    const { user } = await peek();
-    const list = () => within(strip()).getAllByRole("listitem", { hidden: true });
-    expect(list()).toHaveLength(4);
-    await user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
-    expect(list().map((li) => li.textContent)).toEqual([
-      "14:00Denetçiornek.example.com kontrol · Örnek Şirketengellendi",
-      "14:00Okuyucukayit.pdf indirme · Örnek Şirketolmadı",
-    ]);
-  });
-
-  it("Şimdi has one row for each working task, with its newest step; Sorunlar skips a step the task did again", async () => {
-    const t = (n: number) => `00000000-0000-4000-8000-00000000030${n}`;
-    const steps = [
-      // Old: not working now.
-      { ...sample.step(1, { task_id: t(3) }), at: new Date(2026, 10, 27, 13, 0, 0).toISOString() },
-      sample.step(2, { task_id: t(1), worker: "reader", verb: "fetched", state: "failed" }),
-      sample.step(3, { task_id: t(1), worker: "reader", verb: "fetched", state: "ok" }),
-      sample.step(4, { task_id: t(1), worker: "reader", verb: "read", state: "ok" }),
-      sample.step(5, { task_id: t(2), worker: "checker", verb: "checked", state: "blocked" }),
-    ];
-    const app = open("/brains", feed(...steps));
-    await headingIs("Beyinler");
-    await waitFor(() =>
-      expect(strip().querySelector("[data-live]")?.textContent).toContain("Denetçi"),
-    );
-    await app.user.click(jobs());
-    expect(strip().querySelector("[data-grown]")?.getAttribute("data-grown")).toBe("true");
-    const list = () => within(strip()).getAllByRole("listitem", { hidden: true });
-    // Two tasks, two rows: the reader's newest step (read) and the checker's.
-    expect(list().map((li) => li.textContent?.slice(5, 14))).toEqual(["Denetçior", "Okuyucuor"]);
-    expect(within(strip()).getAllByRole("tab", { hidden: true })[0]?.textContent).toBe("Şimdi2");
-    await app.user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
-    // The reader's failed step was fetched again and went through: it is not a problem.
-    expect(list().map((li) => li.textContent)).toEqual([
-      "14:00Denetçiornek.example.com kontrol · Örnek Şirketengellendi",
-    ]);
-  });
-
-  it("the arrow keys move between the deck's tabs, and only the chosen tab is in the tab order", async () => {
-    const { user } = await peek();
-    const tabs = () => within(strip()).getAllByRole("tab", { hidden: true });
-    expect(tabs().map((t) => t.getAttribute("tabindex"))).toEqual(["0", "-1"]);
-    tabs()[0]?.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(tabs()[1]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs()[1]);
-    await user.keyboard("{ArrowRight}");
-    expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
-    await user.keyboard("{End}");
-    expect(tabs()[1]?.getAttribute("aria-selected")).toBe("true");
-    await user.keyboard("{Home}");
-    expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
-  });
-
-  it("a quiet Sorunlar says so in one line", async () => {
-    const app = open("/brains", feed(sample.step(1)));
-    await headingIs("Beyinler");
-    await waitFor(() =>
-      expect(strip().querySelector("[data-live]")?.textContent).toContain("Model denemesi"),
-    );
-    await app.user.click(jobs());
-    await app.user.click(within(strip()).getByRole("tab", { name: /Sorunlar/ }));
-    expect(within(strip()).getByText("Durmuş ya da olmamış bir iş yok.")).toBeTruthy();
-  });
-
-  it("Sabit takes its room above the strip, is kept in this browser, and under 760 px it is a sheet", async () => {
-    const { user } = await peek();
-    const grown = () => strip().querySelector("[data-grown]") as HTMLElement;
-    expect(grown().className).toContain("relative");
-    expect(grown().className).toContain("max-rail:fixed");
-    await user.click(within(strip()).getByRole("button", { name: "Alt şeridi sabitle" }));
-    expect(localStorage.getItem("hq.deck")).toBe("pin");
-    // Kept Sabit, a press on İŞLER does not fold it away: the choice stays until the pin is pressed again.
-    expect(grown().getAttribute("data-grown")).toBe("true");
-    expect(
-      within(strip())
-        .getByRole("button", { name: "Alt şeridi sabitle" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-  });
-});
-
-describe("the strip and the deck in a customer's Onlar view", () => {
+describe("the strip in a customer's Onlar view", () => {
   const cust = {
     ...(sample.brains[4] as BrainCard),
     slug: "ornek-tekstil",
@@ -343,8 +212,5 @@ describe("the strip and the deck in a customer's Onlar view", () => {
     await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Onlar" }));
     await waitFor(() => expect(strip().textContent).not.toMatch(/baska|Örnek Danışmanlık/));
     expect(strip().textContent).toMatch(/kendi\.pdf/);
-    const rows = within(strip()).getAllByRole("listitem", { hidden: true });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.textContent).toContain("Örnek Tekstil");
   });
 });

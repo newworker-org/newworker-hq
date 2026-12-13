@@ -1,4 +1,4 @@
-// The company window: the Brain button in the bar opens it (until the Brain window, the next task) (frame round 3, coModal).
+// The company card as a dialog, for the Map's quick card. The bar's Brain button opens the Brain window (BrainWindow.tsx).
 // Tags, then Kim / Biçim / Ne yapar / Nasıl çalışır with each field's state word (Bulundu, Bizden,
 // Onaylı), their own words, and "Bizim için", which the Onlar view never shows. At the foot "Yeni
 // araştırma turu" and "Haritada gör". Esc closes it.
@@ -79,14 +79,12 @@ function Body({
   card,
   view,
   onClose,
-  onYol,
 }: {
   slug: string;
   name: string;
   card: CompanyCard;
   view: MapView;
   onClose: () => void;
-  onYol?: (() => void) | undefined;
 }) {
   return (
     <>
@@ -147,7 +145,7 @@ function Body({
         </section>
       )}
       {view === "our" && <HoldSwitch slug={slug} />}
-      <Foot slug={slug} view={view} onClose={onClose} onYol={onYol} />
+      <Foot slug={slug} view={view} onClose={onClose} />
     </>
   );
 }
@@ -156,24 +154,12 @@ function Body({
  * The foot: a new research round (only where the Brain's page can start one: a company Brain, in Biz)
  * and the way back to the Map. Each closes the card first.
  */
-function Foot({
-  slug,
-  view,
-  onClose,
-  onYol,
-}: {
-  slug: string;
-  view: MapView;
-  onClose: () => void;
-  /** Yol, the phase panel: until the Brain window holds both as tabs (the next task). */
-  onYol?: (() => void) | undefined;
-}) {
+function Foot({ slug, view, onClose }: { slug: string; view: MapView; onClose: () => void }) {
   const keyboard = useKeyboard();
   const canResearch = useHandled("research");
   const navigate = useNavigate();
   return (
     <div className="flex justify-end gap-2 px-6 py-3">
-      {onYol && view === "our" && <Button label="Yol" onPress={onYol} />}
       {view === "our" && canResearch && (
         <Button
           label="Yeni araştırma turu"
@@ -203,15 +189,12 @@ export function CompanyWindow({
   view,
   open,
   onOpenChange,
-  onYol,
 }: {
   slug: string;
   name: string;
   view: MapView;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Opens Yol in place of the card (frame/BrainOpen.tsx). */
-  onYol?: () => void;
 }) {
   const asked = useQuery({ ...cardQuery(slug, name), enabled: open });
   const card = asked.data?.card;
@@ -227,7 +210,6 @@ export function CompanyWindow({
               card={card}
               view={view}
               onClose={() => onOpenChange(false)}
-              onYol={onYol}
             />
           ) : (
             <div className="flex items-center justify-between gap-4 py-4 pr-3 pl-6">
@@ -235,7 +217,6 @@ export function CompanyWindow({
               <p role="status" className="text-grey-5">
                 {asked.isPending ? "Yükleniyor" : "Şirket kartı henüz yok."}
               </p>
-              {onYol && view === "our" && <Button label="Yol" onPress={onYol} />}
               <Dialog.Close
                 aria-label="Kapat"
                 className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2"
