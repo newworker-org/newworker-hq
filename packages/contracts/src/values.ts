@@ -217,6 +217,8 @@ export const OUTPUT_STATES = ["draft", "approved", "sent"] as const;
 export const SHARE_LINK_MAX_TRIES = 10;
 /** 0017. "5 gün uzat": a link's end moves by this many days (share_extend). */
 export const SHARE_LINK_EXTEND_DAYS = 5;
+/** 0080 (contract line F5.5). "Kimin için": who a share link was made for, at most this many characters. */
+export const SHARE_LINK_MADE_FOR_MAX = 80;
 
 export const THING_KINDS = [
   "org",

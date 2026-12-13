@@ -20,6 +20,8 @@ export type LinkRow = {
   /** Contract line F3.2: the rows of `share_open` of this link, and the newest one's moment. */
   opens: number;
   last_opened_at: string | null;
+  /** Contract line F5.5: who the link was made for ("Kimin için"); null on links made before 0080. Brain data. */
+  made_for: string | null;
 };
 
 export type MakeLink = {
@@ -30,6 +32,8 @@ export type MakeLink = {
   personId: string;
   tokenHash: string;
   codeHash: string;
+  /** Contract line F5.5: "Kimin için", already trimmed and checked by the route; null when the screen sent none. */
+  madeFor: string | null;
 };
 
 export type Made = { link: LinkRow } | { refused: "not_found" | "brain_archived" | "bad_request" };
@@ -76,9 +80,9 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
         }
         const rows = await tx.query<Inserted>(
           `insert into share_link (brain_id, token_sha256, code_sha256, sections, allow_flags, allow_answers,
-                                   expires_at, created_by, report_id)
-           values ($1, $2, $3, $4, false, false, clock_timestamp() + make_interval(days => $5), $6, $7)
-           returning id::text, report_id::text, sections, expires_at, revoked_at, locked_at, tries`,
+                                   expires_at, created_by, report_id, made_for)
+           values ($1, $2, $3, $4, false, false, clock_timestamp() + make_interval(days => $5), $6, $7, $8)
+           returning id::text, report_id::text, sections, expires_at, revoked_at, locked_at, tries, made_for`,
           [
             brain.id,
             input.tokenHash,
@@ -87,10 +91,12 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
             input.days,
             input.personId,
             input.reportId,
+            input.madeFor,
           ],
         );
         const row = rows[0] as Inserted;
-        // Ids and numbers only: never the token, the code or a hash (rule 14).
+        // Ids and numbers only: never the token, the code or a hash (rule 14), and never the "for whom" (a
+        // prospect's name, Brain data; contract line F5.5).
         await writeAudit(tx, input.personId, "share_link.make", `share_link:${row.id}`, {
           report_id: input.reportId,
           days: input.days,
@@ -107,6 +113,7 @@ export async function makeLink(pool: DbPool, slug: string, input: MakeLink): Pro
             tries: row.tries,
             opens: 0,
             last_opened_at: null,
+            made_for: row.made_for,
           },
         };
       });
@@ -138,7 +145,7 @@ export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] |
           locked_at: Date | null;
         }
       >(
-        `select l.id::text, l.report_id::text, l.sections, l.expires_at, l.revoked_at, l.locked_at, l.tries,
+        `select l.id::text, l.report_id::text, l.sections, l.expires_at, l.revoked_at, l.locked_at, l.tries, l.made_for,
                 coalesce(o.opens, 0)::int as opens, o.last_opened_at
            from share_link l
            left join lateral (select count(*) as opens, max(at) as last_opened_at
@@ -158,6 +165,7 @@ export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] |
         tries: r.tries,
         opens: r.opens,
         last_opened_at: iso(r.last_opened_at),
+        made_for: r.made_for,
       }));
     });
   });
