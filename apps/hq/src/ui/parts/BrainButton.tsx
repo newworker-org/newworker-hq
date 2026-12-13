@@ -152,7 +152,7 @@ export const disWords = (s: DisState) =>
         ? `Dış Beyin · ${s.left}`
         : "Dış Beyin";
 
-/** The chip's inside; the caller gives the button (today the Paylaş dialog's trigger). */
+/** The chip's inside. */
 export function DisChipBody({ dis }: { dis: DisState }) {
   return (
     <>
@@ -191,16 +191,26 @@ export function disChipClass(dis: DisState): string {
   }`;
 }
 
-/** The chip as a plain button, for the bench. */
-export function DisChip({ dis, force }: { dis: DisState; force?: State }) {
+/** The chip as a button: the bar's, and the bench's. */
+export function DisChip({
+  dis,
+  force,
+  onPress,
+}: {
+  dis: DisState;
+  force?: State;
+  onPress?: () => void;
+}) {
   return (
     <button
       type="button"
       data-part="dis-chip"
       title={disWords(dis)}
       aria-label={disWords(dis)}
+      aria-haspopup={onPress ? "dialog" : undefined}
       {...stateAttrs("rest", force)}
       onPointerDown={press.onPointerDown}
+      onClick={onPress}
       className={disChipClass(dis)}
     >
       <DisChipBody dis={dis} />

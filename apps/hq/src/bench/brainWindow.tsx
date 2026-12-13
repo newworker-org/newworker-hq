@@ -6,6 +6,7 @@ import type { Phase, PhaseItem, PhaseMove } from "@hq/contracts";
 import { useLayoutEffect, useState } from "react";
 import { LegendFoot } from "../frame/BrainWindow.js";
 import { KartBody } from "../frame/KartTab.js";
+import { type Fresh, type PayLink, PayView } from "../frame/PayTab.js";
 import type { PhaseSource } from "../frame/phaseSource.js";
 import { GATES } from "../frame/phases.js";
 import { sampleCard } from "../frame/sampleCard.js";
@@ -22,6 +23,14 @@ export const BRAIN_WINDOW_STATES = [
   "yol-baska",
   "yol-eksik",
   "newworker",
+  "pay-iki",
+  "pay-yeni",
+  "pay-kod",
+  "pay-kapat",
+  "pay-son-gun",
+  "pay-bitti",
+  "pay-taslak",
+  "pay-taslak-onayli",
 ] as const;
 export type BrainWindowState = (typeof BRAIN_WINDOW_STATES)[number];
 
@@ -73,11 +82,48 @@ function yolSource(items: PhaseItem[]): PhaseSource {
   return { ticks, tick: () => {}, move: () => {} };
 }
 
+// Paylaşım: the links as the reads give them, around a fixed "now" (13 Dec 2026, 12:00).
+const NOW = new Date(2026, 11, 13, 12).getTime();
+const HOUR = 3_600_000;
+const link = (n: number, ms: number, opens = 0, rest: Partial<PayLink> = {}): PayLink => ({
+  id: `00000000-0000-4000-8000-0000000002${String(n).padStart(2, "0")}`,
+  report_id: "00000000-0000-4000-8000-000000000300",
+  sections: ["I"],
+  expires_at: new Date(NOW + ms).toISOString(),
+  revoked_at: null,
+  locked: false,
+  tries: 0,
+  opens,
+  last_opened_at: opens > 0 ? new Date(NOW - 18 * HOUR).toISOString() : null,
+  ...rest,
+});
+const TWO = [link(1, 76 * HOUR, 2), link(2, 116 * HOUR)];
+const FRESH: Fresh = { id: link(3, 0).id, path: "/p/Ornek_bench_token_0123456789", code: "274619" };
+const PAY_LINKS: Record<string, PayLink[]> = {
+  "pay-iki": TWO,
+  "pay-yeni": TWO,
+  "pay-kod": [link(3, 72 * HOUR), ...TWO],
+  "pay-kapat": TWO,
+  "pay-son-gun": [link(1, 5 * HOUR + 60_000, 2), link(2, 116 * HOUR)],
+  "pay-bitti": [
+    link(1, 76 * HOUR, 2),
+    link(2, -2 * HOUR, 1),
+    link(3, 40 * HOUR, 0, { locked: true }),
+  ],
+  "pay-taslak-onayli": [],
+};
+
 function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) {
   const kart = state.startsWith("kart") || state === "newworker";
   const own = state === "newworker";
-  const tabs: WinTab[] | undefined =
-    kart && !own
+  const pay = state.startsWith("pay-");
+  const tabs: WinTab[] | undefined = pay
+    ? [
+        { key: "kart", label: "Şirket kartı" },
+        { key: "yol", label: "Yol", dot: true },
+        { key: "pay", label: "Paylaşım" },
+      ]
+    : kart && !own
       ? [
           { key: "kart", label: "Şirket kartı" },
           { key: "yol", label: "Yol", dot: true },
@@ -98,9 +144,36 @@ function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) 
     controls: [],
     size: { w: 1000, h: 680, wl: 1080, hl: 740 },
     ...(tabs ? { tabs } : {}),
-    tab: kart ? "kart" : "yol",
+    tab: pay ? "pay" : kart ? "kart" : "yol",
     body: (win) =>
-      win.tab === "yol" ? (
+      win.tab === "pay" ? (
+        <PayView
+          name="Örnek Lojistik"
+          share={{
+            state: state === "pay-taslak" || state === "pay-taslak-onayli" ? "draft" : "open",
+            link_id: null,
+            expires_at: null,
+            opens: 0,
+            last_opened_at: null,
+          }}
+          links={PAY_LINKS[state] ?? []}
+          canMake={state !== "pay-taslak"}
+          now={NOW}
+          onMake={async () => FRESH}
+          onExtend={async () => {}}
+          onRevoke={async () => {}}
+          onOpenDraft={() => {}}
+          initial={
+            state === "pay-yeni"
+              ? { days: 5 }
+              : state === "pay-kod"
+                ? { fresh: FRESH, copied: "code" }
+                : state === "pay-kapat"
+                  ? { ask: link(1, 0).id }
+                  : {}
+          }
+        />
+      ) : win.tab === "yol" ? (
         <YolView
           phase="P3"
           source={yolSource(items)}
@@ -119,9 +192,9 @@ function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) 
           slug="ornek-lojistik"
         />
       ),
-    // Yol has no foot: the part draws none when the function gives nothing (a gap: its type asks for an object).
+    // Yol and Paylaşım have no foot: the part draws none when the function gives nothing (a gap: its type asks for an object).
     foot: (win) =>
-      win.tab === "yol"
+      win.tab !== "kart"
         ? (undefined as never)
         : {
             sum: <LegendFoot />,

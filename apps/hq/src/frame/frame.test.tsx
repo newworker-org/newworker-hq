@@ -6,16 +6,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, later, OWN, open, signedIn } from "../test/open.js";
-import { DisChip } from "../ui/parts/BrainButton.js";
-import { chipTime, disState } from "./BrainOpen.js";
+import { DisChip, type DisState } from "../ui/parts/BrainButton.js";
 import { BUILT } from "./built.js";
 import { frameKind, menuOrder } from "./kind.js";
+import { chipTime, disOf } from "./payWords.js";
 
 const pub: BrainCard = {
   ...sample.brains[3],
   slug: "ornek-kimya",
   name: "Örnek Kimya",
   phase: "P1",
+  share: { state: "draft", link_id: null, expires_at: null, opens: 0, last_opened_at: null },
 } as BrainCard;
 const cust: BrainCard = {
   ...sample.brains[4],
@@ -31,7 +32,7 @@ const replies = {
   ],
   "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
   "GET /api/brains/ornek-tekstil": [200, { ...sample.brain, brain: cust }],
-  // The public Brain's editions: none approved, so its Dış Beyin chip reads "taslak".
+  // The public Brain is a draft share (its `share`), so its Dış Beyin chip reads "taslak".
   "GET /api/brains/ornek-kimya/reports?scope=brain": [200, { latest: null, editions: [] }],
   // Bugün is Bekleyen (waiting/): nothing waits.
   "GET /api/queue?state=open&limit=50": [200, { items: [], next: null }],
@@ -287,7 +288,7 @@ describe("the tabs follow the scope", () => {
     );
     expect(steps).toEqual(["passed", "now", "coming", "coming", "coming", "coming"]);
     expect(within(bar()).queryByRole("button", { name: /kopyala/ })).toBeNull();
-    // The chip: the editions read gives no approved edition, so the Dış Beyin is a draft.
+    // The chip: the Brain's share state is a draft.
     const chip = await within(bar()).findByRole("button", { name: /taslak/ });
     expect(chip.textContent).toBe("Dış Beyin ·taslak");
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
@@ -522,7 +523,13 @@ describe("HQ ⌄: focus after a choice, and the Brains still being read", () => 
 
 describe("the Dış Beyin chip (A1.4)", () => {
   const now = Date.parse("2026-12-01T12:00:00Z");
-  const at = (ms: number) => ({ expires_at: new Date(now + ms).toISOString() });
+  const at = (ms: number) => ({
+    state: "open" as const,
+    link_id: null,
+    opens: 0,
+    last_opened_at: null,
+    expires_at: new Date(now + ms).toISOString(),
+  });
   const H = 3_600_000;
   const D = 24 * H;
 
@@ -531,13 +538,17 @@ describe("the Dış Beyin chip (A1.4)", () => {
     expect(chipTime(2 * D)).toBe("2 gün");
     expect(chipTime(5 * H + 100)).toBe("5 sa");
     expect(chipTime(60_000)).toBe("1 sa");
-    expect(disState(true, at(3 * D + 4 * H), now)).toMatchObject({ left: "3 gün 4 sa", days: 4 });
-    expect(disState(true, at(5 * H), now)).toMatchObject({ left: "5 sa", last: true });
-    expect(disState(true, at(-H), now)).toEqual({ state: "over" });
+    expect(disOf(at(3 * D + 4 * H), now)).toMatchObject({ left: "3 gün 4 sa", days: 4 });
+    expect(disOf(at(5 * H), now)).toMatchObject({ left: "5 sa", last: true });
+    expect(disOf(at(-H), now)).toEqual({ state: "over" });
+    // From the share state alone: no share, no chip; a draft; an ended link.
+    expect(disOf(null, now)).toBeNull();
+    expect(disOf({ ...at(D), state: "draft", expires_at: null }, now)).toEqual({ state: "draft" });
+    expect(disOf({ ...at(D), state: "ended" }, now)).toEqual({ state: "over" });
   });
 
   it("draws the three states: the last day's time in yellow, the end in grey-5", () => {
-    const view = render(<DisChip dis={disState(true, at(5 * H), now)} />);
+    const view = render(<DisChip dis={disOf(at(5 * H), now) as DisState} />);
     const chip = view.getByRole("button", { name: "Dış Beyin · 5 sa" });
     expect(within(chip).getByText("5 sa").className).toContain("text-yellow");
     view.unmount();
@@ -546,7 +557,7 @@ describe("the Dış Beyin chip (A1.4)", () => {
     expect(done.className).toContain("text-grey-5");
     expect(done.className).not.toMatch(/(?<![:\w-])text-paper/);
     over.unmount();
-    const open3 = render(<DisChip dis={disState(true, at(3 * D + 4 * H), now)} />);
+    const open3 = render(<DisChip dis={disOf(at(3 * D + 4 * H), now) as DisState} />);
     expect(open3.getByText("3 gün 4 sa").className).toContain("text-paper");
   });
 });
