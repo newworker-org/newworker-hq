@@ -29,6 +29,8 @@ export type CardView = {
   head: string;
   colour: Colour | null;
   who: string;
+  /** The job's team, when its Brain is known: its name in `who` opens the team's window (B5). */
+  team?: { key: string; slug: string; name: string };
   steps: CardStep[];
   now: string;
   tone: Tone;
@@ -212,6 +214,7 @@ export function cardOf(tile: Tile, name: string, now: number): CardView {
   const words = tileWords(tile);
   const agent = agentWord(job.worker);
   const team = teamWord(job);
+  const teamKey = teamOfWorker(job.worker);
   const steps = job.kind === "upload" ? upSteps(job, state) : plainSteps(job, state);
   let nowLine = "";
   let figs: CardFig[] = [];
@@ -251,6 +254,9 @@ export function cardOf(tile: Tile, name: string, now: number): CardView {
     head: name,
     colour: job.brain ? colourOf(job.brain.slug) : null,
     who: [team, agent].filter(Boolean).join(" · "),
+    ...(teamKey && team && job.brain
+      ? { team: { key: teamKey, slug: job.brain.slug, name: team } }
+      : {}),
     steps,
     now: nowLine,
     tone: words.tone,
