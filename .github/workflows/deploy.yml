@@ -21,11 +21,16 @@
 #  9b. only when "merge_cards" is ticked, and never with status_only: our own Brain's merge list as
 #      "Aynı mı?" cards in Bekleyen (scripts/deploy.ts things-cards), at most 20 open at a time, never a
 #      card twice. Nothing is merged without a person's yes on a card
+#  9c. only when "relink" is not "off": our own Brain's sources the link step never read
+#      (scripts/deploy.ts relink), numbers only. "plan" counts the sources, their pieces and the expected
+#      cost, and queues nothing; it may run with status_only. "run" queues one link task for each source,
+#      after the deploy and never with status_only, and is refused when the expected cost is over
+#      "relink_cap_usd" (or no cap was given)
 #  10. last: the status of the worker loop and the queues, counts and times only (pnpm loop:status)
 #
 # With "status_only" ticked, only the checkout, the secret check, the install, the database
-# address check and step 10 run (and step 9 when ticked). Nothing is changed: no migration, seed,
-# login, build or deploy.
+# address check and step 10 run (and step 9, and step 9c's plan, when asked). Nothing is changed: no
+# migration, seed, login, build or deploy.
 #
 # It runs only from main: picked on any other branch, it stops with a plain message and gets no
 # secret. The secrets are in the environment "production" when the plan has environments, or
@@ -62,6 +67,18 @@ on:
         description: "After the deploy: our own Brain's merge list as \"Aynı mı?\" cards in Bekleyen (at most 20 open). Nothing merges without a yes. Not with status_only."
         type: boolean
         default: false
+      relink:
+        description: "Our own Brain's sources without links. plan: count them and the expected cost (queues nothing). run: queue the link step for them, within relink_cap_usd. Not run with status_only."
+        type: choice
+        options:
+          - "off"
+          - plan
+          - run
+        default: "off"
+      relink_cap_usd:
+        description: "For relink run: the most it may cost, in USD, like 1.50. The run is refused without it or when the expected cost is over it."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -344,6 +361,24 @@ jobs:
         timeout-minutes: 3
         run: pnpm exec tsx scripts/deploy.ts things-cards
         env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      # Only when asked (task S1.5), before the status: our own Brain's sources that the link step never read, because
+      # they were read before config/links.yaml named the Brain. "plan" counts them, their pieces and the expected cost
+      # (pieces times piece_usd of config/links.yaml) and queues nothing, so it may run in a status-only run. "run"
+      # queues one link task for each, after the deploy and never in a status-only run, and is refused, with nothing
+      # queued, when the expected cost is over relink_cap_usd or no cap was given; a refused run turns the run red. The
+      # worker loop then runs the tasks, and their model calls go through the money wrapper. The inputs go through the
+      # environment, never into the command. Numbers only in the log: the repository is public.
+      - name: Our Brain's sources without links (relink, numbers only)
+        if: ${{ inputs.relink == 'plan' || (inputs.relink == 'run' && !inputs.status_only) }}
+        continue-on-error: ${{ inputs.relink != 'run' }}
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/deploy.ts relink "$RELINK" "$RELINK_CAP_USD"
+        env:
+          RELINK: ${{ inputs.relink }}
+          RELINK_CAP_USD: ${{ inputs.relink_cap_usd }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
