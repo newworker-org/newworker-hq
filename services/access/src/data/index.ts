@@ -162,6 +162,7 @@ import {
   notesOfStep,
   openJobs,
   openJobsOfBrain,
+  queueJobs,
   queueWaits,
   readJob,
   readTaskTrace,
@@ -1324,6 +1325,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           }
           return {
             queues: await queueWaits(tx, brainId),
+            jobs: await queueJobs(tx, brainId),
             stuck: stuckMinutes === null ? null : await stuckJobs(tx, brainId, stuckMinutes),
           };
         }),

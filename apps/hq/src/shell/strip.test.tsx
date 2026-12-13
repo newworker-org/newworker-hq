@@ -297,6 +297,8 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
             person_since: null,
           },
         ],
+        // S1.6: 14 tasks wait, in 2 jobs; one job runs. The strip counts jobs.
+        jobs: { running: 1, waiting: 2, waiting_since: ago(2) },
       },
     ],
     "GET /api/jobs": [200, { jobs: [] }],
@@ -306,9 +308,11 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
     const teams = [research, ...Array.from({ length: 11 }, (_, i) => teamLine(i + 1))];
     const { user } = await show("/brains", pulse(teams) as never);
     await headingIs("Beyinler");
-    expect(await within(strip()).findByRole("button", { name: /iş sürüyor/ })).toBeTruthy();
+    const running = await within(strip()).findByRole("button", { name: /iş sürüyor/ });
+    expect(running.textContent).toBe("1iş sürüyor");
+    // Jobs, not tasks (S1.6): 14 tasks of 2 jobs wait.
     const queued = await within(strip()).findByRole("button", { name: /sırada/ });
-    expect(queued.textContent).toBe("14sırada · en eski 2 dk");
+    expect(queued.textContent).toBe("2sırada · en eski 2 dk");
     // Nothing says "stuck": no read of the system's stuck jobs exists.
     expect(strip().textContent).not.toMatch(/takıldı/i);
     const list = await within(strip()).findByRole("list", { name: "Ekipler" });
@@ -348,6 +352,7 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
               person_since: null,
             },
           ],
+          jobs: { running: 0, waiting: 1, waiting_since: ago(5) },
           stuck: 0,
         },
       ],
@@ -359,7 +364,7 @@ describe("the bottom strip: the system's pulse, the teams of the view, this plac
     // Never our own team list inside a customer's Brain.
     expect(within(list).queryByText(/Araştırma/)).toBeNull();
     const queued = await within(strip()).findByRole("button", { name: /sırada/ });
-    expect(queued.textContent).toBe("3sırada · en eski 5 dk");
+    expect(queued.textContent).toBe("1sırada · en eski 5 dk");
     expect(strip().textContent).not.toMatch(/takıldı/);
   });
 
