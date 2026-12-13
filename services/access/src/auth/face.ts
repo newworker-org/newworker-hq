@@ -144,6 +144,8 @@ function card(brain: Json): Json {
     hold_level3: _hold,
     // Contract list 7, line 16: the founder of ours who asked for the erase.
     delete_asked: _asked,
+    // Contract line F3.2: our prospect link and its opens are not theirs.
+    share: _share,
     ...rest
   } = brain;
   return { ...rest, phase: null };
