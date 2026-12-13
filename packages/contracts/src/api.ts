@@ -12,6 +12,7 @@ import {
   runStep,
   SECTION_LETTER,
   section,
+  shareLinkMadeFor,
 } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
@@ -1914,6 +1915,8 @@ export const linkBody = z.object({
     .min(1)
     .optional(),
   days: z.number().int().min(1).max(30).optional(),
+  /** Contract line F5.5: "Kimin için", trimmed, 1 to 80 characters, no control character. Optional for old callers. */
+  made_for: z.string().trim().pipe(shareLinkMadeFor).optional(),
 });
 export const linkView = z.object({
   id,
@@ -1926,6 +1929,8 @@ export const linkView = z.object({
   /** Contract line F3.2: how many times the link was opened (rows of `share_open`), and the newest. Optional. */
   opens: count.optional(),
   last_opened_at: moment.nullable().optional(),
+  /** Contract line F5.5: who the link was made for; null on links made before it. Optional. */
+  made_for: z.string().nullable().optional(),
 });
 /** The code is shown once, here. */
 export const linkReply = z.object({
