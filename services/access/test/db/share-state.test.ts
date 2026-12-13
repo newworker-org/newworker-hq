@@ -174,6 +174,16 @@ describe("the Brain card: share", () => {
     expect(own?.share ?? null).toBeNull();
   });
 
+  it("is null for a sector Brain in P0, even with a room edition and a link", async () => {
+    // A sector Brain's sections hold no B, so the report and link are planted as a company's, then the kind is turned.
+    const b = await madeBrain("P0");
+    await plantLink(b.id, await plantReport(b.id));
+    expect((await cardOf(b.slug)).share?.state).toBe("open");
+    await asOwner("update brain set kind = 'sector' where id = $1", [b.id]);
+    expect((await cardOf(b.slug)).share).toBeNull();
+    expect((await listCard(b.id))?.share).toBeNull();
+  });
+
   it("adds no statement per Brain: the cost of one Brain is the same with links and opens", async () => {
     const pool = nodePool(ACCESS_URL, () => {});
     /** Statements sent by one list, and the Brains it listed. Other files add Brains too, each at the same cost. */

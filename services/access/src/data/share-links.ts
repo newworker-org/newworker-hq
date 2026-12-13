@@ -141,8 +141,8 @@ export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] |
         `select l.id::text, l.report_id::text, l.sections, l.expires_at, l.revoked_at, l.locked_at, l.tries,
                 coalesce(o.opens, 0)::int as opens, o.last_opened_at
            from share_link l
-           left join (select link_id, count(*) as opens, max(at) as last_opened_at
-                        from share_open group by link_id) o on o.link_id = l.id
+           left join lateral (select count(*) as opens, max(at) as last_opened_at
+                                from share_open where link_id = l.id) o on true
           where l.brain_id = $1
           order by l.created_at desc, l.id desc
           limit 20`,

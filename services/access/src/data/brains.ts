@@ -229,8 +229,9 @@ export type ShareFacts = {
   } | null;
 } | null;
 
-/** Phases of a Dış Beyin: only these Brains can be public. */
-export const publicPhase = (phase: Phase | null): boolean => phase === "P0" || phase === "P1";
+/** Only a Dış Beyin can be public: a company Brain in phase P0 or P1. A sector Brain and our own never are. */
+export const publicPhase = (row: { kind: string; phase: Phase | null }): boolean =>
+  row.kind === "company" && (row.phase === "P0" || row.phase === "P1");
 
 /**
  * Contract line F3.2, the rule in one place. Not public (null): the phase is not P0 or P1, or there is no room edition
@@ -261,7 +262,7 @@ export function shareOf(facts: ShareFacts): BrainCard["share"] {
 
 /** The share state of one Brain, for the page (its own statement). The caller names the Brain. */
 export async function shareOfBrain(tx: Tx, row: BrainRow): Promise<BrainCard["share"]> {
-  if (!publicPhase(row.phase)) return null;
+  if (!publicPhase(row)) return null;
   const rows = await tx.query<{ facts: ShareFacts }>(`select ${shareFacts("true")} as facts`, [
     row.id,
   ]);
@@ -303,7 +304,7 @@ export async function listExtras(tx: Tx, row: BrainRow): Promise<ListExtras> {
               where (select e.kind from phase_event e
                       where e.brain_id = $1 and e.kind <> 'move' and e.item = w.item
                       order by e.at desc, e.id desc limit 1) = 'tick') as ticked`,
-    [row.id, gate, publicPhase(row.phase)],
+    [row.id, gate, publicPhase(row)],
   );
   const r = rows[0];
   const ticked = new Set(r?.ticked ?? []);

@@ -12,16 +12,15 @@ const link = (reads: boolean): NonNullable<ShareFacts>["link"] => ({
 });
 
 describe("publicPhase", () => {
-  it("is true for P0 and P1 only", () => {
-    expect(["P0", "P1", "P2", "P3", "P4", "P5", null].map((p) => publicPhase(p as never))).toEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
+  it("is true for a company Brain in P0 and P1 only; a sector Brain and our own never", () => {
+    expect(publicPhase({ kind: "sector", phase: "P0" })).toBe(false);
+    expect(publicPhase({ kind: "sector", phase: "P1" })).toBe(false);
+    expect(publicPhase({ kind: "own", phase: null })).toBe(false);
+    expect(
+      ["P0", "P1", "P2", "P3", "P4", "P5", null].map((p) =>
+        publicPhase({ kind: "company", phase: p as never }),
+      ),
+    ).toEqual([true, true, false, false, false, false, false]);
   });
 });
 
