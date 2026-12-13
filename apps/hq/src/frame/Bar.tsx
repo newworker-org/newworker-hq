@@ -308,9 +308,7 @@ export function Bar({
       <MarkBox link={!their} />
       {!their && <LiveHqMenu slug={slug} path={path} />}
       {slug && !their && <Slash />}
-      {brain && (
-        <LiveBrainButton brain={brain} kind={kind} their={their} onOpenBrain={onOpenBrain} />
-      )}
+      {brain && <LiveBrainButton brain={brain} their={their} onOpenBrain={onOpenBrain} />}
       {brain && kind === "public" && <LiveDisChip key={brain.slug} brain={brain} />}
     </>
   );

@@ -427,6 +427,7 @@ describe("the source", () => {
     // does not move them (the others keep their numbers).
     const byContent = new Set([
       "frame/Bar.tsx",
+      "frame/YolTab.tsx",
       "ui/parts/BrainButton.tsx",
       "ui/parts/HqMenu.tsx",
       "ui/parts/Window.tsx",
@@ -448,6 +449,8 @@ describe("the source", () => {
       "changes/ChangeCard.tsx:38",
       // The top bar (S3.1b, A1): the number of what waits for the person (needs you).
       'frame/Bar.tsx: <b className="font-medium text-yellow">{n}</b> bekliyor',
+      // Yol (F1.b, A3): the current phase's square when every ask is met and the move can be made (needs you).
+      'frame/YolTab.tsx: {here && <i className={`block size-2.5 ${all ? "bg-yellow" : "bg-paper"}`} />}',
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
