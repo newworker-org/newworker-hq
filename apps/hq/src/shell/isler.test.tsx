@@ -87,4 +87,62 @@ describe("İşler", () => {
       within(document.querySelector("[data-range]") as HTMLElement).queryByText("1–"),
     ).toBeNull();
   });
+
+  it("the tabs are a real tablist: arrows, Home and End move and select; one tab in the Tab order", async () => {
+    const user = userEvent.setup();
+    view([job(1), job(2, { state: "person" })]);
+    const tab = (n: RegExp) => screen.getByRole("tab", { name: n });
+    const sur = tab(/Süren/);
+    expect(sur.getAttribute("tabindex")).toBe("0");
+    expect(tab(/Biten/).getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(sur.id);
+    expect(sur.getAttribute("aria-controls")).toBe(screen.getByRole("tabpanel").id);
+    sur.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab(/Sizi bekleyen/).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab(/Sizi bekleyen/));
+    await user.keyboard("{End}");
+    expect(tab(/Biten/).getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowRight}");
+    expect(tab(/Süren/).getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowLeft}");
+    expect(tab(/Biten/).getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{Home}");
+    expect(tab(/Süren/).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("the kind chips filter, Yükleme too", async () => {
+    const user = userEvent.setup();
+    view([job(1), job(2, { kind: "research" }), job(3, { kind: "research" })]);
+    const rows = () => document.querySelectorAll("[data-row]").length;
+    const chip = (n: string) =>
+      within(screen.getByRole("toolbar", { name: "Tür" })).getByRole("button", { name: n });
+    expect(rows()).toBe(3);
+    await user.click(chip("Yükleme"));
+    expect(rows()).toBe(1);
+    await user.click(chip("Araştırma"));
+    expect(rows()).toBe(2);
+    await user.click(chip("Hepsi"));
+    expect(rows()).toBe(3);
+  });
+
+  it("the page clamps when the list shrinks", async () => {
+    const user = userEvent.setup();
+    const props = {
+      me: "me",
+      now: NOW,
+      showBrain: true,
+      nameOf: (j: JobLine) => j.id,
+      onOpen: vi.fn(),
+    };
+    const { rerender } = render(
+      <IslerView jobs={Array.from({ length: 120 }, (_, i) => job(i + 1))} {...props} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Sonraki" }));
+    await user.click(screen.getByRole("button", { name: "Sonraki" }));
+    expect(document.querySelector("[data-range]")?.textContent).toBe("101–120 / 120");
+    rerender(<IslerView jobs={[job(1), job(2)]} {...props} />);
+    expect(document.querySelector("[data-range]")?.textContent).toBe("1–2 / 2");
+    expect(document.querySelectorAll("[data-row]")).toHaveLength(2);
+  });
 });

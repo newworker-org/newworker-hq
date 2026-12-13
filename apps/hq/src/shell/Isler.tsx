@@ -9,7 +9,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { List } from "lucide-react";
-import { useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { meQuery } from "../api/queries.js";
 import { Button } from "../ui/parts/Button.js";
 import { colourOf, Swatch } from "../ui/parts/Swatch.js";
@@ -68,7 +68,29 @@ export function IslerView({
   const [q, setQ] = useState<IslerQuery>({ all: false, tab: "sur", kind: "all", ...initial });
   const [page, setPage] = useState(0);
   const { rows, counts } = islerRows(jobs, q, me, now);
-  const shown = rows.slice(page * PAGE_ROWS, (page + 1) * PAGE_ROWS);
+  // The list can shrink under the reader (a job ends); the page never points past its last.
+  const pg = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_ROWS) - 1));
+  const shown = rows.slice(pg * PAGE_ROWS, (pg + 1) * PAGE_ROWS);
+  const uid = useId();
+  const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const order: Tab[] = ["sur", "bek", "bit"];
+  const tabKeys = (e: KeyboardEvent) => {
+    const at = order.indexOf(q.tab);
+    const to =
+      e.key === "ArrowRight"
+        ? order[(at + 1) % order.length]
+        : e.key === "ArrowLeft"
+          ? order[(at + order.length - 1) % order.length]
+          : e.key === "Home"
+            ? order[0]
+            : e.key === "End"
+              ? order[order.length - 1]
+              : undefined;
+    if (!to) return;
+    e.preventDefault();
+    set({ tab: to });
+    tabs.current[to]?.focus();
+  };
   const set = (change: Partial<IslerQuery>) => {
     setPage(0);
     setQ((was) => ({ ...was, ...change }));
@@ -78,13 +100,24 @@ export function IslerView({
   return (
     <div data-isler="" className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 flex-none items-center gap-4 border-b border-grey-2 px-4">
-        <div role="tablist" aria-label="Sekmeler" className="flex items-center gap-6">
-          {(["sur", "bek", "bit"] as Tab[]).map((t) => (
+        <div
+          role="tablist"
+          aria-label="Sekmeler"
+          onKeyDown={tabKeys}
+          className="flex items-center gap-6"
+        >
+          {order.map((t) => (
             <button
               key={t}
+              ref={(el) => {
+                tabs.current[t] = el;
+              }}
               type="button"
               role="tab"
+              id={`${uid}-tab-${t}`}
               aria-selected={q.tab === t}
+              aria-controls={`${uid}-panel`}
+              tabIndex={q.tab === t ? 0 : -1}
               onClick={() => set({ tab: t })}
               className={`flex h-12 cursor-pointer items-center gap-2 border-b-2 ${q.tab === t ? "border-paper text-paper" : "border-transparent text-grey-5 hover:text-paper"}`}
             >
@@ -132,7 +165,12 @@ export function IslerView({
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        role="tabpanel"
+        id={`${uid}-panel`}
+        aria-labelledby={`${uid}-tab-${q.tab}`}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         {shown.length === 0 ? (
           <div
             data-empty=""
@@ -184,16 +222,16 @@ export function IslerView({
       </div>
       <div className="flex h-12 flex-none items-center gap-3 border-t border-grey-2 px-4 text-grey-5">
         <span data-range="" className="num">
-          {rows.length === 0 ? "0" : `${page * PAGE_ROWS + 1}–${page * PAGE_ROWS + shown.length}`} /{" "}
+          {rows.length === 0 ? "0" : `${pg * PAGE_ROWS + 1}–${pg * PAGE_ROWS + shown.length}`} /{" "}
           {tr(rows.length)}
         </span>
         {rows.length > PAGE_ROWS && (
           <span className="ml-auto flex gap-2">
-            <Button size="S" label="Önceki" onPress={() => page > 0 && setPage(page - 1)} />
+            <Button size="S" label="Önceki" onPress={() => pg > 0 && setPage(pg - 1)} />
             <Button
               size="S"
               label="Sonraki"
-              onPress={() => (page + 1) * PAGE_ROWS < rows.length && setPage(page + 1)}
+              onPress={() => (pg + 1) * PAGE_ROWS < rows.length && setPage(pg + 1)}
             />
           </span>
         )}

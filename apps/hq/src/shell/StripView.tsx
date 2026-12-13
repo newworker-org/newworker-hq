@@ -208,7 +208,8 @@ type CardHandlers = {
     onPointerEnter: (e: React.PointerEvent) => void;
     onPointerLeave: () => void;
     onFocus: (e: React.FocusEvent) => void;
-    onBlur: () => void;
+    onBlur: (e: React.FocusEvent) => void;
+    onKeyDown: (e: React.KeyboardEvent) => void;
   };
 };
 
@@ -295,12 +296,15 @@ function Card({
   onAct,
   over,
   out,
+  leave,
 }: {
   view: CardView;
   anchor: Element | null;
   onAct: (id: CardAct["id"]) => void;
   over: () => void;
   out: () => void;
+  /** Focus left the card for somewhere that is not a tile or the card. */
+  leave: (to: Node | null) => void;
 }) {
   const body = (
     <>
@@ -397,6 +401,7 @@ function Card({
             finalFocus={false}
             onPointerEnter={over}
             onPointerLeave={out}
+            onBlur={(e) => leave(e.relatedTarget as Node | null)}
             className="w-[336px] border border-grey-3 bg-grey-1 p-4 outline-none"
           >
             {body}
@@ -442,7 +447,13 @@ export function StripView(p: StripProps) {
   // Esc lets a card go.
   useEffect(() => {
     if (!open) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // The card is the topmost thing: this Esc is its own, so a window or panel under it keeps still.
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(null);
+    };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [open]);
@@ -461,9 +472,27 @@ export function StripView(p: StripProps) {
       onFocus: (e) => {
         if (e.currentTarget.matches(":focus-visible")) place(key, e.currentTarget);
       },
-      onBlur: () => later(() => setOpen(null), CARD_LEAVE_MS),
+      onBlur: (e) => leave(e.relatedTarget as Node | null),
+      onKeyDown: (e) => {
+        // The card lies in a portal, so Tab from its tile would skip it: take the focus in.
+        if (e.key !== "Tab" || e.shiftKey || !open || open.key !== key) return;
+        const first = document.querySelector<HTMLElement>("[data-strip-card] button");
+        if (!first) return;
+        e.preventDefault();
+        clearTimeout(rest.current);
+        first.focus();
+      },
     }),
   };
+  function leave(to: Node | null) {
+    // Focus moving between the tile and its card keeps the card.
+    if (
+      to instanceof Element &&
+      (to.closest("[data-strip-card]") || (open?.el && open.el.contains(to)))
+    )
+      return;
+    later(() => setOpen(null), CARD_LEAVE_MS);
+  }
   const tile = open?.key.startsWith("job:")
     ? p.tiles.find((t) => `job:${t.id}` === open.key)
     : undefined;
@@ -582,6 +611,7 @@ export function StripView(p: StripProps) {
           onAct={(a) => (a === "open" ? p.onTile(tile.id) : p.onTileAct(tile.id, a))}
           over={() => clearTimeout(rest.current)}
           out={() => later(() => setOpen(null), CARD_LEAVE_MS)}
+          leave={leave}
         />
       )}
       {open && pin && (
@@ -607,6 +637,7 @@ export function StripView(p: StripProps) {
           }}
           over={() => clearTimeout(rest.current)}
           out={() => later(() => setOpen(null), CARD_LEAVE_MS)}
+          leave={leave}
         />
       )}
     </div>
