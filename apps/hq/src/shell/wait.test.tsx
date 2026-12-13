@@ -299,8 +299,10 @@ describe("the rail", () => {
 
   it("34 open tasks with nothing running: '34 açık iş', never çalışıyor, no corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
-    open(OWN, feed());
+    const { user } = open(OWN, feed());
     await headingIs("Örnek Şirket");
+    // The teams are in the bar's menu (RailList); the left strip lists Brains and teams only as pins.
+    await user.click(screen.getByRole("button", { name: "Menü" }));
     expect(
       await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" }),
     ).toBeTruthy();
@@ -310,8 +312,12 @@ describe("the rail", () => {
 
   it("a fresh step lights the corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, 10) });
-    open(OWN, feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })));
+    const { user } = open(
+      OWN,
+      feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })),
+    );
     await headingIs("Örnek Şirket");
+    await user.click(screen.getByRole("button", { name: "Menü" }));
     await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" });
     expect(document.querySelector("[data-working]")).toBeTruthy();
   });
