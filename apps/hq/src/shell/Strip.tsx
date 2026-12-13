@@ -35,6 +35,7 @@ import {
 import { BUILT } from "../frame/built.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
+import { openTeam } from "../team/TeamWindow.js";
 import { LAYER } from "../ui/layers.js";
 import { dollars, MONEY_ROLES } from "../ui/money.js";
 import { Button } from "../ui/parts/Button.js";
@@ -130,11 +131,14 @@ function TeamList({
   teams,
   place,
   teamHref,
+  onTeam,
   onGive,
 }: {
   teams: readonly StripTeam[];
   place: StripPlace;
   teamHref?: (key: string) => string | undefined;
+  /** "Aç" opens the team's window (B5); without it the button is a link to the team's page. */
+  onTeam?: (key: string) => void;
   onGive?: () => void;
 }) {
   return (
@@ -166,7 +170,11 @@ function TeamList({
               >
                 {TEAM_WORDS[team.state]}
               </span>
-              {href && <Button size="S" label="Aç" href={href} />}
+              {onTeam ? (
+                <Button size="S" label="Aç" onPress={() => onTeam(team.key)} />
+              ) : (
+                href && <Button size="S" label="Aç" href={href} />
+              )}
             </li>
           );
         })}
@@ -310,6 +318,7 @@ export function StripView({
   onJobs,
   onKeys,
   teamHref,
+  onTeam,
   onGive,
 }: {
   /** Undefined until GET /api/queues answers: the zone shows its label only. */
@@ -330,6 +339,7 @@ export function StripView({
   /** "?": the key map. Left out where there is none. */
   onKeys?: () => void;
   teamHref?: (key: string) => string | undefined;
+  onTeam?: (key: string) => void;
   onGive?: () => void;
 }) {
   const quiet = jobs !== undefined && jobs.running === 0 && jobs.waiting === 0 && jobs.stuck === 0;
@@ -446,7 +456,13 @@ export function StripView({
               {more > 0 && <span className="text-grey-5">+{f(more)} ekip</span>}
             </button>
             {list === "teams" && (
-              <TeamList teams={teams} place={teamsOf} teamHref={teamHref} onGive={onGive} />
+              <TeamList
+                teams={teams}
+                place={teamsOf}
+                teamHref={teamHref}
+                onTeam={onTeam}
+                onGive={onGive}
+              />
             )}
           </>
         )}
@@ -736,6 +752,14 @@ export function Strip() {
         }}
         onKeys={keyboard.openKeyMap}
         teamHref={teamHref}
+        onTeam={
+          BUILT.teams && (scope ?? ownSlug)
+            ? (key) => {
+                setList(null);
+                openTeam(scope ?? (ownSlug as string), key);
+              }
+            : undefined
+        }
         onGive={
           canGive
             ? () => {

@@ -14,7 +14,6 @@ import {
   useAsked,
   useBrainMap,
 } from "../api/queries.js";
-import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { BrainMapView } from "../map/BrainMapView.js";
@@ -206,7 +205,6 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             onFold={() => setPanel(false)}
           />
         )}
-        <AskBar slug={brain.slug} name={brain.name} />
       </div>
     </div>
   );

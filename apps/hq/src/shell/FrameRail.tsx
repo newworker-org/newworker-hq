@@ -9,7 +9,9 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api/client.js";
 import { brainsQuery, meQuery, teamsQuery } from "../api/queries.js";
+import { openSor } from "../ask/sorWindow.js";
 import { BUILT } from "../frame/built.js";
+import { openTeam } from "../team/TeamWindow.js";
 import { LAYER } from "../ui/layers.js";
 import { MenuRow, popupBox } from "../ui/parts/Menu.js";
 import { colourOf } from "../ui/parts/Swatch.js";
@@ -250,9 +252,7 @@ export function Starters({ wide }: { wide: boolean }) {
     }
   }, [canAdd, canSend, keyboard, here]);
   const ask = () => {
-    if (panel.state.open && panel.state.current?.kind === "conversation") {
-      document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
-    } else panel.open("conversation", { text: "" });
+    openSor();
   };
   const into = (verb: string, slug: string) => {
     pendingVerb = { verb, slug };
@@ -302,6 +302,7 @@ export function Starters({ wide }: { wide: boolean }) {
               <button
                 type="button"
                 data-starter={s.id}
+                {...(s.id === "ask" ? { "data-sor": "" } : {})}
                 aria-label={s.label}
                 onClick={s.run}
                 className={starterRow(wide)}
@@ -504,6 +505,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
             if (t?.state === "done") setOpened((was) => new Set(was).add(id));
             goJob(id);
           }}
+          onTeam={(team) => openTeam(team.slug, team.key)}
           onTileAct={(id, act) => {
             const job = jobs?.find((j) => j.id === id);
             if (act === "retry") {

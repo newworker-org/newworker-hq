@@ -152,10 +152,8 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     }))`);
 
   const open = async () => {
-    // `,` is "Sor": it opens the panel on every page (the top bar has no Sor button since frame round 3).
-    await run(
-      `document.activeElement?.blur(); document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", bubbles: true }))`,
-    );
+    // The panel's own door on its edge opens it on every page (`,` opens the Sor window since sitting 1, B4).
+    await run(`document.querySelector("[data-handle]")?.click()`);
     await sleep(700);
   };
 

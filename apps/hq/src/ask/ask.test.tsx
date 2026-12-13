@@ -503,7 +503,8 @@ describe("the place is kept (acceptance 2 and 3)", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
     // Off the Brain pages there is no Sor button (frame round 3): the focus leaves the closed panel.
     expect(side().contains(document.activeElement)).toBe(false);
-    await user.keyboard(",");
+    // The column's own door on its edge brings it back as it was (`,` opens the Sor window).
+    await user.click(screen.getByRole("button", { name: "Yan paneli aç" }));
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(scroller().scrollTop).toBe(1234);
     expect((field() as HTMLTextAreaElement).value).toBe("yarım kalan soru");
@@ -677,7 +678,7 @@ describe("the look (acceptance 6)", () => {
     }
   });
 
-  it("uses yellow in one place only: the working sign's moving point (a finished answer carries none)", () => {
+  it("uses yellow in two places only: the working sign's moving point and Sor's send button while it holds text (a finished answer carries none)", () => {
     const hits = sources.flatMap(([file, text]) =>
       text
         .split("\n")
@@ -685,7 +686,7 @@ describe("the look (acceptance 6)", () => {
           /(?<![\w-])(bg|text|border|fill|outline)-yellow/.test(line) ? [file] : [],
         ),
     );
-    expect(hits.sort()).toEqual(["Working.tsx"]);
+    expect(hits.sort()).toEqual(["Sor.tsx", "Working.tsx"]);
   });
 });
 
