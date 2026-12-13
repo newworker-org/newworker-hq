@@ -90,6 +90,16 @@ export const teamJobsQuery = (slug: string, key: string) =>
       last.next && last.next_id ? { before: last.next, before_id: last.next_id } : null,
     refetchInterval: 15_000,
   });
+/** F3.5: what became of a team's finished work in one Brain, newest first, paged (the first page holds the counts). */
+export const teamOutputsQuery = (slug: string, key: string) =>
+  infiniteQueryOptions({
+    queryKey: ["jobs", "team-outputs", slug, key],
+    queryFn: ({ pageParam }) => api.teamOutputs(slug, key, pageParam ?? undefined),
+    initialPageParam: null as { before: string; before_id: string } | null,
+    getNextPageParam: (last) =>
+      last.next && last.next_id ? { before: last.next, before_id: last.next_id } : null,
+    refetchInterval: 30_000,
+  });
 /** Contract list 7, line 9: one of our teams' jobs in every Brain, newest first, paged. Founders and engineers only. */
 export const ourTeamJobsQuery = (key: string) =>
   infiniteQueryOptions({

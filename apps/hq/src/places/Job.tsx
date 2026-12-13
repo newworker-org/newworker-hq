@@ -265,7 +265,7 @@ function Result({ job }: { job: Job }) {
 const ITEM_KIND = { approve: undefined, question: "question", cap: "spend" } as const;
 
 /** The waiting card is the decision itself: the same card as on Bugün, decided here. */
-function WaitCard({ job }: { job: Job }) {
+export function WaitCard({ job }: { job: Pick<Job, "id" | "wait" | "brain"> }) {
   const queries = useQueryClient();
   const wait = job.wait;
   const slug = job.brain?.slug;

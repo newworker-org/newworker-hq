@@ -41,6 +41,7 @@ vi.mock("./BrainMap.js", () => ({
         on.select(dot);
       },
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
+      setLit: (things: number[] | null) => drawn.calls.push(`lit ${things?.join(",") ?? "-"}`),
       fit: () => drawn.calls.push("fit"),
       setTurn: () => {},
       setLook: () => {},
@@ -62,6 +63,7 @@ beforeEach(() => {
 
 async function openMap() {
   const page = open("/brains/ornek-danismanlik");
+  await page.user.click(await screen.findByRole("button", { name: "Alanlar" }));
   const groups = await screen.findByRole("list", { name: "Gruplar" });
   await waitFor(() => expect(drawn.calls).toContain("load"));
   return { ...page, groups };
@@ -119,7 +121,7 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     try {
       const page = open("/brains/ornek-danismanlik");
       await waitFor(() => expect(drawn.calls).toContain("load"), { timeout: 15_000 });
-      const toggle = await screen.findByRole("button", { name: "Grupları aç veya kapat" });
+      const toggle = await screen.findByRole("button", { name: "Alanlar" });
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
       const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];

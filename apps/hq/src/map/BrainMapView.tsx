@@ -6,31 +6,30 @@
 
 import type { MapFact } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronRight,
-  Crosshair,
-  Eye,
-  Layers as LayersIcon,
-  ListFilter,
-  Maximize,
-  Pause,
-  Play,
-  Search,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { Crosshair, Maximize, Pause, Play, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
+import { useAskIfAny } from "../ask/store.js";
 import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
 import type { LiveState } from "../research/live/useLiveRound.js";
+import { useOptionalPanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
-import { Menu } from "../ui/parts/Menu.js";
+import { PickPanel } from "../ui/parts/PickPanel.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
-import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
-import { FACT_TRUST_STEPS, NO_SOURCE, NOT_LOADED, PICK_TOPIC, SOURCE_STEPS } from "./keys.js";
+import { AREA_BORDER, pick } from "./colours.js";
+import {
+  FACT_TRUST_STEPS,
+  LAYERS_LINE,
+  NO_SOURCE,
+  NOT_LOADED,
+  PICK_TOPIC,
+  SOURCE_STEPS,
+  VIEW_LINE,
+} from "./keys.js";
+import { changedCount, LayersPanel, ViewPanel } from "./LookPanels.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
   COLOURING_WORD,
@@ -39,7 +38,6 @@ import {
   FRESH_BG,
   FRESH_STEPS,
   type Layers,
-  type Names,
   NEEDS_C2,
   paint,
   SOURCE_BG,
@@ -50,9 +48,10 @@ import {
   TRUST_BG,
   TRUST_STEPS,
 } from "./look.js";
+import { type Light, MapSearch } from "./MapSearch.js";
 import { forView, type Placed, place } from "./place.js";
 import { type FactRef, topicFacts as factsOf, moreFactsQuery, QuickCard } from "./QuickCard.js";
-import { candidatesOf, restWord, summarise } from "./summarise.js";
+import { candidatesOf, summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
@@ -148,10 +147,11 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   const [selected, setSelected] = useState(-1);
   const [alone, setFilterState] = useState(-1);
   const [open, setOpen] = useState(-1);
-  const [shut, setShut] = useState(narrow);
-  const [query, setQuery] = useState("");
+  // The content area under the search field: shut until the field is focused or Alanlar is pressed.
+  const [shut, setShut] = useState(true);
   // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
   const [sheet, setSheet] = useState(false);
+  const [tool, setTool] = useState<"look" | "layers" | null>(null);
   const [turning, setTurning] = useState(() => !reducedMotion() && turnSaved());
   const [saved, setLayersState] = useState<Layers>(savedLayers);
   // Above 300 listed topics the Map opens with topics only (part 13). That is this Brain's opening
@@ -369,8 +369,8 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   useEffect(() => {
     if (!handle) return;
     const width = groups.current?.offsetWidth ?? 0;
-    handle.setPadLeft((liveOn || !shut) && !narrow() ? width + 16 : 0);
-  }, [handle, shut, liveOn]);
+    handle.setPadLeft(liveOn && !narrow() ? width + 16 : 0);
+  }, [handle, liveOn]);
 
   // Where a pop lands (R2.3): its topic's hub as drawn this frame, in its area's colour. A topic not on the Map (new
   // since the Map was read, or folded into an area's rest) lands on its area's first hub, else on the centre.
@@ -468,6 +468,36 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     handle?.setFilter(area);
   };
 
+  // Pointing at an area or a konu in the list lights it on the Map and greys the rest (the Map's own
+  // area light and topic light); letting go puts back what the page had chosen.
+  const lightOn = useRef(false);
+  const light = useCallback(
+    (at: Light) => {
+      if (!handle || liveOn) return;
+      if (at === null) {
+        if (lightOn.current) handle.setLit(null);
+        lightOn.current = false;
+        if (selected >= 0) handle.select(selected);
+        else handle.setFilter(alone);
+      } else if ("area" in at) handle.setFilter(at.area);
+      else {
+        lightOn.current = true;
+        handle.setLit([at.thing]);
+      }
+    },
+    [handle, liveOn, selected, alone],
+  );
+
+  // "Beyne sor": the same Ask as the bar under the Map. Seam: once PR 409 lands this calls openSor(text).
+  const ask = useAskIfAny();
+  const panel = useOptionalPanel();
+  const askSor = (text: string) => {
+    if (!ask || !panel) return;
+    if (ask.brain !== slug) ask.chooseBrain(slug);
+    ask.setDraft(text);
+    panel.open("conversation", { text: "" });
+  };
+
   // Esc lets go of the card.
   useEffect(() => {
     if (selected < 0 || sheet) return;
@@ -498,15 +528,6 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     ? map.things.length
     : indexed.reduce((n, { t }) => n + (t.rest > 0 ? t.rest : 1), 0);
   const candidates = candidatesOf(map);
-  // The search: listed topics whose name holds the words, most bilgi first; null while it is empty.
-  const words = query.trim().toLocaleLowerCase("tr");
-  const found =
-    words === ""
-      ? null
-      : indexed
-          .filter(({ t }) => t.rest === 0 && t.name.toLocaleLowerCase("tr").includes(words))
-          .sort((x, y) => y.t.claims - x.t.claims)
-          .slice(0, 30);
   const focus = alone >= 0 ? alone : selected > 0 ? (placed.dots.area[selected] ?? -1) : -1;
   const selThing = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
 
@@ -560,155 +581,31 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
           target={popTarget}
         />
       ) : (
-        <>
-          {/* The groups panel: its own piece, areas with dropdowns. */}
-          <div
-            ref={groups}
-            data-shut={shut ? "" : undefined}
-            className="absolute top-4 left-gutter z-10 flex max-h-[calc(100%-100px)] w-[232px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] data-[shut]:w-auto max-[700px]:max-h-[60%]"
-          >
-            <div className="flex items-center gap-2 border-grey-2 py-1.5 pr-1.5 pl-3 not-data-[shut]:border-b in-data-[shut]:p-0">
-              {!shut && (
-                <label className="flex min-w-0 flex-1 items-center gap-2 text-grey-5">
-                  <Search aria-hidden="true" size={14} strokeWidth={1.4} className="flex-none" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape" && query !== "") {
-                        e.stopPropagation();
-                        setQuery("");
-                      }
-                    }}
-                    placeholder="Haritada ara"
-                    aria-label="Haritada ara"
-                    className="min-w-0 flex-1 bg-transparent text-name text-paper outline-none placeholder:text-grey-5"
-                  />
-                </label>
-              )}
-              <button
-                type="button"
-                aria-label="Grupları aç veya kapat"
-                title="Grupları aç veya kapat"
-                aria-expanded={!shut}
-                onClick={() => setShut((s) => !s)}
-                className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
-              >
-                <ListFilter size={16} strokeWidth={1.4} />
-              </button>
-            </div>
-            {!shut && (
-              <p
-                data-map-count=""
-                className="num border-grey-2 border-b px-3 py-1 text-lbl text-grey-5"
-              >
-                {fmt(map.total.claims)} bilgi · {fmt(topics)} konu
-                {candidates > 0 ? ` · ${fmt(candidates)} aday` : ""} · {fmt(holes)} bilinmeyen
-              </p>
-            )}
-            {!shut && found !== null && (
-              <ul aria-label="Arama sonuçları" className="overflow-auto py-1">
-                {found.length === 0 && (
-                  <li className="px-3 py-1 text-num text-grey-5">Bulunamadı</li>
-                )}
-                {found.map(({ t, at }) => {
-                  const a = placed.areas[t.area];
-                  return (
-                    <li key={t.id}>
-                      <button
-                        type="button"
-                        aria-pressed={selThing === at}
-                        onClick={() => select(t.dot, true)}
-                        className="flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                      >
-                        <i
-                          aria-hidden="true"
-                          className={`size-1.5 flex-none ${a ? pick(AREA_BG, a.colour) : ""}`}
-                        />
-                        <span className="flex-1 truncate text-left">{t.name}</span>
-                        <span className="num text-grey-5">{t.claims ? fmt(t.claims) : "boş"}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {!shut && found === null && (
-              <ul aria-label="Gruplar" className="overflow-auto py-1">
-                {order.map(({ a, i, n }) => {
-                  const isOpen = open === i;
-                  const mine = indexed.filter(({ t }) => t.area === i);
-                  const things = mine
-                    .filter(({ t }) => t.rest === 0)
-                    .sort((x, y) => y.t.claims - x.t.claims || (x.t.name < y.t.name ? -1 : 1));
-                  const restBall = mine.find(({ t }) => t.rest > 0)?.t;
-                  const rest = restBall?.rest ?? 0;
-                  return (
-                    <li key={a.code}>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        aria-pressed={alone === i}
-                        onClick={() => {
-                          if (isOpen && alone === i && selected < 0) {
-                            setOpen(-1);
-                            setFilter(-1);
-                          } else {
-                            setOpen(i);
-                            setFilter(i);
-                          }
-                        }}
-                        className="group flex w-full cursor-pointer items-center gap-2 py-1.5 pr-2.5 pl-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                      >
-                        <span className="grid size-[18px] place-items-center text-grey-5 transition-transform group-aria-expanded:rotate-90">
-                          <ChevronRight size={14} strokeWidth={1.4} />
-                        </span>
-                        <i
-                          aria-hidden="true"
-                          className={`size-[9px] flex-none ${pick(AREA_BG, a.colour)}`}
-                        />
-                        <span className="flex-1 truncate text-left font-medium">{a.name}</span>
-                        <span className="num text-grey-5">{fmt(n)}</span>
-                      </button>
-                      {isOpen && (
-                        <ul
-                          aria-label={a.name}
-                          className="mb-1 ml-3.5 max-h-[216px] overflow-auto border-l border-grey-3"
-                        >
-                          {things.map(({ t, at }) => (
-                            <li key={t.id}>
-                              <button
-                                type="button"
-                                aria-pressed={selThing === at}
-                                onClick={() => select(t.dot, true)}
-                                className="group flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
-                              >
-                                <i
-                                  aria-hidden="true"
-                                  className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === at ? pick(AREA_BG, a.colour) : ""}`}
-                                />
-                                <span className="flex-1 truncate text-left">{t.name}</span>
-                                <span className="num text-grey-5">
-                                  {t.claims ? fmt(t.claims) : "boş"}
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                          {rest > 0 && (
-                            <li className="num py-1 pr-2.5 pl-3 text-grey-5">
-                              ve {fmt(rest)} {restWord(restBall?.name ?? "")} daha
-                            </li>
-                          )}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </>
+        <MapSearch
+          boxRef={groups}
+          placed={placed}
+          order={order}
+          indexed={indexed}
+          total={total}
+          counts={{ claims: map.total.claims, topics, candidates, holes }}
+          openArea={open}
+          selThing={selThing}
+          alone={alone}
+          shut={shut}
+          setShut={setShut}
+          onArea={(i) => {
+            if (open === i && alone === i && selected < 0) {
+              setOpen(-1);
+              setFilter(-1);
+            } else {
+              setOpen(i);
+              setFilter(i);
+            }
+          }}
+          onTopic={(dot) => select(dot, true)}
+          onLight={light}
+          onAsk={askSor}
+        />
       )}
 
       {/* The tools, top right: the slow turn, fit or focus, closer, further; then the page's own
@@ -754,51 +651,47 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
               onPress={() => handle?.zoom(1.25)}
             />
             <i aria-hidden="true" className="mx-0.5 h-5 w-px bg-grey-3" />
-            <Menu
-              label="Görünüm"
-              glyph={Eye}
-              items={offered.map((value) => ({
-                label: COLOURING_WORD[value],
-                current: look === value,
-                onPick: () => setColouring(value),
-              }))}
-            />
-            <Menu
-              label="Katmanlar"
-              glyph={LayersIcon}
-              items={[
-                ...(
-                  [
-                    ["yok", "Adlar: yok"],
-                    ["büyükler", "Adlar: büyükler"],
-                    ["hepsi", "Adlar: hepsi"],
-                  ] as [Names, string][]
-                ).map(([value, label]) => ({
-                  label,
-                  current: layers.names === value,
-                  onPick: () => setLayers({ ...layers, names: value }),
-                })),
-                // A Brain with no link: the switch is off and cannot be pressed (part 13).
-                placed.ties.length === 0
-                  ? { label: "Bağ çizgileri", on: false, divider: true, closed: "bağ yok" }
-                  : {
-                      label: "Bağ çizgileri",
-                      on: layers.ties,
-                      divider: true,
-                      onPick: () => setLayers({ ...layers, ties: !layers.ties }),
-                    },
-                {
-                  label: "Bilinmeyenler",
-                  on: layers.holes,
-                  onPick: () => setLayers({ ...layers, holes: !layers.holes }),
-                },
-                {
-                  label: "Yalnız konular",
-                  on: layers.topicsOnly,
-                  onPick: () => setLayers({ ...layers, topicsOnly: !layers.topicsOnly }),
-                },
-              ]}
-            />
+            <PickPanel
+              open={tool === "look"}
+              onOpenChange={(o) => setTool(o ? "look" : (p) => (p === "look" ? null : p))}
+              title="Görünüm"
+              line={VIEW_LINE}
+              label={
+                <span>
+                  Görünüm: <span className="text-paper">{COLOURING_WORD[look]}</span>
+                </span>
+              }
+            >
+              <ViewPanel
+                value={look}
+                onPick={setColouring}
+                hasC2={hasC2}
+                hasTopic={realTopic !== undefined}
+                areaColours={placed.areas.map((a) => a.colour)}
+              />
+            </PickPanel>
+            <PickPanel
+              open={tool === "layers"}
+              onOpenChange={(o) => setTool(o ? "layers" : (p) => (p === "layers" ? null : p))}
+              title="Katmanlar"
+              line={LAYERS_LINE}
+              label={
+                <span>
+                  Katmanlar
+                  {changedCount(layers) > 0 && (
+                    <span className="text-paper"> · {changedCount(layers)}</span>
+                  )}
+                </span>
+              }
+            >
+              <LayersPanel
+                layers={layers}
+                onChange={setLayers}
+                ties={placed.ties.length}
+                holes={map.total.holes}
+                big={big}
+              />
+            </PickPanel>
           </div>
         )}
         {end}

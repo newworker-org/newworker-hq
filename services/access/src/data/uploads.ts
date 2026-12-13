@@ -8,7 +8,7 @@ import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
-import { writeUploadJob } from "./jobs.js";
+import { dropCounts, unreadableOf, writeUploadJob } from "./jobs.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -102,6 +102,47 @@ export async function listBatches(
     );
     return rows.map(batchOf);
   });
+}
+
+export type RecentBatchRow = BatchRow & {
+  brain: { slug: string; name: string };
+  facts_added: number;
+  unreadable: number;
+};
+
+/**
+ * Contract line F5.2: the newest drops across the Brains that can take files (life `active` or `paused`), each with
+ * its Brain and the two counts its row shows. `batch` is sealed, so each Brain is named in turn (one keyed read of
+ * `batch_brain` per Brain, as the Brains list reads its cards), and the newest `limit` of all of them are kept: newest
+ * first by `made_at`, then id. Then each kept drop's counts are read in its Brain, as its upload job reads them
+ * (`facts_added` is `facts:live`, `unreadable` the job's Okunamayan, duplicates moved out).
+ */
+export async function recentBatches(tx: Tx, limit: number): Promise<RecentBatchRow[]> {
+  const brains = await tx.query<{ id: string; slug: string; name: string }>(
+    "select id::text, slug, name from brain where life in ('active', 'paused')",
+  );
+  const all: (BatchRow & { brainId: string; brain: { slug: string; name: string } })[] = [];
+  for (const b of brains) {
+    const rows = await inBrain(tx, b.id, () =>
+      tx.query<RawBatch>(
+        `select ${BATCH_COLUMNS} from batch where brain_id = $1 order by made_at desc, id desc limit $2`,
+        [b.id, limit],
+      ),
+    );
+    for (const r of rows) {
+      all.push({ ...batchOf(r), brainId: b.id, brain: { slug: b.slug, name: b.name } });
+    }
+  }
+  // made_at is a fixed-width UTC moment, so its text sorts as its time; a uuid's text sorts as the uuid.
+  all.sort((x, y) =>
+    x.made_at === y.made_at ? (x.id < y.id ? 1 : -1) : x.made_at < y.made_at ? 1 : -1,
+  );
+  const kept: RecentBatchRow[] = [];
+  for (const { brainId, ...row } of all.slice(0, limit)) {
+    const counts = await dropCounts(tx, brainId, row.id, true);
+    kept.push({ ...row, facts_added: counts["facts:live"] ?? 0, unreadable: unreadableOf(counts) });
+  }
+  return kept;
 }
 
 /** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */

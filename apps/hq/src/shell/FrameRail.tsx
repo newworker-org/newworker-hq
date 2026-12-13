@@ -11,6 +11,7 @@ import { api } from "../api/client.js";
 import { brainsQuery, meQuery, teamsQuery } from "../api/queries.js";
 import { openSor } from "../ask/sorWindow.js";
 import { BUILT } from "../frame/built.js";
+import { openTeam } from "../team/TeamWindow.js";
 import { LAYER } from "../ui/layers.js";
 import { MenuRow, popupBox } from "../ui/parts/Menu.js";
 import { colourOf } from "../ui/parts/Swatch.js";
@@ -504,6 +505,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
             if (t?.state === "done") setOpened((was) => new Set(was).add(id));
             goJob(id);
           }}
+          onTeam={(team) => openTeam(team.slug, team.key)}
           onTileAct={(id, act) => {
             const job = jobs?.find((j) => j.id === id);
             if (act === "retry") {

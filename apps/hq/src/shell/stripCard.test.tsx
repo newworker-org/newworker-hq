@@ -56,6 +56,48 @@ function strip() {
 describe("the strip's card by keyboard", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("a card that names its team lets the name open the team's window (B5)", async () => {
+    vi.useFakeTimers();
+    const asked = vi.fn();
+    const named = {
+      ...tile,
+      card: {
+        ...tile.card,
+        who: "Beyin ekibi · Okuyucu",
+        team: { key: "beyin", slug: "ornek-lojistik", name: "Beyin ekibi" },
+      },
+    };
+    render(
+      <StripView
+        wide
+        onWiden={() => {}}
+        starters={null}
+        tiles={[named]}
+        count={1}
+        more={0}
+        onIsler={() => {}}
+        onTile={() => {}}
+        onTileAct={() => {}}
+        onTeam={asked}
+        pins={[]}
+        onPin={() => {}}
+        onUnpin={() => {}}
+        plus={[]}
+        onTogglePin={() => {}}
+      />,
+    );
+    fireEvent.pointerEnter(document.querySelector("[data-card-key]") as HTMLElement);
+    await wait(CARD_REST_MS + 20);
+    const card = document.querySelector("[data-strip-card]") as HTMLElement;
+    expect(card.textContent).toContain("Beyin ekibi · Okuyucu");
+    fireEvent.click(within(card).getByRole("button", { name: "Beyin ekibi" }));
+    expect(asked).toHaveBeenCalledWith({
+      key: "beyin",
+      slug: "ornek-lojistik",
+      name: "Beyin ekibi",
+    });
+  });
+
   it("Tab from a tile goes into the card and the card stays open", async () => {
     vi.useFakeTimers();
     strip();

@@ -2212,6 +2212,20 @@ export const batchReply = z.object({ batch: batchView });
 export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
 export const batchesReply = z.object({ batches: z.array(batchView) });
 /**
+ * Contract line F5.2: GET /api/batches, the newest drops across the Brains that can take files (life active or
+ * paused), for Ekle's "Son yüklemeler" at the HQ.
+ * Newest first by `made_at` then id; `limit` 1 to 10, default 3. No paging: the HQ shows the last few.
+ */
+export const recentBatchesQuery = z.object({ limit: pageSize(10, 3) });
+export const recentBatch = batchView.extend({
+  brain: z.object({ slug, name: z.string() }),
+  /** The drop's live facts (`facts:live`), as its upload job's `facts_added`. */
+  facts_added: count,
+  /** Okunamayan, as its upload job's `unreadable` (contract line F3.4). */
+  unreadable: count,
+});
+export const recentBatchesReply = z.object({ batches: z.array(recentBatch) });
+/**
  * GET batches/:id. `counts` is the batch's `tally_sum` rows, never a count of the batch's rows; there are at most
  * TALLY_ROWS_MAX of them (about 80 today). `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
  */
