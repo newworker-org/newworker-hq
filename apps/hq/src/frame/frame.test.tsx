@@ -591,8 +591,8 @@ describe("a customer's Brain: card and pin", () => {
     localStorage.clear();
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const rail = () => within(screen.getByRole("navigation", { name: "Sabitler" }));
-    expect(rail().queryByRole("link", { name: "Örnek Tekstil" })).toBeNull();
+    const rail = () => within(screen.getByRole("list", { name: "Sabit" }));
+    expect(rail().queryByRole("button", { name: "Örnek Tekstil" })).toBeNull();
     // Screen words are Archivo: the mono face is for codes and numbers. The mono classes are the
     // bare words `num` and `lbl`; the size step `text-num` is not one of them.
     const pin = banner().getByRole("button", { name: "Sabitle" }).className;
@@ -603,12 +603,10 @@ describe("a customer's Brain: card and pin", () => {
     expect(step(pin)).toBe(step(view));
     expect(step(pin)).toBeDefined();
     await user.click(banner().getByRole("button", { name: "Sabitle" }));
-    expect(rail().getByRole("link", { name: "Örnek Tekstil" }).getAttribute("href")).toBe(
-      "/brains/ornek-tekstil",
-    );
+    expect(rail().getByRole("button", { name: "Örnek Tekstil" })).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("hq.pins") ?? "[]")).toHaveLength(1);
     await user.click(banner().getByRole("button", { name: "Sabit" }));
-    expect(rail().queryByRole("link", { name: "Örnek Tekstil" })).toBeNull();
+    expect(rail().queryByRole("button", { name: "Örnek Tekstil" })).toBeNull();
   });
 });
 

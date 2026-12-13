@@ -435,8 +435,20 @@ describe("the source", () => {
       "frame/Picker.tsx:78",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
-      "shell/FrameRail.tsx:163",
-      "shell/FrameRail.tsx:430",
+      // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
+      // the first day's next step, and İşler's marks. Alive, or needs you.
+      "shell/FrameRail.tsx:161",
+      "shell/Isler.tsx:44",
+      "shell/Isler.tsx:47",
+      "shell/StripView.tsx:74",
+      "shell/StripView.tsx:76",
+      "shell/StripView.tsx:119",
+      "shell/StripView.tsx:281",
+      "shell/StripView.tsx:318",
+      "shell/StripView.tsx:322",
+      "shell/StripView.tsx:328",
+      "shell/StripView.tsx:352",
+      "shell/StripView.tsx:497",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
