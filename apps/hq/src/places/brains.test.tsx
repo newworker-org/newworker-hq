@@ -396,7 +396,7 @@ describe("one Brain", () => {
         .map((a) => a.textContent),
     ).toEqual(["Bugün", "Harita", "Raporlar", "Ekipler", "Geçmiş", "Kurallar", "Ayarlar"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
-    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(await screen.findByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     // Inside a Brain the row of places is the Brain's, and it marks Harita.
     expect(
       within(screen.getByRole("banner"))
