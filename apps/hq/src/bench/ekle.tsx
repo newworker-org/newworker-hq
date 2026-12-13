@@ -260,11 +260,20 @@ function okuma(state: EkleState) {
   return { middle, sum, actions, bench, nodes, found: r.found };
 }
 
+/** The Map's areas of Örnek Lojistik as Sonuç colours them (F5.3): the largest first. */
+const AREAS = new Map([
+  ["musteri", { name: "Müşteriler", colour: 1 }],
+  ["teklif", { name: "Teklifler", colour: 2 }],
+  ["teslim", { name: "Teslim", colour: 3 }],
+  ["para", { name: "Para", colour: 4 }],
+]);
+const AREA_CODES = ["musteri", "teklif", "teslim", "para"];
 const SON: ResultRow[] = NAMES.map((n, i) => ({
   key: n,
   name: n,
   claims: CLAIMS[i] ?? 0,
   bad: null,
+  areas: AREA_CODES.slice(i % 4, (i % 4) + 1 + (i % 3)),
 }));
 
 function sonuc(old: boolean) {
@@ -289,6 +298,7 @@ function sonuc(old: boolean) {
         links={7}
         count={rows.length}
         rows={rows}
+        colours={AREAS}
       />
     ),
     sum: [`${old ? 212 : 93} bilgi`, `${old ? 38 : 32} dosya`],
@@ -416,8 +426,9 @@ function seed(state: EkleState, store: Windows) {
               ? ["Henüz dosya yok"]
               : state === "kontrol-hepsi-var"
                 ? ["Gönderilecek yeni dosya yok"]
-                : [`${t.read} dosya`]
+                : [`${t.read} dosya`, "yaklaşık 6 dk", "yaklaşık 0,80 $"]
           }
+          tip="Son 30 günde okunan 1.240 sayfadan ölçüldü · 13.12.2026"
         />
       ),
       actions: kontrol ? (

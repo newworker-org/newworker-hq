@@ -93,9 +93,13 @@ const job = (upload: Record<string, unknown>) => ({
   upload: { files: 3, at_rest: 0, needs_you: 0, problems: 0, ...upload },
 });
 
-function show(u: Upload, upload?: Record<string, unknown>) {
+function show(u: Upload, upload?: Record<string, unknown>, map?: unknown) {
   const client = new QueryClient();
   client.setQueryData(["jobs"], { jobs: upload ? [job(upload)] : [] });
+  // The Map as given, not asked again (in development the read falls back to an invented Map).
+  if (map)
+    client.setQueryDefaults(["brains", SLUG, "map"], { staleTime: Number.POSITIVE_INFINITY });
+  if (map) client.setQueryData(["brains", SLUG, "map"], map);
   return render(
     <QueryClientProvider client={client}>
       <LiveProvider>
@@ -186,5 +190,48 @@ describe("Sonuç", () => {
     expect(figs.getByText("Eklenen bilgi").parentElement?.textContent).toContain("212");
     expect(within(win).getByRole("button", { name: "Geri" })).toBeTruthy();
     view.unmount();
+  });
+
+  it("Dosya dosya: each file's areas as squares in the Map's colours, and their key on the head (F5.3)", async () => {
+    const area = (code: string, name: string, pos: number, claims: number) => ({
+      code,
+      name,
+      pos,
+      us_only: false,
+      color: "data-1",
+      claims,
+      holes: 0,
+    });
+    const map = {
+      sections: [
+        area("teklif", "Teklifler", 1, 40),
+        area("musteri", "Müşteriler", 2, 90),
+        area("para", "Para", 3, 5),
+      ],
+    };
+    const a = item(1, "read", 12, {
+      line: { ...line("read", 12), sections: ["musteri", "teklif"] } as Item["line"],
+    });
+    const b = item(2, "read", 3, {
+      line: { ...line("read", 3), sections: ["para", "gizli"] } as Item["line"],
+    });
+    const c = item(3, "read", 0, { line: { ...line("read", 0), sections: [] } as Item["line"] });
+    show(fakeUpload([a, b, c]), { facts_added: 15 }, map);
+    const win = await screen.findByRole("dialog", { name: /Dosya ekle/ });
+    await within(win).findByText("Bu yükleme Beyne ne kattı?");
+    // Müşteriler is the largest area: the Map's first colour; Teklifler the second; Para the third.
+    const squares = (name: string) =>
+      Array.from(
+        (within(win).getByText(name).closest("li") as HTMLElement).querySelectorAll("i"),
+      ).map((i) => [i.getAttribute("title"), i.className.match(/bg-data-\d/)?.[0]]);
+    expect(squares("Örnek 1.pdf")).toEqual([
+      ["Müşteriler", "bg-data-1"],
+      ["Teklifler", "bg-data-2"],
+    ]);
+    // An area the Map does not show (hidden, or not there) has no square.
+    expect(squares("Örnek 2.pdf")).toEqual([["Para", "bg-data-3"]]);
+    expect(squares("Örnek 3.pdf")).toEqual([]);
+    const key = win.querySelector("[data-area-key]") as HTMLElement;
+    expect(key.textContent).toBe("MüşterilerTekliflerPara");
   });
 });

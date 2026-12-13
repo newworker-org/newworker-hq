@@ -4,8 +4,9 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sorRequest } from "../ask/sorWindow.js";
-import { open } from "../test/open.js";
+import { open, signedIn } from "../test/open.js";
 import type { MapEvents } from "./BrainMap.js";
+import { lightDrop } from "./dropLight.js";
 import { place } from "./place.js";
 import { sampleMap } from "./sample.js";
 
@@ -355,5 +356,32 @@ describe("Görünüm and Katmanlar", () => {
     drawn.calls = [];
     await openMap();
     await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
+  });
+});
+
+describe("Haritada gör from Ekle's Sonuç (F5.4)", () => {
+  it("lights the things the drop wrote, once, and asks nothing when no drop is asked for", async () => {
+    const drop = "00000000-0000-4000-8000-0000000009d1";
+    const a = placed.things[0] as (typeof placed.things)[number];
+    const b = placed.things[2] as (typeof placed.things)[number];
+    lightDrop("ornek-danismanlik", drop);
+    const page = open("/brains/ornek-danismanlik", {
+      ...signedIn,
+      [`GET /api/brains/ornek-danismanlik/batches/${drop}/things`]: [
+        200,
+        {
+          things: [
+            { id: b.id, section_code: "x", facts: [] },
+            { id: a.id, section_code: "x", facts: [] },
+            { id: "00000000-0000-4000-8000-00000000ffff", section_code: "x", facts: [] },
+          ],
+          more: false,
+        },
+      ],
+    });
+    await waitFor(() => expect(drawn.calls).toContain("lit 0,2"));
+    // Taken once: the Map does not light it again on its next draw.
+    expect(drawn.calls.filter((c) => c.startsWith("lit"))).toEqual(["lit 0,2"]);
+    expect(page.count(`GET /api/brains/ornek-danismanlik/batches/${drop}/things`)).toBe(1);
   });
 });

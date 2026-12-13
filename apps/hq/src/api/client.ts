@@ -12,6 +12,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  batchThingsReply,
   brainPeopleReply,
   brainReply,
   type brainSectionBody,
@@ -81,6 +82,7 @@ import {
   type QueueItemKind,
   queueReply,
   queuesReply,
+  recentBatchesReply,
   recordPagesReply,
   recordSheet,
   removeReply,
@@ -116,6 +118,7 @@ import {
   turnsReply,
   uploadFinishReply,
   uploadGetReply,
+  uploadRatesReply,
   uploadReply,
   uploadStartReply,
 } from "@hq/contracts";
@@ -631,6 +634,11 @@ export const api = {
     brainSlug(slug);
     return ask(batchReply, `/brains/${slug}/batches`, { method: "POST", body });
   },
+  /** F5.4: the things a drop wrote facts about, for Haritada gör. */
+  batchThings: async (slug: string, batch: string) => {
+    brainSlug(slug);
+    return ask(batchThingsReply, `/brains/${slug}/batches/${anId(batch)}/things`);
+  },
   batch: async (slug: string, batch: string) => {
     brainSlug(slug);
     return ask(batchRead, `/brains/${slug}/batches/${anId(batch)}`);
@@ -682,6 +690,11 @@ export const api = {
       ...(opts.keepalive ? { keepalive: true } : {}),
     });
   },
+  /** F5.1: what reading a page has cost, measured on the last 30 days of drops (null until 200 pages). */
+  uploadRates: async () => ask(uploadRatesReply, "/upload-rates"),
+  /** F5.2: the newest drops across the Brains, for SON YÜKLEMELER at the HQ. */
+  recentBatches: async (limit: number) =>
+    ask(recentBatchesReply, `/batches?limit=${Math.min(10, Math.max(1, Math.round(limit)))}`),
   batches: async (slug: string, limit?: number) => {
     brainSlug(slug);
     const page = limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= 50;

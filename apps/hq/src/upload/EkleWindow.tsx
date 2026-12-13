@@ -2,12 +2,15 @@
 // into a Brain; each file shows its four steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). The state is the hook's
 // (useUpload) and the queue lives outside React, so the drop goes on while the window is closed or folded.
 
+import { UPLOAD_RATE_DAYS } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { FilePlus2, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { batchesQuery } from "../api/queries.js";
+import { batchesQuery, mapQuery, uploadRatesQuery } from "../api/queries.js";
+import { areaColours } from "../map/colours.js";
+import { lightDrop } from "../map/dropLight.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useOptionalPanel } from "../shell/panel.js";
@@ -25,7 +28,16 @@ import { colourOf } from "../ui/parts/Swatch.js";
 import { type WinPickBrain, windows } from "../ui/parts/Window.js";
 import { Alive } from "./Alive.js";
 import { fromList, type Picked } from "./collect.js";
-import { aboutMinutes, Dosyalar, EkleBody, Kontrol, Question, whenWords } from "./EkleParts.js";
+import {
+  aboutDollars,
+  aboutMinutes,
+  Dosyalar,
+  EkleBody,
+  Kontrol,
+  Question,
+  rateTip,
+  whenWords,
+} from "./EkleParts.js";
 import {
   AGENTS,
   Bars,
@@ -38,7 +50,7 @@ import {
   Sonuc,
   Squares,
 } from "./EkleRead.js";
-import { useEkleResult } from "./ekleWindow.js";
+import { showEkleResult, useEkleResult } from "./ekleWindow.js";
 import { num, sizeWords, tally } from "./preflight.js";
 import { RATES } from "./rates.js";
 import { Storage } from "./Storage.js";
@@ -154,9 +166,14 @@ const unreadable = (i: Item) =>
 
 export const EKLE_ID = "ekle";
 
+/** Before the measured rates arrive, or when they cannot: no rate, so no "yaklaşık" (nothing is guessed). */
+const NO_RATE = { value: null, measured_on: null, source: null };
+const NO_RATES = { seconds_per_page: NO_RATE, usd_per_page: NO_RATE, files: 0, pages: 0 };
+
 /** The HQ's way in: no Brain yet. The files wait here until a Brain is picked (then they become its plan). */
 export type EkleHq = {
-  brains: WinPickBrain[];
+  /** The Brains a drop can go to; `slug` finds the one a row of SON YÜKLEMELER names. */
+  brains: (WinPickBrain & { slug: string })[];
   picked: string | null;
   onPick: (id: string) => void;
   stash: Picked[];
@@ -172,10 +189,15 @@ function foldTarget(job?: string): (() => Element | null) | undefined {
     document.querySelector("[data-starters]");
 }
 
-export const Sum = ({ parts }: { parts: string[] }) => (
+/** The foot's sum. `tip` is where a "yaklaşık" comes from: it stands on those parts as their title. */
+export const Sum = ({ parts, tip }: { parts: string[]; tip?: string }) => (
   <>
     {parts.map((part, i) => (
-      <span key={part} className={i === 0 ? "font-medium text-paper" : ""}>
+      <span
+        key={part}
+        className={i === 0 ? "font-medium text-paper" : ""}
+        title={tip !== undefined && part.startsWith("yaklaşık") ? tip : undefined}
+      >
         {part}
       </span>
     ))}
@@ -293,6 +315,8 @@ export function EkleWindow({
     enabled: slug !== "" && old !== null,
   });
   const oldBatch = batches.data?.batches.find((b) => b.id === old);
+  // The Map's colours of the areas, for Sonuç's squares (F5.3): asked only once a result stands.
+  const map = useQuery({ ...mapQuery(slug === "" ? "x" : slug), enabled: slug !== "" && result });
 
   const plan = (picked: Picked[], h: number) => {
     setOld(null);
@@ -323,8 +347,11 @@ export function EkleWindow({
       void router.navigate({ to: "/brains/$slug/uploads/$batch", params: { slug, batch } });
     else window.location.assign(`/brains/${slug}/uploads/${batch}`);
   };
-  /** Haritada gör: the Brain's Map. (Lighting the new dots needs a seam the Map does not have yet.) */
-  const toMap = () => go("map");
+  // Haritada gör: the Brain's Map, with what this drop wrote lit (F5.4).
+  const toMap = () => {
+    if (batchId !== null && slug !== "") lightDrop(slug, batchId);
+    go("map");
+  };
   const go = (where: "map" | "settings") => {
     shut();
     const path = where === "map" ? `/brains/${slug}` : `/brains/${slug}/settings`;
@@ -459,6 +486,12 @@ export function EkleWindow({
 
   const storage = slug === "" ? null : <Storage slug={slug} />;
   let middle: ReactNode;
+  const measured = useQuery({ ...uploadRatesQuery, enabled: Boolean(planned) });
+  const rates = measured.data ?? NO_RATES;
+  const tip =
+    rates.seconds_per_page.value === null
+      ? undefined
+      : rateTip(rates.pages, UPLOAD_RATE_DAYS, rates.seconds_per_page.measured_on);
   let sum: string[] = [];
   let actions: ReactNode;
   const fold = going ? () => windows.fold(EKLE_ID) : undefined;
@@ -467,7 +500,8 @@ export function EkleWindow({
     const kinds = planned.files.length;
     const back = t.unsupported + t.never + t.tooLarge + t.notOpened;
     void kinds;
-    const minutes = aboutMinutes(RATES.seconds_per_page.value, t.pages, RATES.readers);
+    const minutes = aboutMinutes(rates.seconds_per_page.value, t.pages, RATES.readers);
+    const cost = aboutDollars(rates.usd_per_page.value, t.pages);
     middle = (
       <Kontrol
         files={planned.files}
@@ -503,6 +537,7 @@ export function EkleWindow({
           : [
               `${num(t.read)} dosya`,
               ...(minutes ? [minutes] : []),
+              ...(cost ? [cost] : []),
               ...(back > 0 ? [`${num(back)} gönderilmez`] : []),
             ];
     actions = nothingNew ? (
@@ -680,6 +715,7 @@ export function EkleWindow({
       fold && <Button kind="main" label="Sola al" icon="shrink" onPress={fold} />
     );
   } else if (result) {
+    const colours = map.data ? areaColours(map.data.sections) : undefined;
     const rows: ResultRow[] = viewingOld
       ? (oldFiles.data?.files ?? []).map((f) => {
           const bad = f.state === "failed" || f.state === "needs_ocr";
@@ -687,6 +723,7 @@ export function EkleWindow({
             key: f.id,
             name: f.name,
             claims: f.claims,
+            areas: f.sections ?? [],
             bad: bad
               ? (reasonWords(f.reason) ??
                 (f.state === "needs_ocr" ? "Taranmış sayfa: metni okunamadı." : "Okunamadı."))
@@ -699,6 +736,7 @@ export function EkleWindow({
             key: i.key,
             name: i.name,
             claims: i.line?.claims ?? null,
+            areas: i.line?.sections ?? [],
             bad: unreadable(i) ? w.note : null,
             note: !unreadable(i) && (w.stopped || w.needsYou) ? w.note : null,
             retry: w.retry ? () => upload.retry(i.key) : undefined,
@@ -720,6 +758,7 @@ export function EkleWindow({
         tools={viewingOld ? undefined : tools}
         rows={rows}
         more={viewingOld ? undefined : more}
+        {...(colours ? { colours } : {})}
       />
     );
     sum = [
@@ -744,6 +783,16 @@ export function EkleWindow({
           onFiles={() => files.current?.click()}
           onFolder={() => folder.current?.click()}
           onOpen={(batch) => setOld(batch)}
+          {...(hq
+            ? {
+                onOpenAt: (at: string, batch: string) => {
+                  const there = hq.brains.find((b) => b.slug === at);
+                  if (!there) return;
+                  showEkleResult(at, batch);
+                  hq.onPick(there.id);
+                },
+              }
+            : {})}
         />
         {said}
       </>
@@ -794,7 +843,7 @@ export function EkleWindow({
           {inputs}
         </EkleBody>
       ),
-      foot: { sum: <Sum parts={sum} />, actions },
+      foot: { sum: <Sum parts={sum} tip={tip} />, actions },
       onClose: (why) => {
         const l = latest.current;
         if (why === "fold" && l.onFold) l.onFold();

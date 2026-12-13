@@ -1,5 +1,6 @@
 // A copy of config/preflight.yaml: the app cannot read the file, so it carries what it needs. A test
-// (preflight.test.ts) holds this copy to the file. The time and cost rates stay null until P1 measures them.
+// (preflight.test.ts) holds this copy to the file. The time and cost rates stay null here: Ekle's foot reads the
+// measured ones from GET /api/upload-rates (F5.1).
 
 export type Rate = { value: number | null; measured_on: string | null; source: string | null };
 

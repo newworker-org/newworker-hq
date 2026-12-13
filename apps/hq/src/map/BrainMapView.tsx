@@ -19,6 +19,7 @@ import { TRUST_WORD } from "../ui/wordlist.js";
 import type { MapHandle } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BORDER, pick } from "./colours.js";
+import { dropTaken, useDropAsked } from "./dropLight.js";
 import {
   FACT_TRUST_STEPS,
   LAYERS_LINE,
@@ -411,6 +412,24 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     const want = new Set(topicsOf(liveEvents, litHost));
     handle.setLit(placed.things.flatMap((t, at) => (want.has(t.id) ? [at] : [])));
   }, [handle, litHost, liveEvents, placed]);
+
+  // "Haritada gör" from Ekle's Sonuç: the drop's things are lit once, when the Map stands and the read has come
+  // (F5.4). A selection, an area or a pointed konu lets go, as with any light.
+  const dropAsked = useDropAsked(slug);
+  const dropThings = useQuery({
+    queryKey: ["brains", slug, "batch", dropAsked ?? "", "things"],
+    queryFn: () => api.batchThings(slug, dropAsked as string),
+    enabled: dropAsked !== null,
+  });
+  useEffect(() => {
+    if (!handle || dropAsked === null || placed.things.length === 0) return;
+    if (dropThings.isError) return dropTaken();
+    if (!dropThings.data) return;
+    const want = new Set(dropThings.data.things.map((t) => t.id));
+    const at = placed.things.flatMap((t, i) => (want.has(t.id) ? [i] : []));
+    if (at.length > 0) handle.setLit(at);
+    dropTaken();
+  }, [handle, dropAsked, dropThings.data, dropThings.isError, placed]);
 
   const select = (dot: number, fly = false) => {
     const d = toCard(dot);

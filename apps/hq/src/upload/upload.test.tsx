@@ -36,6 +36,8 @@ const server = {
   hold: false,
   release: [] as (() => void)[],
   answer: (_name: string): [number, unknown] => [201, null],
+  /** GET /api/upload-rates (F5.1); null: not measured yet. */
+  rates: null as null | { seconds: number; usd: number | null },
   lines: new Map<string, Line[]>(),
   /**
    * The queue's asks for a drop's lines (GET files?batch=), by drop. Only these: the panel's storage read also
@@ -165,6 +167,7 @@ beforeEach(() => {
     abortFails: 0,
   });
   server.answer = () => [201, null];
+  server.rates = null;
   n = 0;
   generation += 1;
   uploads.reset();
@@ -175,6 +178,19 @@ beforeEach(() => {
       const url = new URL(path, "http://x");
       const method = init?.method ?? "GET";
       const tail = url.pathname.replace(`/api/brains/${SLUG}`, "");
+      if (url.pathname === "/api/upload-rates") {
+        const r = server.rates;
+        const rate = (value: number | null) =>
+          value === null || r === null
+            ? { value: null, measured_on: null, source: null }
+            : { value, measured_on: "2026-12-13", source: "Örnek ölçüm" };
+        return json(200, {
+          seconds_per_page: rate(r?.seconds ?? null),
+          usd_per_page: rate(r?.usd ?? null),
+          files: r === null ? 0 : 40,
+          pages: r === null ? 0 : 1240,
+        });
+      }
       const text = typeof init?.body === "string" ? init.body : "";
       if (method === "POST" && tail === "/batches") {
         const body = JSON.parse(text);
@@ -561,6 +577,38 @@ describe("the Ekle panel", () => {
     expect(await screen.findByText("Bu dosya Beyne alınmadı.")).toBeTruthy();
     // the file the Brain had is not sent
     expect(server.uploads.map((u) => u.name)).toEqual(["Örnek yasak.txt"]);
+  });
+
+  it("the foot says yaklaşık from the measured rates only: time, and cost for a role that sees money", async () => {
+    const user = userEvent.setup();
+    const sumOf = async () => {
+      const go = (await screen.findByRole("button", { name: "Başlat" })) as HTMLButtonElement;
+      await waitFor(() => expect(go.getAttribute("aria-busy")).toBeNull(), { timeout: 20_000 });
+      return go;
+    };
+    // Not measured yet: the count alone, nothing guessed.
+    const first = mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), [
+      file("Örnek a.txt"),
+      file("Örnek b.txt"),
+    ]);
+    await sumOf();
+    expect(screen.queryByText(/yaklaşık/)).toBeNull();
+    first.unmount();
+    // Measured: 30 s a page over three readers, 0,40 $ a page.
+    server.rates = { seconds: 30, usd: 0.4 };
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), [
+      file("Örnek a.txt"),
+      file("Örnek b.txt"),
+    ]);
+    await sumOf();
+    const time = await screen.findByText("yaklaşık 1 dk");
+    expect(time.getAttribute("title")).toBe(
+      "Son 30 günde okunan 1.240 sayfadan ölçüldü · 13.12.2026",
+    );
+    expect(await screen.findByText("yaklaşık 0,80 $")).toBeTruthy();
+    expect(screen.queryByText(/en çok/)).toBeNull();
   });
 
   it("refuses a file over 2 GB before hashing or sending it, and says never_load in words", async () => {
