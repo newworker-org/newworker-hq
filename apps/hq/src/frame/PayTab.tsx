@@ -356,7 +356,7 @@ export function PayView({
                     {asking ? (
                       <>
                         <span className="mr-1 text-paper">{PAY.ask}</span>
-                        <Button kind="danger" label={PAY.close} onPress={() => void revoke(l.id)} />
+                        <Button label={PAY.close} onPress={() => void revoke(l.id)} />
                         <Button
                           label={PAY.cancel}
                           onPress={() => {
@@ -369,7 +369,6 @@ export function PayView({
                       <>
                         <Button label={PAY.extend} onPress={() => void extend(l.id)} />
                         <Button
-                          kind="danger"
                           label={PAY.close}
                           className="ml-4"
                           onPress={() => {
@@ -428,7 +427,8 @@ export function PayTab({ brain }: { brain: BrainCard }) {
       onMake={async (days) => {
         if (!edition) throw new Error("no edition");
         const reply = await api.makeLink(slug, { report_id: edition.id, days });
-        await refresh();
+        // Not awaited: the code is shown first, whatever the refresh does.
+        void refresh();
         return { id: reply.link.id, path: reply.path, code: reply.code };
       }}
       onExtend={async (id) => {
