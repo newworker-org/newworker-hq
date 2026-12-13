@@ -854,6 +854,18 @@ export const DANGER_SNAPSHOT_KEY_MAX = 500;
  * Every "column in (...)" check in the database, as "table.column".
  * The drift test fails when this map and the database disagree, in either direction.
  */
+/**
+ * 0082 (contract line F5.8). The parts of a company card a person may edit by hand: the four groups, the card's own
+ * words (voice, one field) and "Bizim için" (for_us, rows of a label and a value, no state).
+ */
+export const CARD_EDIT_GROUPS = ["who", "shape", "what", "run", "voice", "for_us"] as const;
+/** 0082 (contract line F5.8). A hand-edited field's label, at most this many characters (the check card_edit_label). */
+export const CARD_LABEL_MAX = 80;
+/** Contract line F5.8. A hand-edited field's value, at most this many characters (the access service's limit). */
+export const CARD_VALUE_MAX = 500;
+/** Contract line F5.8. GET card/history gives at most this many edits. */
+export const CARD_HISTORY_MAX = 50;
+
 export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "person.role": PERSON_ROLES,
   "brain.kind": BRAIN_KINDS,
@@ -942,6 +954,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "phase_event.kind": PHASE_EVENT_KINDS,
   "phase_event.from_phase": PHASES,
   "phase_event.to_phase": PHASES,
+  "card_edit.group_key": CARD_EDIT_GROUPS,
   "thing_match.basis": THING_MATCH_BASES,
   "thing_match.state": THING_MATCH_STATES,
   "answer_fact.use": ANSWER_FACT_USES,

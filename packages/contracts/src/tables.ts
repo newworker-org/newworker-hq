@@ -22,6 +22,8 @@ import {
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
   BRAIN_UNITS,
+  CARD_EDIT_GROUPS,
+  CARD_LABEL_MAX,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_KINDS,
@@ -1871,6 +1873,26 @@ export const phaseEvent = z.object({
   note: text.max(500).nullable(),
 });
 
+/**
+ * 0082 (contract line F5.8): a person's own edit of a Brain's company card. The label is trimmed, 1 to 80 characters,
+ * no control character; before and after are the field as JSON (null: added or removed), never both null. Only added.
+ */
+export const cardEdit = z.object({
+  id: uuid,
+  brain_id: uuid,
+  at: timestamp,
+  person_id: uuid,
+  group_key: z.enum(CARD_EDIT_GROUPS),
+  label: text
+    .min(1)
+    .max(CARD_LABEL_MAX)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a label with a control character is refused
+    .regex(/^[^\u0001-\u001f\u007f]*$/)
+    .refine((v) => v === v.trim()),
+  before: jsonObject.nullable(),
+  after: jsonObject.nullable(),
+});
+
 // ---------- the Queue ----------
 export const queueItem = z.object({
   id: uuid,
@@ -1970,6 +1992,7 @@ export const tables = {
   team_message: teamMessage,
   job_note: jobNote,
   phase_event: phaseEvent,
+  card_edit: cardEdit,
   group_hint: groupHint,
   clash_group: clashGroup,
   task,
@@ -2068,6 +2091,7 @@ export type OutputClaim = z.infer<typeof outputClaim>;
 export type TeamMessage = z.infer<typeof teamMessage>;
 export type JobNote = z.infer<typeof jobNote>;
 export type PhaseEvent = z.infer<typeof phaseEvent>;
+export type CardEdit = z.infer<typeof cardEdit>;
 export type GroupHint = z.infer<typeof groupHint>;
 export type ClashGroup = z.infer<typeof clashGroup>;
 export type ClaimTie = z.infer<typeof claimTie>;

@@ -17,6 +17,10 @@ import {
 import {
   ASK_BACK_MAX_CHOICES,
   BRAIN_UNITS,
+  CARD_EDIT_GROUPS,
+  CARD_HISTORY_MAX,
+  CARD_LABEL_MAX,
+  CARD_VALUE_MAX,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
   CHANGE_SET_EXAMPLES,
@@ -775,6 +779,40 @@ export type CompanyCard = z.infer<typeof companyCard>;
 /** GET /api/brains/:slug/card. */
 export const cardReply = z.object({ phase: phase.nullable(), card: companyCard.nullable() });
 export type CardReply = z.infer<typeof cardReply>;
+
+/** Contract line F5.8: a hand-edited label or value, trimmed, of 1 to `max` characters, no control character. */
+const cardText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a text with a control character is refused
+    .regex(/^[^\u0000-\u001f\u007f]*$/);
+/**
+ * Contract line F5.8 (his yes of 13 Dec 2026, 9:27 PM). PUT /api/brains/:slug/card/field: one field of the card set by
+ * a person. `value: null` removes a field a person wrote; a found field may only be overwritten. `state` is ignored
+ * for for_us, `label` for voice (it keeps its own).
+ */
+export const cardFieldBody = z
+  .object({
+    group: z.enum(CARD_EDIT_GROUPS),
+    label: cardText(CARD_LABEL_MAX),
+    value: cardText(CARD_VALUE_MAX).nullable(),
+    state: z.enum(["ours", "confirmed"]),
+  })
+  .strict();
+export const cardFieldReply = z.object({ card: companyCard });
+/** Contract line F5.8. GET card/history: a person's edits of the card, newest first. */
+export const cardEditView = z.object({
+  at: moment,
+  by: z.object({ id, name: z.string().nullable() }),
+  group: z.enum(CARD_EDIT_GROUPS),
+  label: z.string(),
+  before: z.record(z.string(), z.unknown()).nullable(),
+  after: z.record(z.string(), z.unknown()).nullable(),
+});
+export const cardHistoryReply = z.object({ edits: z.array(cardEditView).max(CARD_HISTORY_MAX) });
 
 export type MarkView = z.infer<typeof markView>;
 export type AskBackView = z.infer<typeof askBackView>;

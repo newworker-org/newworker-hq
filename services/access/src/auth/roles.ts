@@ -41,6 +41,7 @@ export const mayDo = {
   endJob: FOUNDER_OR_ENGINEER, // POST /jobs/:id/end
   retryJob: FOUNDER_OR_ENGINEER, // POST /jobs/:id/retry
   removeFile: FOUNDER_OR_ENGINEER, // POST /brains/:slug/files/:id/remove
+  editCard: FOUNDER_OR_ENGINEER, // PUT /brains/:slug/card/field (contract line F5.8: Şirket kartı by hand)
   pauseTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/pause (one Brain, as a Brain's pause)
   resumeTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/resume
 } as const satisfies Record<string, readonly PersonRole[]>;

@@ -37,6 +37,7 @@ export const COPY_TABLES = [
   "brain_rule",
   "brain_section",
   "brain_type",
+  "card_edit",
   "change_set",
   "change_set_line",
   "claim",
@@ -105,6 +106,7 @@ export const KEPT_FILE_KEYS = [
 ] as const;
 /** "_key" columns that are not kept files: a copy's own key, and labels. */
 export const NOT_FILE_KEYS = [
+  "card_edit.group_key",
   "danger_request.snapshot_key",
   "group_hint.label_key",
   "report.scope_key",
