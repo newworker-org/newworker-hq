@@ -3,6 +3,7 @@
 
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sorRequest } from "../ask/sorWindow.js";
 import { open } from "../test/open.js";
 import type { MapEvents } from "./BrainMap.js";
 import { place } from "./place.js";
@@ -111,6 +112,16 @@ describe("the head: search and count (part 12.5)", () => {
     await user.click(screen.getByRole("searchbox", { name: "Haritada ara" }));
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+  });
+  it("opens Sor on this Brain with the words when nothing is found (Beyne sor)", async () => {
+    const { user } = await openMap();
+    const before = sorRequest.get().n;
+    await user.type(screen.getByRole("searchbox", { name: "Haritada ara" }), "zzqq");
+    await user.click(screen.getByRole("button", { name: "Beyne sor: “zzqq”" }));
+    const asked = sorRequest.get();
+    expect(asked.n).toBe(before + 1);
+    expect(asked.text).toBe("zzqq");
+    expect(asked.slug).toBeTruthy();
   });
 });
 

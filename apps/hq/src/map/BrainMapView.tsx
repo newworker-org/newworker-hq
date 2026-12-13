@@ -19,10 +19,9 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { thingQuery } from "../api/queries.js";
-import { useAskIfAny } from "../ask/store.js";
+import { openSor } from "../ask/sorWindow.js";
 import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
 import type { LiveState } from "../research/live/useLiveRound.js";
-import { useOptionalPanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
 import { Menu } from "../ui/parts/Menu.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
@@ -488,15 +487,8 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     [handle, liveOn, selected, alone],
   );
 
-  // "Beyne sor": the same Ask as the bar under the Map. Seam: once PR 409 lands this calls openSor(text).
-  const ask = useAskIfAny();
-  const panel = useOptionalPanel();
-  const askSor = (text: string) => {
-    if (!ask || !panel) return;
-    if (ask.brain !== slug) ask.chooseBrain(slug);
-    ask.setDraft(text);
-    panel.open("conversation", { text: "" });
-  };
+  // "Beyne sor": opens Sor on this Brain with the words (B4, B6).
+  const askSor = (text: string) => openSor({ slug, text });
 
   // Esc lets go of the card.
   useEffect(() => {
