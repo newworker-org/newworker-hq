@@ -120,7 +120,7 @@
      --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
      (1024 px) the middle narrows by 432. Under that the panel lies over the page.
      shell/layout.test.ts checks the sums. */
-  --spacing-rail: 48px;
+  --spacing-rail: 72px;
   --spacing-panel: 432px;
   --spacing-page: 1168px;
 
@@ -129,7 +129,7 @@
   --breakpoint-bar: 1100px;
   --breakpoint-desk: 861px;
   --breakpoint-side: 1024px;
-  --breakpoint-wide: 1648px;
+  --breakpoint-wide: 1672px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -162,7 +162,7 @@
 /* A pinned rail (Sabit) takes 220 px; the frame says so with data-rail-pinned and the page middle
    counts from what is left (page-left below). */
 [data-rail-pinned] {
-  --rail-w: 220px;
+  --rail-w: 264px;
 }
 
 @layer base {
