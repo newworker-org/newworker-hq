@@ -1380,6 +1380,15 @@ export const jobUpload = z.object({
   problems: count,
   facts_added: count.optional(),
   facts_waiting: count.optional(),
+  /**
+   * Contract line F3.4 (esad's yes of 13 Dec 2026, 2:32 PM), optional: `changed` (Değişen) is `change:updated`,
+   * `unreadable` (Okunamayan) the review's kind `unread`, `links_added` ("yeni bağ") is `links:live`, and `steps` the
+   * files at each of the four steps, Geldi · Okundu · Ayrıldı · Anlaşıldı (api.md, "An upload's result in numbers").
+   */
+  changed: count.optional(),
+  unreadable: count.optional(),
+  links_added: count.optional(),
+  steps: z.object({ arrived: count, read: count, sorted: count, understood: count }).optional(),
 });
 /**
  * Contract list 7, line 8. What a job is about: `company` a research round's company (the Brain's legal name, else its
