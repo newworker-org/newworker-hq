@@ -5523,6 +5523,18 @@ select pg_temp.same('p740 with links counted, every count equals a recount, and 
   '0 1 0');
 rollback to savepoint probe_links;
 
+-- ---------- 6z. the indexes the F3 reads asked for, since 0079 (F3.8) ----------
+-- That each read takes its index is tested with its plan in services/access/test/db/f3-indexes.test.ts. Probes p741 to p743.
+select pg_temp.same('p741 a link''s opens have their index, by link then time, so the count and the newest open read it',
+  (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'share_open_link'),
+  'CREATE INDEX share_open_link ON public.share_open USING btree (link_id, at)');
+select pg_temp.same('p742 a drop''s duplicates have a partial index of their own, by Brain and drop',
+  (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'record_batch_duplicate'),
+  'CREATE INDEX record_batch_duplicate ON public.record USING btree (brain_id, batch_id) WHERE ((state = ''skipped''::text) AND ((meta ->> ''reason''::text) = ''duplicate''::text))');
+select pg_temp.same('p743 a Brain''s gates of every state have an index, by Brain and job, of approve items only',
+  (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'queue_approve_brain'),
+  'CREATE INDEX queue_approve_brain ON public.queue_item USING btree (brain_id, task_id) WHERE (kind = ''approve''::text)');
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
