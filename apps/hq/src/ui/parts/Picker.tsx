@@ -160,7 +160,10 @@ export function Picker({
   );
   if (customer) {
     return (
-      <span data-part="picker" className="lbl inline-flex h-6 items-center gap-2 px-1 text-paper">
+      <span
+        data-part="picker"
+        className="lbl-plain inline-flex h-6 items-center gap-2 px-1 text-paper"
+      >
         {name}
       </span>
     );
@@ -171,7 +174,7 @@ export function Picker({
         data-part="picker"
         {...stateAttrs("rest", force)}
         onPointerDown={press.onPointerDown}
-        className={`lbl inline-flex h-6 max-w-[280px] cursor-pointer items-center gap-2 px-2 text-paper hov:bg-grey-2 prs:bg-grey-3 data-[popup-open]:bg-grey-2 ${look.motion} ${look.focus}`}
+        className={`lbl-plain inline-flex h-6 max-w-[280px] cursor-pointer items-center gap-2 px-2 text-paper hov:bg-grey-2 prs:bg-grey-3 data-[popup-open]:bg-grey-2 ${look.motion} ${look.focus}`}
       >
         {name}
         <Icon name="down" size={14} className="text-grey-5" />

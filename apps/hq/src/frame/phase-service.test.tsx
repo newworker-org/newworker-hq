@@ -44,12 +44,13 @@ const replies = {
   "POST /api/brains/ornek-tekstil/phase/move": [200, { phase: "P1", missing: ["p0-dis-beyin"] }],
 } as const;
 const bar = () => within(screen.getByRole("banner"));
-/** Yol: from the Brain button, through the company card (until the Brain window holds both as tabs). */
+/** Yol: the second tab of the Brain window, opened from the Brain button. */
 async function openYol(user: ReturnType<typeof open>["user"]) {
   await user.click(await bar().findByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
-  const card = await screen.findByRole("dialog");
-  await user.click(await within(card).findByRole("button", { name: "Yol" }));
-  return screen.findByRole("dialog", { name: /Yol/ });
+  const win = await screen.findByRole("dialog", { name: /Örnek Tekstil/ });
+  await user.click(await within(win).findByRole("tab", { name: "Yol" }));
+  await within(win).findByRole("list", { name: "Geçiş listesi" });
+  return win;
 }
 
 describe("the client", () => {
@@ -82,25 +83,33 @@ describe("the client", () => {
 });
 
 describe("the bar with the service behind it", () => {
-  it("with the phase read answering, the phase's name opens the panel, which shows the ticks", async () => {
+  it("with the phase read answering, the Yol tab shows the asks and the history from the ticks", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const win = await openYol(user);
     const item = (id: string) => win.querySelector(`[data-item="${id}"]`) as HTMLElement;
-    expect(item("p0-gorusme").textContent).toContain("elle · Örnek Kişi · 5 Ara");
-    expect(item("p0-not").textContent).toContain("sistem · 4 Ara");
+    expect(item("p0-gorusme").getAttribute("data-done")).toBe("true");
+    expect(item("p0-not").getAttribute("data-done")).toBe("true");
     expect(item("p0-dis-beyin").getAttribute("data-done")).toBe("false");
-    // Esc closes the panel.
+    // The history: the ticks' day and who (siz for the signed-in person, sistem for the system).
+    const history = within(win).getByRole("list", { name: "Yol geçmişi" });
+    expect(
+      within(history).getByText("Görüşme yapıldı · işaretlendi").parentElement?.textContent,
+    ).toContain("siz");
+    expect(
+      within(history).getByText("Görüşme notu eklendi · işaretlendi").parentElement?.textContent,
+    ).toContain("sistem");
+    // Esc closes the window.
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("an elle box posts { item, on } and the phase is read again", async () => {
+  it("a hand ask's İşaretle button posts { item, on } and the phase is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const win = await openYol(user);
     const reads = count("GET /api/brains/ornek-tekstil/phase");
-    await user.click(within(win).getByRole("checkbox", { name: "Görüşme yapıldı" }));
+    await user.click(within(win).getByRole("button", { name: "Geri al" }));
     await waitFor(() =>
       expect(calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
         item: "p0-gorusme",
@@ -112,20 +121,24 @@ describe("the bar with the service behind it", () => {
     );
   });
 
-  it("Yine de geç posts { to } and the Brain list is read again", async () => {
+  it("Eksiklerle geç lists what is missing and posts { to }; the Brain list is read again", async () => {
     const { user, calls, count } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
     const win = await openYol(user);
     const lists = count("GET /api/brains");
     const brainReads = count("GET /api/brains/ornek-tekstil");
-    await user.click(
-      within(win).getByRole("button", { name: "Eksiklerle Görüşüldü aşamasına geç" }),
-    );
-    await user.click(await screen.findByRole("button", { name: "Yine de geç" }));
+    // The move is closed while an ask is open.
+    expect(
+      within(win)
+        .getByRole("button", { name: "Görüşüldü aşamasına geç" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
+    expect(within(win).getByText("Eksik · 1")).toBeTruthy();
+    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
     await waitFor(() =>
       expect(calls.find((c) => c.call.endsWith("phase/move"))?.body).toEqual({ to: "P1" }),
     );
-    // The bar's phase is the Brain's own: its read and the list (when one is on screen) are asked again.
     await waitFor(() =>
       expect(count("GET /api/brains") + count("GET /api/brains/ornek-tekstil")).toBeGreaterThan(
         lists + brainReads,
@@ -133,7 +146,21 @@ describe("the bar with the service behind it", () => {
     );
   });
 
-  it("with the phase read failing, the button opens the card and the card has no Yol", async () => {
+  it("another phase on the road shows its asks and no move", async () => {
+    const { user } = open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    const win = await openYol(user);
+    await user.click(
+      within(win)
+        .getByRole("list", { name: "Aşamalar" })
+        .querySelector("[data-road=P1]") as HTMLElement,
+    );
+    expect(within(win).getByText("Sipariş formu imzalandı")).toBeTruthy();
+    expect(within(win).getByText("Önce Bulundu aşaması bitmeli.")).toBeTruthy();
+    expect(within(win).queryByRole("button", { name: /aşamasına geç/ })).toBeNull();
+  });
+
+  it("with the phase read failing, the window has the card and no Yol tab", async () => {
     const { user } = open("/brains/ornek-tekstil", {
       ...replies,
       "GET /api/brains/ornek-tekstil/phase": [500, { error: "unavailable" }],
@@ -143,7 +170,7 @@ describe("the bar with the service behind it", () => {
     await user.click(bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
     const card = await screen.findByRole("dialog");
     await waitFor(() => expect(card.textContent).toMatch(/Şirket kartı henüz yok|Kim/));
-    expect(within(card).queryByRole("button", { name: "Yol" })).toBeNull();
+    expect(within(card).queryByRole("tab", { name: "Yol" })).toBeNull();
   });
 
   it("with every ask met, the current square is yellow and the word reads geçebilir", async () => {

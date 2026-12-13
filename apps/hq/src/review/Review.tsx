@@ -135,7 +135,7 @@ export function Review() {
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
-                className={`lbl inline-flex h-7 cursor-pointer items-center border px-2.5 ${
+                className={`lbl-plain inline-flex h-7 cursor-pointer items-center border px-2.5 ${
                   tab === id
                     ? "border-paper bg-grey-2 text-paper"
                     : "border-grey-2 text-grey-5 hover:bg-grey-2"

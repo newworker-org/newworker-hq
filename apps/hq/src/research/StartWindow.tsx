@@ -788,7 +788,7 @@ function Window({
             {KINDS.map((k, i) => (
               <label
                 key={k.value}
-                className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-grey-5 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-checked:text-paper has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
+                className={`lbl-plain flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-grey-5 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-checked:text-paper has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
               >
                 <input
                   type="radio"

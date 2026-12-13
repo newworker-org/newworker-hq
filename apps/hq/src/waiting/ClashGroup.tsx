@@ -80,7 +80,7 @@ function GroupLine({
       </div>
       {isApart && (
         <div className="mt-3 grid gap-2">
-          <span className="lbl text-grey-5">{W.groupOnItsOwn}</span>
+          <span className="lbl-plain text-grey-5">{W.groupOnItsOwn}</span>
           {!showFact && claimId !== "" && (
             <div>
               <button type="button" className={button()} onClick={() => setShowFact(true)}>

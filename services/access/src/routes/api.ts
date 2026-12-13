@@ -714,7 +714,25 @@ export function apiRoutes(
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);
-    const view = slug === null ? null : await data.phaseView(slug);
+    if (slug === null) return notFound(c);
+    // Contract line F3.3: the history is paged as a team's jobs are (`before`, `before_id`, `limit`).
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const view = await data.phaseView(slug, {
+      before: before ?? null,
+      beforeId: beforeId ?? null,
+      limit: limit.data,
+    });
     if (view === null) return notFound(c);
     return c.json(phaseReply.parse(view));
   });

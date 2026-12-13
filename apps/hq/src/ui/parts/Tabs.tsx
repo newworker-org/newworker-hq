@@ -48,7 +48,7 @@ export function Tabs({
                   }}
                 />
               }
-              className={`lbl flex h-6 cursor-pointer items-center gap-1.5 text-grey-6 hov:text-paper prs:text-grey-5 data-[active]:text-paper data-[st=selected]:text-paper ${look.motion} ${look.focus}`}
+              className={`lbl-plain flex h-6 cursor-pointer items-center gap-1.5 text-grey-6 hov:text-paper prs:text-grey-5 data-[active]:text-paper data-[st=selected]:text-paper ${look.motion} ${look.focus}`}
             >
               {item.label}
               {item.count !== undefined && (

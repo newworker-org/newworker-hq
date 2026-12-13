@@ -80,7 +80,7 @@ function CodeStep({ token, onOpen }: { token: string; onOpen: (d: ProspectPage) 
           </p>
           <button
             type="submit"
-            className="lbl inline-flex h-8 w-fit cursor-pointer items-center border border-paper bg-paper px-4 text-night"
+            className="lbl-plain inline-flex h-8 w-fit cursor-pointer items-center border border-paper bg-paper px-4 text-night"
           >
             {W.open}
           </button>
@@ -118,7 +118,7 @@ function Lines({ title, lines }: { title: string; lines: { text: string }[] }) {
         <button
           type="button"
           onClick={() => setEvery(true)}
-          className="lbl mt-3 h-7 cursor-pointer border border-grey-2 px-2.5 text-paper hover:bg-grey-2"
+          className="lbl-plain mt-3 h-7 cursor-pointer border border-grey-2 px-2.5 text-paper hover:bg-grey-2"
         >
           {all(lines.length)}
         </button>

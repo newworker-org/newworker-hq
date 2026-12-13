@@ -201,19 +201,89 @@ export function uploadView(counts: Record<string, number>) {
     problems,
     facts_added: counts["facts:live"] ?? 0,
     facts_waiting: counts["facts:proposed"] ?? 0,
+    changed: counts["change:updated"] ?? 0,
+    unreadable: unreadableOf(counts),
+    links_added: counts["links:live"] ?? 0,
+    steps: uploadSteps(counts),
   };
 }
 
-/** 0042 (C6). A drop's counts (its tally_sum rows), read in its Brain: one keyed read. */
-async function dropCounts(tx: Tx, brainId: string, batchId: string) {
+/** The sum of a drop's counts under these keys. A missing key is zero. */
+const sumOf = (counts: Record<string, number>, keys: readonly string[]) =>
+  keys.reduce((n, key) => n + (counts[key] ?? 0), 0);
+
+/**
+ * Contract line F3.4. Okunamayan, as the review counts the kind `unread` (api.md): the drop's refused uploads and its
+ * files `skipped`, `failed` and `needs_ocr`. A file the record service skipped as a duplicate is not in it: the read
+ * moves it to `upload:seen` first (`#duplicate`, as GET batches/:id does).
+ */
+export function unreadableOf(counts: Record<string, number>): number {
+  const refused = Object.entries(counts)
+    .filter(([key]) => key.startsWith("upload:refused:"))
+    .reduce((n, [, v]) => n + v, 0);
+  return refused + sumOf(counts, ["file:skipped", "file:failed", "file:needs_ocr"]);
+}
+
+/** Contract line F3.4. The file states each of the four steps counts (api.md, "An upload's result in numbers"). */
+export const UPLOAD_STEP_STATES = {
+  /** Geldi: every file kept as a record, in any state. */
+  arrived: null,
+  /** Okundu: past the parser, its text read. */
+  read: ["parsed", "sorted", "needs_you", "read"],
+  /** Ayrıldı: past the Sorter's split. */
+  sorted: ["sorted", "read"],
+  /** Anlaşıldı: at rest as `read`. */
+  understood: ["read"],
+} as const;
+
+/**
+ * Contract line F3.4. The four steps of a drop (Geldi, Okundu, Ayrıldı, Anlaşıldı) as counts of its files, each step
+ * counting the files that reached it or went past it. `arrived` is the batch's `files` (every record of the drop). A file
+ * `skipped` is in no later step: the counts cannot tell one skipped before its text was read from one skipped after.
+ */
+export function uploadSteps(counts: Record<string, number>) {
+  const of = (states: readonly string[]) =>
+    sumOf(
+      counts,
+      states.map((s) => `file:${s}`),
+    );
+  return {
+    arrived: counts.files ?? 0,
+    read: of(UPLOAD_STEP_STATES.read),
+    sorted: of(UPLOAD_STEP_STATES.sorted),
+    understood: of(UPLOAD_STEP_STATES.understood),
+  };
+}
+
+/**
+ * 0042 (C6). A drop's counts (its tally_sum rows), read in its Brain: one keyed read. With `duplicates` (contract line
+ * F3.4), the files the record service skipped as duplicates move from `file:skipped` to `upload:seen` in the same
+ * statement, as GET batches/:id moves them, so the job's Okunamayan and the review's agree.
+ */
+async function dropCounts(tx: Tx, brainId: string, batchId: string, duplicates = false) {
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ key: string; n: string }>(
-      "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2",
+      duplicates
+        ? `select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2
+           union all
+           select '#duplicate', count(*)::text from record
+            where brain_id = $1 and batch_id = $2 and state = 'skipped' and meta ->> 'reason' = 'duplicate'`
+        : "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2",
       [brainId, batchId],
     ),
   );
   const counts: Record<string, number> = {};
-  for (const r of rows) counts[r.key] = Number(r.n);
+  let copies = 0;
+  for (const r of rows) {
+    if (r.key === "#duplicate") copies = Number(r.n);
+    else counts[r.key] = Number(r.n);
+  }
+  const moved = Math.min(copies, counts["file:skipped"] ?? 0);
+  if (moved > 0) {
+    counts["file:skipped"] = (counts["file:skipped"] ?? 0) - moved;
+    if (counts["file:skipped"] === 0) delete counts["file:skipped"];
+    counts["upload:seen"] = (counts["upload:seen"] ?? 0) + moved;
+  }
   return counts;
 }
 
@@ -284,7 +354,7 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
   const more = steps.length > JOB_STEPS_MAX;
   const uploadCounts =
     root.kind === "upload" && root.brain_id !== null && root.result_id !== null
-      ? await dropCounts(tx, root.brain_id, root.result_id)
+      ? await dropCounts(tx, root.brain_id, root.result_id, true)
       : null;
   const notes =
     root.brain_id === null
