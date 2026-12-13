@@ -98,6 +98,9 @@
   --text-lbl: 11px;
   --text-num: 12px;
   --text-name: 13px;
+  /* The window part (screen book sitting 1, B1): its sub line and tabs at 14, its title at 16. */
+  --text-body: 14px;
+  --text-lead: 16px;
   --text-head: 17px;
   --text-title: 22px;
   /* The figure of a track tile: a count, large. */

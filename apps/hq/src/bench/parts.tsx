@@ -28,7 +28,6 @@ import type { State } from "../ui/parts/state.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { Tile } from "../ui/parts/Tile.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
-import { type Win, WindowFrame, WindowLayer, windows } from "../ui/parts/Window.js";
 import { FLOW_STATES, type FlowId, FlowSample } from "./flows.js";
 import {
   BarSample,
@@ -48,6 +47,7 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
 
 export type Ctx = { size: DataSize; seat: Seat; wide: boolean };
 export type PartDef = {
@@ -263,54 +263,6 @@ function steps(kind: string, state: Step["state"]): Step[] {
         : { name, state: "waiting" },
   );
 }
-
-function WindowStage() {
-  const [n, setN] = useState(0);
-  const sample = (kind: Win["kind"]): Win => {
-    setN(n + 1);
-    return {
-      id: `w${n}`,
-      kind,
-      title:
-        kind === "chat"
-          ? "Sor"
-          : kind === "job"
-            ? "Örnek Araştırma ekibi"
-            : "R-0001 · İlk araştırma raporu",
-      brain: { name: "Örnek Lojistik", colour: 2 },
-      body: <p className="text-grey-6">Örnek içerik.</p>,
-    };
-  };
-  return (
-    <div className="grid gap-3">
-      <div className="flex gap-2">
-        <Button label="Sohbet aç" onPress={() => windows.open(sample("chat"))} />
-        <Button label="İş aç" onPress={() => windows.open(sample("job"))} />
-        <Button label="Rapor aç" onPress={() => windows.open(sample("report"))} />
-        <Button label="Hepsini kapat" onPress={() => windows.reset()} />
-      </div>
-      <div className="relative h-[640px] w-[1300px] border border-grey-2">
-        <p className="p-3 text-grey-5">Arkadaki sayfa: kararmaz, kullanılır.</p>
-        <WindowLayer contained />
-        <ToastLayer contained />
-      </div>
-    </div>
-  );
-}
-
-const WIN = (kind: Win["kind"], extra: Partial<Win> = {}): Win => ({
-  id: kind,
-  kind,
-  title:
-    kind === "chat"
-      ? "Sor"
-      : kind === "job"
-        ? "Örnek Araştırma ekibi"
-        : "R-0001 · İlk araştırma raporu",
-  brain: { name: "Örnek Lojistik", colour: 2 },
-  body: <p className="text-grey-6">Örnek içerik.</p>,
-  ...extra,
-});
 
 /** A sample page behind the scrim, so the dimming shows. */
 const BEHIND = (
@@ -756,53 +708,14 @@ export const PARTS: PartDef[] = [
     id: "window",
     name: "Pencere",
     kinds: [
-      ["chat", "Sohbet"],
-      ["job", "İş"],
-      ["report", "Rapor"],
-      ["stack", "Yığın"],
-      ["live", "Canlı yığın (aç, kapat, dördüncüyü dene)"],
+      ["odak", "Odak: karar, sayfa kararır"],
+      ["serbest", "Serbest: bakmak, sormak, bir ekip"],
     ],
-    states: ["one", "min", "pinned", "resizing", "fullpage", "three", "fourth"],
-    press: (kind, state) => kind !== "stack" && kind !== "live" && state === "one",
-    draw: (kind, state) => {
-      if (kind === "live") return state === "one" ? <WindowStage /> : null;
-      if (kind === "stack") {
-        if (state !== "three" && state !== "fourth") return null;
-        const list = state === "three" ? ["chat", "job", "chat"] : ["job", "chat", "chat"];
-        return box(
-          <>
-            <p className="p-3 text-grey-5">Arkadaki sayfa: kararmaz, kullanılır.</p>
-            {list.map((k, i) => (
-              <WindowFrame
-                // biome-ignore lint/suspicious/noArrayIndexKey: fixed sample stack.
-                key={i}
-                at={2 - i}
-                contained
-                win={WIN(k as Win["kind"], {
-                  id: `s${i}`,
-                  title:
-                    state === "fourth" && i === 2
-                      ? "Örnek Satış ekibi"
-                      : WIN(k as Win["kind"]).title,
-                })}
-              />
-            ))}
-            {state === "fourth" && (
-              <div className="absolute bottom-3 left-3">
-                <ToastLine
-                  news={{ line: "Sor kapandı", action: { label: "Geri aç", run: () => {} } }}
-                />
-              </div>
-            )}
-          </>,
-          "h-[640px] w-[1260px]",
-        );
-      }
-      if (state === "three" || state === "fourth") return null;
-      return box(
-        <SampleWindow kind={kind as Win["kind"]} state={state} />,
-        kind === "report" ? "h-[600px] w-[760px]" : "h-[600px] w-[430px]",
-      );
+    states: [...WINDOW_STATES],
+    draw: (kind, state, ctx) => {
+      const odak = ["odak-flow", "odak-tabs", "picker", "picked"].includes(state);
+      if ((kind === "odak") !== odak) return null;
+      return <WindowStage state={state as WindowState} wide={ctx.wide} />;
     },
   },
   {
@@ -1119,28 +1032,4 @@ function Closable({ children }: { children: (close: () => void) => ReactNode }) 
       </div>
     );
   return <>{children(() => setOpen(false))}</>;
-}
-
-function SampleWindow({ kind, state }: { kind: Win["kind"]; state: string }) {
-  const [win, setWin] = useState(
-    WIN(kind, {
-      min: state === "min",
-      pinned: state === "pinned",
-      href: state === "fullpage" || kind === "report" ? "#tam-sayfa" : undefined,
-    }),
-  );
-  return (
-    <Closable>
-      {(close) => (
-        <WindowFrame
-          win={win}
-          contained
-          resizing={state === "resizing"}
-          onToggle={(key) => setWin({ ...win, [key]: !win[key] })}
-          onClose={() => setWin({ ...win, closing: true })}
-          onClosed={close}
-        />
-      )}
-    </Closable>
-  );
 }
