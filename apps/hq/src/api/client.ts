@@ -57,6 +57,7 @@ import {
   liftReply,
   type linkBody,
   linkReply,
+  linksReply,
   liveReply,
   mapFactsReply,
   mapReply,
@@ -92,6 +93,7 @@ import {
   researchPlanReply,
   researchReply,
   type resortBody,
+  revokeReply,
   roundLiveReply,
   rulesReply,
   seenReply,
@@ -869,6 +871,14 @@ export const api = {
   },
   extendLink: async (id: string) =>
     ask(extendReply, `/links/${anId(id)}/extend`, { method: "POST" }),
+  /** A Brain's share links, newest first (F3.2). */
+  links: async (slug: string) => {
+    brainSlug(slug);
+    return ask(linksReply, `/brains/${slug}/links`);
+  },
+  /** Closes a link for good. */
+  revokeLink: async (id: string) =>
+    ask(revokeReply, `/links/${anId(id)}/revoke`, { method: "POST" }),
 };
 
 /** A slug without the contract's shape names no Brain, and is never put in an address. */

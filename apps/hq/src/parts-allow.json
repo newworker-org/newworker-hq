@@ -30,7 +30,6 @@
   "review/Review.tsx",
   "review/Spot.tsx",
   "review/Understood.tsx",
-  "share-out/ShareDialog.tsx",
   "share/Questions.tsx",
   "share/SharePage.tsx",
   "sheets/FactSheet.tsx",
