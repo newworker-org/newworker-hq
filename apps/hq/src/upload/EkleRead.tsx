@@ -4,6 +4,7 @@
 
 import { FileText } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { AREA_BG, pick } from "../map/colours.js";
 import { Icon } from "../shell/icons.js";
 import { Button } from "../ui/parts/Button.js";
 import { Alive } from "./Alive.js";
@@ -241,7 +242,60 @@ export type ResultRow = {
   note?: string | null;
   /** Yeniden dene, where the queue can retry this file. */
   retry?: () => void;
+  /** The areas its facts went to, as codes, most facts first (FileLine.sections, F5.3). */
+  areas?: readonly string[];
 };
+
+/** An area's name and its colour on the Map (1 to 6, 7 the rest's grey), by code. */
+export type AreaColours = ReadonlyMap<string, { name: string; colour: number }>;
+
+/** The colour squares of a file's areas, 8 px, in a column of fixed width so the bilgi column stays straight. */
+function Areas({ codes, colours }: { codes: readonly string[]; colours: AreaColours }) {
+  const known = codes.filter((c) => colours.has(c)).slice(0, 3);
+  return (
+    <span
+      className="flex w-9 flex-none items-center justify-end gap-1"
+      {...(known.length > 0
+        ? { role: "img", "aria-label": known.map((c) => colours.get(c)?.name).join(", ") }
+        : { "aria-hidden": true })}
+    >
+      {known.map((c) => {
+        const a = colours.get(c);
+        return (
+          <i
+            key={c}
+            title={a?.name}
+            className={`block size-2 flex-none ${pick(AREA_BG, a?.colour ?? 7)}`}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+/** The key of the squares, on the head of Dosya dosya: each area the rows show, in its Map colour. */
+function AreaKey({ rows, colours }: { rows: readonly ResultRow[]; colours: AreaColours }) {
+  const used = [...new Set(rows.flatMap((r) => (r.bad === null ? (r.areas ?? []) : [])))]
+    .filter((c) => colours.has(c))
+    .sort((a, b) => (colours.get(a)?.colour ?? 7) - (colours.get(b)?.colour ?? 7));
+  if (used.length === 0) return null;
+  return (
+    <span
+      data-area-key=""
+      className="flex min-w-0 items-center gap-3 overflow-hidden whitespace-nowrap"
+    >
+      {used.map((c) => (
+        <span key={c} className="inline-flex flex-none items-center gap-1">
+          <i
+            aria-hidden="true"
+            className={`block size-2 ${pick(AREA_BG, colours.get(c)?.colour ?? 7)}`}
+          />
+          {colours.get(c)?.name}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** Sonuç: the four figures, the new links and the files. */
 export function Sonuc({
@@ -255,6 +309,7 @@ export function Sonuc({
   tools,
   rows,
   more,
+  colours,
 }: {
   lead: string;
   added: number;
@@ -267,6 +322,8 @@ export function Sonuc({
   tools?: ReactNode;
   rows: ResultRow[];
   more?: ReactNode;
+  /** The Map's colour of each area (GET map); left out, the rows have no squares. */
+  colours?: AreaColours;
 }) {
   const shownAdded = useCount(added);
   return (
@@ -290,6 +347,7 @@ export function Sonuc({
         </p>
       )}
       <ListHead label="Dosya dosya" count={count}>
+        {colours && <AreaKey rows={rows} colours={colours} />}
         {tools}
       </ListHead>
       <ul aria-label="Dosyalar" className="flex-none">
@@ -319,6 +377,9 @@ export function Sonuc({
             )}
             {r.bad === null && r.note && (
               <span className="flex-none text-lbl text-grey-5">{r.note}</span>
+            )}
+            {r.bad === null && !r.note && colours && (
+              <Areas codes={r.areas ?? []} colours={colours} />
             )}
             {r.bad === null && !r.note && r.claims !== null && (
               <span className="w-[72px] flex-none text-right text-lbl text-grey-5">

@@ -12,6 +12,7 @@ import {
   batchesReply,
   batchRead,
   batchReply,
+  batchThingsReply,
   brainPeopleReply,
   brainReply,
   type brainSectionBody,
@@ -633,6 +634,11 @@ export const api = {
   ) => {
     brainSlug(slug);
     return ask(batchReply, `/brains/${slug}/batches`, { method: "POST", body });
+  },
+  /** F5.4: the things a drop wrote facts about, for Haritada gör. */
+  batchThings: async (slug: string, batch: string) => {
+    brainSlug(slug);
+    return ask(batchThingsReply, `/brains/${slug}/batches/${anId(batch)}/things`);
   },
   batch: async (slug: string, batch: string) => {
     brainSlug(slug);

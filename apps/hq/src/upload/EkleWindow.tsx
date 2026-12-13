@@ -8,7 +8,9 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { FilePlus2, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { batchesQuery, uploadRatesQuery } from "../api/queries.js";
+import { batchesQuery, mapQuery, uploadRatesQuery } from "../api/queries.js";
+import { areaColours } from "../map/colours.js";
+import { lightDrop } from "../map/dropLight.js";
 import { useJobs } from "../shell/jobs.js";
 import { useLiveState } from "../shell/liveFeed.js";
 import { useOptionalPanel } from "../shell/panel.js";
@@ -313,6 +315,8 @@ export function EkleWindow({
     enabled: slug !== "" && old !== null,
   });
   const oldBatch = batches.data?.batches.find((b) => b.id === old);
+  // The Map's colours of the areas, for Sonuç's squares (F5.3): asked only once a result stands.
+  const map = useQuery({ ...mapQuery(slug === "" ? "x" : slug), enabled: slug !== "" && result });
 
   const plan = (picked: Picked[], h: number) => {
     setOld(null);
@@ -343,8 +347,11 @@ export function EkleWindow({
       void router.navigate({ to: "/brains/$slug/uploads/$batch", params: { slug, batch } });
     else window.location.assign(`/brains/${slug}/uploads/${batch}`);
   };
-  /** Haritada gör: the Brain's Map. (Lighting the new dots needs a seam the Map does not have yet.) */
-  const toMap = () => go("map");
+  // Haritada gör: the Brain's Map, with what this drop wrote lit (F5.4).
+  const toMap = () => {
+    if (batchId !== null && slug !== "") lightDrop(slug, batchId);
+    go("map");
+  };
   const go = (where: "map" | "settings") => {
     shut();
     const path = where === "map" ? `/brains/${slug}` : `/brains/${slug}/settings`;
@@ -708,6 +715,7 @@ export function EkleWindow({
       fold && <Button kind="main" label="Sola al" icon="shrink" onPress={fold} />
     );
   } else if (result) {
+    const colours = map.data ? areaColours(map.data.sections) : undefined;
     const rows: ResultRow[] = viewingOld
       ? (oldFiles.data?.files ?? []).map((f) => {
           const bad = f.state === "failed" || f.state === "needs_ocr";
@@ -715,6 +723,7 @@ export function EkleWindow({
             key: f.id,
             name: f.name,
             claims: f.claims,
+            areas: f.sections ?? [],
             bad: bad
               ? (reasonWords(f.reason) ??
                 (f.state === "needs_ocr" ? "Taranmış sayfa: metni okunamadı." : "Okunamadı."))
@@ -727,6 +736,7 @@ export function EkleWindow({
             key: i.key,
             name: i.name,
             claims: i.line?.claims ?? null,
+            areas: i.line?.sections ?? [],
             bad: unreadable(i) ? w.note : null,
             note: !unreadable(i) && (w.stopped || w.needsYou) ? w.note : null,
             retry: w.retry ? () => upload.retry(i.key) : undefined,
@@ -748,6 +758,7 @@ export function EkleWindow({
         tools={viewingOld ? undefined : tools}
         rows={rows}
         more={viewingOld ? undefined : more}
+        {...(colours ? { colours } : {})}
       />
     );
     sum = [
