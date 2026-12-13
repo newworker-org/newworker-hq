@@ -1,5 +1,5 @@
 // The Map's free turn (W4.1): a full round up and a full round sideways end where they began,
-// the slow turn takes 180 s a round, and a double press levels the Map.
+// the slow turn takes 360 s a round, and a double press levels the Map.
 
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ describe("the free turn", () => {
     expect(apart(more, head)).toBeCloseTo(50 * DRAG, 6);
   });
 
-  it("measures one slow round as 180 s within 2 s", () => {
+  it("measures one slow round as 360 s within 2 s", () => {
     let q = start();
     const begin = q.clone();
     let t = 0;
@@ -62,7 +62,7 @@ describe("the free turn", () => {
       if (passedHalf && apart(q, begin) < 0.01) break;
       if (t > ROUND_S * 2) throw new Error("never came round");
     }
-    expect(Math.abs(t - 180)).toBeLessThan(2);
+    expect(Math.abs(t - 360)).toBeLessThan(2);
   });
 
   it("levels the Map to its rest tilt and keeps its heading", () => {
