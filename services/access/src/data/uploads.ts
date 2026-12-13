@@ -527,6 +527,8 @@ export type DropLine = {
   bytes: number | null;
   pages: number | null;
   summary: string | null;
+  /** Contract line F5.3: the areas of the file's live facts, most facts first, then code. */
+  sections: string[];
   key: [string, string];
 };
 
@@ -536,12 +538,18 @@ type LineRow = Omit<DropLine, "key" | "claims" | "bytes" | "pages"> & {
   pages: number | null;
   made_key: string;
   sort_id: string;
+  sections: string[] | null;
 };
 
 /** What a line shows for an upload that has no record yet (or never will). */
 const STATE_OF_UPLOAD = `case u.state when 'refused' then 'skipped' when 'failed' then 'failed'
                                  when 'aborted' then 'failed' else 'received' end`;
 
+// The areas of a file's live facts (the same set CLAIMS counts), most facts first, then code; $7 is the areas to leave out.
+const SECTIONS = `coalesce((select array_agg(s.code order by s.n desc, s.code)
+                              from (select c.section_code as code, count(*) as n from claim c
+                                     where c.brain_id = r.brain_id and c.record_id = r.id and c.state = 'live'
+                                       and c.section_code <> all($7::text[]) group by c.section_code) s), '{}')`;
 const CLAIMS = `(select count(*) from claim c where c.brain_id = r.brain_id and c.record_id = r.id and c.state = 'live')`;
 // A file waits for its person while its sort item is open, or while any of its facts waits.
 const NEEDS_YOU = `exists (select 1 from queue_item q where q.brain_id = r.brain_id and q.record_id = r.id
@@ -560,6 +568,7 @@ export async function dropLines(
   filter: FileFilter,
   after: [string, string] | null,
   limit: number,
+  hide: readonly string[] = [],
 ): Promise<{ lines: DropLine[]; more: boolean }> {
   return inBrain(tx, brainId, async () => {
     const hasUploads =
@@ -589,6 +598,7 @@ export async function dropLines(
                   case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
                   case when u.state = 'seen' then 'seen' else coalesce(u.reason, r.meta ->> 'reason') end as reason,
                   coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
+                  case when r.id is null or u.state = 'seen' then '{}'::text[] else ${SECTIONS} end as sections,
                   u.made_at::text as made_key, u.id::text as sort_id
              from upload u
              left join record r on r.brain_id = u.brain_id and r.id = u.record_id
@@ -599,12 +609,13 @@ export async function dropLines(
                            else true end)
             order by u.made_at, u.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1, [...hide]],
         )
       : await tx.query<LineRow>(
           `select r.id, null::uuid as upload_id, r.title as name, r.state, r.doc_kind,
                   ${CLAIMS} as claims, ${NEEDS_YOU} as needs_you,
                   r.meta ->> 'reason' as reason, r.bytes::text as bytes, r.pages, r.summary,
+                  ${SECTIONS} as sections,
                   r.fetched_at::text as made_key, r.id::text as sort_id
              from record r
             where r.brain_id = $1 and r.batch_id = $2 and r.removed_at is null
@@ -615,7 +626,7 @@ export async function dropLines(
                            else true end)
             order by r.fetched_at, r.id
             limit $6`,
-          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1, [...hide]],
         );
     const page = rows.slice(0, limit).map(
       (r): DropLine => ({
@@ -630,6 +641,7 @@ export async function dropLines(
         bytes: r.bytes === null ? null : Number(r.bytes),
         pages: r.pages,
         summary: r.summary,
+        sections: r.sections ?? [],
         key: [r.made_key, r.sort_id],
       }),
     );

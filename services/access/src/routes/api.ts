@@ -1330,8 +1330,10 @@ export function apiRoutes(
       asked.data.filter,
       after,
       asked.data.limit,
+      hideOf(c),
     );
     const files = page.lines.map((l) => ({
+      sections: l.sections,
       id: l.id,
       name: l.name,
       state: l.state,
