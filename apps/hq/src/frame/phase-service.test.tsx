@@ -13,6 +13,7 @@ const brain = (phase: Phase): BrainCard => ({
   slug: "ornek-tekstil",
   name: "Örnek Tekstil",
   phase,
+  share: { state: "draft", link_id: null, expires_at: null, opens: 0, last_opened_at: null },
 });
 const person = { id: "00000000-0000-4000-8000-000000000001", name: "Örnek Kişi" };
 const phaseRead = {
@@ -209,6 +210,9 @@ describe("the public Brain's bar: one button for the card and the road, the chip
     expect(chip.className).toContain("h-6");
     expect(chip.className).toContain("border-grey-3");
     await user.click(chip);
-    expect((await screen.findByRole("dialog")).textContent).toMatch(/^Paylaş · Örnek Tekstil/);
+    const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
+    expect(within(win).getByRole("tab", { name: "Paylaşım" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
   });
 });

@@ -44,6 +44,7 @@ export const brains: BrainCard[] = [
     sector: "Danışmanlık",
     next_meeting: "2026-12-03",
     claims: 11,
+    share: { state: "draft", link_id: null, expires_at: null, opens: 0, last_opened_at: null },
   }),
   card(13, "ornek-enerji", "Örnek Enerji", {
     state: "prospect",

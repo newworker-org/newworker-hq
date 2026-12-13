@@ -160,6 +160,7 @@ describe("the screens", () => {
       slug: "ornek-kimya",
       name: "Örnek Kimya",
       phase: "P0",
+      share: { state: "draft", link_id: null, expires_at: null, opens: 0, last_opened_at: null },
     } as (typeof sample.brains)[number];
     const page = open("/brains/ornek-kimya", {
       ...signedIn,

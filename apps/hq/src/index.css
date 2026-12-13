@@ -386,3 +386,17 @@
   --nw-sign: calc(420ms * 5);
   --default-transition-duration: var(--nw-fast);
 }
+
+/* A time that was just made longer (Paylaşım's Uzat): the word flashes once in 180, then holds. */
+@keyframes nw-flash {
+  from {
+    background: var(--color-grey-4);
+    color: var(--color-paper);
+  }
+}
+@utility time-flash {
+  animation: nw-flash var(--nw-fast) var(--nw-ease) 1;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
