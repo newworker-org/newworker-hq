@@ -8,6 +8,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  # By hand, with "freeze" ticked: the job "pictures" renders the screen book's pictures in its
+  # pinned image and uploads them as the artifact "screen-book-baselines", to be committed
+  # (design/screen-book/sitting-1/README.md). A run by hand never deploys (deploy.yml takes pushes only).
+  workflow_dispatch:
+    inputs:
+      freeze:
+        description: "Render the screen book's pictures as new baselines and upload them (commits nothing)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -30,6 +39,7 @@ jobs:
       unit-ts: ${{ steps.parts.outputs.unit-ts || 'true' }}
       unit-py: ${{ steps.parts.outputs.unit-py || 'true' }}
       db: ${{ steps.parts.outputs.db || 'true' }}
+      pictures: ${{ steps.parts.outputs.pictures || 'true' }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -59,7 +69,7 @@ jobs:
           echo "$count changed file(s)"
           # GitHub lists at most 3,000 files of a pull request. A longer list may be cut: run all.
           if [ "$count" -ge 3000 ]; then
-            printf 'unit-ts=true\nunit-py=true\ndb=true\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'unit-ts=true\nunit-py=true\ndb=true\npictures=true\n' | tee -a "$GITHUB_OUTPUT"
           else
             node scripts/lib/ci-parts.ts < changed.txt | tee -a "$GITHUB_OUTPUT"
           fi
@@ -190,7 +200,7 @@ jobs:
   # One answer for the whole check: green when every part that ran passed, and a part the pull
   # request could not touch was skipped. Red when any part failed or was cancelled.
   check:
-    needs: [parts, lint, unit-ts, unit-py, db, record-image, work-image]
+    needs: [parts, lint, unit-ts, unit-py, db, record-image, work-image, pictures]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -243,3 +253,57 @@ jobs:
             console.log('pdf bytes:', pdf.length);
           "
           echo "cold start and print, ms: $(( ($(date +%s%N) - start) / 1000000 ))"
+
+  # The screen book's frozen pictures (design/screen-book/sitting-1/, scripts/screen-book.ts): every
+  # state of the ruled sitting 1 at 1536 and 2570 wide, compared with its committed baseline. Fonts
+  # and rendering differ between machines, so the pictures are made only inside this one image, which
+  # matches playwright-core 1.63.0: baselines and checks always come from the same place. While no
+  # baseline is committed the comparison says SKIPPED and passes. The log names only picture names
+  # and counts; the pictures that differ, with their difference in red, go to an artifact.
+  pictures:
+    needs: parts
+    if: needs.parts.outputs.pictures == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compare every picture with its baseline
+        if: ${{ !inputs.freeze }}
+        run: pnpm pictures check --out "$RUNNER_TEMP/pictures" --diff "$RUNNER_TEMP/pictures-diff"
+
+      - name: Upload the pictures that differ
+        if: ${{ failure() && !inputs.freeze }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: screen-book-diff
+          path: ${{ runner.temp }}/pictures-diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Render new baselines
+        if: ${{ inputs.freeze }}
+        run: |
+          pnpm pictures make "$RUNNER_TEMP/pictures"
+          pnpm pictures keep "$RUNNER_TEMP/pictures"
+
+      - name: Upload the new baselines
+        if: ${{ inputs.freeze }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: screen-book-baselines
+          path: design/screen-book/sitting-1/pictures
+          if-no-files-found: error
+          retention-days: 30
