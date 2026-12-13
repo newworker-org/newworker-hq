@@ -480,9 +480,9 @@ describe("the source", () => {
       'ui/parts/BrainButton.tsx: ? `mx-[3px] ${ready ? "border-yellow bg-yellow" : "border-paper bg-paper"} after:absolute after:-inset-1 after:border after:border-paper after:content-[\'\']`',
       'ui/parts/BrainButton.tsx: <span className={`font-medium ${dis.last ? "text-yellow" : "text-paper"}`}>',
       // Ekipler (A2.1): the square of a team card that is Çalışıyor (alive) or Sizi bekliyor (needs you).
-      "ui/parts/Card.tsx:422",
+      "ui/parts/Card.tsx:425",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
-      "ui/parts/Card.tsx:440",
+      "ui/parts/Card.tsx:443",
       // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
       'ui/parts/HqMenu.tsx: className={`block size-2 flex-none ${word === "izle" ? "bg-yellow" : "bg-risk"}`}',
       'ui/parts/HqMenu.tsx: <b className="font-medium text-yellow">{p.waiting}</b> bekliyor',

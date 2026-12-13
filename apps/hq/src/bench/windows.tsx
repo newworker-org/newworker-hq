@@ -84,7 +84,9 @@ function FlowBody() {
             ["12,4 MB", "Örnek toplam"],
           ].map(([n, label]) => (
             <div key={label} className="grid gap-2 bg-grey-1 px-4 py-5">
-              <b className="text-figure leading-none font-medium tracking-[-0.02em] whitespace-nowrap">{n}</b>
+              <b className="text-figure leading-none font-medium tracking-[-0.02em] whitespace-nowrap">
+                {n}
+              </b>
               <span className="lbl truncate text-grey-5">{label}</span>
             </div>
           ))}
