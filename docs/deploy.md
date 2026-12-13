@@ -1,7 +1,8 @@
 # Going live
 
 This puts the HQ on https://hq.newworker.site. You set up five accounts by hand, once. Then one
-workflow in GitHub does the rest, and you can run it again whenever you like.
+workflow in GitHub does the rest: by itself after every green merge to `main` (11a), and by hand
+whenever you like. 11b is the way back.
 
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
 Frankfurt, reached through Cloudflare Hyperdrive: the config `hq-access` for the HQ, and
@@ -426,6 +427,41 @@ After the logins the workflow runs the drift check of migration 0012 (`pnpm db:s
 every Brain, the stored rows that say who may see a passage must equal the rule worked out again
 from the facts. If anything differs, the step is red and nothing is deployed. Run the same check
 by hand after every restore of the database (`docs/contracts/data.md`, "Who may see a passage").
+
+## 11a. Main deploys itself
+
+Since task S2.4 (ruling W19), a merge to `main` goes live by itself. When the check `ci` on that
+push finishes green, the workflow `deploy` starts on its own and deploys the commit that was
+checked, with every step of step 11. Nobody presses anything. A check and a deploy together take
+about ten minutes.
+
+- It deploys a commit only while it is still the head of `main`. When two merges come close
+  together, the first one's deploy says "main moved on" and changes nothing; the second one's
+  check deploys both.
+- A red check deploys nothing. Neither does a check on a pull request or on another branch.
+- Deploys never overlap: a second one waits for the first to end.
+- The log of the job `fresh` names the commit that goes live.
+- To stop it, for a day of risky merges or while something is broken: Settings, Secrets and
+  variables, Actions, Variables tab, a repository variable `HQ_AUTODEPLOY` with the value `off`.
+  Delete the variable to turn it back on. Deploying by hand (step 11) still works while it is off.
+- With 10a, keep the environment `production` without required reviewers, or each deploy waits
+  for a press in Actions.
+
+## 11b. The way back
+
+There are two, a fast one and a whole one. Neither undoes a migration: the database only goes
+forward, so a migration must leave the code before it working (add, never rename or drop in the
+same merge).
+
+1. **Fast, about one minute: the HQ page and its API.** Actions, **deploy**, **Run workflow**,
+   branch `main`, tick **roll_back**. The Worker `hq-access` goes back to the version it had
+   before the last deploy (`wrangler rollback`). The file reader, the worker loop, the cards and
+   the database stay as they are. Then do one of two things, or the next green merge rolls it
+   forward again: set `HQ_AUTODEPLOY` to `off` (11a), or revert the merge as in 2. Cloudflare
+   refuses this way back when the Worker's secrets changed since that version; then use 2.
+2. **Whole, about ten minutes: everything the merge changed.** Open the merged pull request on
+   GitHub, press **Revert**, and merge the revert pull request it makes. It is checked and
+   deploys itself like any merge, so the file reader and the worker loop go back too.
 
 ## 12. Sign in
 
