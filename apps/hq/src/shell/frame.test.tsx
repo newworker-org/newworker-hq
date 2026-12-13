@@ -246,12 +246,13 @@ describe("Git", () => {
     expect(options()[7]).toMatch(/^Beyne sor/);
   });
 
-  it("a `>` starts a command, and lists only verbs a page handles: /live handles none, so no row, no dead key", async () => {
+  it("a `>` starts a command, and lists only verbs a page handles: /live handles only Ekle, so no other row, no dead key", async () => {
     const { user } = open("/live");
     await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), ">");
-    expect(options()).toEqual([]);
+    // Ekle is handled at the HQ level too (its window starts with a Brain to pick); nothing else is.
+    expect(options()).toEqual(["EkleEylema"]);
     await user.clear(field());
     await user.type(field(), ">rap");
     expect(options()).toEqual([]);

@@ -20,6 +20,7 @@ import { ViewProvider } from "../frame/View.js";
 import { Moved } from "../ui/bits.js";
 import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
+import { EkleHost } from "../upload/EkleHost.js";
 import { FrameRail, usePinnedRail } from "./FrameRail.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider } from "./keyboard.js";
@@ -102,6 +103,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         {/* The windows (report, P.2) sit over the page box, between the bar and the strip. */}
         <div className="relative flex min-h-0 flex-1 overflow-clip">
           <WindowLayer contained />
+          <EkleHost />
           <FrameRail />
           <main
             tabIndex={-1}
