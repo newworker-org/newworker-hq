@@ -371,6 +371,7 @@ import { roomFor, storageUsed } from "./storage.js";
 import * as subgroups from "./subgroups.js";
 import { suggestions } from "./suggestions.js";
 import { setPaused, workerKnown } from "./switches.js";
+import { teamOutputsOfBrain } from "./team-outputs.js";
 import { pausesOfBrain, pauseTeam, resumeTeam } from "./team-pause.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
@@ -1358,6 +1359,17 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           // A team this Brain does not have is no team here (teamOfBrain, as the team list judges it).
           if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
           return teamJobsOfBrain(tx, brain.id, team.workers, page);
+        }),
+      /** Contract line F3.5: one team's finished work and what became of it in one Brain. Null: no such Brain. */
+      outputsOfTeam: (
+        slug: string,
+        team: { workers: string[]; has: (brain: { slug: string; kind: string }) => boolean },
+        page: { days: number; before: string | null; beforeId: string | null; limit: number },
+      ) =>
+        work(pool, async (tx) => {
+          const brain = await brainBySlug(tx, slug);
+          if (!brain || !team.has({ slug: brain.slug, kind: brain.kind })) return null;
+          return teamOutputsOfBrain(tx, brain.id, team.workers, page, reports.titleOf);
         }),
       /** Contract list 7, line 9: one team's jobs in every Brain the team has, newest first. */
       ofTeamAll: (
