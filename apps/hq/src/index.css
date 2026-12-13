@@ -98,12 +98,16 @@
   --text-lbl: 11px;
   --text-num: 12px;
   --text-name: 13px;
+  /* The screen book's steps (sitting 1, base.css --t-body and --t-lead): the window part (B1), the top bar
+     and the HQ menu (A1, A2). The others move onto them with their own pass. */
+  --text-body: 14px;
+  --text-lead: 16px;
   --text-head: 17px;
   --text-title: 22px;
   /* The figure of a track tile: a count, large. */
   --text-figure: 32px;
 
-  --spacing-bar: 44px;
+  --spacing-bar: 48px;
   --spacing-sub: 40px;
   --spacing-row: 30px;
   --spacing-gutter: 24px;
@@ -116,7 +120,7 @@
      --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
      (1024 px) the middle narrows by 432. Under that the panel lies over the page.
      shell/layout.test.ts checks the sums. */
-  --spacing-rail: 48px;
+  --spacing-rail: 72px;
   --spacing-panel: 432px;
   --spacing-page: 1168px;
 
@@ -125,7 +129,7 @@
   --breakpoint-bar: 1100px;
   --breakpoint-desk: 861px;
   --breakpoint-side: 1024px;
-  --breakpoint-wide: 1648px;
+  --breakpoint-wide: 1672px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -145,7 +149,7 @@
 }
 
 /* The bar's real height, one variable for every layout: everything that stands under the bar (the side
-   panel, the key map, the Git list) starts here. 44 px and its line; under 760 px the bar is two rows,
+   panel, the key map, the Git list) starts here. 48 px and its line; under 760 px the bar is two rows,
    the second 36 px (frame/Bar.tsx). */
 :root {
   --bar-h: calc(var(--spacing-bar) + 1px);
@@ -158,7 +162,7 @@
 /* A pinned rail (Sabit) takes 220 px; the frame says so with data-rail-pinned and the page middle
    counts from what is left (page-left below). */
 [data-rail-pinned] {
-  --rail-w: 220px;
+  --rail-w: 264px;
 }
 
 @layer base {
@@ -316,6 +320,30 @@
 }
 @utility rise-in {
   animation: nw-in var(--nw-panel) var(--nw-ease) 1 both;
+}
+
+/* A menu opens from its top edge in 180, and closes back to it in 180 (the HQ menu, A2). */
+@keyframes nw-drop {
+  from {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+@utility drop-in {
+  animation: nw-drop var(--nw-fast) var(--nw-ease) 1 both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@utility drop-out {
+  animation: nw-drop var(--nw-fast) var(--nw-ease) 1 reverse both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 /* The live research screen's top line (design 1, part 10.2): a new page's words come from 8 below in 180, once. */

@@ -5,6 +5,7 @@ import {
   extendReply,
   linkBody,
   linkReply,
+  linksReply,
   SHARE_LINK_EXTEND_DAYS,
   slug as slugShape,
 } from "@hq/contracts";
@@ -49,6 +50,16 @@ export function linkRoutes(platform: Platform, data: Data) {
     }
     c.header("Cache-Control", "no-store");
     return c.json(linkReply.parse({ link: made.link, path: `/p/${token}`, code }), 201);
+  });
+
+  // Contract line F3.2 (and S4 need 1): a Brain's links, newest first, with their opens. Signed in; a customer's
+  // face does not list this path, so it is never theirs.
+  api.get("/brains/:slug/links", async (c) => {
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const links = await data.links.list(slug);
+    if (links === null) return notFound(c);
+    return c.json(linksReply.parse({ links }));
   });
 
   api.post("/links/:id/extend", async (c) => {

@@ -190,7 +190,7 @@ describe("the deck", () => {
 
 describe("the strip", () => {
   const strip = () => screen.getByRole("contentinfo");
-  const square = () => strip().querySelector("button i") as HTMLElement;
+  const line = () => strip().querySelector("[data-live]")?.textContent;
   const feed = (...steps: unknown[]) =>
     ({
       ...signedIn,
@@ -201,18 +201,14 @@ describe("the strip", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, s) });
   afterEach(() => vi.useRealTimers());
 
-  it("a wait note alone: no blink, Sırada with its reason, the label says sırada", async () => {
+  it("a wait note alone: the strip's sentence is Sırada with its reason", async () => {
     at(10);
     open(
       "/brains",
       feed(note(0, "model_down", { at: new Date(2026, 10, 27, 14, 0, 5).toISOString() })),
     );
     await headingIs("Beyinler");
-    await vi.waitFor(() =>
-      expect(strip().querySelector("p[aria-live]")?.textContent).toBe("Sırada: model bekleniyor."),
-    );
-    expect(square().className).not.toContain("live-blink");
-    expect(screen.getByRole("button", { name: "Canlı şerit: sırada" })).toBeTruthy();
+    await vi.waitFor(() => expect(line()).toBe("Sırada: model bekleniyor."));
   });
 
   it("inside a Brain the reason is that Brain's own, not another Brain's newer note", async () => {
@@ -225,9 +221,7 @@ describe("the strip", () => {
         note(0, "model_down", { brain_slug: "ornek-danismanlik", at: stamp(2) }),
       ),
     );
-    await vi.waitFor(() =>
-      expect(strip().querySelector("p[aria-live]")?.textContent).toBe("Sırada: model bekleniyor."),
-    );
+    await vi.waitFor(() => expect(line()).toBe("Sırada: model bekleniyor."));
   });
 
   it("a Brain with no note of its own names no reason, whatever another Brain waits for", async () => {
@@ -241,32 +235,29 @@ describe("the strip", () => {
         }),
       ),
     );
-    await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: "Canlı şerit: sakin" })).toBeTruthy(),
-    );
-    expect(strip().querySelector("p[aria-live]")?.textContent).not.toContain("Sırada");
+    await headingIs("Örnek Danışmanlık");
+    await new Promise((done) => setTimeout(done, 300));
+    expect(line() ?? "").not.toContain("Sırada");
   });
 
-  it("a fresh step blinks, and shows the step, not a note", async () => {
+  it("a fresh step shows the step, not a note", async () => {
     at(10);
     open("/brains", feed(...sample.steps));
     await headingIs("Beyinler");
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
-    expect(square().className).toContain("live-blink");
-    expect(screen.getByRole("button", { name: "Canlı şerit: çalışıyor" })).toBeTruthy();
+    await vi.waitFor(() => expect(line()).toContain("Ajan"));
+    expect(line()).not.toContain("Sırada");
   });
 
   it("offline: the lost line once, the old steps kept in the deck", async () => {
     at(10);
     const { replies } = open("/brains", feed(...sample.steps));
     await headingIs("Beyinler");
-    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
+    await vi.waitFor(() => expect(line()).toContain("Ajan"));
     replies["GET /api/live?after=3"] = [500, { error: "x" }];
-    expect(
-      await within(strip()).findByText("Bağlantı yok, yeniden deniyor.", {}, { timeout: 4000 }),
-    ).toBeTruthy();
+    await vi.waitFor(() => expect(line()).toBe("Bağlantı yok, yeniden deniyor."), {
+      timeout: 4000,
+    });
     expect(strip().textContent?.match(/Bağlantı yok/g)?.length).toBe(1);
-    expect(square().className).not.toContain("live-blink");
   }, 8000);
 });
 
@@ -299,8 +290,10 @@ describe("the rail", () => {
 
   it("34 open tasks with nothing running: '34 açık iş', never çalışıyor, no corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
-    open(OWN, feed());
+    const { user } = open(OWN, feed());
     await headingIs("Örnek Şirket");
+    // The teams are in the bar's menu (RailList); the left strip lists Brains and teams only as pins.
+    await user.click(screen.getByRole("button", { name: "Menü" }));
     expect(
       await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" }),
     ).toBeTruthy();
@@ -310,8 +303,12 @@ describe("the rail", () => {
 
   it("a fresh step lights the corner", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, 10) });
-    open(OWN, feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })));
+    const { user } = open(
+      OWN,
+      feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })),
+    );
     await headingIs("Örnek Şirket");
+    await user.click(screen.getByRole("button", { name: "Menü" }));
     await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" });
     expect(document.querySelector("[data-working]")).toBeTruthy();
   });

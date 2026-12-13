@@ -811,6 +811,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     links: {
       make: (slug: string, input: shareLinks.MakeLink) => shareLinks.makeLink(pool, slug, input),
       extend: (id: string, personId: string) => shareLinks.extendLink(pool, id, personId),
+      list: (slug: string) => shareLinks.listLinks(pool, slug),
     },
 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------
