@@ -432,6 +432,9 @@ async function runNow(
       } else {
         const now = await requestOf(tx, brain.id, requestId, true);
         if (!now || stateOf(now) !== "waiting") return "already_decided" as const;
+        // Closed before the act: Boşalt removes the Brain's cards, this one with them.
+        if (input.confirmedBy !== null)
+          await closeCard(tx, brain.id, requestId, "done", input.confirmedBy);
       }
       await tx.query(
         `update danger_request set snapshot_key = $3,
@@ -465,6 +468,65 @@ async function runNow(
       return { request: requestView(row), after: done?.after ?? null };
     }),
   );
+}
+
+// ---------- the cards (0072, S4.1b) ----------
+/** The words of a card's title: fixed Turkish, no Brain words (the screen writes the sentence). */
+const CARD_TITLE = {
+  danger: "Tehlikeli adım onay bekliyor",
+  danger_day: "Silme bekleyişi bitti",
+} as const;
+
+/** A request that waits for a second founder gets its card on Bugün and in the bar's count, once. */
+async function openCard(
+  tx: Tx,
+  brainId: string,
+  requestId: string,
+  action: DangerAction,
+  askedBy: string,
+) {
+  await tx.query(
+    `insert into queue_item (brain_id, kind, title, payload)
+     values ($1, 'danger', $2, jsonb_build_object('request_id', $3::text, 'action', $4::text, 'asked_by', $5::text))
+     on conflict ((payload->>'request_id')) where kind = 'danger' do nothing`,
+    [brainId, CARD_TITLE.danger, requestId, action, askedBy],
+  );
+}
+
+/** The request's card closes: done when it ran, dismissed when it was cancelled. */
+async function closeCard(
+  tx: Tx,
+  brainId: string,
+  requestId: string,
+  end: "done" | "dismissed",
+  personId: string,
+) {
+  await tx.query(
+    `update queue_item set state = $3, decision = case when $3 = 'done' then 'confirm' else 'refuse' end,
+            decided_by = $4, decided_at = now()
+      where brain_id = $1 and kind = 'danger' and payload->>'request_id' = $2 and state = 'open'`,
+    [brainId, requestId, end, personId],
+  );
+}
+
+/**
+ * The loop's upkeep: each Brain marked for deletion whose day has come (`today`, Istanbul's date, YYYY-MM-DD) gets
+ * one card, "bekleme bitti". The erase itself is a founder's step (S5.3). Returns how many cards it wrote.
+ */
+export async function dangerDayCards(tx: Tx, today: string): Promise<number> {
+  const rows = await tx.query(
+    `insert into queue_item (brain_id, kind, title, payload)
+     select b.id, 'danger_day', $1, jsonb_build_object('day', to_char(b.delete_after, 'YYYY-MM-DD'))
+       from brain b
+      where b.life = 'to_be_deleted' and b.delete_after is not null
+        and b.delete_after <= $2::date
+        -- Stopping the wait locks the Brain's row: the two take turns, so a stopped wait never gets a card.
+        for share of b
+     on conflict (brain_id, (payload->>'day')) where kind = 'danger_day' do nothing
+     returning id`,
+    [CARD_TITLE.danger_day, today],
+  );
+  return rows.length;
 }
 
 /**
@@ -546,6 +608,7 @@ export async function askDanger(
         sourceId: brain.id,
         detail: { request: id, action: input.action },
       });
+      await openCard(tx, brain.id, id, input.action, input.personId);
       const row = await requestOf(tx, brain.id, id);
       if (!row) throw new Error("The danger request is gone.");
       return { request: requestView(row), after: null };
@@ -615,6 +678,12 @@ export async function cancelDeleteWait(
       await tx.query("update brain set life = 'archived', delete_after = null where id = $1", [
         brain.id,
       ]);
+      // The wait stopped: a day card that said the erase may run is seen.
+      await tx.query(
+        `update queue_item set state = 'dismissed', decision = 'stopped', decided_by = $2, decided_at = now()
+          where brain_id = $1 and kind = 'danger_day' and state = 'open'`,
+        [brain.id, input.personId],
+      );
       if (row.confirmed_by === null) {
         await tx.query(
           "update danger_request set cancelled_by = $3, cancelled_at = now() where brain_id = $1 and id = $2",
@@ -656,6 +725,7 @@ export async function cancelDanger(
         sourceId: brain.id,
         detail: { request: row.id, action: row.action },
       });
+      await closeCard(tx, brain.id, row.id, "dismissed", input.personId);
       const now = await requestOf(tx, brain.id, row.id);
       if (!now) throw new Error("The danger request is gone.");
       return { request: requestView(now), after: null };

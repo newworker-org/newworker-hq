@@ -240,6 +240,36 @@ export async function expiredWaitsRound(deps: {
   }
 }
 
+const daysLast = new WeakMap<object, number>();
+
+/**
+ * 0072 (S4.1b): a Brain marked for deletion whose day has come gets one card ("bekleme bitti"; data/danger.ts). As
+ * often as the waits round, and a failure is logged and tried again on the next one.
+ */
+export async function dangerDayRound(deps: {
+  data: Pick<Data, "danger">;
+  clock: Clock;
+  log: (line: string) => void;
+}): Promise<number> {
+  const now = deps.clock.now().getTime();
+  if (now - (daysLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < WAITS_EVERY_MS) return 0;
+  daysLast.set(deps.data, now);
+  try {
+    // The day is Istanbul's, as delete_after is written (data/danger.ts, eraseWait).
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(
+      deps.clock.now(),
+    );
+    const made = await deps.data.danger.dayCards(today);
+    if (made > 0) deps.log(`deletion days that came: ${made} cards`);
+    return made;
+  } catch (cause) {
+    deps.log(
+      `the round of deletion days failed, the next one tries again: ${cause instanceof Error ? cause.name : "error"}`,
+    );
+    return 0;
+  }
+}
+
 const monthLast = new WeakMap<object, number>();
 
 /**

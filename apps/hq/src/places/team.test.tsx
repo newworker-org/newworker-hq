@@ -6,7 +6,7 @@
 
 import { agentCardReply, type BrainCard, brainTeamsReply, teamJobsReply } from "@hq/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { me } from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
@@ -15,7 +15,12 @@ import { startOf } from "./team/Team.js";
 import { stepLines } from "./team/TeamFlow.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+// A fixed clock: noon today. "Son iş 12:00" must not turn into a date when the real clock is just past midnight.
+const NOON = new Date().setHours(12, 0, 0, 0);
+const ago = (minutes: number) => new Date(NOON - minutes * 60_000).toISOString();
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+});
 const OWN = { slug: "ornek-sirket", name: "Örnek Şirket" };
 const ME = { id: me.person.id, name: me.person.name };
 

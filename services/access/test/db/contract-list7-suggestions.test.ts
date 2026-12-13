@@ -1,5 +1,5 @@
 // Contract list 7, line 2 (Önerilen, GET /api/suggestions), signed in to the database as hq_access. The rule is read
-// through the data module with every line kept (other tests' Brains share this database), then the route is read for
+// through the data module with every line kept (the database is its own now; the rule is read through every line), then the route is read for
 // its roles. Every number comes from config/research.yaml and the budget rows: the tests read them, never copy them.
 // Örnek data only.
 

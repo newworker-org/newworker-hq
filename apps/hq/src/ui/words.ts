@@ -23,6 +23,7 @@ const WORKERS: Record<string, string> = {
   critic: "Eleştirmen",
   "change-apply": "Değişiklik uygulayıcı",
   "change-applier": "Değişiklik uygulayıcı",
+  resection: "Alan önizleme",
 };
 
 /** A worker by its card's name, in Turkish. One the screen does not know is "Ajan" (call). */

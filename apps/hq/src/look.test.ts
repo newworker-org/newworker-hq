@@ -420,7 +420,7 @@ describe("the source", () => {
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
-      "waiting/Item.tsx:37",
+      "waiting/Item.tsx:38",
       // The live round's money bar (R2.2, design 1, part 10.6): yellow from 80% of the cap, the warning before the
       // risk colour at the cap. The research brief names it as yellow's one other use on that screen.
       "research/live/Foot.tsx:41",

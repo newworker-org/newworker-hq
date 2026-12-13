@@ -567,6 +567,10 @@ export const QUEUE_ITEM_KINDS = [
   "question",
   // 0060 (contract list 7, line 14): a Brain's month spend passed 80% or 100% of its allowance; once per level a month.
   "allowance",
+  // 0072 (plan 6, S4.1b): a danger request that waits for a second founder; closed by the danger routes, not here.
+  "danger",
+  // 0072: a Brain marked for deletion reached its day (the erase may run now); a person marks it seen.
+  "danger_day",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
 /**
@@ -591,6 +595,9 @@ export const DECISIONS_OF = {
   question: ["choose"],
   // 0060: a notice; the person marks it seen. Nothing else changes (the money wrapper's caps stay as they are).
   allowance: ["dismiss"],
+  // 0072: Onayla and Reddet are POST danger/:id/confirm and /cancel; the decide call takes nothing here.
+  danger: [],
+  danger_day: ["dismiss"],
 } as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
 
 /**
@@ -762,6 +769,22 @@ export type CopyWhy = (typeof COPY_WHY)[number];
 /** Days a copy is kept, and locked against deletion in its bucket (brain_copy.kept_until). */
 export const COPY_KEEP_DAYS = 35;
 
+// ---------- 0073. The preview of a re-sort (plan 6, thread S3, task S3.1) ----------
+/**
+ * Where a draft of new section definitions stands (resection.state): priced and not run, its preview running, its set
+ * of moves written, failed; applied and undone come with S3.2; dropped when a person lets it go.
+ */
+export const RESECTION_STATES = [
+  "draft",
+  "running",
+  "ready",
+  "failed",
+  "applied",
+  "undone",
+  "dropped",
+] as const;
+export type ResectionState = (typeof RESECTION_STATES)[number];
+
 // ---------- 0068. A research round's events, in the order written (plan 1, task R2.1) ----------
 /**
  * What a round did that the live screen draws: a fact written, a topic made, a link written, a fact passed or thrown
@@ -855,6 +878,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "danger_request.action": DANGER_ACTIONS,
   "danger_act.action": DANGER_ACT_ACTIONS,
   "brain_copy.why": COPY_WHY,
+  "resection.state": RESECTION_STATES,
   "round_event.kind": ROUND_EVENT_KINDS,
   "history_line.kind": HISTORY_KINDS,
   "history_line.result": RUN_STEP_STATES,

@@ -3,7 +3,8 @@
 // there is "as the kind says". Going back to the kind's default deletes the row.
 //
 // brain.sections_version counts changes to what the Reader reads, the definitions. A change of name or colour moves
-// nothing and leaves it as it is. Written here and by the later "apply" of a re-sort.
+// nothing and leaves it as it is. Written here and by a re-sort's apply and undo (data/resection.ts, plan 6 S3.2),
+// through writeDefinitions and raiseSectionsVersion.
 
 import type { BrainSectionLine } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
@@ -32,10 +33,15 @@ const LINES = `
 
 type Changed = NonNullable<BrainSectionLine["changed"]>;
 
+/** The Geçmiş acts of a re-sort's apply and undo (data/resection.ts): one line names every letter in `detail.codes`. */
+export const RESECTION_APPLY_ACT = "resection_apply";
+export const RESECTION_UNDO_ACT = "resection_undo";
+
 /**
  * Contract list 7, line 15. When each section of the Brain last changed and who changed it: the newest Geçmiş line
  * (history_line, 0057) of an edit or a reset of that letter, as setBrainSection and resetBrainSection write it (kind
- * "setting", source "brain_section", target the letter). Sealed: the caller has named the Brain. `code` narrows to one
+ * "setting", source "brain_section", target the letter), or of a re-sort's apply or undo that changed it (its
+ * `detail.codes`). Sealed: the caller has named the Brain. `code` narrows to one
  * letter. A letter never changed since Geçmiş began has none.
  */
 async function changesOf(
@@ -49,13 +55,17 @@ async function changesOf(
     by_id: string | null;
     by_name: string | null;
   }>(
-    `select distinct on (h.target) h.target as code, to_json(h.at)#>>'{}' as at,
+    `select distinct on (l.code) l.code, to_json(h.at)#>>'{}' as at,
             h.person_id::text as by_id, p.name as by_name
-       from history_line h left join person p on p.id = h.person_id
+       from history_line h
+       cross join lateral jsonb_array_elements_text(
+         case when h.act in ($3::text, $4::text) and jsonb_typeof(h.detail -> 'codes') = 'array'
+              then h.detail -> 'codes' else jsonb_build_array(h.target) end) as l (code)
+       left join person p on p.id = h.person_id
       where h.brain_id = $1 and h.source = 'brain_section' and h.kind = 'setting'
-        and ($2::text is null or h.target = $2::text)
-      order by h.target, h.at desc, h.id desc`,
-    [brainId, code],
+        and ($2::text is null or l.code = $2::text)
+      order by l.code, h.at desc, h.id desc`,
+    [brainId, code, RESECTION_APPLY_ACT, RESECTION_UNDO_ACT],
   );
   return new Map(
     rows.map((r) => [
@@ -115,7 +125,7 @@ export async function brainSections(tx: Tx, brainId: string): Promise<SectionsVi
  * Two edits of one Brain's sections at once: the second waits here until the first commits, then reads what the
  * first wrote. Without it, both read the same "before", and one edit or one raise of sections_version is lost.
  */
-async function lockBrain(tx: Tx, brainId: string): Promise<void> {
+export async function lockBrain(tx: Tx, brainId: string): Promise<void> {
   await tx.query("select 1 from brain where id = $1 for update", [brainId]);
 }
 
@@ -237,4 +247,55 @@ export async function resetBrainSection(
       section: line(after as Row, await changesOf(tx, brainId, code)),
     };
   });
+}
+
+/**
+ * A re-sort's apply and undo (plan 6, S3.2; data/resection.ts): writes the Brain's own definition of each section
+ * named (null: back to the kind's), keeping the section's own name and colour, and deletes a row left with nothing of
+ * its own. Answers each section's own definition before (null: the kind's). It writes no Geçmiş line and does not
+ * raise sections_version: the caller does both, once for the whole act. The caller holds the Brain (lockBrain) and
+ * names letters of the Brain's kind.
+ */
+export async function writeDefinitions(
+  tx: Tx,
+  brainId: string,
+  definitions: Record<string, string | null>,
+  personId: string,
+): Promise<Record<string, string | null>> {
+  return inBrain(tx, brainId, async () => {
+    const before: Record<string, string | null> = {};
+    for (const [code, text] of Object.entries(definitions)) {
+      const row = await oneLine(tx, brainId, code);
+      if (!row) throw new Error("a re-sort names a section the Brain's kind does not have");
+      before[code] = row.b_definition;
+      // A definition equal to the kind's is stored as null: nothing differs.
+      const definition = text === null || text === row.k_definition ? null : text;
+      if (row.b_name === null && row.b_color === null && definition === null) {
+        await tx.query("delete from brain_section where brain_id = $1 and code = $2", [
+          brainId,
+          code,
+        ]);
+      } else {
+        await tx.query(
+          `insert into brain_section (brain_id, code, name, color, definition, updated_by, updated_at)
+           values ($1, $2, $3, $4, $5, $6, now())
+           on conflict (brain_id, code) do update
+             set definition = excluded.definition, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+          [brainId, code, row.b_name, row.b_color, definition, personId],
+        );
+      }
+    }
+    return before;
+  });
+}
+
+/** Raises the Brain's sections_version by one and answers the new number. The caller holds the Brain (lockBrain). */
+export async function raiseSectionsVersion(tx: Tx, brainId: string): Promise<number> {
+  const rows = await tx.query<{ v: number }>(
+    "update brain set sections_version = sections_version + 1 where id = $1 returning sections_version as v",
+    [brainId],
+  );
+  const v = rows[0]?.v;
+  if (v === undefined) throw new Error("there is no such Brain");
+  return v;
 }
