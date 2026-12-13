@@ -47,9 +47,21 @@ export function useBrainName(): string {
   return listed?.name ?? (own?.slug === ask.brain ? own?.name : undefined) ?? "Beyin";
 }
 
-function BrainPick() {
+/** The Brain the field asks, as a menu when there are two or more. `onPicked` hears a person's pick. */
+export function BrainPick({
+  onPicked,
+  shown,
+  current,
+}: {
+  onPicked?: (slug: string) => void;
+  /** The name to stand in the menu's button, when the caller knows the Brain asked better than the store. */
+  shown?: string;
+  /** The slug of that Brain, ticked in the menu. */
+  current?: string;
+} = {}) {
   const ask = useAsk();
-  const name = useBrainName();
+  const stored = useBrainName();
+  const name = shown ?? stored;
   const brains = useAskable();
   const label = (
     <>
@@ -82,7 +94,10 @@ function BrainPick() {
               <Menu.GroupLabel className="px-3.5 pt-2 pb-1 text-num font-medium text-grey-5">
                 Beyin
               </Menu.GroupLabel>
-              <Menu.RadioGroup value={ask.brain} onValueChange={(slug) => ask.chooseBrain(slug)}>
+              <Menu.RadioGroup value={current ?? ask.brain} onValueChange={(slug) => {
+                  ask.chooseBrain(slug);
+                  onPicked?.(slug);
+                }}>
                 {brains.map((b) => (
                   <Menu.RadioItem
                     key={b.slug}
