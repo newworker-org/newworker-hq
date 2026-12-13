@@ -32,6 +32,10 @@
 //               our own Brain's merge list as "Aynı mı?" cards in Bekleyen (pnpm engine:things newworker --suggest),
 //               signed in as hq_access: at most 20 open, never a card twice, numbers only in the log. It merges
 //               nothing: a person's yes on a card does
+//   relink plan|run <cap>
+//               our own Brain's sources the link step never read (pnpm engine:relink newworker), signed in as
+//               hq_access, numbers only: "plan" counts them, their pieces and the expected cost and queues nothing;
+//               "run" queues one link task for each, refused when the expected cost is over <cap> USD
 //
 // DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
 // front steps at the staging copy: the Hyperdrive configs hq-staging and hq-guest-staging, the
@@ -42,6 +46,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { engineRelink } from "../services/access/src/cli/engine-relink.js";
 import { engineThings } from "../services/access/src/cli/engine-things.js";
 import { loopStatusCommand } from "../services/access/src/cli/loop-status.js";
 import { modelTry } from "../services/access/src/cli/model-try.js";
@@ -187,9 +192,22 @@ async function main(step: string | undefined, file: string | undefined): Promise
     case "things-cards":
       // Only --suggest: cards a person answers, never a merge. Numbers only in the log.
       return engineThings(asAccess(), [OUR_BRAIN, "--suggest"], say);
+    case "relink":
+      // Our own Brain only. "plan" reads; "run" queues within the cap engine:relink checks. Numbers only in the log.
+      if (file === "plan") return engineRelink(asAccess(), [OUR_BRAIN, "--plan"], say);
+      if (file === "run") {
+        const cap = process.argv[4]?.trim() ?? "";
+        if (cap === "") {
+          say("relink run needs a cap in USD (the input relink_cap_usd). Nothing was queued.");
+          return 2;
+        }
+        return engineRelink(asAccess(), [OUR_BRAIN, "--run", "--cap", cap], say);
+      }
+      console.error("usage: tsx scripts/deploy.ts relink plan|run <cap>");
+      return 2;
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>",
       );
       return 2;
   }

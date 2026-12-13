@@ -286,6 +286,7 @@ import {
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { linksOfRecord, relationWords, teachRelation } from "./relations.js";
+import { linkCounts, queueLinkTasks, sourcesToLink } from "./relink.js";
 import {
   REPLACE_WORKER,
   replaceFacts,
@@ -2319,6 +2320,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     queueReadTask: (input: Parameters<typeof queueReadTask>[1]) =>
       work(pool, (tx) => queueReadTask(tx, input)),
+
+    // ---------- S1.5: the link step for sources read before it was on (src/data/relink.ts) ----------
+    /** The Brain's sources with passages and no link task that holds, with their pieces. Ids and counts only. */
+    sourcesToLink: (brainId: string, piecesOf: Parameters<typeof sourcesToLink>[2]) =>
+      work(pool, (tx) => sourcesToLink(tx, brainId, piecesOf)),
+    /** One hand link task for each of these sources that still has none; null: no current card of the link step. */
+    queueLinkTasks: (brainId: string, recordIds: string[]) =>
+      work(pool, (tx) => queueLinkTasks(tx, brainId, recordIds)),
+    /** The Brain's links (claims of kind relation) by state. */
+    linkCounts: (brainId: string) => work(pool, (tx) => linkCounts(tx, brainId)),
 
     // ---------- the Matcher (src/data/match.ts) ----------
     /**

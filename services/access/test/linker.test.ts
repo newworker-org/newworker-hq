@@ -1,4 +1,7 @@
 // T8-3: the link step's pure parts (src/work/linker.ts) and its switch file.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { foldName } from "../src/data/reading.js";
 import { checkLink, parseLinks } from "../src/work/link-step.js";
@@ -31,6 +34,20 @@ describe("the link step (T8-3)", () => {
     expect([...readLinksConfig().brains]).toEqual(["newworker"]);
     // the effort T8-1 met the gate with: without it the step wrote about three times the tokens
     expect(readLinksConfig().effort).toBe("low");
+    // S1.5: run 6 of T8-3, linker 0.5918 plus Checker 0.0753 USD on 88 pieces
+    expect(readLinksConfig().pieceUsd).toBe(0.0076);
+  });
+
+  it("refuses a piece cost that is missing, not a number, or not above 0 (S1.5)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "links-config-"));
+    const file = (piece: string) => {
+      const at = join(dir, `links-${Math.random().toString(36).slice(2)}.yaml`);
+      writeFileSync(at, `brains: [ornek]\nwords: 400\nat_once: 4\neffort: low\n${piece}`);
+      return at;
+    };
+    expect(readLinksConfig(file("piece_usd: 0.01\n")).pieceUsd).toBe(0.01);
+    for (const bad of ["", "piece_usd: 0\n", "piece_usd: -0.01\n", 'piece_usd: "0.01"\n'])
+      expect(() => readLinksConfig(file(bad))).toThrow(/config\/links.yaml is not valid/);
   });
 
   it("maps plain words to a key, never to a code-only one", () => {
