@@ -37,6 +37,9 @@ try {
 Object.assign(process.env, { DATABASE_URL: own.url, ...loginUrls(own.url) });
 
 afterAll(async () => {
+  // The owner's kept connections (support.ts) end first, so the drop below does not wait on them. Imported here, not
+  // above: support.ts reads the addresses when it loads, and they are only set a few lines up.
+  await (await import("./support.js")).closeOwner();
   try {
     const said: string[] = [];
     const drift = await seenDriftCommand(process.env, [], (l) => said.push(l));

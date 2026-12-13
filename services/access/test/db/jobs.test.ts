@@ -397,6 +397,37 @@ describe("the queues of one Brain and the stuck count (CA2)", () => {
   });
 });
 
+describe("the strip's jobs count (S1.6)", () => {
+  it("counts jobs, not tasks: running ones once, waiting ones only when none of their steps runs, in one Brain or all", async () => {
+    // Job 1: its root is queued and due and its reader runs, so it is running, not also waiting.
+    const one = await jobOf();
+    const at = { in: { brain: one.brain, slug: one.slug } };
+    // Job 2: root and reader both queued and due: two tasks, one waiting job.
+    await jobOf({ ...at, reader: "queued" });
+    // Job 3: every step done: in neither count.
+    await jobOf({ ...at, root: "done", reader: "done" });
+    const r = await h.call(`/api/queues?brain=${one.slug}`);
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const reply = queuesReply.parse(r.json);
+    expect(reply.jobs.running).toBe(1);
+    expect(reply.jobs.waiting).toBe(1);
+    expect(reply.jobs.waiting_since).not.toBeNull();
+    // The same Brain's tasks waiting their turn: three queued and due, so the per-worker list still counts tasks.
+    const tasks = reply.queues.reduce((n, q) => n + q.queued, 0);
+    expect(tasks).toBe(3);
+    // Every Brain: at least these.
+    const all = queuesReply.parse((await h.call("/api/queues")).json).jobs;
+    expect(all.running).toBeGreaterThanOrEqual(1);
+    expect(all.waiting).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is zero with no waiting time in a Brain with nothing open", async () => {
+    const done = await jobOf({ root: "done", reader: "done" });
+    const reply = queuesReply.parse((await h.call(`/api/queues?brain=${done.slug}`)).json);
+    expect(reply.jobs).toEqual({ running: 0, waiting: 0, waiting_since: null });
+  });
+});
+
 describe("Tekrar dene (CA3)", () => {
   it("puts back a stuck job's running step with a live lease; its old runner then writes nothing; one log and one audit line", async () => {
     const j = await jobOf();
