@@ -258,7 +258,7 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
-import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import { movePhase, type PhasePage, phaseView, systemTick, tickItem } from "./phases.js";
 import { researchPlanRead } from "./plan.js";
 import { setHoldLevel3 } from "./privacy.js";
 import {
@@ -885,7 +885,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     },
 
     // ---------- Phases (migration 0019; B1c) ----------
-    phaseView: (slug: string) => work(pool, (tx) => phaseView(tx, slug)),
+    phaseView: (slug: string, page?: PhasePage) => work(pool, (tx) => phaseView(tx, slug, page)),
     tickItem: (
       slug: string,
       personId: string,
