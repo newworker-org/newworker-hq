@@ -5,7 +5,7 @@ import type { BrainCard } from "@hq/contracts";
 import { isClosedLife } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   brainQuery,
   brainsQuery,
@@ -29,8 +29,7 @@ import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { MONEY_ROLES } from "../ui/money.js";
 import { Empty, Unready } from "../ui/states.js";
 import { Alive } from "../upload/Alive.js";
-import { fromDrop } from "../upload/collect.js";
-import { EklePanel } from "../upload/EklePanel.js";
+import { EkleWindow } from "../upload/EkleWindow.js";
 import { closeEkle, openEkle, useEkleOpen } from "../upload/ekleWindow.js";
 import { useUpload } from "../upload/useUpload.js";
 
@@ -86,7 +85,6 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
     if (pending.current) openEkle(brain.slug);
     return () => closeEkle(brain.slug);
   }, [brain.slug]);
-  const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
   const canAdd = !isClosedLife(brain.life);
@@ -155,31 +153,11 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
     seen.current = upload.claims;
   }, [upload.claims, queries, brain.slug]);
 
-  const carries = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-  const drop = (e: DragEvent) => {
-    if (!canAdd || !carries(e)) return;
-    e.preventDefault();
-    setOver(false);
-    setPanel(true);
-    void fromDrop(e.dataTransfer).then((found) => upload.plan(found.picked, found.hidden));
-  };
   useTitle(brain.kind === "own" ? "newworker" : brain.name);
   return (
     <div className="flex h-full flex-col">
       <H1 className="sr-only">{brain.name}</H1>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the same is done by the Ekle button */}
-      <div
-        className="relative min-h-0 flex-1"
-        onDragOver={(e) => {
-          if (!canAdd || !carries(e)) return;
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
-        }}
-        onDrop={drop}
-      >
+      <div className="relative min-h-0 flex-1">
         {map === undefined ? (
           <div data-middle="" className={`${middle} p-gutter`}>
             <Unready asked={asked} />
@@ -219,7 +197,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
           </button>
         )}
         {canAdd && (
-          <EklePanel
+          <EkleWindow
             upload={upload}
             name={brain.name}
             slug={brain.slug}
@@ -227,16 +205,6 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             onClose={() => setPanel(false)}
             onFold={() => setPanel(false)}
           />
-        )}
-        {over && (
-          <div
-            data-drop=""
-            className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center border border-paper"
-          >
-            <p className="bg-night px-4 py-2 text-head font-medium">
-              Bırak, {brain.name} Beynine eklensin.
-            </p>
-          </div>
         )}
         <AskBar slug={brain.slug} name={brain.name} />
       </div>

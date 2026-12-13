@@ -94,7 +94,7 @@ const isChip = (t: FlowProps["target"]): t is { name: string; colour: Colour } =
 export const folds = (state: FlowState) =>
   state === "running" || state === "waiting" || state === "stuck";
 
-function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: FlowState }) {
+export function Steps({ steps, at, state }: { steps: FlowStep[]; at: number; state: FlowState }) {
   // Only a job that moves blinks; one that waits says what for, in the middle.
   const moving = state === "running";
   return (

@@ -300,7 +300,7 @@ describe("the source", () => {
       // The flow window (W3.1): the live sign while a job moves, and the square on what needs the person.
       // Muhammed's yes, 10 Dec; parts.test.tsx fails if the part shows yellow anywhere else.
       "ui/parts/Flow.tsx",
-      "upload/EklePanel.tsx",
+      "upload/EkleWindow.tsx",
     ]);
   });
 
