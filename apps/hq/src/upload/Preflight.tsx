@@ -12,8 +12,10 @@ import { RATES, type Rates } from "./rates.js";
 const PAGE = 50;
 const ALL_SEEN = "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok.";
 /** The next step after "already there" (G0, 12 Dec): the file as the Brain holds it. */
-const ONE_SEEN = "Bu dosya zaten Beyinde. Gönderilecek bir şey yok; Beyindeki halini açabilirsiniz.";
-const MANY_SEEN = "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok; her birini aşağıdan açabilirsiniz.";
+const ONE_SEEN =
+  "Bu dosya zaten Beyinde. Gönderilecek bir şey yok; Beyindeki halini açabilirsiniz.";
+const MANY_SEEN =
+  "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok; her birini aşağıdan açabilirsiniz.";
 const reasonWord: Record<PlanFile["verdict"], string> = {
   read: "okunacak",
   seen: "zaten Beyinde",

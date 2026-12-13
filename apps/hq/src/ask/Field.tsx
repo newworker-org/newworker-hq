@@ -94,10 +94,13 @@ export function BrainPick({
               <Menu.GroupLabel className="px-3.5 pt-2 pb-1 text-num font-medium text-grey-5">
                 Beyin
               </Menu.GroupLabel>
-              <Menu.RadioGroup value={current ?? ask.brain} onValueChange={(slug) => {
+              <Menu.RadioGroup
+                value={current ?? ask.brain}
+                onValueChange={(slug) => {
                   ask.chooseBrain(slug);
                   onPicked?.(slug);
-                }}>
+                }}
+              >
                 {brains.map((b) => (
                   <Menu.RadioItem
                     key={b.slug}

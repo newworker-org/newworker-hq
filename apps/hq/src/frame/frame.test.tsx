@@ -77,7 +77,9 @@ describe("the tabs follow the scope", () => {
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     // The mark goes to Bugün; the word HQ is the picker (his word of 5 Dec): no Brain name stands in the bar.
-    expect(banner().getByRole("link", { name: "HQ, ana sayfa" }).getAttribute("href")).toBe("/today");
+    expect(banner().getByRole("link", { name: "HQ, ana sayfa" }).getAttribute("href")).toBe(
+      "/today",
+    );
     expect(banner().queryByRole("link", { name: "HQ" })).toBeNull();
     expect(screen.getAllByRole("button", { name: /Beyin seç/ }).map((b) => b.textContent)).toEqual([
       "HQ",
