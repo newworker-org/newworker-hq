@@ -349,7 +349,7 @@ function seed(state: EkleState, store: Windows) {
           at={isResult ? 3 : 2}
           state={flow}
           plan={road}
-          planTitle={isResult ? "Ne oldu" : "Şu an"}
+          planTitle="Ne olacak"
         >
           {res.middle}
         </EkleBody>

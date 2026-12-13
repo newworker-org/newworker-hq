@@ -18,7 +18,6 @@ import {
   type FlowState,
   type FlowStep,
   type PlanNode,
-  planTitle,
   stuckLine,
   waitLine,
 } from "../ui/parts/Flow.js";
@@ -393,7 +392,12 @@ export function EkleWindow({
     },
     {
       name: "Okuma",
-      chose: state === "result" ? "bitti" : going ? `${finished}/${items.length}` : undefined,
+      chose:
+        state === "result"
+          ? "bitti"
+          : going
+            ? `%${Math.round((finished / items.length) * 100)}`
+            : undefined,
     },
     { name: "Sonuç" },
   ];
@@ -783,7 +787,7 @@ export function EkleWindow({
           at={at}
           state={state}
           plan={road}
-          planTitle={planTitle(state)}
+          planTitle="Ne olacak"
           top={storage}
         >
           {middle}
