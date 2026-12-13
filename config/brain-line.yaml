@@ -1,0 +1,21 @@
+# The Brain line: the pass marks of "pnpm measure brain" (task S2.2; proposal of 13 Dec 2026).
+# Lines 1 to 6 are page 8's six pass lines, ruled on 11 Dec 2026. Lines 7 and 9 have no mark until the baseline is
+# read: `null` means "no mark", and the command prints the number with no PASS or FAIL.
+version: 1
+lines:
+  # Bad subgroups on a maker set: a file title, a document kind, our company under another name, an empty word.
+  1: { set: [M1, M2], bad_subgroups_max: 0 }
+  # Cut names: none. The Brain's own company: one ball.
+  2: { set: [M1, M2, H], cut_names_max: 0, own_balls: 1 }
+  # Maker links: at least 90 in 100 of the key found, at most 5 in 100 of the written links wrong (a person's marks).
+  3: { set: [M2], found_min_percent: 90, wrong_max_percent: 5 }
+  # Hand links: at least 50 in 100 of the 171 found, at most 1 in 5 of the written links wrong (a person's marks).
+  4: { set: [H], found_min_percent: 50, wrong_max_percent: 20 }
+  # Two-firm pairs merged without a person: none.
+  5: { set: [M1, M2], merged_max: 0 }
+  # Exam answers right of the 60 questions of M2.
+  6: { set: [M2], right_min: 40, of: 60 }
+  # Real things found of the truth list: set after the baseline.
+  7: { set: [M1, M2], found_min: null }
+  # Our own Brain's exam on gate A: set after the baseline (proposed 24 of 30).
+  9: { set: [A], right_min: null }
