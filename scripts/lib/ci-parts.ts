@@ -10,12 +10,22 @@
 // No imports, and only TypeScript that Node can strip: the workflow runs it with plain Node,
 // before any install.
 
-export const PARTS = ["unit-ts", "unit-py", "db"] as const;
+export const PARTS = ["unit-ts", "unit-py", "db", "pictures"] as const;
 export type Part = (typeof PARTS)[number];
+
+// The screen book's frozen pictures (job "pictures") work the other way round: they run only when
+// a file they read changes. These are the files and folders they read, besides a root file
+// (package.json, pnpm-lock.yaml, .nvmrc: the browser, sharp and Node) and the check itself.
+const PICTURES_READ = [
+  "design/screen-book/",
+  "scripts/screen-book.ts",
+  "scripts/lib/pictures.ts",
+  "apps/hq/package.json", // the Archivo files come from its @fontsource/archivo
+];
 
 // Folders each part cannot read, found by searching what its tests open (10 Dec 2026). Before
 // a folder joins a list, check that no test of that part reads a file in it.
-const OUT_OF_REACH: Record<Part, string[]> = {
+const OUT_OF_REACH: Record<Exclude<Part, "pictures">, string[]> = {
   // The TypeScript part also runs the bench's browser test (apps/hq/e2e/, scripts/check.sh step
   // 5), so a change there runs it. The TypeScript tests read services/record/ only through what the record service writes
   // into the database, or not at all. infra/record/ is read by scripts/lib/*.test.ts: not here.
@@ -43,6 +53,17 @@ export function partsToRun(files: string[]): Record<Part, boolean> {
   const changed = files.map((f) => f.trim()).filter((f) => f !== "");
   const result = {} as Record<Part, boolean>;
   for (const part of PARTS) {
+    if (part === "pictures") {
+      result[part] =
+        changed.length === 0 ||
+        changed.some(
+          (f) =>
+            RUNS_ALL.includes(f) ||
+            !f.includes("/") ||
+            PICTURES_READ.some((p) => (p.endsWith("/") ? f.startsWith(p) : f === p)),
+        );
+      continue;
+    }
     result[part] =
       changed.length === 0 ||
       changed.some(
