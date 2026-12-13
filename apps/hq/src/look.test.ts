@@ -496,7 +496,7 @@ describe("the source", () => {
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
       // Ekle's Okuma and Sonuç (F1.e2): the square of a file's step that works now (alive), and the figure that waits for you.
-      "upload/EkleParts.tsx:312",
+      "upload/EkleParts.tsx:364",
       "upload/EkleRead.tsx:194",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
       "waiting/Item.tsx:38",
