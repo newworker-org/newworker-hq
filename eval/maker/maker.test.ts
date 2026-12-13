@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SAMPLE_COMPANY } from "../../scripts/lib/sample-company.js";
 import { makeCompany } from "./maker.js";
 import { assertOutsideRepo, countKey, readKey, writeMade } from "./out.js";
 import { CASE_KINDS, loadShape, MIN_PER_KIND, parseShape, REPO_ROOT } from "./shape.js";
@@ -192,5 +193,30 @@ describe("the shape check", () => {
 
   it("refuses a shape that does not exist", () => {
     expect(() => loadShape("yok")).toThrow(/no shape file/);
+  });
+});
+
+describe("shape lojistik", () => {
+  const shape = loadShape("lojistik");
+
+  it("is the sample company of config/sample-company.json", () => {
+    expect(shape.company).toBe(SAMPLE_COMPANY.company);
+    expect(shape.sector).toBe(SAMPLE_COMPANY.sector);
+    expect(shape.sections).toEqual(SAMPLE_COMPANY.sections);
+    expect(shape.product_words).toEqual(SAMPLE_COMPANY.product_words);
+  });
+
+  it("makes a company with a fixed seed, every name starting with Örnek", () => {
+    const made = makeCompany(shape, "lojistik", 5);
+    const t = made.key.truth;
+    const names = [
+      made.key.company.name,
+      ...t.people.map((p) => p.name),
+      ...t.products,
+      ...t.sites,
+      ...t.customers,
+    ];
+    expect(names.length).toBeGreaterThan(3);
+    for (const n of names) expect(n.startsWith("Örnek")).toBe(true);
   });
 });

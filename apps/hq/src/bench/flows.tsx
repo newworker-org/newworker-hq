@@ -4,6 +4,7 @@
 
 import { FilePlus2, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import SAMPLE from "../../../../config/sample-company.json";
 import { Button } from "../ui/parts/Button.js";
 import {
   Flow,
@@ -31,7 +32,7 @@ export const FLOW_STATES = [
   "folded",
 ] as const;
 
-const LOJISTIK = { name: "Örnek Lojistik", colour: 2 as Colour };
+const LOJISTIK = { name: SAMPLE.short, colour: 2 as Colour };
 const TOTAL = 40;
 
 type Sample = { state: FlowState; at: number; picked: boolean; done: number; minutes: number };
@@ -62,7 +63,7 @@ function ekle(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "cont
     past: (going || s.state === "result") && (per[i] ?? 0) >= TOTAL,
     gate: i === 3 ? "emin olunmayan size sorulur" : undefined,
   }));
-  plan.push({ name: "Örnek Lojistik Beyni", line: "kaynağı olmayan bilgi girmez", end: true });
+  plan.push({ name: SAMPLE.brain, line: "kaynağı olmayan bilgi girmez", end: true });
   const steps = [
     { name: "Dosyalar", chose: s.picked ? `${TOTAL} dosya` : undefined },
     { name: "Kontrol", chose: "38 okunacak" },
@@ -129,7 +130,7 @@ function ekle(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "cont
       at: 3,
       state: "result",
       question: "Bu yükleme Beyne ne kattı",
-      sub: `${TOTAL} dosya okundu. Örnek Lojistik Beyni artık bunları biliyor.`,
+      sub: `${TOTAL} dosya okundu. ${SAMPLE.brain} artık bunları biliyor.`,
       children: (
         <>
           <FlowFigures
@@ -208,7 +209,7 @@ function arastir(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "c
     team: "Araştırma ekibi",
     target: LOJISTIK,
     steps: [
-      { name: "İstek", chose: "Örnek Lojistik'in depoları" },
+      { name: "İstek", chose: `${SAMPLE.short}'in depoları` },
       { name: "Kontrol", chose: "Standart · en çok 12 $" },
       { name: "Araştırma", chose: s.state === "result" ? "bitti" : undefined },
       { name: "Rapor" },
@@ -223,7 +224,7 @@ function arastir(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "c
       question: "Ne araştırılsın?",
       sub: "Siz Başlat demeden hiçbir şey çalışmaz.",
       children: (
-        <p className="border border-grey-3 p-4">Örnek Lojistik'in depoları ve kapasitesi</p>
+        <p className="border border-grey-3 p-4">{SAMPLE.short}'in depoları ve kapasitesi</p>
       ),
       sum: ["Henüz para harcanmadı"],
       actions: <Button kind="main" label="İleri" icon="go" onPress={act.next} />,
@@ -270,7 +271,7 @@ function arastir(s: Sample, act: Act): Omit<FlowProps, "onClose" | "onFold" | "c
       at: 3,
       state: "result",
       question: "R-12 hazır",
-      sub: "Örnek Lojistik için ilk rapor çıktı. Onaylayana kadar taslaktır.",
+      sub: `${SAMPLE.short} için ilk rapor çıktı. Onaylayana kadar taslaktır.`,
       children: (
         <FlowFigures
           items={[
