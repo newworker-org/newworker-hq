@@ -5,12 +5,12 @@
 
 export const PANEL = 432;
 export const PAGE = 1168;
-export const RAIL = 48;
+export const RAIL = 72;
 /** The rail when it is kept open (Sabit). */
-export const RAIL_PINNED = 220;
+export const RAIL_PINNED = 264;
 export const SIDE = 1024;
 /** The window width from which the page middle has a fixed place: 1600 of main area and the rail. */
-export const WIDE = 1648;
+export const WIDE = 1672;
 
 /** The left edge of the page middle, counted from the main area, from 1648 px. Before it is 0. */
 export function pageLeft(width: number, rail: number = RAIL): number {

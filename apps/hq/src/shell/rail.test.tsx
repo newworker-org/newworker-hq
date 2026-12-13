@@ -1,369 +1,222 @@
-// The rail (B1a): slim, resting opens it over the page, Sabit keeps it, focus and touch reach it.
+// The left strip (SPEC A4): 72 slim, 264 widened by its foot control, starters with their words,
+// the card a resting pointer opens, and Sabit with its "+" list.
 
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILT } from "../frame/built.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
-import { LEAVE_MS, REST_MS } from "./FrameRail.js";
+import type { JobLine } from "./jobs.js";
+import { CARD_LEAVE_MS, CARD_REST_MS } from "./StripView.js";
+import { islerRows, tileWords, whenWord } from "./stripWords.js";
 
 const rail = () => document.querySelector("[data-rail]") as HTMLElement;
-const list = () => within(screen.getByRole("navigation", { name: "Ekipler ve sabitler" }));
+const inRail = () => within(rail());
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-describe("the rail", () => {
-  // The rail's team squares have their own switch, BUILT.railTeams (frame/built.ts), off in the app; on here.
-  beforeEach(() => {
-    localStorage.clear();
-    BUILT.railTeams = true;
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    BUILT.railTeams = false;
-  });
+describe("the left strip", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.useRealTimers());
 
-  it("is slim at rest and lists the four teams by their two-letter mark, as config/teams.yaml has them", async () => {
+  it("is slim (72) at rest, and the starters always show their word", async () => {
     open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().dataset.rail).toBe("slim");
-    expect(rail().className).toContain("w-12");
-    const marks = Array.from(rail().querySelectorAll("[data-team]")).map((m) => m.textContent);
-    expect(marks).toEqual(["AR", "TO", "SU", "BE"]);
-    // Every mark is a link with its team's name, even while the names are not drawn.
-    expect(list().getByRole("link", { name: "Toplantı" }).getAttribute("href")).toBe("/teams");
-    expect(list().getByRole("link", { name: "Beyin ekibi" })).toBeTruthy();
+    expect(rail().className).toContain("w-[72px]");
+    const starters = rail().querySelector("[data-starters]") as HTMLElement;
+    expect(starters.textContent).toContain("Sor");
+    expect(starters.textContent).toContain("Ekle");
+    expect(starters.textContent).toContain("İş ver");
   });
 
-  it("opens when the pointer has rested on it, pushes the page, and leaves 300 ms after the pointer does", async () => {
-    open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    fireEvent.pointerEnter(rail());
-    await wait(REST_MS - 20);
-    expect(rail().dataset.rail).toBe("slim");
-    await wait(40);
-    expect(rail().dataset.rail).toBe("wide");
-    // Open, it takes its room in the row: nothing on the page sits half hidden under it.
-    expect(rail().className).toContain("w-[220px]");
-    fireEvent.pointerLeave(rail());
-    await wait(LEAVE_MS - 20);
-    expect(rail().dataset.rail).toBe("wide");
-    await wait(40);
-    expect(rail().dataset.rail).toBe("slim");
-  });
-
-  it("a pointer that only passes over does not open it", async () => {
-    open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    fireEvent.pointerEnter(rail());
-    await wait(100);
-    fireEvent.pointerLeave(rail());
-    await wait(1000);
-    expect(rail().dataset.rail).toBe("slim");
-  });
-
-  it("shows each team's name and what it holds now once the teams answer", async () => {
-    const { user } = open(OWN, {
-      ...signedIn,
-      "GET /api/teams": [
-        200,
-        {
-          teams: [
-            {
-              key: "arastirma",
-              mark: "AR",
-              name: "Araştırma",
-              working: 2,
-              waiting_for_person: 1,
-              stopped: 0,
-            },
-            {
-              key: "sunum",
-              mark: "SU",
-              name: "Sunum",
-              working: 0,
-              waiting_for_person: 0,
-              stopped: 0,
-            },
-          ],
-        },
-      ],
-    });
-    await headingIs("Örnek Şirket");
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    expect(rail().dataset.rail).toBe("wide");
-    expect(await screen.findByText("1 bekliyor · 2 açık iş")).toBeTruthy();
-    expect(screen.getByText("Boşta")).toBeTruthy();
-    // Open tasks are not a worker at work: with nothing running the corner stays dark.
-    expect(rail().querySelector("[data-working]")).toBeNull();
-  });
-
-  it("says what runs and what waits when the counts are given, and falls back to open tasks without them", async () => {
-    const line = (key: string, mark: string, name: string, extra: object) => ({
-      key,
-      mark,
-      name,
-      working: 36,
-      waiting_for_person: 0,
-      stopped: 0,
-      ...extra,
-    });
-    const { user } = open(OWN, {
-      ...signedIn,
-      "GET /api/teams": [
-        200,
-        {
-          teams: [
-            line("arastirma", "AR", "Araştırma", { running: 2, queued: 34 }),
-            line("toplanti", "TO", "Toplantı", { running: 0, queued: 34 }),
-            line("sunum", "SU", "Sunum", {}),
-          ],
-        },
-      ],
-    });
-    await headingIs("Örnek Şirket");
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    expect(await screen.findByText("2 çalışıyor · 34 sırada")).toBeTruthy();
-    expect(screen.getByText("34 sırada")).toBeTruthy();
-    expect(screen.getByText("36 açık iş")).toBeTruthy();
-    expect(list().getByRole("link", { name: "Araştırma, 2 çalışıyor, 34 sırada" })).toBeTruthy();
-  });
-
-  it("puts bekliyor first so a cut line never loses it, writes numbers the Turkish way, and lights the corner only for a person's need or a live run", async () => {
-    const line = (key: string, mark: string, name: string, extra: object) => ({
-      key,
-      mark,
-      name,
-      working: 0,
-      waiting_for_person: 0,
-      stopped: 0,
-      ...extra,
-    });
-    const { user } = open(OWN, {
-      ...signedIn,
-      "GET /api/teams": [
-        200,
-        {
-          teams: [
-            line("arastirma", "AR", "Araştırma", {
-              working: 123,
-              running: 120,
-              queued: 3,
-              waiting_for_person: 1,
-            }),
-            line("toplanti", "TO", "Toplantı", { working: 1234, running: 0, queued: 1234 }),
-            line("sunum", "SU", "Sunum", { working: 3, running: 0, queued: 0 }),
-            line("beyin", "BE", "Beyin ekibi", { working: 2, running: 0, queued: 0 }),
-          ],
-        },
-      ],
-    });
-    await headingIs("Örnek Şirket");
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    expect(await screen.findByText("1 bekliyor · 120 çalışıyor · 3 sırada")).toBeTruthy();
-    expect(screen.getByText("1.234 sırada")).toBeTruthy();
-    // Fields given, nothing running or queued (lapsed tasks): never the old words beside the new ones.
-    expect(screen.getAllByText("Boşta")).toHaveLength(2);
-    expect(screen.queryByText("3 açık iş")).toBeNull();
-    // A team of "sırada" alone has no yellow corner; the team that runs and needs a person has one.
-    const corner = (mark: string) =>
-      rail().querySelector(`[data-team="${mark}"] [data-working]`) !== null;
-    expect(corner("AR")).toBe(true);
-    expect(corner("TO")).toBe(false);
-    expect(corner("SU")).toBe(false);
-  });
-
-  it("a team's link says what the team holds, and no link of a team is the current place", async () => {
-    const { user } = open("/teams", {
-      ...signedIn,
-      "GET /api/teams": [
-        200,
-        {
-          teams: [
-            {
-              key: "arastirma",
-              mark: "AR",
-              name: "Araştırma",
-              working: 2,
-              waiting_for_person: 1,
-              stopped: 0,
-            },
-            {
-              key: "toplanti",
-              mark: "TO",
-              name: "Toplantı",
-              working: 0,
-              waiting_for_person: 0,
-              stopped: 0,
-            },
-          ],
-        },
-      ],
-    });
-    await headingIs("Ekipler");
-    expect(
-      await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 2 açık iş" }),
-    ).toBeTruthy();
-    expect(list().getByRole("link", { name: "Toplantı, boşta" })).toBeTruthy();
-    // Before the numbers are known, or for a team the answer leaves out, only the name.
-    expect(list().getByRole("link", { name: "Sunum" })).toBeTruthy();
-    // Ekipler shows no one team: none of the four is marked as the one being shown.
-    for (const a of list().getAllByRole("link")) expect(a.hasAttribute("aria-current")).toBe(false);
-    await user.click(list().getByRole("link", { name: "Sunum" }));
-    await headingIs("Ekipler");
-  });
-
-  it("the rail is a labelled region, and its moves stand still for a person who asked for less motion", async () => {
-    open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    expect(screen.getByRole("region", { name: "Hızlı erişim" })).toBe(rail());
-    expect(rail().className).toContain("motion-reduce:transition-none");
-    expect(rail().firstElementChild?.className).toContain("motion-reduce:transition-none");
-  });
-
-  it("a press inside it does not keep it open: press, leave, and it closes after 300 ms", async () => {
+  it("widens only by its foot control, to 264, is kept in this browser, and tells the frame", async () => {
     const { user } = open(OWN, signedIn);
     await headingIs("Örnek Şirket");
-    await user.hover(rail());
-    // Real timers are fine for the press; the rest and the leave are driven by fake ones below.
-    vi.useFakeTimers({ shouldAdvanceTime: false });
+    // A pointer resting on it opens nothing.
     fireEvent.pointerEnter(rail());
-    await wait(REST_MS + 20);
-    expect(rail().dataset.rail).toBe("wide");
-    // A press on a link gives it focus, but not from the keyboard.
-    const link = list().getAllByRole("link")[0] as HTMLElement;
-    fireEvent.pointerDown(link);
-    act(() => link.focus());
-    fireEvent.pointerLeave(rail());
-    await wait(LEAVE_MS - 20);
-    expect(rail().dataset.rail).toBe("wide");
-    await wait(40);
     expect(rail().dataset.rail).toBe("slim");
-  });
-
-  it("keyboard focus keeps it open when the pointer leaves", async () => {
-    open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    act(() => list().getAllByRole("link")[0]?.focus());
+    await user.click(inRail().getByRole("button", { name: "Genişlet" }));
     expect(rail().dataset.rail).toBe("wide");
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    fireEvent.pointerLeave(rail());
-    await wait(LEAVE_MS * 3);
-    expect(rail().dataset.rail).toBe("wide");
-  });
-
-  it("touch: the chevron opens it, a press outside lets it go, and a touch over it opens nothing by itself", async () => {
-    const { user } = open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    fireEvent.pointerEnter(rail(), { pointerType: "touch" });
-    await wait(1000);
-    expect(rail().dataset.rail).toBe("slim");
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    expect(rail().dataset.rail).toBe("wide");
-    // Open, it takes its room: the page moves over.
-    expect(rail().className).toContain("w-[220px]");
-    fireEvent.pointerDown(document.body);
-    expect(rail().dataset.rail).toBe("slim");
-  });
-
-  it("keyboard focus inside opens it, and leaving lets it go", async () => {
-    const { user } = open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    act(() => list().getAllByRole("link")[0]?.focus());
-    expect(rail().dataset.rail).toBe("wide");
-    await user.keyboard("{Escape}");
-    expect(rail().dataset.rail).toBe("slim");
-  });
-
-  it("Sabit takes its room (220 px), is kept in this browser, and the chevron lets it go", async () => {
-    const { user } = open("/live", signedIn);
-    // At the HQ: no Brain, so the bar has no Sabitle of its own.
-    await headingIs("Geçmiş");
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    expect(screen.getByRole("button", { name: "Sabitle" }).className).not.toMatch(/\b(num|lbl)\b/);
-    await user.click(screen.getByRole("button", { name: "Sabitle" }));
-    expect(rail().className).toContain("w-[220px]");
-    expect(rail().dataset.rail).toBe("wide");
+    expect(rail().className).toContain("w-[264px]");
     expect(localStorage.getItem("hq.rail")).toBe("pin");
-    await user.click(screen.getByRole("button", { name: "Daralt" }));
-    expect(localStorage.getItem("hq.rail")).toBe("slim");
+    expect(document.querySelector("[data-rail-pinned]")).toBeTruthy();
+    // Wide, the starters show their keys.
+    expect(rail().querySelector("[data-starters]")?.textContent).toContain(",");
+    await user.click(inRail().getByRole("button", { name: "Daralt" }));
     expect(rail().dataset.rail).toBe("slim");
+    expect(document.querySelector("[data-rail-pinned]")).toBeNull();
   });
 
-  it("a pinned rail is pinned again on the next visit", async () => {
+  it("is wide again on the next visit", async () => {
     localStorage.setItem("hq.rail", "pin");
     open(OWN, signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().dataset.rail).toBe("wide");
-    expect(rail().hasAttribute("data-pinned")).toBe(true);
   });
 
-  it("pinned, it gives the page its room: the frame says so (and index.css makes it 220 px); slim, it says nothing", async () => {
-    const { user } = open("/live", signedIn);
-    // At the HQ: no Brain, so the bar has no Sabitle of its own.
-    await headingIs("Geçmiş");
-    const frame = () => document.querySelector("[data-panel]") as HTMLElement;
-    expect(frame().hasAttribute("data-rail-pinned")).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Genişlet" }));
-    await user.click(screen.getByRole("button", { name: "Sabitle" }));
-    expect(frame().hasAttribute("data-rail-pinned")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Daralt" }));
-    expect(frame().hasAttribute("data-rail-pinned")).toBe(false);
-  });
-
-  it("is the same inside a customer's Brain, and the pins of the person stand under the teams with a shape for each kind", async () => {
-    localStorage.setItem(
-      "hq.pins",
-      JSON.stringify([
-        { kind: "brain", id: "a", name: "Örnek A", to: "/brains/ornek-a" },
-        { kind: "task", id: "b", name: "Örnek iş", to: "/live" },
-        { kind: "question", id: "c", name: "Örnek soru", to: "/ask" },
-        { kind: "task", id: "x", name: "Bozuk", to: "https://elsewhere.example" },
-      ]),
+  it("Sabit: the plus list ticks and unticks, the pin stands as a square, its card removes it", async () => {
+    const { user } = open(OWN, signedIn);
+    await headingIs("Örnek Şirket");
+    await user.click(inRail().getByRole("button", { name: "Sabitle" }));
+    const item = await screen.findByRole("menuitemcheckbox", { name: /Örnek Şirket/ });
+    await user.click(item);
+    const pins = JSON.parse(localStorage.getItem("hq.pins") ?? "[]");
+    expect(pins).toHaveLength(1);
+    expect(pins[0].kind).toBe("brain");
+    expect(within(screen.getByRole("list", { name: "Sabit" })).getAllByRole("button")).toHaveLength(
+      1,
     );
-    open("/brains/ornek-danismanlik", signedIn);
-    await headingIs("Örnek Danışmanlık");
-    expect(Array.from(rail().querySelectorAll("[data-team]")).map((m) => m.textContent)).toEqual([
-      "AR",
-      "TO",
-      "SU",
-      "BE",
-    ]);
-    expect(
-      Array.from(rail().querySelectorAll("[data-kind]")).map((m) => m.getAttribute("data-kind")),
-    ).toEqual(["brain", "task", "question"]);
-    expect(list().getByRole("link", { name: "Örnek soru" }).getAttribute("href")).toBe("/ask");
+    // The list stays open; a second press unticks.
+    await user.click(screen.getByRole("menuitemcheckbox", { checked: true }));
+    expect(JSON.parse(localStorage.getItem("hq.pins") ?? "[]")).toHaveLength(0);
   });
 
-  it("with the rail's team squares off, no team square is drawn and the pins are still listed", async () => {
-    BUILT.railTeams = false;
+  it("a pointer that rests 300 ms on a pin opens its card with Aç and Kaldır; passing opens nothing", async () => {
     localStorage.setItem(
       "hq.pins",
       JSON.stringify([
-        { kind: "brain", id: "ornek-tekstil", name: "Örnek Tekstil", to: "/brains/ornek-tekstil" },
+        { kind: "brain", id: "ornek-sirket", name: "Örnek Şirket", to: "/brains/ornek-sirket" },
       ]),
     );
     open(OWN, signedIn);
     await headingIs("Örnek Şirket");
-    expect(rail().querySelectorAll("[data-team]")).toHaveLength(0);
-    expect(
-      within(screen.getByRole("navigation", { name: "Sabitler" })).getByRole("link", {
-        name: "Örnek Tekstil",
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const pin = inRail().getAllByRole("button", { name: "Örnek Şirket" })[0] as HTMLElement;
+    fireEvent.pointerEnter(pin);
+    await wait(CARD_REST_MS - 50);
+    fireEvent.pointerLeave(pin);
+    await wait(CARD_LEAVE_MS + 50);
+    expect(document.querySelector("[data-strip-card]")).toBeNull();
+    fireEvent.pointerEnter(pin);
+    await wait(CARD_REST_MS + 20);
+    const card = document.querySelector("[data-strip-card]") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Aç" })).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Kaldır" }));
+    expect(JSON.parse(localStorage.getItem("hq.pins") ?? "[]")).toHaveLength(0);
+  });
+});
+
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const hex = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+function job(n: number, over: Partial<JobLine> = {}): JobLine {
+  return {
+    id: hex(n),
+    worker: "reader",
+    kind: "upload",
+    brain: { slug: "ornek-lojistik", name: "Örnek Lojistik" },
+    started_by: { id: "me", name: "Örnek Kişi" },
+    state: "running",
+    wait: null,
+    at: {
+      step_id: hex(900 + n),
+      worker: "reader",
+      state: "running",
+      since: ago(1),
+      done: 5,
+      total: 40,
+    },
+    stop_reason: null,
+    ended_by: null,
+    started_at: ago(10),
+    ended_at: null,
+    cost_usd: 0,
+    ...over,
+  } as JobLine;
+}
+
+describe("what a tile says (stripWords.ts)", () => {
+  it("running: its count; stuck: minutes in risk; waiting: karar in yellow; finished: what it made", () => {
+    const run = tileWords({ job: job(1), state: "running", minutes: 1 });
+    expect(run).toMatchObject({ slim: "5/40", tone: "" });
+    expect(run.line).toBe("Okuyucu");
+    expect(tileWords({ job: job(2), state: "stuck", minutes: 20 })).toMatchObject({
+      slim: "20 dk",
+      tone: "r",
+    });
+    const wait = tileWords({
+      job: job(3, {
+        state: "person",
+        wait: {
+          step_id: hex(1),
+          reason: "cap",
+          since: ago(2),
+          until: ago(0),
+          item_id: null,
+        } as never,
       }),
-    ).toBeTruthy();
-    // No divider before the pins when there is nothing above them.
-    expect(rail().querySelector("li[role=presentation]")).toBeNull();
+      state: "person",
+      minutes: null,
+    });
+    expect(wait).toMatchObject({ slim: "karar", tone: "y" });
+    expect(wait.line).toContain("kararınızı bekliyor");
+    const done = tileWords({
+      job: job(4, {
+        state: "done",
+        at: null,
+        ended_at: ago(5),
+        upload: {
+          files: 110,
+          at_rest: 96,
+          needs_you: 3,
+          problems: 14,
+          facts_added: 96,
+          facts_waiting: 3,
+        },
+      }),
+      state: "done",
+      minutes: null,
+    });
+    expect(done.slim).toBe("96 bilgi");
+    expect(done.line).toBe("96 bilgi · 3 sizi bekliyor · 14 okunamadı");
   });
 
-  it("with nothing to list, the slim rail is only Sor and the chevron, and the open one says so in one line", async () => {
-    BUILT.railTeams = false;
-    const { user } = open(OWN, signedIn);
-    await headingIs("Örnek Şirket");
-    expect(rail().querySelectorAll("nav li")).toHaveLength(0);
-    expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();
-    await user.click(within(rail()).getByRole("button", { name: "Genişlet" }));
-    expect(await within(rail()).findByText("Sabitlenmiş bir şey yok.")).toBeTruthy();
+  it("says no number the read does not give: no facts_added, no 'bilgi'", () => {
+    const done = tileWords({
+      job: job(5, {
+        state: "done",
+        at: null,
+        ended_at: ago(5),
+        upload: { files: 4, at_rest: 4, needs_you: 0, problems: 0 },
+      }),
+      state: "done",
+      minutes: null,
+    });
+    expect(done.slim).toBe("bitti");
+    expect(done.line).toBe("Bitti");
+  });
+
+  it("when: today the hour, yesterday 'dün', then how long ago", () => {
+    expect(whenWord(ago(0), NOW)).toMatch(/^\d\d:\d\d$/);
+    expect(whenWord(new Date(NOW - 26 * 3_600_000).toISOString(), NOW)).toMatch(/^dün /);
+    expect(whenWord(new Date(NOW - 5 * 86_400_000).toISOString(), NOW)).toBe("5 gün önce");
+  });
+});
+
+describe("İşler's rows (stripWords.ts)", () => {
+  const jobs = [
+    job(1),
+    job(2, { state: "person", started_by: null, kind: "research" }),
+    job(3, { state: "done", at: null, ended_at: ago(2) }),
+    job(4, { started_by: { id: "other", name: "Örnek Başka" } }),
+  ];
+  it("Benim leaves out others' work and an agent's own work that does not wait; Hepsi has all", () => {
+    expect(islerRows(jobs, { all: false, tab: "sur", kind: "all" }, "me", NOW).counts).toEqual({
+      sur: 1,
+      bek: 1,
+      bit: 1,
+    });
+    expect(islerRows(jobs, { all: true, tab: "sur", kind: "all" }, "me", NOW).counts).toEqual({
+      sur: 2,
+      bek: 1,
+      bit: 1,
+    });
+  });
+  it("a chip narrows the rows and the counts", () => {
+    const r = islerRows(jobs, { all: true, tab: "bek", kind: "upload" }, "me", NOW);
+    expect(r.rows).toHaveLength(0);
+    expect(r.counts).toEqual({ sur: 2, bek: 0, bit: 1 });
+    expect(islerRows(jobs, { all: true, tab: "bek", kind: "team" }, "me", NOW).rows).toHaveLength(
+      1,
+    );
   });
 });

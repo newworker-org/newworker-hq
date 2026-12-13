@@ -49,6 +49,7 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
 import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
 
 export type Ctx = { size: DataSize; seat: Seat; wide: boolean };
@@ -718,6 +719,27 @@ export const PARTS: PartDef[] = [
       const odak = ["odak-flow", "odak-tabs", "picker", "picked"].includes(state);
       if ((kind === "odak") !== odak) return null;
       return <WindowStage state={state as WindowState} wide={ctx.wide} />;
+    },
+  },
+  {
+    id: "strip",
+    name: "Sol şerit ve İşler",
+    kinds: [
+      ["slim", "Şerit, dar (72)"],
+      ["wide", "Şerit, geniş (264)"],
+      ["isler", "İşler, serbest pencere"],
+    ],
+    states: [...STRIP_STATES, ...ISLER_STATES],
+    draw: (kind, state, ctx) => {
+      const strip = (STRIP_STATES as readonly string[]).includes(state);
+      if (kind === "isler") {
+        return strip ? null : (
+          <IslerSample state={state as (typeof ISLER_STATES)[number]} wide={ctx.wide} />
+        );
+      }
+      return strip ? (
+        <LeftStripSample state={state as (typeof STRIP_STATES)[number]} wide={kind === "wide"} />
+      ) : null;
     },
   },
   {
