@@ -17,7 +17,10 @@ export type LinkRow = {
   revoked_at: string | null;
   locked: boolean;
   tries: number;
-  /** Contract line F3.2: the rows of `share_open` of this link, and the newest one's moment. */
+  /**
+   * Contract line F3.2: the page opens of this link (rows of `share_open` with no part, contract line F5.6), and the
+   * newest one's moment.
+   */
   opens: number;
   last_opened_at: string | null;
   /** Contract line F5.5: who the link was made for ("Kimin için"); null on links made before 0080. Brain data. */
@@ -149,7 +152,7 @@ export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] |
                 coalesce(o.opens, 0)::int as opens, o.last_opened_at
            from share_link l
            left join lateral (select count(*) as opens, max(at) as last_opened_at
-                                from share_open where link_id = l.id) o on true
+                                from share_open where link_id = l.id and part is null) o on true
           where l.brain_id = $1
           order by l.created_at desc, l.id desc
           limit 20`,
@@ -166,6 +169,57 @@ export async function listLinks(pool: DbPool, slug: string): Promise<LinkRow[] |
         opens: r.opens,
         last_opened_at: iso(r.last_opened_at),
         made_for: r.made_for,
+      }));
+    });
+  });
+}
+
+export type SeenRow = {
+  at: string;
+  link_id: string;
+  made_for: string | null;
+  kind: "open" | "part";
+  part: string | null;
+  seconds: number | null;
+};
+
+/** Paylaşım's "Kim ne gördü" holds this many lines. */
+export const SEEN_LINES = 5;
+
+/**
+ * Contract line F5.6, GET links/seen: the Brain's last five `share_open` rows across its links, newest first, page opens
+ * and parts alike, each with who its link was made for. Null: no such Brain.
+ */
+export async function listSeen(pool: DbPool, slug: string): Promise<SeenRow[] | null> {
+  return work(pool, async (tx) => {
+    const brains = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
+      slug,
+    ]);
+    const brain = brains[0];
+    if (!brain) return null;
+    return inBrain(tx, brain.id, async () => {
+      const rows = await tx.query<{
+        at: Date;
+        link_id: string;
+        made_for: string | null;
+        part: string | null;
+        seconds: number | null;
+      }>(
+        `select o.at, l.id::text as link_id, l.made_for, o.part, o.seconds
+           from share_link l
+           join share_open o on o.link_id = l.id
+          where l.brain_id = $1
+          order by o.at desc, o.part nulls first
+          limit $2`,
+        [brain.id, SEEN_LINES],
+      );
+      return rows.map((r) => ({
+        at: r.at.toISOString(),
+        link_id: r.link_id,
+        made_for: r.made_for,
+        kind: r.part === null ? ("open" as const) : ("part" as const),
+        part: r.part,
+        seconds: r.seconds,
       }));
     });
   });

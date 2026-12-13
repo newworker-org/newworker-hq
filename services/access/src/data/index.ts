@@ -816,6 +816,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       make: (slug: string, input: shareLinks.MakeLink) => shareLinks.makeLink(pool, slug, input),
       extend: (id: string, personId: string) => shareLinks.extendLink(pool, id, personId),
       list: (slug: string) => shareLinks.listLinks(pool, slug),
+      /** Contract line F5.6: the Brain's last five openings ("Kim ne gördü"). Null: no such Brain. */
+      seen: (slug: string) => shareLinks.listSeen(pool, slug),
     },
 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------

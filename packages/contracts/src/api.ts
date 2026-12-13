@@ -77,6 +77,7 @@ import {
   RUBRIC_WEIGHT_MAX,
   RUN_STEP_STATES,
   SEEN_MAX_HASHES,
+  SHARE_PARTS,
   SORT_REASONS,
   STORAGE_LEVELS,
   TALLY_KEY,
@@ -1942,6 +1943,26 @@ export const linksReply = z.object({ links: z.array(linkView).max(20) });
 export const revokeReply = z.object({ link: linkView });
 export const unlockBody = z.object({ code: shareCode });
 export const unlockReply = z.object({ ok: z.literal(true) });
+/**
+ * Contract line F5.6 (his yes of 13 Dec 2026, 9:27 PM). POST /api/p/:token/seen with the code in X-Share-Code: one
+ * part of the page stood in view, and for how long (seconds, up to a day). No other key is taken.
+ */
+export const shareSeenBody = z
+  .object({ part: z.enum(SHARE_PARTS), seconds: z.number().int().min(0).max(86400).optional() })
+  .strict();
+/**
+ * Contract line F5.6. GET /api/brains/:slug/links/seen: the Brain's last five openings across its links, newest first.
+ * kind "open" is a page open (part null); kind "part" names the part and the seconds it stood in view (or null).
+ */
+export const shareSeenLine = z.object({
+  at: moment,
+  link_id: id,
+  made_for: z.string().nullable(),
+  kind: z.enum(["open", "part"]),
+  part: z.enum(SHARE_PARTS).nullable(),
+  seconds: z.number().int().min(0).max(86400).nullable(),
+});
+export const linksSeenReply = z.object({ seen: z.array(shareSeenLine).max(5) });
 /** The card a share link shows: never "who", never "for_us" (share_card()). */
 export const sharedCard = z.object({
   title: z.string().nullable(),
