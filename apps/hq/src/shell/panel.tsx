@@ -170,6 +170,11 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   return <PanelContext.Provider value={panel}>{children}</PanelContext.Provider>;
 }
 
+/** The panel where there is one (a window drawn on its own, as in a test, has none). */
+export function useOptionalPanel(): Panel | null {
+  return useContext(PanelContext);
+}
+
 export function usePanel(): Panel {
   const panel = useContext(PanelContext);
   if (panel === null) throw new Error("usePanel needs a PanelProvider above it");

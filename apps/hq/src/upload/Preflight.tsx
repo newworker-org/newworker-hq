@@ -11,6 +11,9 @@ import { RATES, type Rates } from "./rates.js";
 
 const PAGE = 50;
 const ALL_SEEN = "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok.";
+/** The next step after "already there" (G0, 12 Dec): the file as the Brain holds it. */
+const ONE_SEEN = "Bu dosya zaten Beyinde. Gönderilecek bir şey yok; Beyindeki halini açabilirsiniz.";
+const MANY_SEEN = "Bu dosyaların hepsi zaten Beyinde. Gönderilecek bir şey yok; her birini aşağıdan açabilirsiniz.";
 const reasonWord: Record<PlanFile["verdict"], string> = {
   read: "okunacak",
   seen: "zaten Beyinde",
@@ -40,9 +43,11 @@ function Estimates({ pages, rates }: { pages: number; rates: Rates }) {
 function FileList({
   files,
   onTakeOut,
+  onOpen,
 }: {
   files: readonly PlanFile[];
   onTakeOut: (keys: string[], out: boolean) => void;
+  onOpen?: (record: string) => void;
 }) {
   // 50 lines at a time: a list on screen never draws more than 50, however many files the pick holds.
   const [from, setFrom] = useState(0);
@@ -65,14 +70,25 @@ function FileList({
             <span className="num flex-none text-grey-5">
               {f.out ? "çıkarıldı" : reasonWord[f.verdict]}
             </span>
-            <button
-              type="button"
-              className="flex-none cursor-pointer text-paper hover:text-grey-6"
-              aria-label={`${f.out ? "Geri koy" : "Çıkar"}: ${f.name}`}
-              onClick={() => onTakeOut([f.key], !f.out)}
-            >
-              {f.out ? "Geri koy" : "Çıkar"}
-            </button>
+            {f.verdict === "seen" && f.record !== undefined && onOpen ? (
+              <button
+                type="button"
+                className="flex-none cursor-pointer text-paper hover:text-grey-6"
+                aria-label={`Beyinde aç: ${f.name}`}
+                onClick={() => onOpen(f.record as string)}
+              >
+                Beyinde aç
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="flex-none cursor-pointer text-paper hover:text-grey-6"
+                aria-label={`${f.out ? "Geri koy" : "Çıkar"}: ${f.name}`}
+                onClick={() => onTakeOut([f.key], !f.out)}
+              >
+                {f.out ? "Geri koy" : "Çıkar"}
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -113,6 +129,7 @@ export function Preflight({
   bare = false,
   hint: given,
   onHint,
+  onOpen,
 }: {
   plan: PlanState;
   onStart: (hint: string) => void;
@@ -125,6 +142,8 @@ export function Preflight({
   /** The field's text, when the caller keeps it (the flow window starts with it). */
   hint?: string;
   onHint?: (hint: string) => void;
+  /** Opens a file the Brain already has, as the Brain holds it. */
+  onOpen?: (record: string) => void;
 }) {
   const [own, setOwn] = useState("");
   const hint = given ?? own;
@@ -136,6 +155,10 @@ export function Preflight({
   const ready = plan.step === "ready";
   // Every file the Brain has already: nothing to send, so the only thing to press is Kapat.
   const nothingNew = ready && t.total > 0 && t.seen === t.total;
+  const openable = onOpen !== undefined && plan.files.some((f) => f.verdict === "seen" && f.record);
+  const allSeen = !openable ? ALL_SEEN : t.seen === 1 ? ONE_SEEN : MANY_SEEN;
+  // Every file is already there: the list opens by itself, so each one's "Beyinde aç" is in view.
+  const listed = all || (nothingNew && openable);
   const pad = bare ? "" : "px-3";
   return (
     <div
@@ -145,7 +168,7 @@ export function Preflight({
       <div data-part="head" className={`grid min-w-0 flex-none gap-3 pt-3 ${pad}`}>
         {ready ? (
           <p role="status" className="leading-normal">
-            {nothingNew ? ALL_SEEN : sentence(t)}
+            {nothingNew ? allSeen : sentence(t)}
           </p>
         ) : (
           <p role="status" className="leading-normal text-grey-6">
@@ -190,14 +213,14 @@ export function Preflight({
         <div className="min-w-0">
           <button
             type="button"
-            aria-expanded={all}
+            aria-expanded={listed}
             className="cursor-pointer text-paper hover:text-grey-6"
-            onClick={() => setAll(!all)}
+            onClick={() => setAll(!listed)}
           >
             Tümü ({num(plan.files.length)})
           </button>
         </div>
-        {all && <FileList files={plan.files} onTakeOut={onTakeOut} />}
+        {listed && <FileList files={plan.files} onTakeOut={onTakeOut} onOpen={onOpen} />}
       </div>
       {!(bare && nothingNew) && (
         <div
