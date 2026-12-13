@@ -28,7 +28,46 @@ export type MoveView = {
   by: Who | null;
   note: string | null;
 };
-export type PhaseView = { phase: Phase; items: ItemView[]; moves: MoveView[] };
+export type HistoryView = {
+  id: string;
+  at: string;
+  kind: "tick" | "untick" | "move";
+  item: string | null;
+  from: Phase | null;
+  to: Phase | null;
+  missing: string[];
+  by: Who | null;
+  source: PhaseSource | null;
+  note: string | null;
+};
+export type PhasePage = { before: string | null; beforeId: string | null; limit: number };
+export type PhaseView = {
+  phase: Phase;
+  items: ItemView[];
+  moves: MoveView[];
+  entered: Record<Phase, string | null>;
+  history: HistoryView[];
+  next: string | null;
+  next_id: string | null;
+};
+
+/** Contract line F3.3: the most rows one page of the history holds. */
+export const PHASE_HISTORY_MAX = 50;
+
+/**
+ * When the Brain last entered each phase: the newest move into it (`moves` newest first, as read), or, for the current
+ * phase with no move into it, the day the Brain was made. Any other phase never entered is null.
+ */
+export function enteredOf(
+  moves: { to: Phase; at: string }[],
+  current: Phase,
+  createdAt: string,
+): Record<Phase, string | null> {
+  const out = Object.fromEntries(PHASES.map((p) => [p, null])) as Record<Phase, string | null>;
+  for (const m of moves) if (out[m.to] === null) out[m.to] = m.at;
+  if (out[current] === null) out[current] = createdAt;
+  return out;
+}
 
 type Latest = {
   item: string;
@@ -75,7 +114,11 @@ function viewOf(item: PhaseGateItem, latest: Latest | undefined): ItemView {
 }
 
 /** GET phase. Null: no such Brain, our own Brain, or a Brain with no phase. */
-export async function phaseView(tx: Tx, slug: string): Promise<PhaseView | null> {
+export async function phaseView(
+  tx: Tx,
+  slug: string,
+  page: PhasePage = { before: null, beforeId: null, limit: PHASE_HISTORY_MAX },
+): Promise<PhaseView | null> {
   const found = await brainOf(tx, slug);
   if (found === null || found.kind === "own" || found.phase === null) return null;
   const { id, phase } = found;
@@ -104,8 +147,61 @@ export async function phaseView(tx: Tx, slug: string): Promise<PhaseView | null>
         order by e.at desc, e.id desc limit 20`,
       [id],
     );
+    const moment = `to_char(%s at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+    // Newest move into each phase, one row each. Read by the Brain's key and sorted; a Brain holds few rows.
+    const into = await tx.query<{ to: Phase; at: string }>(
+      `select distinct on (e.to_phase) e.to_phase as "to", ${moment.replace("%s", "e.at")} as at
+         from phase_event e where e.brain_id = $1 and e.kind = 'move'
+        order by e.to_phase, e.at desc, e.id desc`,
+      [id],
+    );
+    const made = await tx.query<{ at: string }>(
+      `select ${moment.replace("%s", "created_at")} as at from brain where id = $1`,
+      [id],
+    );
+    const limit = Math.min(Math.max(page.limit, 1), PHASE_HISTORY_MAX);
+    const rows = await tx.query<{
+      id: string;
+      at: string;
+      kind: "tick" | "untick" | "move";
+      item: string | null;
+      from: Phase | null;
+      to: Phase | null;
+      missing: string[];
+      person_id: string | null;
+      person_name: string | null;
+      source: PhaseSource | null;
+      note: string | null;
+    }>(
+      `select e.id::text, ${moment.replace("%s", "e.at")} as at, e.kind, e.item,
+              e.from_phase as "from", e.to_phase as "to", e.missing,
+              e.person_id::text, p.name as person_name, e.source, e.note
+         from phase_event e left join person p on p.id = e.person_id
+        where e.brain_id = $1
+          and ($2::timestamptz is null or e.at < $2::timestamptz
+               or ($3::uuid is not null and e.at = $2::timestamptz and e.id < $3::uuid))
+        order by e.at desc, e.id desc
+        limit $4`,
+      [id, page.before, page.beforeId, limit + 1],
+    );
+    const last = rows.length > limit ? rows[limit - 1] : undefined;
     return {
       phase,
+      entered: enteredOf(into, phase, made[0]?.at ?? ""),
+      history: rows.slice(0, limit).map((r) => ({
+        id: r.id,
+        at: r.at,
+        kind: r.kind,
+        item: r.item,
+        from: r.from,
+        to: r.to,
+        missing: r.missing,
+        by: r.person_id === null ? null : { id: r.person_id, name: r.person_name ?? "" },
+        source: r.source,
+        note: r.note,
+      })),
+      next: last?.at ?? null,
+      next_id: last?.id ?? null,
       items: gate.map((i) => viewOf(i, latest.get(i.id))),
       moves: moves.map((m) => ({
         id: m.id,

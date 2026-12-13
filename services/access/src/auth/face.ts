@@ -141,6 +141,9 @@ function card(brain: Json): Json {
     next_step: _step,
     health: _health,
     waiting: _waiting,
+    // Contract line F3.6: our clashes and our day.
+    clashes: _clashes,
+    today: _today,
     hold_level3: _hold,
     // Contract list 7, line 16: the founder of ours who asked for the erase.
     delete_asked: _asked,

@@ -81,7 +81,7 @@ export function button(main = false): string {
   const tone = main
     ? "border-paper bg-paper text-night"
     : "border-grey-2 text-paper hover:bg-grey-2";
-  return `lbl inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${tone}`;
+  return `lbl-plain inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${tone}`;
 }
 
 /** The name in the browser's tab: "Brains · HQ". Without a name it is "HQ". */
@@ -136,7 +136,7 @@ export function Tip({
   return (
     <span
       role="tooltip"
-      className={`lbl pointer-events-none absolute ${above ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"} z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
+      className={`lbl-plain pointer-events-none absolute ${above ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"} z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
     >
       {keys ? `${name}  ${keys}` : name}
     </span>

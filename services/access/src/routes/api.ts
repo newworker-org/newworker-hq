@@ -132,6 +132,15 @@ import { sheetRoutes } from "./sheets.js";
 import { subgroupRoutes } from "./subgroups.js";
 import { workerRoutes } from "./workers.js";
 
+/**
+ * Contract line F3.6: `today.usd` only for a role that sees money; the route nulls it, not the screen. No role through
+ * our door lacks money today (founder and engineer both see it), so this is a belt: test/no-money.test.ts pins it.
+ */
+export const noMoney = <T extends { today?: { jobs: number; usd: number | null } }>(
+  c: T,
+  money: boolean,
+): T => (money || !c.today ? c : { ...c, today: { ...c.today, usd: null } });
+
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
 /** The worker an Ask queues: the Answerer, and only it. */
@@ -287,14 +296,18 @@ export function apiRoutes(
     return c.json(meReply.parse({ person: { id, name, email, role }, own_brain: ownBrain }));
   });
 
-  api.get("/brains", async (c) => c.json(brainsReply.parse({ brains: await data.brainCards() })));
+  api.get("/brains", async (c) => {
+    const money = moneyOf(c);
+    const brains = await data.brainCards(platform.clock.now());
+    return c.json(brainsReply.parse({ brains: brains.map((b) => noMoney(b, money)) }));
+  });
 
   api.get("/brains/:slug", async (c) => {
     const slug = c.req.param("slug");
     if (!slugShape.safeParse(slug).success) return c.json({ error: "not_found" }, 404);
-    const page = await data.brainPage(slug, hideOf(c));
+    const page = await data.brainPage(slug, hideOf(c), platform.clock.now());
     if (!page) return c.json({ error: "not_found" }, 404);
-    return c.json(brainReply.parse(page));
+    return c.json(brainReply.parse({ ...page, brain: noMoney(page.brain, moneyOf(c)) }));
   });
 
   const small = bodyLimit({
@@ -763,7 +776,25 @@ export function apiRoutes(
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);
-    const view = slug === null ? null : await data.phaseView(slug);
+    if (slug === null) return notFound(c);
+    // Contract line F3.3: the history is paged as a team's jobs are (`before`, `before_id`, `limit`).
+    const limit = LIMIT.safeParse(one(c, "limit"));
+    const before = one(c, "before");
+    const beforeId = one(c, "before_id");
+    if (
+      !limit.success ||
+      before === null ||
+      beforeId === null ||
+      (before !== undefined && !MOMENT.safeParse(before).success) ||
+      (beforeId !== undefined && (before === undefined || !ID.safeParse(beforeId).success))
+    ) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const view = await data.phaseView(slug, {
+      before: before ?? null,
+      beforeId: beforeId ?? null,
+      limit: limit.data,
+    });
     if (view === null) return notFound(c);
     return c.json(phaseReply.parse(view));
   });

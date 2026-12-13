@@ -28,6 +28,7 @@ import type { State } from "../ui/parts/state.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { Tile } from "../ui/parts/Tile.js";
 import { ToastLayer, ToastLine, toasts } from "../ui/parts/Toast.js";
+import { BRAIN_WINDOW_STATES, BrainWindowStage, type BrainWindowState } from "./brainWindow.js";
 import { FLOW_STATES, type FlowId, FlowSample } from "./flows.js";
 import {
   BarSample,
@@ -720,6 +721,15 @@ export const PARTS: PartDef[] = [
       if ((kind === "odak") !== odak) return null;
       return <WindowStage state={state as WindowState} wide={ctx.wide} />;
     },
+  },
+  {
+    id: "brain-window",
+    name: "Beyin penceresi",
+    kinds: [["odak", "Şirket kartı ve Yol"]],
+    states: [...BRAIN_WINDOW_STATES],
+    draw: (_kind, state, ctx) => (
+      <BrainWindowStage state={state as BrainWindowState} wide={ctx.wide} />
+    ),
   },
   {
     id: "strip",

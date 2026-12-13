@@ -990,6 +990,12 @@ export const TALLY_KEYS = [
   { scope: "batch", key: "facts:live", counts: "those that are live" },
   { scope: "batch", key: "facts:proposed", counts: "those that wait" },
   { scope: "batch", key: "change:<kind>", counts: "facts of the batch by change_kind" },
+  // 0078 (contract line F3.4)
+  {
+    scope: "batch",
+    key: "links:live",
+    counts: "live links (claims of kind relation) written from the batch's files",
+  },
   { scope: "batch", key: "area:<code>", counts: "live facts of the batch by area" },
   { scope: "batch", key: "spot", counts: "spot checks of the batch" },
   { scope: "batch", key: "spot:area:<code>", counts: "spot checks of the batch by area" },

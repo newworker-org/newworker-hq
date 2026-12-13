@@ -137,6 +137,88 @@ describe("an upload job", () => {
     expect((await listed()).map((j) => j.id)).not.toContain(id);
   });
 
+  it("gives the drop's result in numbers: changed, unreadable, links and the four steps (contract line F3.4)", async () => {
+    const batch = randomUUID();
+    const files = [
+      await send(batch, "Örnek sonuç bir"),
+      await send(batch, "Örnek sonuç iki"),
+      await send(batch, "Örnek sonuç üç"),
+      await send(batch, "Örnek sonuç dört"),
+      await send(batch, "Örnek sonuç beş"),
+    ];
+    const [a, b, c, d, e] = files;
+    const id = (await jobOfBatch(batch))[0] ?? "";
+    expect((await read(id)).upload).toMatchObject({
+      files: 5,
+      changed: 0,
+      unreadable: 0,
+      links_added: 0,
+      steps: { arrived: 5, read: 0, sorted: 0, understood: 0 },
+    });
+
+    // a: understood; b: sorted; c: waits for a person; d: unreadable; e: a duplicate the record service skipped
+    await asOwner("update record set state = 'read' where id = $1", [a], true);
+    await asOwner("update record set state = 'sorted' where id = $1", [b], true);
+    await asOwner("update record set state = 'needs_you' where id = $1", [c], true);
+    await asOwner("update record set state = 'needs_ocr' where id = $1", [d], true);
+    await asOwner(
+      `update record set state = 'skipped', meta = meta || '{"reason": "duplicate"}' where id = $1`,
+      [e],
+      true,
+    );
+    const things = await asOwner<{ id: string }>(
+      `insert into thing (brain_id, kind, name, section_code)
+       values ($1, 'org', 'Örnek Birim', 'B'), ($1, 'org', 'Örnek Ekip', 'B') returning id::text`,
+      [brain.id],
+      true,
+    );
+    const [t1, t2] = things.map((t) => t.id);
+    await asOwner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, about_id, to_id, relation, state, change_kind)
+       values ($1, 'relation', 'B', 'Örnek bağ 1', 'x', 'hand', $2, $3, $4, 'manages', 'live', null),
+              ($1, 'relation', 'B', 'Örnek bağ 2', 'x', 'hand', $2, $4, $3, 'manages', 'live', null),
+              ($1, 'relation', 'B', 'Örnek bağ 3', 'x', 'hand', $2, $3, $4, 'works_in', 'proposed', null),
+              ($1, 'fact', 'B', 'Örnek bilgi', 'x', 'hand', $2, $3, null, null, 'live', 'updated')`,
+      [brain.id, a, t1, t2],
+      true,
+    );
+    const job = await read(id);
+    expect(job.upload).toMatchObject({
+      files: 5,
+      needs_you: 1,
+      facts_added: 3,
+      facts_waiting: 1,
+      changed: 1,
+      unreadable: 1,
+      links_added: 2,
+      steps: { arrived: 5, read: 3, sorted: 2, understood: 1 },
+    });
+
+    // a link that leaves live leaves the count; the counts still equal a recount, and the owner's rebuild changes nothing
+    await asOwner(
+      "update claim set state = 'rejected' where record_id = $1 and short = 'Örnek bağ 1'",
+      [a],
+      true,
+    );
+    expect((await read(id)).upload?.links_added).toBe(1);
+    const drift = `select count(*)::int as n from (
+       (select brain_id, batch_id, key, n from tally_sum where brain_id = $1
+          except select brain_id, batch_id, key, n from tally_counts($1))
+       union all
+       (select brain_id, batch_id, key, n from tally_counts($1)
+          except select brain_id, batch_id, key, n from tally_sum where brain_id = $1)) z`;
+    expect((await asOwner<{ n: number }>(drift, [brain.id], true))[0]?.n).toBe(0);
+    await asOwner("select tally_rebuild($1)", [brain.id], true);
+    expect((await asOwner<{ n: number }>(drift, [brain.id], true))[0]?.n).toBe(0);
+    expect(
+      await asOwner<{ n: string }>(
+        "select n::text from tally_sum where brain_id = $1 and batch_id = $2 and key = 'links:live'",
+        [brain.id, batch],
+        true,
+      ),
+    ).toEqual([{ n: "1" }]);
+  });
+
   it("an open drop behind twenty finished newer ones is still on the strip", async () => {
     const batch = randomUUID();
     await send(batch, "Örnek içerik eski");

@@ -16,7 +16,6 @@
   "frame/AskBar.tsx",
   "frame/Bar.tsx",
   "frame/HoldSwitch.tsx",
-  "frame/PhasePanel.tsx",
   "map/BrainMapView.tsx",
   "places/Brain.tsx",
   "reports/Editions.tsx",

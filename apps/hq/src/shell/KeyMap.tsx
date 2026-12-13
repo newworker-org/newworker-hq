@@ -112,7 +112,7 @@ export function KeyMap() {
           <button
             type="button"
             onClick={closeKeyMap}
-            className="lbl mt-gutter inline-flex h-7 cursor-pointer items-center gap-2 border border-grey-2 px-2.5 hover:bg-grey-2"
+            className="lbl-plain mt-gutter inline-flex h-7 cursor-pointer items-center gap-2 border border-grey-2 px-2.5 hover:bg-grey-2"
           >
             KAPAT <Kbd>Esc</Kbd>
           </button>
