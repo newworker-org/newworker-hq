@@ -1422,8 +1422,19 @@ export const queueWait = z.object({
   person: count,
   person_since: moment.nullable(),
 });
+/**
+ * Contract line S1.6 (13 Dec 2026): the strip's "iş sürüyor" and "sırada" count jobs, by root task, not tasks.
+ * `running`: jobs with a step running now. `waiting`: jobs not running with a step queued and due or waiting for its
+ * money; `waiting_since`: the oldest of those waits. A job that waits only for a person is in neither.
+ */
+export const queueJobs = z.object({
+  running: count,
+  waiting: count,
+  waiting_since: moment.nullable(),
+});
 export const queuesReply = z.object({
   queues: z.array(queueWait),
+  jobs: queueJobs,
   /** Contract line CA2: how many open jobs are stuck, by the rule "Tekrar dene" uses. Optional. */
   stuck: count.optional(),
 });

@@ -863,6 +863,33 @@ export async function queueWaits(tx: Tx, brainId: string | null = null): Promise
 }
 
 /**
+ * Contract line S1.6: the jobs (by root task) running now and waiting their turn or their money, in one Brain or all.
+ * A running job is not also counted waiting. A job that waits only for a person is in neither.
+ */
+export type QueueJobs = { running: number; waiting: number; waiting_since: string | null };
+
+export async function queueJobs(tx: Tx, brainId: string | null = null): Promise<QueueJobs> {
+  const rows = await tx.query<QueueJobs>(
+    `with open_jobs as (
+       select root_id,
+              bool_or(state = 'running') as running,
+              bool_or((state = 'queued' and wake_at <= now()) or state = 'waiting') as waits,
+              min(case when state = 'queued' and wake_at <= now() then wake_at
+                       when state = 'waiting' then created_at end) as since
+         from task
+        where state in ('queued', 'running', 'waiting')
+          and ($1::uuid is null or brain_id = $1)
+        group by root_id)
+     select (count(*) filter (where running))::int as running,
+            (count(*) filter (where waits and not running))::int as waiting,
+            to_json(min(since) filter (where waits and not running))#>>'{}' as waiting_since
+       from open_jobs`,
+    [brainId],
+  );
+  return rows[0] ?? { running: 0, waiting: 0, waiting_since: null };
+}
+
+/**
  * Contract list 6, A2-R1. Per worker of a job's first task in one Brain: how many of its jobs wait for a person now,
  * the one that has waited longest and since when, and when its newest job started. A team sums its workers'.
  */
