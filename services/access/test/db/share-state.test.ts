@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { brainReply, brainsReply, linksReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { brainCards } from "../../src/data/brains.js";
-import { work } from "../../src/data/tx.js";
+import { BRAIN_COLUMNS, type BrainRow, listExtras } from "../../src/data/brains.js";
+import { inBrain, type Tx, work } from "../../src/data/tx.js";
 import { nodePool } from "../../src/platform/node.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
@@ -184,33 +184,38 @@ describe("the Brain card: share", () => {
     expect((await listCard(b.id))?.share).toBeNull();
   });
 
-  it("adds no statement per Brain: the cost of one Brain is the same with links and opens", async () => {
+  it("adds no statement per Brain: the list reads a Brain's share in its one statement, with links and opens or not", async () => {
+    // Counted on one named Brain, not by the whole list, so Brains other test files make or remove at the same
+    // time do not change the count.
     const pool = nodePool(ACCESS_URL, () => {});
-    /** Statements sent by one list, and the Brains it listed. Other files add Brains too, each at the same cost. */
-    const listed = async () => {
+    const cost = async (id: string) => {
       let n = 0;
-      const cards = await work(pool, (tx) =>
-        brainCards({
-          query: (sql, v) => {
+      await work(pool, async (tx) => {
+        const [row] = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where id = $1`, [
+          id,
+        ]);
+        if (!row) throw new Error("no Brain");
+        const counting: Tx = {
+          query: (sql, values) => {
             n += 1;
-            return tx.query(sql, v);
+            return tx.query(sql, values);
           },
-        }),
-      );
-      return { n, brains: cards.length };
+        };
+        await inBrain(tx, id, () => listExtras(counting, row));
+      });
+      return n;
     };
-    const zero = await listed();
-    await madeBrain();
-    const one = await listed();
+    const plain = await madeBrain();
     const shared = await madeBrain();
     const link = await plantLink(shared.id, await plantReport(shared.id));
     await opened(link, "2026-12-01T10:00:00Z");
     await opened(link, "2026-12-02T10:00:00Z");
-    const two = await listed();
+    const plainCost = await cost(plain.id);
+    const sharedCost = await cost(shared.id);
     await pool.end();
-    const plain = (one.n - zero.n) / (one.brains - zero.brains);
-    expect(Number.isInteger(plain)).toBe(true);
-    expect((two.n - one.n) / (two.brains - one.brains)).toBe(plain);
+    expect(plainCost).toBe(1);
+    expect(sharedCost).toBe(1);
+    expect((await listCard(shared.id))?.share?.opens).toBe(2);
   });
 });
 
