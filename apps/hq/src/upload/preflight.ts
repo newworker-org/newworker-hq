@@ -20,6 +20,8 @@ export type PlanFile = {
   pages: number | null;
   /** The person took it out of the drop. */
   out: boolean;
+  /** A file the Brain already has: its record there, so the screen can open it (G0, 12 Dec). */
+  record?: string;
 };
 
 const endingOf = (name: string): string =>

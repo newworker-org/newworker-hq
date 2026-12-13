@@ -1,0 +1,95 @@
+{
+  "company": "Örnek Lojistik A.Ş.",
+  "short": "Örnek Lojistik",
+  "slug": "ornek-lojistik",
+  "brain": "Örnek Lojistik Beyni",
+  "sector": "lojistik ve depolama",
+  "phase": "Sınanıyor",
+  "people": [
+    {
+      "name": "Örnek Ayşe Kaya",
+      "role": "kurucu, genel müdür"
+    },
+    {
+      "name": "Örnek Can Demir",
+      "role": "operasyon müdürü"
+    },
+    {
+      "name": "Örnek Ali Yıldız",
+      "role": "satış müdürü"
+    }
+  ],
+  "teams": [
+    {
+      "name": "Teklif ekibi",
+      "line": "Gelen talebe teklif taslağı yazar"
+    },
+    {
+      "name": "Sevkiyat ekibi",
+      "line": "Geciken teslimleri izler, rapor çıkarır"
+    }
+  ],
+  "sections": ["Satış", "Operasyon", "Depo", "Finans", "İnsan kaynakları"],
+  "product_words": [
+    "Depolama",
+    "Taşıma",
+    "Gümrük",
+    "Dağıtım",
+    "Soğuk zincir",
+    "Paketleme",
+    "Sigorta",
+    "Takip"
+  ],
+  "files": [
+    "Örnek Depo Sözleşmesi 2026.pdf",
+    "Örnek Taşıma Fiyat Listesi.xlsx",
+    "Örnek Gümrük Prosedürü.docx",
+    "Örnek Soğuk Zincir Kayıtları.csv",
+    "Örnek Sigorta Poliçesi.pdf",
+    "Örnek Vardiya Planı Ekim.xlsx"
+  ],
+  "things": [
+    "Örnek Merkez Depo",
+    "Örnek Soğuk Depo",
+    "Örnek Aktarma Merkezi",
+    "Örnek Gümrük Hizmeti",
+    "Örnek Market",
+    "Örnek Gıda",
+    "Örnek Mağaza"
+  ],
+  "questions": [
+    {
+      "q": "Teslim süresi ne?",
+      "a": "İzmir'den Ankara'ya teslim 2 iş günü sürer."
+    },
+    {
+      "q": "En büyük üç müşteri kim?",
+      "a": "Örnek Market, Örnek Gıda ve Örnek Mağaza."
+    },
+    {
+      "q": "Gecikme cezası var mı?",
+      "a": "Var: geciken her gün için navlunun yüzde 2'si."
+    },
+    {
+      "q": "Örnek Merkez Depo kaç palet alır?",
+      "a": "Örnek Merkez Depo 4.800 palet alır."
+    },
+    {
+      "q": "Gümrük işlemlerinden kim sorumlu?",
+      "a": "Operasyon müdürü Örnek Can Demir sorumlu."
+    }
+  ],
+  "others": [
+    {
+      "name": "newworker",
+      "ours": true,
+      "note": "our own Brain; its real name, never prefixed"
+    },
+    {
+      "name": "Örnek Market",
+      "phase": "Görüşüldü",
+      "kind": "Dış Beyin",
+      "sector": "perakende"
+    }
+  ]
+}

@@ -257,6 +257,42 @@ describe("the merge cards step (T8-5)", () => {
   });
 });
 
+describe("the relink step (S1.5)", () => {
+  it("plans with status_only too, runs only after the deploy and never with status_only, our own Brain only", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n {6}relink:\n {8}description: .*\n {8}type: choice\n {8}options:\n {10}- "off"\n {10}- plan\n {10}- run\n {8}default: "off"\n/,
+    );
+    expect(workflow).toMatch(
+      /\n {6}relink_cap_usd:\n {8}description: .*\n {8}type: string\n {8}default: ""\n/,
+    );
+    const at = workflow.indexOf("- name: Our Brain's sources without links (relink, numbers only)");
+    expect(at).toBeGreaterThan(workflow.indexOf("- name: Deploy the Worker"));
+    expect(at).toBeGreaterThan(
+      workflow.indexOf("- name: Check that Cloudflare Access stands in front"),
+    );
+    expect(at).toBeLessThan(workflow.indexOf("- name: Status of the worker loop and the queues"));
+    const step = workflow.slice(at, workflow.indexOf("- name:", at + 10));
+    expect(step).toContain(
+      `if: \${{ inputs.relink == 'plan' || (inputs.relink == 'run' && !inputs.status_only) }}`,
+    );
+    expect(step).toContain(
+      'run: pnpm exec tsx scripts/deploy.ts relink "$RELINK" "$RELINK_CAP_USD"\n',
+    );
+    // The inputs go through the environment, never into the command.
+    expect(step.slice(step.indexOf("run:"), step.indexOf("env:"))).not.toContain("${{");
+    expect([...step.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "DATABASE_URL",
+      "HQ_ACCESS_DB_PASSWORD",
+    ]);
+    const script = readFileSync(join(REPO_ROOT, "scripts", "deploy.ts"), "utf8");
+    expect(script).toContain('return engineRelink(asAccess(), [OUR_BRAIN, "--plan"], say);');
+    expect(script).toContain(
+      'return engineRelink(asAccess(), [OUR_BRAIN, "--run", "--cap", cap], say);',
+    );
+  });
+});
+
 describe("directOrigin", () => {
   it("takes Neon's direct address", () => {
     expect(directOrigin(NEON)).toEqual({
