@@ -14,7 +14,7 @@ import {
   type OutputRow,
   type StartButton,
 } from "../team/TeamView.js";
-import { TEAM_TABS } from "../team/TeamWindow.js";
+import { stateWord, TEAM_TABS } from "../team/TeamWindow.js";
 import { tw } from "../team/words.js";
 import { createWindows, type Win, WindowLayer, type Windows } from "../ui/parts/Window.js";
 
@@ -180,7 +180,7 @@ function seed(state: TeamState, store: Windows) {
       mode: "serbest",
       icon: Users,
       title: t.name,
-      sub: stateOf({ paused: s === "paused" ? ({} as never) : null }, jobs),
+      sub: stateWord(stateOf({ paused: s === "paused" ? ({} as never) : null }, jobs)),
       brain: { name: "Örnek Lojistik", colour: 2 },
       tabs: [...TEAM_TABS],
       tab,

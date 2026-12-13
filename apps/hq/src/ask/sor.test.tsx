@@ -117,12 +117,16 @@ describe("Sor, asked", () => {
     const paper = () => document.querySelector("[data-sor-paper]") as HTMLElement | null;
     expect(paper()).not.toBeNull();
     expect(paper()?.className).toContain("w-1/2");
+    // The window is asked to grow 400 to the left (the room decides: jsdom has none, so it stays).
+    const grow = () => windows.get().find((w) => w.id === "sor-ornek-sirket")?.grow;
+    expect(grow()).toEqual({ by: 400, side: "start" });
     expect(
       within(paper() as HTMLElement).getByRole("button", { name: "Haritada gör" }),
     ).toBeTruthy();
     expect(paper()?.querySelector("[data-cited]")).not.toBeNull();
     await user.click(dots[0] as HTMLElement);
     expect(paper()).toBeNull();
+    expect(grow()).toBeUndefined();
     await user.click(document.querySelector("[data-chip]") as HTMLElement);
     expect(paper()).not.toBeNull();
     await user.click(within(paper() as HTMLElement).getByRole("button", { name: "Kapat" }));
@@ -168,6 +172,9 @@ describe("Sor at the HQ and one window a Brain", () => {
     await user.keyboard(",");
     await waitFor(() => expect(win("hq")).not.toBeNull());
     expect(within(win("hq") as HTMLElement).getByText("Hangi Beyne?")).toBeTruthy();
+    // The picker was asked open by a field of the window (read once), not by a press on the chip.
+    expect(windows.get().find((w) => w.id === "sor-hq")?.pickOpen).toBe(false);
+    expect(document.querySelector("[data-win-pick]")).not.toBeNull();
     expect(
       (
         within(win("hq") as HTMLElement).getByRole("textbox", {
