@@ -11,7 +11,7 @@
 // The Dış Beyin chip: 24 high, a 1 px grey-3 edge, a link icon. "Dış Beyin · taslak" in grey-5 while
 // no edition is approved; else "Dış Beyin", the five day squares and the time left of a link, when one
 // is known. Under 1,700 wide only the icon, the squares and the time (the word "taslak" stays).
-// The public tag of F3 is not drawn here: it waits for a contract line.
+// Paylaş (F3) follows the chip on a public Brain; the public tag is `PublicTag.tsx`.
 
 import type { ReactNode } from "react";
 import { Icon } from "../../shell/icons.js";
@@ -214,6 +214,26 @@ export function DisChip({
       className={disChipClass(dis)}
     >
       <DisChipBody dis={dis} />
+    </button>
+  );
+}
+
+/** F3: "Paylaş" of a public Brain, right after the chip: Share2 and the word (under 1,700 wide the icon alone). */
+export function ShareButton({ force, onPress }: { force?: State; onPress?: () => void }) {
+  return (
+    <button
+      type="button"
+      data-part="share-button"
+      title="Paylaş"
+      aria-label="Paylaş"
+      aria-haspopup={onPress ? "dialog" : undefined}
+      {...stateAttrs("rest", force)}
+      onPointerDown={press.onPointerDown}
+      onClick={onPress}
+      className={`ml-2 inline-flex h-6 flex-none cursor-pointer items-center gap-2 border border-grey-3 px-2 text-num whitespace-nowrap text-grey-6 hov:border-grey-4 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 ${look.motion} ${look.focus}`}
+    >
+      <Icon name="share" size={12} />
+      <span className="hidden min-[1700px]:inline">Paylaş</span>
     </button>
   );
 }
