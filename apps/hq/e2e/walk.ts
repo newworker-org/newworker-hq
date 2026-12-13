@@ -374,6 +374,7 @@ const esc = async (page: Page) => {
 async function toThing(page: Page) {
   await page.goto(`${base}/brains/${SLUG}`);
   await wait(page, 3500);
+  await page.getByRole("button", { name: "Alanlar" }).click({ timeout: 5000 });
   await page
     .getByRole("list", { name: "Gruplar" })
     .getByRole("button")

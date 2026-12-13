@@ -6,17 +6,29 @@ import {
 } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, openGit, signedIn } from "../test/open.js";
+import { windows } from "../ui/parts/Window.js";
 import { KeyboardProvider, useVerb } from "./keyboard.js";
 import { PanelProvider, usePanel } from "./panel.js";
 
+afterEach(() => windows.reset());
 const field = () => screen.getByRole("combobox", { name: "Git" });
 const side = () => screen.getByRole("complementary", { hidden: true });
 const options = () => screen.queryAllByRole("option").map((o) => o.textContent ?? "");
-/** Sor in a Brain: the open button of the one bar at the bottom right (frame/AskBar.tsx). */
-const sor = () => screen.getByRole("button", { name: /^Sor: aç/ });
+/** The side panel's own door on its edge: it opens the column (the strip's Sor and "," open the Sor window). */
+const sor = () => screen.getByRole("button", { name: "Yan paneli aç" });
+/** The strip's Sor, and the Sor window of a Brain. */
+const starter = () =>
+  within(document.querySelector("[data-starters]") as HTMLElement).getByRole("button", {
+    name: /^Sor/,
+  });
+async function viaPanel(user: ReturnType<typeof open>["user"], text: string) {
+  await user.click(sor());
+  await user.type(within(side()).getByRole("textbox", { name: "Beyin'e sor" }), `${text}{Enter}`);
+}
+const sorWin = (slug: string) => document.querySelector(`[data-win-id="sor-${slug}"]`);
 const home = () => headingIs("Örnek Şirket");
 const git = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Git/ });
 
@@ -53,36 +65,20 @@ describe("the top line", () => {
     expect(home.innerHTML).not.toContain("M0 0H9V6H15V15H0Z");
   });
 
-  it('"Sor" in a Brain opens the column and the column lets go of it; it never opens by itself', async () => {
+  it('"Sor" in a Brain opens its window, once a Brain, and the window lets go of it', async () => {
     const { user } = open(OWN);
     await home();
+    expect(sorWin("ornek-sirket")).toBeNull();
+    await user.click(starter());
+    await waitFor(() => expect(sorWin("ornek-sirket")).not.toBeNull());
+    const win = within(sorWin("ornek-sirket") as HTMLElement);
+    expect(win.getByRole("textbox", { name: "Örnek Şirket Beynine sor" })).toBeTruthy();
+    // The side column stays shut: Sor is a window now, never two fields.
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    await user.click(sor());
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    // The bar steps aside while the column is open: one field, not two.
-    expect(screen.queryByRole("button", { name: /^Sor: aç/ })).toBeNull();
-    await user.click(within(side()).getByRole("button", { name: "Kapat" }));
-    expect(side().getAttribute("aria-hidden")).toBe("true");
-    expect(sor()).toBeTruthy();
-  });
-
-  it("the Sor bar names the Brain it asks, and its menu picks another one (G0, 12 Dec)", async () => {
-    const { user } = open(OWN);
-    await home();
-    const bar = () => document.querySelector("[data-ask-bar]") as HTMLElement;
-    const pick = within(bar()).getByRole("button", { name: /^Beyin:/ });
-    expect(pick.textContent).toContain("Örnek Şirket");
-    await user.click(pick);
-    const items = await screen.findAllByRole("menuitemradio");
-    await user.click(
-      items.find((i) => i.textContent?.includes("Örnek Danışmanlık")) as HTMLElement,
-    );
-    expect(within(bar()).getByRole("textbox").getAttribute("placeholder")).toBe(
-      "Örnek Danışmanlık Beynine sor",
-    );
-    expect(within(bar()).getByRole("button", { name: /^Beyin:/ }).textContent).toContain(
-      "Örnek Danışmanlık",
-    );
+    await user.click(starter());
+    expect(document.querySelectorAll('[data-win-id="sor-ornek-sirket"]')).toHaveLength(1);
+    await user.click(win.getByRole("button", { name: "Kapat" }));
+    await waitFor(() => expect(sorWin("ornek-sirket")).toBeNull());
   });
 
   it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
@@ -112,32 +108,33 @@ describe("Git", () => {
     expect(document.activeElement).toBe(git());
   });
 
-  it("a question is handed over from the list's last row: the panel opens holding the text", async () => {
-    const { user } = open("/brains");
-    await headingIs("Beyinler");
+  it("a question is handed over from the list's last row: Sor opens on the Brain I am in and asks it", async () => {
+    const { user } = open(OWN);
+    await home();
     await openGit(user);
     await user.type(field(), "Örnek Enerji ne zaman toplantı yapacak?");
     const last = screen.getAllByRole("option").at(-1);
     expect(last?.textContent).toMatch(/^Beyne sor: "Örnek Enerji ne zaman toplantı yapacak\?"/);
     await user.keyboard("{Enter}");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    const panel = within(side());
-    // The question is asked at once: it shows as the question of a turn, and the title.
-    expect(panel.getAllByText("Örnek Enerji ne zaman toplantı yapacak?").length).toBeGreaterThan(0);
-    expect(panel.getByRole("status").textContent).toMatch(/^Kaynakları arıyor…/);
-    // The list is gone, the page stays alive beside it, and the cursor is in the panel's field.
+    await waitFor(() => expect(sorWin("ornek-sirket")).not.toBeNull());
+    const win = within(sorWin("ornek-sirket") as HTMLElement);
+    // The question is asked at once: it shows as the question of a turn, with the working sign.
+    expect(await win.findByText("Örnek Enerji ne zaman toplantı yapacak?")).toBeTruthy();
+    expect(win.getByRole("status").textContent).toMatch(/^Ara/);
+    // The list is gone, and the side column stays shut.
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Beyinler");
-    await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("clicking the last row hands the question over too", async () => {
+  it("at the HQ the question waits in Sor's picker: no Brain is asked behind the person's back", async () => {
     const { user } = open("/live");
     await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "Ne var ne yok?");
     await user.click(screen.getAllByRole("option").at(-1) as HTMLElement);
-    expect(within(side()).getAllByText("Ne var ne yok?").length).toBeGreaterThan(0);
+    await waitFor(() => expect(sorWin("hq")).not.toBeNull());
+    expect(within(sorWin("hq") as HTMLElement).getByText("Hangi Beyne?")).toBeTruthy();
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
   it("never shows an answer: the list holds names, verbs and the hand-over row, nothing more", async () => {
@@ -152,8 +149,7 @@ describe("Git", () => {
   it("a question is never lost: Esc lets go of the panel, and Sor brings it back", async () => {
     const { user } = open(OWN);
     await home();
-    await openGit(user);
-    await user.type(field(), "Ne var ne yok?{Enter}");
+    await viaPanel(user, "Ne var ne yok?");
     await user.keyboard("{Escape}{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.click(sor());
@@ -166,15 +162,14 @@ describe("Git", () => {
   it("Esc that closes the panel from inside it sends the focus to Sor", async () => {
     const { user } = open(OWN);
     await home();
-    await openGit(user);
-    await user.type(field(), "Ne var ne yok?{Enter}");
+    await viaPanel(user, "Ne var ne yok?");
     await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
     // The first Esc leaves the field, the second lets go of the panel. The focus ends on Sor.
     await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    await waitFor(() => expect(document.activeElement).toBe(sor()));
+    await waitFor(() => expect(document.activeElement).toBe(starter()));
   });
 
   it("a name jumps: places and Brains, and Turkish letters fold", async () => {
@@ -227,8 +222,10 @@ describe("Git", () => {
     await headingIs("Örnek Danışmanlık");
     await openGit(user);
     await user.type(field(), "Can{Enter}");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getAllByText("Can").length).toBeGreaterThan(0);
+    // A question: Sor opens on the Brain I am in, holding it.
+    await waitFor(() => expect(sorWin("ornek-danismanlik")).not.toBeNull());
+    expect(await within(sorWin("ornek-danismanlik") as HTMLElement).findByText("Can")).toBeTruthy();
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
   it("shows the top 7 names as you type, and the hand-over row after them", async () => {
@@ -267,14 +264,13 @@ describe("Git", () => {
     await user.type(field(), "T-12");
     expect(options()).toEqual(['Beyne sor: "T-12"Sor']);
     await user.keyboard("{Enter}");
-    expect(within(side()).getAllByText("T-12").length).toBeGreaterThan(0);
+    await waitFor(() => expect(sorWin("hq")).not.toBeNull());
   });
 
   it("Esc goes in order: the list and its field, then the panel", async () => {
     const { user } = open("/live");
     await headingIs("Geçmiş");
-    await openGit(user);
-    await user.type(field(), "x{Enter}");
+    await viaPanel(user, "x");
     await openGit(user);
     await user.type(field(), "ca");
     expect(options().length).toBeGreaterThan(0);
@@ -326,8 +322,7 @@ describe("the keys", () => {
   it("Esc closes the key map first, and the panel on the next one", async () => {
     const { user } = open(OWN);
     await home();
-    await openGit(user);
-    await user.type(field(), "x{Enter}");
+    await viaPanel(user, "x");
     await user.keyboard("{Escape}{Escape}");
     await user.click(sor());
     await user.keyboard("{Escape}");
@@ -384,41 +379,32 @@ describe("the keys", () => {
   });
 });
 
-describe("the panel's key", () => {
-  it(', is "Sor": it opens the panel empty when it never held anything', async () => {
-    const { user } = open("/live");
-    await headingIs("Geçmiş");
+describe("the key for Sor", () => {
+  it(', is "Sor": it opens the Sor window of the Brain I am in, with the cursor in its field', async () => {
+    const { user } = open(OWN);
+    await home();
     await user.keyboard(",");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    // The cursor is in the panel's one field.
-    const box = within(side()).getByRole("textbox", { name: "Beyin'e sor" });
-    expect(document.activeElement).toBe(box);
+    await waitFor(() => expect(sorWin("ornek-sirket")).not.toBeNull());
+    const box = within(sorWin("ornek-sirket") as HTMLElement).getByRole("textbox", {
+      name: "Örnek Şirket Beynine sor",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    // The side column stays shut.
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it(", with the panel open moves the cursor into its field; closed it brings the panel back; typed into the bar it is only a comma", async () => {
+  it("at the HQ it opens the window with the picker, and typed into the Git field it is only a comma", async () => {
     const { user } = open("/live");
     await headingIs("Geçmiş");
-    await openGit(user);
-    await user.type(field(), "Ne kadar?{Enter}");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    await user.keyboard("{Escape}");
-    expect(document.activeElement).not.toBe(
-      within(side()).getByRole("textbox", { name: "Beyin'e sor" }),
-    );
     await user.keyboard(",");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(document.activeElement).toBe(
-      within(side()).getByRole("textbox", { name: "Beyin'e sor" }),
-    );
+    await waitFor(() => expect(sorWin("hq")).not.toBeNull());
+    // The first Esc closes the picker that stands open, the second the window.
     await user.keyboard("{Escape}{Escape}");
-    expect(side().getAttribute("aria-hidden")).toBe("true");
-    await user.keyboard(",");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getAllByText("Ne kadar?").length).toBeGreaterThan(0);
+    await waitFor(() => expect(sorWin("hq")).toBeNull());
     await openGit(user);
     await user.keyboard(",");
     expect(field()).toHaveProperty("value", ",");
-    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(sorWin("hq")).toBeNull();
   });
 });
 
@@ -469,15 +455,14 @@ describe("the panel and the page", () => {
   it("a Brain's Map stays while the panel opens and closes beside it", async () => {
     const { user } = open("/brains/ornek-danismanlik");
     await headingIs("Örnek Danışmanlık");
-    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(await screen.findByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     const frame = document.querySelector("[data-panel]");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
-    await openGit(user);
-    await user.type(field(), "Ne kadar?{Enter}");
+    await viaPanel(user, "Ne kadar?");
     expect(frame?.getAttribute("data-panel")).toBe("open");
     await user.keyboard("{Escape}{Escape}");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
-    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
   });
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {

@@ -43,6 +43,8 @@ import {
   type StripState,
 } from "./frame.js";
 import { ISVER_STATES, IsverStage, type IsverState } from "./isver.js";
+import { LOOKS_STATES, LooksSample, type LooksState } from "./looks.js";
+import { MAPSEARCH_STATES, MapSearchSample, type MapSearchState } from "./mapsearch.js";
 import {
   COMMANDS,
   type DataSize,
@@ -53,7 +55,9 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { SOR_STATES, SorStage, type SorState } from "./sor.js";
 import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
+import { TEAM_STATES, TeamStage, type TeamState } from "./team.js";
 import { WINDOW_STATES, WindowStage, type WindowState } from "./windows.js";
 
 export type Ctx = { size: DataSize; seat: Seat; wide: boolean };
@@ -749,6 +753,20 @@ export const PARTS: PartDef[] = [
     draw: (_kind, state, ctx) => <IsverStage state={state as IsverState} wide={ctx.wide} />,
   },
   {
+    id: "team",
+    name: "Ekip penceresi",
+    kinds: [["serbest", "Şimdi, Yaptıkları"]],
+    states: [...TEAM_STATES],
+    draw: (_kind, state, ctx) => <TeamStage state={state as TeamState} wide={ctx.wide} />,
+  },
+  {
+    id: "sor",
+    name: "Sor",
+    kinds: [["serbest", "Bir Beyin, HQ'da, iki pencere"]],
+    states: [...SOR_STATES],
+    draw: (_kind, state, ctx) => <SorStage state={state as SorState} wide={ctx.wide} />,
+  },
+  {
     id: "strip",
     name: "Sol şerit ve İşler",
     kinds: [
@@ -768,6 +786,22 @@ export const PARTS: PartDef[] = [
         <LeftStripSample state={state as (typeof STRIP_STATES)[number]} wide={kind === "wide"} />
       ) : null;
     },
+  },
+  {
+    id: "mapsearch",
+    name: "Haritada ara",
+    kinds: [["search", "Alan ve arama"]],
+    states: [...MAPSEARCH_STATES],
+    draw: (_kind, state, ctx) => (
+      <MapSearchSample state={state as MapSearchState} wide={ctx.wide} />
+    ),
+  },
+  {
+    id: "looks",
+    name: "Görünüm ve Katmanlar",
+    kinds: [["panels", "İki panel"]],
+    states: [...LOOKS_STATES],
+    draw: (_kind, state) => <LooksSample state={state as LooksState} />,
   },
   {
     id: "dialog",

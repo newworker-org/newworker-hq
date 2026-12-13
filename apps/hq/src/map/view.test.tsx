@@ -26,6 +26,7 @@ vi.mock("./BrainMap.js", () => ({
         on.select(dot);
       },
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
+      setLit: (things: number[] | null) => drawn.calls.push(`lit ${things?.join(",") ?? "-"}`),
       fit: () => drawn.calls.push("fit"),
       focus: () => drawn.calls.push("focus"),
       zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
@@ -51,6 +52,7 @@ const areaName = (code: string) => sampleMap.sections.find((s) => s.code === cod
 
 async function openMap() {
   const page = open("/brains/ornek-danismanlik");
+  await page.user.click(await screen.findByRole("button", { name: "Alanlar" }));
   const groups = await screen.findByRole("list", { name: "Gruplar" });
   await waitFor(() => expect(drawn.calls).toContain("load"));
   return { ...page, groups };
@@ -82,9 +84,9 @@ describe("the groups panel", () => {
     expect(within(subs).getAllByRole("button")[0]?.textContent).toMatch(/^Örnek Kimya/);
   });
 
-  it("shuts to one square and opens again", async () => {
+  it("the list button opens the content area and shuts it again", async () => {
     const { user } = await openMap();
-    const toggle = screen.getByRole("button", { name: "Grupları aç veya kapat" });
+    const toggle = screen.getByRole("button", { name: "Alanlar" });
     await user.click(toggle);
     expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -96,6 +98,7 @@ describe("the groups panel", () => {
 describe("the head: search and count (part 12.5)", () => {
   it("shows the count under the search, and a search lists the topics whose name holds the words", async () => {
     const { user } = await openMap();
+    await user.click(screen.getByRole("button", { name: "Alanlar" }));
     const count = document.querySelector("[data-map-count]")?.textContent ?? "";
     expect(count).toMatch(/bilgi · .* konu · .* bilinmeyen/);
     const name = placed.things.find((t) => t.rest === 0)?.name as string;
@@ -233,7 +236,7 @@ describe("the Map's tools, top right", () => {
         "Sığdır",
         "Yakınlaş",
         "Uzaklaş",
-        "Görünüm",
+        "Görünüm: Alan",
         "Katmanlar",
       ]),
     );
@@ -288,7 +291,7 @@ describe("without WebGL", () => {
     drawn.fail = true;
     open("/brains/ornek-danismanlik");
     expect(await screen.findByText("Harita bu tarayıcıda çizilemiyor.")).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Haritada ara" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Büyüklük" })).toBeTruthy();
   });
 });
@@ -299,23 +302,23 @@ describe("Görünüm and Katmanlar", () => {
 
   it("offer only what has data today: Alan, Güven, Tazelik, Kaynak; adlar, bağ çizgileri, bilinmeyenler, yalnız konular", async () => {
     const { user } = await openMap();
-    await user.click(screen.getByRole("button", { name: "Görünüm" }));
-    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
-      "Alan",
-      "Güven",
-      "Tazelik",
-      "Kaynak",
-    ]);
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Katmanlar" }));
-    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual([
-      "Adlar: yok",
-      "Adlar: büyükler",
-      "Adlar: hepsi",
-    ]);
-    // The three switches are checkbox rows: on, on, off at the start.
-    const switches = screen.getAllByRole("menuitemcheckbox");
-    expect(switches.map((m) => [m.textContent, m.getAttribute("aria-checked")])).toEqual([
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    expect(
+      (await screen.findAllByRole("radio")).map(
+        (m) => m.textContent?.match(/^[^A-ZÖÇŞĞÜİ]*[A-ZÖÇŞĞÜİ][a-zçşğüıöi]+/)?.[0],
+      ),
+    ).toEqual(["Alan", "Güven", "Tazelik", "Kaynak"]);
+    await user.click(screen.getByRole("button", { name: /^Katmanlar/ }));
+    expect(
+      (await screen.findAllByRole("radio", { name: /^(Yok|Büyükler|Hepsi)$/ })).map(
+        (m) => m.textContent,
+      ),
+    ).toEqual(["Yok", "Büyükler", "Hepsi"]);
+    expect(
+      screen
+        .getAllByRole("switch")
+        .map((m) => [m.getAttribute("aria-label"), m.getAttribute("aria-checked")]),
+    ).toEqual([
       ["Bağ çizgileri", "true"],
       ["Bilinmeyenler", "true"],
       ["Yalnız konular", "false"],
@@ -325,16 +328,15 @@ describe("Görünüm and Katmanlar", () => {
   it("change the drawing at once and survive a reload", async () => {
     const { user } = await openMap();
     await waitFor(() => expect(lastLook()).toContain("alan"));
-    await user.click(screen.getByRole("button", { name: "Katmanlar" }));
-    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Yalnız konular" }));
+    await user.click(screen.getByRole("button", { name: /^Katmanlar/ }));
+    await user.click(await screen.findByRole("switch", { name: "Yalnız konular" }));
     await waitFor(() => expect(lastLook()).toContain('"topicsOnly":true'));
-    // A switch keeps the menu open, and its row says it is on.
     expect(
-      screen.getByRole("menuitemcheckbox", { name: "Yalnız konular" }).getAttribute("aria-checked"),
+      screen.getByRole("switch", { name: "Yalnız konular" }).getAttribute("aria-checked"),
     ).toBe("true");
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Görünüm" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Tazelik" }));
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    await user.click(await screen.findByRole("radio", { name: /^Tazelik/ }));
     await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
     expect(screen.getByRole("list", { name: "Tazelik" })).toBeTruthy();
 
