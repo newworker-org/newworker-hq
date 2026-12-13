@@ -104,6 +104,35 @@ export async function listBatches(
   });
 }
 
+/**
+ * Contract line F5.2: the newest drops across every Brain, each with its Brain. `batch` is sealed, so each Brain is
+ * named in turn (one keyed read of `batch_brain` per Brain, as the Brains list reads its cards), and the newest
+ * `limit` of all of them are kept: newest first by `made_at`, then id.
+ */
+export async function recentBatches(
+  tx: Tx,
+  limit: number,
+): Promise<(BatchRow & { brain: { slug: string; name: string } })[]> {
+  const brains = await tx.query<{ id: string; slug: string; name: string }>(
+    "select id::text, slug, name from brain",
+  );
+  const all: (BatchRow & { brain: { slug: string; name: string } })[] = [];
+  for (const b of brains) {
+    const rows = await inBrain(tx, b.id, () =>
+      tx.query<RawBatch>(
+        `select ${BATCH_COLUMNS} from batch where brain_id = $1 order by made_at desc, id desc limit $2`,
+        [b.id, limit],
+      ),
+    );
+    for (const r of rows) all.push({ ...batchOf(r), brain: { slug: b.slug, name: b.name } });
+  }
+  // made_at is a fixed-width UTC moment, so its text sorts as its time.
+  all.sort((x, y) =>
+    x.made_at === y.made_at ? (x.id < y.id ? 1 : -1) : x.made_at < y.made_at ? 1 : -1,
+  );
+  return all.slice(0, limit);
+}
+
 /** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */
 export function settledOf(counts: Record<string, number>): boolean {
   return ["upload:sending", "file:received", "file:parsed", "file:sorted"].every(
