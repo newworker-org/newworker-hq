@@ -10,8 +10,10 @@ import { NEVER_LOAD_LIST } from "../never-load-list.js";
 import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
 import type { Team } from "../teams.js";
+import type { ResearchConfig } from "../work/research-config-text.js";
 import { remoteAccessKeys } from "./access-keys.js";
 import {
+  type AskRunner,
   type Assets,
   type Clock,
   type Crypto,
@@ -295,6 +297,8 @@ export function workerPlatform(options: {
   stuckMinutes?: number;
   /** The press wake through the Worker's service bindings (src/platform/wake.ts). */
   wake?: Wake;
+  /** config/research.yaml, read by src/worker.ts as text: Araştır's plan line and its rounds (R3.2). */
+  research?: ResearchConfig;
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
   const guestDb =
@@ -318,5 +322,16 @@ export function workerPlatform(options: {
     ...(options.monthZone ? { monthZone: options.monthZone } : {}),
     ...(options.stuckMinutes ? { stuckMinutes: options.stuckMinutes } : {}),
     ...(options.wake ? { wake: options.wake } : {}),
+    ...(options.research ? { research: options.research } : {}),
+    asks: loopAsks,
   };
 }
+
+/**
+ * Who runs an Ask's Answerer when the access service is the Worker: the worker loop's container (pnpm work:run, whose
+ * handlers hold the Answerer, src/work/handlers.ts). The Worker holds no model key and runs no model call. POST ask
+ * queues the task; the press wake after its 202 (src/platform/wake.ts) wakes the loop, and the 5-minute timer catches
+ * a missed wake. So start has nothing to do. Without a runner here every question answered 503 model_down (task F8,
+ * esad 14 Dec 2026). A tap's next turn (config/ask.yaml, tap_next_turn) is not run from the Worker: the switch is off.
+ */
+export const loopAsks: AskRunner = { start: async () => undefined };
