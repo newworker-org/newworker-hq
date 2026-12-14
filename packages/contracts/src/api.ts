@@ -177,6 +177,9 @@ export const API_ERROR_CODES = [
   "other_section",
   "other_kind",
   "no_subgroup",
+  // Task F11.3 (gap 4 of the F10 card, migration 0087): a share link named with its right code that has closed (revoked,
+  // past its end, or of an archived or deleted Brain). 410, "Bu bağlantı artık açık değil."
+  "link_closed",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
