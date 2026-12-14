@@ -890,3 +890,75 @@ describe("GET …/answers/:id: a Known sentence with no fact is kept, also when 
     expect(view.thinking).toEqual(["Örnek: bir düşünce."]);
   });
 });
+
+describe("GET …/answers/:id: a source's page and date (contract line F7.1)", () => {
+  async function paper(o: { kind: string; title: string; docDate?: string; fileDate?: string }) {
+    return (
+      await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, state, sensitivity, doc_date, doc_date_basis, file_date)
+         values ($1, $2, 'typed', $3, 'parsed', 1, $4::date,
+                 case when $4::date is null then null else 'stated' end, $5::timestamptz)
+         returning id::text`,
+        [a.id, o.kind, o.title, o.docDate ?? null, o.fileDate ?? null],
+        true,
+      )
+    )[0]?.id as string;
+  }
+  async function passage(record: string, page: number | null, pageLast: number | null) {
+    return (
+      await asOwner<{ id: string }>(
+        `insert into passage (record_id, brain_id, page, page_last, start_char, end_char, body, sensitivity)
+         values ($1, $2, $3, $4, 0, 10, 'Örnek metin.', 1) returning id::text`,
+        [record, a.id, page, pageLast],
+        true,
+      )
+    )[0]?.id as string;
+  }
+
+  it("gives the page (and the last page when it runs on), the stated date, else the file's day in Istanbul", async () => {
+    const stated = await paper({
+      kind: "file",
+      title: "Örnek sözleşme",
+      docDate: "2026-03-02",
+      fileDate: "2026-05-01T10:00:00Z",
+    });
+    // 22:30 UTC on 9 Jan is 10 Jan in Istanbul.
+    const filed = await paper({
+      kind: "file",
+      title: "Örnek teklif",
+      fileDate: "2026-01-09T22:30:00Z",
+    });
+    const bare = await paper({ kind: "note", title: "Örnek not" });
+    const p1 = await passage(stated, 4, 4);
+    const p2 = await passage(filed, 4, 5);
+    const p3 = await passage(bare, null, null);
+    const c = await conversation(a.id, askerId);
+    const id = await answer(a.id, {
+      question: "Örnek teslim ne zaman?",
+      by: askerId,
+      conversation: c,
+      turn: 1,
+      known: [
+        {
+          n: 0,
+          sentence: "Teslim martta.",
+          facts: [],
+          passages: [
+            { id: p1, quote: "Örnek" },
+            { id: p2, quote: "Örnek" },
+          ],
+        },
+        { n: 1, sentence: "Not var.", facts: [], passages: [{ id: p3, quote: "Örnek" }] },
+      ],
+    });
+    const res = await asker.call(`/api/brains/${a.slug}/answers/${id}`);
+    expect(res.status).toBe(200);
+    const view = answerReply.parse(res.json).answer;
+    expect(view.sources.map((s) => [s.n, s.page, s.page_last, s.date, s.date_basis])).toEqual([
+      [1, 4, null, "2026-03-02", "stated"],
+      [2, 4, 5, "2026-01-10", "file"],
+      [3, null, null, null, null],
+    ]);
+    expect(view.known.map((k) => k.sources)).toEqual([[1, 2], [3]]);
+  });
+});

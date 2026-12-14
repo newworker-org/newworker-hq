@@ -514,6 +514,9 @@ export const askBackView = z.object({
   open: z.boolean(),
 });
 
+/** Where an answer source's date comes from (contract line F7.1). */
+export const SOURCE_DATE_BASES = ["stated", "file"] as const;
+
 /** [1] to [n] under an answer. */
 export const answerSource = z.object({
   n: z.number().int().min(1),
@@ -522,6 +525,19 @@ export const answerSource = z.object({
   title: z.string(),
   kind: z.enum(RECORD_KINDS),
   quote: z.string().nullable(),
+  /**
+   * Contract line F7.1: where the passage stands in its paper ("s. 4", "s. 4-5"), from `passage.page` and
+   * `page_last`; null when the paper has no pages (a web page, a typed note). `page_last` only when it runs on.
+   */
+  page: z.number().int().min(1).nullable().optional(),
+  page_last: z.number().int().min(1).nullable().optional(),
+  /**
+   * Contract line F7.1: the paper's date. `stated` is the date the paper gives itself (`record.doc_date`);
+   * `file` is the file's own date (`record.file_date`, a day in Europe/Istanbul) when it states none. Null when
+   * neither is known; never the day we fetched or kept it.
+   */
+  date: day.nullable().optional(),
+  date_basis: z.enum(SOURCE_DATE_BASES).nullable().optional(),
 });
 
 export const answerReply = z.object({
