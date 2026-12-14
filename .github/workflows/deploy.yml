@@ -300,6 +300,16 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
 
+      # The live-look robot acts as one person row (docs/deploy.md, "The robot"). Only when its client id is set.
+      # Safe to repeat: adding a person who exists writes the same row again (role engineer, switched on).
+      - name: Add the robot's person, when the robot is set up
+        if: ${{ !inputs.status_only && vars.HQ_ROBOT_ACCESS_CLIENT_ID != '' }}
+        run: pnpm exec tsx scripts/deploy.ts robot-person
+        env:
+          HQ_ROBOT_PERSON_EMAIL: ${{ vars.HQ_ROBOT_PERSON_EMAIL || 'robot@invalid.example' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
       # The press wake (task G7E): the Worker hq-access binds hq-work and hq-record (wrangler.jsonc, "services"), so
       # those two are deployed first, with the worker cards, and the Worker after them.
       # The file reader: the record service's runner as a container in the EU, and the small
@@ -374,6 +384,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
+          # The robot's way in (docs/deploy.md, "The robot"). Not secrets. Empty means off.
+          HQ_ROBOT_ACCESS_CLIENT_ID: ${{ vars.HQ_ROBOT_ACCESS_CLIENT_ID }}
+          HQ_ROBOT_PERSON_EMAIL: ${{ vars.HQ_ROBOT_PERSON_EMAIL || 'robot@invalid.example' }}
 
       # "Bu mu?" (task R3.1) makes its one search on serper from this Worker: HQ_SERPER_KEY goes in a secrets file of
       # this step's own, only when GitHub has one (a key set by hand in Cloudflare stays: wrangler keeps secrets that are

@@ -263,7 +263,7 @@ describe("POST /api/brains/:slug/links", () => {
   it("not signed in is 401; from another site is 403 cross_site and nothing is made", async () => {
     const b = await madeBrain();
     const report = await plantReport(b.id);
-    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    const none = harness({ env: "development", access: null, devSignInEmail: null, robot: null });
     try {
       const r = await none.call(`/api/brains/${b.slug}/links`, {
         method: "POST",
@@ -336,7 +336,7 @@ describe("POST /api/links/:id/extend", () => {
       headers: { "sec-fetch-site": "cross-site" },
     });
     expect(cross.status).toBe(403);
-    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    const none = harness({ env: "development", access: null, devSignInEmail: null, robot: null });
     try {
       expect((await none.call(`/api/links/${out.link.id}/extend`, { method: "POST" })).status).toBe(
         401,

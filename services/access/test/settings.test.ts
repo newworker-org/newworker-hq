@@ -14,7 +14,12 @@ const ACCESS = { CF_ACCESS_TEAM_DOMAIN: "ornek.cloudflareaccess.com", CF_ACCESS_
 
 describe("settings", () => {
   it("no settings at all: development, no Cloudflare, no dev sign-in", () => {
-    expect(readSettings({})).toEqual({ env: "development", access: null, devSignInEmail: null });
+    expect(readSettings({})).toEqual({
+      env: "development",
+      access: null,
+      devSignInEmail: null,
+      robot: null,
+    });
   });
 
   it("empty values count as not set, as in .env.example", () => {
@@ -25,7 +30,7 @@ describe("settings", () => {
         CF_ACCESS_AUD: " ",
         DEV_SIGN_IN_EMAIL: "",
       }),
-    ).toEqual({ env: "development", access: null, devSignInEmail: null });
+    ).toEqual({ env: "development", access: null, devSignInEmail: null, robot: null });
   });
 
   it("a laptop: the dev e-mail in its one form, A to Z in small letters only", () => {
@@ -41,6 +46,7 @@ describe("settings", () => {
     expect(readSettings({ HQ_ENV: "production", ...ACCESS })).toEqual({
       env: "production",
       devSignInEmail: null,
+      robot: null,
       access: {
         teamDomain: "ornek.cloudflareaccess.com",
         issuer: "https://ornek.cloudflareaccess.com",
