@@ -61,7 +61,7 @@ export const isFactItem = (line: QueueLine): boolean =>
 const dayWord = (day: string) => `${trDay(day)} ${day.slice(0, 4)}`;
 
 /** The fact a line is about: its words cut at three lines, when it was true, its trust, its quote and its source. */
-function Fact({ line, slug }: { line: QueueLine; slug: string }) {
+export function Fact({ line, slug }: { line: QueueLine; slug: string }) {
   const panel = usePanel();
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
   const read = useQuery(claimQuery(slug, claimId));

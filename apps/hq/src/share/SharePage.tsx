@@ -5,6 +5,7 @@ import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useStat
 import { Lockup } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { page as getPage, type ProspectPage, ShareError, unlock } from "./api.js";
+import { Beyne } from "./Beyne.js";
 import { Questions } from "./Questions.js";
 import { sendSeen, type Tell, type ToldPart, watchParts } from "./seen.js";
 import { all, edition, W } from "./words.js";
@@ -29,7 +30,7 @@ export function SharePage({ token }: { token: string }) {
     },
     [token, code],
   );
-  if (open) return <Read data={open.data} onSeen={tell} />;
+  if (open) return <Read data={open.data} onSeen={tell} ask={{ token, code: open.code }} />;
   return <CodeStep token={token} onOpen={(data, typed) => setOpen({ data, code: typed })} />;
 }
 
@@ -154,7 +155,16 @@ function Lines({ title, lines }: { title: string; lines: { text: string }[] }) {
   );
 }
 
-export function Read({ data, onSeen }: { data: ProspectPage; onSeen?: Tell }) {
+export function Read({
+  data,
+  onSeen,
+  ask,
+}: {
+  data: ProspectPage;
+  onSeen?: Tell;
+  /** The link and its code, held in memory: with them the page has its Beyne sor bar. */
+  ask?: { token: string; code: string };
+}) {
   const { report, card, map } = data;
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -183,7 +193,7 @@ export function Read({ data, onSeen }: { data: ProspectPage; onSeen?: Tell }) {
       <header className="px-gutter py-6">
         <Lockup />
       </header>
-      <main ref={main} className="mx-auto max-w-[1100px] px-gutter pb-16">
+      <main ref={main} className={`mx-auto max-w-[1100px] px-gutter ${ask ? "pb-36" : "pb-16"}`}>
         <div className="pb-12">
           <h1 className="text-title font-medium">{map.brain.name}</h1>
           <p className="mt-2 text-name text-grey-6">{W.sub}</p>
@@ -251,6 +261,7 @@ export function Read({ data, onSeen }: { data: ProspectPage; onSeen?: Tell }) {
 
         <p className="border-t border-grey-2 pt-6 text-name text-grey-5">{W.foot}</p>
       </main>
+      {ask && <Beyne token={ask.token} code={ask.code} name={map.brain.name} />}
     </div>
   );
 }

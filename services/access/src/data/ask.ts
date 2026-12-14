@@ -27,6 +27,7 @@ import type { z } from "zod";
 import { CAPITALS, LATIN_FROM, LATIN_TO, SMALLS } from "../work/fold.js";
 import { queueAnswer } from "./answer.js";
 import { OUR_ORIGINS } from "./face.js";
+import type { BrainMonth } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
 
 type AnswerReply = z.infer<typeof answerReply>;
@@ -666,7 +667,9 @@ export async function guestAskerOf(
 export type QueueTurnResult =
   | { kind: "queued"; task_id: string; answer_id: string; conversation_id: string; turn: number }
   | { kind: "not_found" }
-  | { kind: "not_allowed" };
+  | { kind: "not_allowed" }
+  /** Task F5.10: a customer's question, weighed again under the Brain's Ask lock: its Ask reserve has no room. */
+  | { kind: "no_room" };
 
 /**
  * One turn: a new conversation (turn 1) or the next turn of the asker's own one, and the Answerer's task with its
@@ -679,8 +682,27 @@ export type QueueTurnResult =
 export async function queueTurn(
   tx: Tx,
   brainId: string,
-  input: { question: string; personId: string; conversationId: string | null; budgetUsd: string },
+  input: {
+    question: string;
+    personId: string;
+    conversationId: string | null;
+    budgetUsd: string;
+    /**
+     * Task F5.10 (0086): a customer's question gives the Brain's month. The piece of work first takes the Brain's Ask
+     * lock (the lock of a prospect's question, share_ask) and weighs the Ask reserve again under it (ask_room), so the
+     * check and the write are one transaction and two questions at once cannot pass the reserve together. Our own
+     * questions give none: they have no reserve.
+     */
+    reserveMonth?: BrainMonth;
+  },
 ): Promise<QueueTurnResult> {
+  if (input.reserveMonth !== undefined) {
+    const room = await tx.query<{ room: boolean }>(
+      "select public.ask_room($1, $2, $3::date) as room",
+      [input.reserveMonth.from, input.reserveMonth.to, input.reserveMonth.today],
+    );
+    if (room[0]?.room !== true) return { kind: "no_room" };
+  }
   let conversationId = input.conversationId;
   let turn = 1;
   if (conversationId === null) {
