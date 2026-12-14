@@ -113,7 +113,10 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
         const robot = settings.robot;
         if (!robot || who.commonName !== robot.clientId) return refuse(c, 401, "not_signed_in");
         const person = await data.personByEmail(robot.personEmail);
-        if (!mayEnter(person)) return refuse(c, 403, "not_on_the_list");
+        // The robot is an engineer and nothing more: a row with another role (a setting that names a founder) is
+        // refused, so a mistake can never lend the robot a founder's reads.
+        if (!mayEnter(person) || person.role !== "engineer")
+          return refuse(c, 403, "not_on_the_list");
         if (c.req.method !== "GET" && c.req.method !== "HEAD") {
           // "not_allowed" is the contract's code for a refused act; no new code is made here.
           return c.json({ error: "not_allowed", message: "The robot only reads." }, 403);

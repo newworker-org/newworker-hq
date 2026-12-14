@@ -3,9 +3,10 @@
 
 import { apiError } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { people } from "../../src/cli/people.js";
 import { readSettings } from "../../src/settings.js";
 import { AUD, accessKeyPair, TEAM } from "../support/platform.js";
-import { addPerson, asOwner, harness } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness } from "./support.js";
 
 const CLIENT = "ornek-robot-client.access";
 const settingsWith = (extra: Record<string, string>) =>
@@ -67,6 +68,37 @@ describe("the robot", () => {
     expect(rows).toHaveLength(0);
   });
 
+  it("HEAD reads; PUT, PATCH, DELETE and OPTIONS are 403 not_allowed", async () => {
+    expect((await on.call("/api/me", { method: "HEAD", token: await robotToken() })).status).toBe(
+      200,
+    );
+    for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS"] as const) {
+      const reply = await on.call("/api/brains", { method, token: await robotToken() });
+      expect([method, reply.status]).toEqual([method, 403]);
+    }
+  });
+
+  it("an empty common name, with no e-mail, is 401 not_signed_in", async () => {
+    const reply = await on.call("/api/me", { token: await robotToken("") });
+    expect(reply.status).toBe(401);
+  });
+
+  it("a robot setting that names a founder is refused: 403 not_on_the_list", async () => {
+    const founder = await addPerson(on.data, { name: "Örnek Kurucu", role: "founder" });
+    const named = harness(
+      settingsWith({ HQ_ROBOT_ACCESS_CLIENT_ID: CLIENT, HQ_ROBOT_PERSON_EMAIL: founder.email }),
+      { accessKeys: pair.keys },
+    );
+    try {
+      const token = await pair.token({ email: null, commonName: CLIENT }, named.clock.now());
+      const reply = await named.call("/api/me", { token });
+      expect(reply.status).toBe(403);
+      expect(errorOf(reply.json)).toBe("not_on_the_list");
+    } finally {
+      await named.end();
+    }
+  });
+
   it("another common name, with no e-mail, is 401 not_signed_in", async () => {
     const reply = await on.call("/api/me", { token: await robotToken("ornek-other.access") });
     expect(reply.status).toBe(401);
@@ -100,6 +132,29 @@ describe("the robot", () => {
     expect(errorOf(reply.json)).toBe("not_signed_in");
   });
 
+  it("the deploy's robot step adds the person once and never changes one that is there", async () => {
+    const lines: string[] = [];
+    const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+    const email = `ornek-robot-${Date.now()}@invalid.example`;
+    expect(await people(["robot", email], env, (l) => lines.push(l))).toBe(0);
+    await on.data.switchOffPerson(email, on.clock.now());
+    expect(await people(["robot", email], env, (l) => lines.push(l))).toBe(0);
+    const rows = await asOwner<{ name: string; role: string; off: boolean }>(
+      "select name, role, disabled_at is not null as off from person where email = $1",
+      [email],
+    );
+    expect(rows).toEqual([{ name: "Robot", role: "engineer", off: true }]);
+    // An address that is a founder's is left as it is, and the step fails.
+    const founder = await addPerson(on.data, { name: "Örnek Kurucu", role: "founder" });
+    expect(await people(["robot", founder.email], env, (l) => lines.push(l))).toBe(1);
+    const kept = await asOwner<{ name: string; role: string }>(
+      "select name, role from person where email = $1",
+      [founder.email],
+    );
+    expect(kept).toEqual([{ name: "Örnek Kurucu", role: "founder" }]);
+  });
+
+  // Last: it switches the shared robot row off.
   it("a robot person who is switched off is refused: 403 not_on_the_list", async () => {
     await on.data.switchOffPerson(robotEmail, on.clock.now());
     const reply = await on.call("/api/me", { token: await robotToken() });

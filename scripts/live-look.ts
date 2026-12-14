@@ -71,6 +71,8 @@ try {
   const context = await browser.newContext({
     viewport: { width: 1536, height: 864 },
     deviceScaleFactor: 1,
+    // A service worker's requests would pass by the route below, and so by its rules.
+    serviceWorkers: "block",
   });
   let current: PageReport | null = null;
 
@@ -88,21 +90,38 @@ try {
     }
     const headers = request.headers();
     if (plan === "with-headers") {
-      return route.continue({ headers: withAccessHeaders(headers, clientId, clientSecret) });
+      // Fetched here with no redirect followed, and handed to the page as it came: route.continue would send the
+      // token's headers on every hop of a redirect too, also to another origin. The browser follows a 3xx itself,
+      // so each new hop comes through this route again and is judged by its own address.
+      try {
+        const response = await route.fetch({
+          headers: withAccessHeaders(headers, clientId, clientSecret),
+          maxRedirects: 0,
+        });
+        return await route.fulfill({ response });
+      } catch {
+        // Nothing of the error is printed: Playwright's call log can hold the request's headers.
+        return route.abort().catch(() => undefined);
+      }
     }
-    // Not the HQ: it never sees the token, even on a hop of a redirect that started at the HQ.
+    // Not the HQ: it never sees the token.
     return route.continue({ headers: withoutAccessHeaders(headers) });
   });
 
   // The Brain list is read with the same rules (headers only to the HQ, no redirect followed).
   let slugs: string[] = [];
   if (brainsMode === "all") {
-    const reply = await context.request.get(`${hqOrigin}/api/brains`, {
-      headers: { "CF-Access-Client-Id": clientId, "CF-Access-Client-Secret": clientSecret },
-      maxRedirects: 0,
-      failOnStatusCode: false,
-    });
-    slugs = reply.status() === 200 ? brainSlugs(await reply.json().catch(() => null)) : [];
+    try {
+      const reply = await context.request.get(`${hqOrigin}/api/brains`, {
+        headers: { "CF-Access-Client-Id": clientId, "CF-Access-Client-Secret": clientSecret },
+        maxRedirects: 0,
+        failOnStatusCode: false,
+      });
+      slugs = reply.status() === 200 ? brainSlugs(await reply.json().catch(() => null)) : [];
+    } catch {
+      // Nothing of the error is printed: Playwright's call log can hold the request's headers.
+      console.log("The Brain list could not be read.");
+    }
   }
 
   const targets = [...paths, ...slugs.map((slug) => `/brains/${slug}`)];

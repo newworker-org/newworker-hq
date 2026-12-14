@@ -1,5 +1,6 @@
 // pnpm people:add <email> <name> [role]   add a person, or switch one back on
 // pnpm people:off <email>                 switch a person off and end their sessions
+// (deploy only) robot <email>              add the robot's person (Robot, engineer) once; never change one that exists
 //
 // It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the owner, and
 // writes through the service's data module. The role is founder (the default), engineer or guest.
@@ -35,7 +36,7 @@ export async function people(
     email !== null &&
     EMAIL.test(email) &&
     ((command === "add" && Boolean(name?.trim()) && (role === undefined || isRole(role))) ||
-      (command === "off" && name === undefined));
+      ((command === "off" || command === "robot") && name === undefined));
   if (!good || email === null) {
     say(USAGE);
     return 2;
@@ -45,6 +46,24 @@ export async function people(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (command === "robot") {
+      // Added once, never written again: a robot that was switched off stays off, and a setting that names
+      // someone else's address never renames, re-roles or switches on that person.
+      const there = await data.personByEmail(email);
+      if (there) {
+        if (there.role !== "engineer") {
+          say(
+            `robot: ${email} is a ${there.role}, not an engineer: not changed. Name another address.`,
+          );
+          return 1;
+        }
+        say(`robot: already there (${there.disabled_at ? "switched off" : "on"}), left as it is`);
+        return 0;
+      }
+      const result = await data.addPerson({ email, name: "Robot", role: "engineer" });
+      say(`robot: added ${result.person.email}, engineer`);
+      return 0;
+    }
     if (command === "add") {
       const result = await data.addPerson({
         email,

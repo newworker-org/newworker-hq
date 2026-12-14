@@ -184,7 +184,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
       const email = process.env.HQ_ROBOT_PERSON_EMAIL?.trim() ?? "";
       if (!email)
         throw new DeployError("HQ_ROBOT_PERSON_EMAIL is empty: there is no robot to add.");
-      return people(["add", email, "Robot", "engineer"], asAccess(), say);
+      return people(["robot", email], asAccess(), say);
     }
     case "seen-drift":
       return seenDriftCommand(asAccess(), [], say);
