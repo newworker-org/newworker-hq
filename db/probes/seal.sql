@@ -3629,9 +3629,8 @@ select pg_temp.all_fail('p569 even the owner cannot change a request''s Brain, a
   array[$q$update danger_request set action = 'erase' where id = '00000000-0000-0000-0000-0000000d4012'$q$,
         $q$update danger_request set asked_by = '00000000-0000-0000-0000-000000000092' where id = '00000000-0000-0000-0000-0000000d4012'$q$,
         $q$update danger_request set brain_id = '00000000-0000-0000-0000-00000000000c' where id = '00000000-0000-0000-0000-0000000d4012'$q$]);
-select pg_temp.all_fail('p570 our own Brain is never emptied or deleted', '23514', current_user, '',
-  array[$q$insert into danger_request (brain_id, action, asked_by) select id, 'erase', '00000000-0000-0000-0000-000000000091' from brain where kind = 'own'$q$,
-        $q$insert into danger_request (brain_id, action, asked_by) select id, 'flush', '00000000-0000-0000-0000-000000000091' from brain where kind = 'own'$q$]);
+select pg_temp.all_fail('p570 our own Brain is never deleted (since 0088 it may be emptied: p778)', '23514', current_user, '',
+  array[$q$insert into danger_request (brain_id, action, asked_by) select id, 'erase', '00000000-0000-0000-0000-000000000091' from brain where kind = 'own'$q$]);
 select set_config('hq.all_brains', 'off', true) as _;
 select pg_temp.same('p571 a Brain reads its own danger requests, never another Brain''s, and with no Brain named none',
   pg_temp.own_rows('danger_request'), '1 2 0');
@@ -5457,16 +5456,16 @@ select pg_temp.same('p705 the door refuses: a request with no copy, a cancelled 
   pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
   pg_temp.must_fail('x', '23514', 'hq_app', '', $q$select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$),
   'x: ok x: ok x: ok x: ok x: ok');
-select pg_temp.same('p706 the door refuses a customer''s session, an archived Brain, a customer''s Brain with no second founder, and our own Brain',
+select pg_temp.same('p706 the door refuses a customer''s session and an archived Brain; since 0088 (esad, 14 Dec 2026) it empties a customer''s Brain with no second founder, and our own Brain',
   pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
     $q$select set_config('hq.session', '00000000-0000-0000-0000-0000000c1101', true); select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
   pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
     $q$reset role; select set_config('hq.all_brains', 'on', true); update brain set life = 'archived' where id = '00000000-0000-0000-0000-0000000c2500';
        select set_config('hq.all_brains', 'off', true); set local role hq_app; select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
-  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-0000000c2500',
     $q$reset role; update brain set state = 'customer' where id = '00000000-0000-0000-0000-0000000c2500';
        set local role hq_app; select * from danger_clear('00000000-0000-0000-0000-0000000c2511')$q$) || ' ' ||
-  pg_temp.must_fail('x', '23514', 'hq_app', (select id::text from brain where kind = 'own'),
+  pg_temp.must_work('x', 'hq_app', (select id::text from brain where kind = 'own'),
     $q$reset role; select set_config('hq.all_brains', 'on', true);
        insert into brain_copy (brain_id, why, made_by, key, bytes) select id, 'flush', '00000000-0000-0000-0000-000000000091', 'brains/own/copies/1', 10 from brain where kind = 'own';
        insert into danger_request (id, brain_id, action, asked_by, counts, snapshot_key)
@@ -5914,5 +5913,12 @@ select pg_temp.same('p81 every rule that lets a share link read knowledge asks f
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'
       and qual like '%share_brain()%' and qual like '%sensitivity <= 2%'),
   'claim, passage, record, thing');
+
+-- 0088 (esad's ruling of 14 Dec 2026): no second founder, and our own Brain may be emptied and rebuilt. Probe p778.
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.must_work('p778 a founder may ask Boşalt and Yeniden kur on our own Brain; Kalıcı sil stays refused (p570)', current_user, '',
+  $q$insert into danger_request (brain_id, action, asked_by)
+     select id, a, '00000000-0000-0000-0000-000000000091' from brain, unnest(array['flush', 'rebuild']) a where kind = 'own'$q$, 2);
+select set_config('hq.all_brains', 'off', true) as _;
 
 rollback;

@@ -1,7 +1,8 @@
 // Plan 6, task S4.2: Yeniden kur, priced first. Through the S4.1 request and the door danger_clear (0067): the facts
 // and what hangs on them go; files, passages and things stay; every read file gets one Reader task with the card's
-// budget. The price is the most that can cost: the files to read times the Reader's budget. Only the Brains this file
-// makes are touched. Örnek data only; ids and counts in every message.
+// budget. The price is the most that can cost: the files to read times the Reader's budget. Since 0088 (14 Dec 2026)
+// it runs at once on a customer's Brain too; a request that waited from before 0088 keeps its price and is planted
+// straight in the database. Only the Brains this file makes are touched. Örnek data only; ids and counts in every message.
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +132,27 @@ async function brain(state = "prospect") {
   return { id, slug, name, read: records.slice(0, 2) };
 }
 
+/** A request from before 0088 that still waits, asked by the first founder, with the price it was shown. */
+async function oldWaiting(brainId: string, price: number) {
+  const counts = {
+    records: 4,
+    facts: 3,
+    things: 1,
+    links: 0,
+    kept_files: 0,
+    bytes: 0,
+    price_usd: price,
+  };
+  return (
+    await asOwner<{ id: string }>(
+      `insert into danger_request (brain_id, action, asked_by, counts)
+       values ($1::uuid, 'rebuild', $2::uuid, $3::jsonb) returning id::text`,
+      [brainId, aId, JSON.stringify(counts)],
+      true,
+    )
+  )[0]?.id as string;
+}
+
 /** One more read file: the price grows by one Reader budget. */
 async function readOneMore(id: string) {
   const r = (
@@ -245,7 +267,7 @@ describe("Yeniden kur", () => {
     expect(await copiesOf(p.id)).toBe(0);
   });
 
-  it("on a customer's Brain keeps the price shown, and a second founder runs it at that price", async () => {
+  it("on a customer's Brain runs at once, and the request keeps the price shown", async () => {
     const c = await brain("customer");
     const asked = dangerRequestReply.parse(
       (
@@ -255,36 +277,43 @@ describe("Yeniden kur", () => {
         })
       ).json,
     );
-    expect(asked.request.state).toBe("waiting");
+    expect(asked.request).toMatchObject({ state: "done", confirmed_by: null });
     const kept = await asOwner<{ usd: number }>(
       "select (counts->>'price_usd')::float8 as usd from danger_request where id = $1::uuid",
       [asked.request.id],
       true,
     );
     expect(kept[0]?.usd).toBe(Math.ceil(2 * readerUsd * 100 - 1e-9) / 100);
-    const yes = await b.call(`/api/brains/${c.slug}/danger/${asked.request.id}/confirm`, {
-      method: "POST",
-    });
+    expect(await rowsOf(c.id)).toMatchObject({ facts: 0, jobs: 2 });
+  });
+
+  it("an old request that waited keeps its price, and the other founder runs it at that price", async () => {
+    const c = await brain("customer");
+    const id = await oldWaiting(c.id, Math.ceil(2 * readerUsd * 100 - 1e-9) / 100);
+    const yes = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect(await rowsOf(c.id)).toMatchObject({ facts: 0, jobs: 2 });
   });
 
-  it("is refused at the confirm when it would now cost more than the asker was shown", async () => {
+  it("is refused at an old request's confirm when it would now cost more than the asker was shown", async () => {
     const c = await brain("customer");
-    const asked = dangerRequestReply.parse(
-      (
-        await a.call(`/api/brains/${c.slug}/danger`, {
-          method: "POST",
-          body: { action: "rebuild", name: c.name },
-        })
-      ).json,
-    );
+    const id = await oldWaiting(c.id, Math.ceil(2 * readerUsd * 100 - 1e-9) / 100);
     await readOneMore(c.id);
-    const yes = await b.call(`/api/brains/${c.slug}/danger/${asked.request.id}/confirm`, {
-      method: "POST",
-    });
+    const yes = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect([yes.status, apiError.parse(yes.json).error]).toEqual([409, "not_allowed"]);
     expect(await rowsOf(c.id)).toMatchObject({ facts: 3, jobs: 0 });
     expect(await copiesOf(c.id)).toBe(0);
+  });
+
+  it("is offered on our own Brain, which Kalıcı sil never reaches", async () => {
+    // Only offered here: the files of this run share our own Brain, and a rebuild of it would race with test/db/flush.test.ts.
+    const own = (await asOwner<{ slug: string }>("select slug from brain where kind = 'own'"))[0];
+    if (!own) throw new Error("no own Brain");
+    const shown = dangerReply.parse((await a.call(`/api/brains/${own.slug}/danger`)).json);
+    expect(shown.acts.map((x) => [x.action, x.closed])).toEqual([
+      ["flush", null],
+      ["rebuild", null],
+      ["erase", "own"],
+    ]);
   });
 });

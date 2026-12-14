@@ -1,4 +1,6 @@
-// Plan 6, task S4.2: Boşalt, through the S4.1 request and the door danger_clear (migration 0067). After it: no fact,
+// Plan 6, task S4.2: Boşalt, through the S4.1 request and the door danger_clear (migration 0067). Since 0088 (14 Dec
+// 2026) it runs at once on every Brain, a customer's and our own too; a request that waited from before 0088 can still
+// be confirmed by a second founder (planted straight in the database). After it: no fact,
 // link, thing, passage or record of the Brain, its kept files gone from the store; its name, sections and package as
 // they were; every other Brain as it was; one line in the log of danger acts, which the door writes. Only the Brains
 // this file makes are touched. Örnek data only; ids and counts in every message.
@@ -205,14 +207,41 @@ describe("Boşalt", () => {
     ).toEqual({ state: "stopped", stop_reason: "brain", wait_item: null });
   });
 
-  it("on a customer's Brain waits for a second founder, then empties it", async () => {
+  it("on a customer's Brain runs at once: no second founder, no card, one line with no confirm", async () => {
     const c = await brain("customer");
-    const asked = dangerRequestReply.parse((await flush(a, c.slug, c.name)).json);
-    expect(asked.request.state).toBe("waiting");
-    expect((await rowsOf(c.id))?.facts).toBe(2);
-    const yes = await b.call(`/api/brains/${c.slug}/danger/${asked.request.id}/confirm`, {
-      method: "POST",
+    const got = await flush(a, c.slug, c.name);
+    expect(got.status, JSON.stringify(got.json)).toBe(200);
+    expect(dangerRequestReply.parse(got.json).request).toMatchObject({
+      state: "done",
+      confirmed_by: null,
     });
+    expect((await rowsOf(c.id))?.facts).toBe(0);
+    expect(await files.size(c.fileKey)).toBeNull();
+    expect((await actsOf(c.id)).map((x) => [x.action, x.done_by, x.confirmed_by])).toEqual([
+      ["flush", aId, null],
+    ]);
+    expect(
+      await asOwner(
+        "select 1 from queue_item where brain_id = $1::uuid and kind = 'danger'",
+        [c.id],
+        true,
+      ),
+    ).toEqual([]);
+  });
+
+  it("an old request that waited for a second founder is still run by the other founder's Onayla", async () => {
+    const c = await brain("customer");
+    const id = (
+      await asOwner<{ id: string }>(
+        `insert into danger_request (brain_id, action, asked_by, counts)
+         values ($1::uuid, 'flush', $2::uuid, '{"records":1,"facts":2,"things":1,"links":0,"kept_files":1,"bytes":0}'::jsonb)
+         returning id::text`,
+        [c.id, aId],
+        true,
+      )
+    )[0]?.id as string;
+    expect((await rowsOf(c.id))?.facts).toBe(2);
+    const yes = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect((await rowsOf(c.id))?.facts).toBe(0);
     expect((await actsOf(c.id)).map((x) => [x.action, x.done_by, x.confirmed_by])).toEqual([
@@ -220,18 +249,73 @@ describe("Boşalt", () => {
     ]);
   });
 
-  it("is refused on an archived Brain and on our own, and nothing goes", async () => {
+  it("empties our own Brain too, and no other Brain", async () => {
+    const own = (
+      await asOwner<{ id: string; slug: string; name: string }>(
+        "select id::text, slug, name from brain where kind = 'own'",
+      )
+    )[0];
+    if (!own) throw new Error("no own Brain");
+    const other = await brain("prospect");
+    const before = await rowsOf(other.id);
+    // Something in our own Brain to empty: a record, a passage, a thing and a fact.
+    const record = (
+      await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity)
+         values ($1::uuid, 'file', 'upload', 'Örnek kendi dosya', 3) returning id::text`,
+        [own.id],
+        true,
+      )
+    )[0]?.id as string;
+    const passage = (
+      await asOwner<{ id: string }>(
+        "insert into passage (brain_id, record_id, body) values ($1::uuid, $2::uuid, 'Örnek cümle.') returning id::text",
+        [own.id, record],
+        true,
+      )
+    )[0]?.id as string;
+    // A section our own kind of Brain has (its code is not the company's).
+    const code = (
+      await asOwner<{ code: string }>(
+        "select code from section where brain_kind = 'own' and sensitivity_floor <= 3 order by code limit 1",
+      )
+    )[0]?.code as string;
+    const thing = (
+      await asOwner<{ id: string }>(
+        "insert into thing (brain_id, kind, name, section_code) values ($1::uuid, 'org', 'Örnek birim', $2) returning id::text",
+        [own.id, code],
+        true,
+      )
+    )[0]?.id as string;
+    await asOwner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote)
+       values ($1::uuid, 'fact', $5, 'Örnek bilgi', 'x', 'worker', $2::uuid, $3::uuid, $4::uuid, 'room', 'x')`,
+      [own.id, record, passage, thing, code],
+      true,
+    );
+    expect((await rowsOf(own.id))?.facts).toBeGreaterThan(0);
+    const got = await flush(a, own.slug, own.name);
+    expect(got.status, JSON.stringify(got.json)).toBe(200);
+    expect(dangerRequestReply.parse(got.json).request.state).toBe("done");
+    expect(await rowsOf(own.id)).toMatchObject({
+      facts: 0,
+      things: 0,
+      passages: 0,
+      records: 0,
+      brain: 1,
+    });
+    expect(await rowsOf(other.id)).toEqual(before);
+    expect((await actsOf(own.id)).map((x) => [x.action, x.done_by, x.confirmed_by])).toEqual([
+      ["flush", aId, null],
+    ]);
+  });
+
+  it("is refused on an archived Brain, and nothing goes", async () => {
     const p = await brain("prospect");
     await asOwner("update brain set life = 'archived' where id = $1::uuid", [p.id], true);
     const got = await flush(a, p.slug, p.name);
     expect([got.status, errorOf(got.json)]).toEqual([409, "not_allowed"]);
     expect((await rowsOf(p.id))?.facts).toBe(2);
-    const own = (
-      await asOwner<{ slug: string; name: string }>(
-        "select slug, name from brain where kind = 'own'",
-      )
-    )[0];
-    if (!own) throw new Error("no own Brain");
-    expect((await flush(a, own.slug, own.name)).status).toBe(403);
+    expect(await actsOf(p.id)).toEqual([]);
   });
 });

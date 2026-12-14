@@ -1,7 +1,7 @@
 // The danger acts (plan 6, task S4.1; api.md, "The danger acts"): one way for every act of the Yok et level.
 //   GET  /api/brains/:slug/danger                the acts built, their numbers (and price), the requests that wait
 //   POST /api/brains/:slug/danger                { action, name }: the act asked, the Brain's name typed
-//   POST /api/brains/:slug/danger/:id/confirm    a second founder's Onayla (a customer's Brain)
+//   POST /api/brains/:slug/danger/:id/confirm    Onayla on a request that waited from before 0088
 //   POST /api/brains/:slug/danger/:id/cancel     any founder's Reddet or Vazgeç, while it waits
 // Founders only (auth/roles.ts), checked first. Never a customer, never "Onlar": no path is in FACE. An agent, a key
 // and an Ask command never reach these acts: only this file calls data.danger (test/danger-reach.test.ts).

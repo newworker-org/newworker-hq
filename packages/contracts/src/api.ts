@@ -2299,7 +2299,7 @@ export const dangerRequestView = z.object({
   numbers: dangerNumbers,
 });
 export type DangerRequestView = z.infer<typeof dangerRequestView>;
-/** GET /api/brains/:slug/danger: the acts that are built, whether a second founder confirms, the requests waiting. */
+/** GET /api/brains/:slug/danger: the acts that are built, second_founder (always false since 0088), the requests waiting. */
 export const dangerReply = z.object({
   acts: z.array(dangerActView),
   second_founder: z.boolean(),
