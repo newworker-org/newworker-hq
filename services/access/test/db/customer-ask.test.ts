@@ -240,6 +240,34 @@ describe("POST ask, as a customer", () => {
     expect(reply.json).toEqual({ error: "budget_reached" });
   });
 
+  it("F5.10: asks sent at the same moment are weighed one after the other under the Brain's Ask lock", async () => {
+    // A reserve of 1 USD and the card's budget of 0.5: room for two. Each ask passes the check on our side before any
+    // is written, so only the second weighing, under the lock in the write's transaction, holds the reserve.
+    const race = await brain(`Örnek Yarış ${unique("r")}`);
+    const put = await h.call(`/api/brains/${race.slug}/package`, {
+      method: "PUT",
+      body: { month_usd: 10, ask_reserve_usd: 1, storage_bytes: 1024 ** 3 },
+    });
+    expect(put.status, put.text).toBe(200);
+    const cookie = (await walkIn(race.slug, `${unique("ornek-yaris")}@ornek.example`)).cookie;
+    const replies = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => ask(cookie, race.slug, `Örnek soru ${i}`)),
+    );
+    const statuses = replies.map((r) => r.status).sort();
+    expect(statuses, replies.map((r) => r.text).join(" | ")).toEqual([
+      202, 202, 429, 429, 429, 429,
+    ]);
+    for (const r of replies.filter((x) => x.status === 429)) {
+      expect(r.json).toEqual({ error: "budget_reached" });
+    }
+    const written = await asOwner<{ n: number }>(
+      "select count(*)::int as n from answer where brain_id = $1",
+      [race.id],
+      true,
+    );
+    expect(written[0]?.n).toBe(2);
+  });
+
   it("is refused for another Brain, to one of us looking as them, and every other write stays ours", async () => {
     expect((await ask(ayse, noPackage.slug)).status).toBe(404);
     const onlar = await h.call(`/api/brains/${withReserve.slug}/ask`, {
