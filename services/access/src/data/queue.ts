@@ -102,7 +102,10 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
          where t.id = q.task_id) as job_worker,
        -- F11.3 (gap 6): which approval an approve item is: a team's output at its gate, or a draft Brain's room edition.
        case when q.kind = 'approve' and q.payload ? 'team_gate' then 'team_output'
-            when q.kind = 'approve' and q.payload ? 'report_id' then 'draft_brain' end as approval
+            when q.kind = 'approve' and q.payload ? 'report_id' then 'draft_brain' end as approval,
+       -- F11.6 (gap 5): the worker of the task that asks, for its place among its team's steps ("adım 3 / 5").
+       case when q.kind in ('question', 'approve') then (select t.worker from task t where t.id = q.task_id)
+       end as ask_worker
   from queue_item q left join brain b on b.id = q.brain_id`;
 
 type LineRow = {
@@ -128,6 +131,7 @@ type LineRow = {
   danger_asker: string | null;
   job_worker: string | null;
   approval: "team_output" | "draft_brain" | null;
+  ask_worker: string | null;
 };
 
 /**
@@ -345,14 +349,73 @@ async function areasOf(
   return out;
 }
 
-/** A line as the data module gives it: `job_worker` is for the route, which names the team from it (not sent). */
-export type ListedLine = QueueLine & { job_worker?: string | null };
+/**
+ * F11.6 (gap 5): the four figures of a draft Brain's approval, from the room edition each such line names, read per
+ * Brain in that Brain: the facts it cites, the things they are about, the questions of the areas a share link may show
+ * that none of them answers, and its report number.
+ */
+async function draftsOf(
+  tx: Tx,
+  rows: LineRow[],
+): Promise<Map<string, NonNullable<QueueLine["draft"]>>> {
+  const byBrain = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.approval !== "draft_brain" || r.brain_id === null || r.at_id === null) continue;
+    if (!UUID.test(r.at_id)) continue;
+    const ids = byBrain.get(r.brain_id) ?? new Set<string>();
+    ids.add(r.at_id);
+    byBrain.set(r.brain_id, ids);
+  }
+  const of = new Map<string, NonNullable<QueueLine["draft"]>>();
+  for (const [brainId, ids] of byBrain) {
+    const found = await inBrain(tx, brainId, () =>
+      tx.query<{
+        id: string;
+        facts: number;
+        topics: number;
+        unknowns: number;
+        number: number | null;
+      }>(
+        `select r.id::text, r.number,
+                (select count(*)::int from report_claim rc where rc.report_id = r.id and rc.used) as facts,
+                (select count(distinct c.about_id)::int from report_claim rc
+                   join claim c on c.brain_id = rc.brain_id and c.id = rc.claim_id
+                  where rc.report_id = r.id and rc.used and c.about_id is not null) as topics,
+                (select count(*)::int from question q
+                   join brain b on b.id = r.brain_id and q.brain_kind = b.kind
+                   join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+                  where not s.us_only and s.sensitivity_floor <= 2
+                    and not exists (select 1 from report_claim rc
+                                      join claim c on c.brain_id = rc.brain_id and c.id = rc.claim_id
+                                     where rc.report_id = r.id and rc.used and c.question_code = q.code)) as unknowns
+           from report r where r.brain_id = $1 and r.id = any($2::uuid[]) and r.room`,
+        [brainId, [...ids]],
+      ),
+    );
+    for (const f of found) {
+      of.set(f.id, { facts: f.facts, topics: f.topics, unknowns: f.unknowns, number: f.number });
+    }
+  }
+  const out = new Map<string, NonNullable<QueueLine["draft"]>>();
+  for (const r of rows) {
+    const d = r.approval === "draft_brain" && r.at_id !== null ? of.get(r.at_id) : undefined;
+    if (d) out.set(r.id, d);
+  }
+  return out;
+}
+
+/**
+ * A line as the data module gives it: `job_worker` and `ask_worker` are for the route, which names the team and the
+ * step's place in it from them (not sent).
+ */
+export type ListedLine = QueueLine & { job_worker?: string | null; ask_worker?: string | null };
 
 async function linesOf(tx: Tx, rows: LineRow[]): Promise<ListedLine[]> {
   const own = await ownIds(tx, rows);
   const words = await wordsOf(tx, rows);
   const sides = await sidesOf(tx, rows, own);
   const areas = await areasOf(tx, rows);
+  const drafts = await draftsOf(tx, rows);
   return rows.map((r) => {
     const line = lineOf(r, own);
     const title = words.get(r.id);
@@ -365,7 +428,9 @@ async function linesOf(tx: Tx, rows: LineRow[]): Promise<ListedLine[]> {
       ...(two ? { sides: two } : {}),
       ...(area ? { area } : {}),
       ...(r.approval ? { approval: r.approval } : {}),
+      ...(drafts.has(r.id) ? { draft: drafts.get(r.id) } : {}),
       job_worker: r.job_worker,
+      ask_worker: r.ask_worker,
     };
   });
 }
