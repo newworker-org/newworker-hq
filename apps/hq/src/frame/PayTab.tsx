@@ -8,8 +8,8 @@
 //
 // "Kimin için" (F5.5): the form asks who the link is for, and a row that has it leads with it.
 // "Kim ne gördü" (F5.6): the right column, the last five openings across the links, newest first.
-// Not drawn, because nothing reads it yet (SPEC part D): a link's questions (F5.7). The links take the whole body width. `PayTab` has the reads and writes, `PayView` is the
-// drawing (the bench draws it from samples).
+// A link's questions (F5.7): "1 soru" on its row after the openings, and "Sordu: “…”" lines in Kim ne gördü.
+// `PayTab` has the reads and writes, `PayView` is the drawing (the bench draws it from samples).
 
 import {
   type BrainCard,
@@ -86,7 +86,7 @@ function Seen({ seen, now }: { seen: PaySeen[] | null | "failed"; now: number })
         <ul>
           {seen.map((s) => (
             <li
-              key={`${s.at}-${s.link_id}-${s.part ?? ""}`}
+              key={`${s.at}-${s.link_id}-${s.kind}-${s.part ?? ""}`}
               data-seen=""
               className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 border-b border-grey-2 py-3"
             >
@@ -96,9 +96,11 @@ function Seen({ seen, now }: { seen: PaySeen[] | null | "failed"; now: number })
               <span className="min-w-0">
                 <span className="block text-paper">{s.made_for ?? PAY.noName}</span>
                 <span className="block text-grey-6">
-                  {s.kind === "open" || s.part === null
-                    ? PAY.seenOpen
-                    : `${PAY.seenPart[s.part] ?? PAY.seenOpen}${s.seconds !== null && s.seconds > 0 ? ` · ${PAY.stood(s.seconds)}` : ""}`}
+                  {s.kind === "question"
+                    ? PAY.asked(s.question ?? "")
+                    : s.kind === "open" || s.part === null
+                      ? PAY.seenOpen
+                      : `${PAY.seenPart[s.part] ?? PAY.seenOpen}${s.seconds !== null && s.seconds > 0 ? ` · ${PAY.stood(s.seconds)}` : ""}`}
                 </span>
               </span>
             </li>
@@ -417,12 +419,14 @@ export function PayView({
               const last = !over && ms < DAY;
               const asking = ask === l.id;
               const opens = l.opens ?? 0;
-              const seen =
+              const asked = l.questions ?? 0;
+              const seen = `${
                 opens > 0
                   ? `${PAY.opened(opens)}${l.last_opened_at ? ` · ${PAY.and(lastOpened(l.last_opened_at, now))}` : ""}`
                   : l.made_for
                     ? PAY.opened(0)
-                    : PAY.never;
+                    : PAY.never
+              }${asked > 0 ? ` · ${PAY.questions(asked)}` : ""}`;
               const word = l.locked ? PAY.locked : PAY.over;
               const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";
               const rowFail = fail?.at === l.id ? fail.line : null;

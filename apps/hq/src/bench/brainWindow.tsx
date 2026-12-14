@@ -98,12 +98,21 @@ const link = (n: number, ms: number, opens = 0, rest: Partial<PayLink> = {}): Pa
   ...rest,
 });
 const TWO = [
-  link(1, 76 * HOUR, 2, { made_for: "Örnek Yönetici · genel müdür" }),
+  link(1, 76 * HOUR, 2, { made_for: "Örnek Yönetici · genel müdür", questions: 1 }),
   link(2, 116 * HOUR, 0, { made_for: "Satın alma müdürü" }),
 ];
 const FRESH: Fresh = { id: link(3, 0).id, path: "/p/Ornek_bench_token_0123456789", code: "274619" };
-/** Kim ne gördü on the bench: the last openings, newest first (F5.6). */
+/** Kim ne gördü on the bench: the last openings and questions, newest first (F5.6, F5.7). */
 const SEEN: PaySeen[] = [
+  {
+    at: new Date(NOW - 16 * HOUR).toISOString(),
+    link_id: "00000000-0000-4000-8000-000000000201",
+    made_for: "Örnek Yönetici · genel müdür",
+    kind: "question",
+    part: null,
+    seconds: null,
+    question: "Depolardaki belge yükü ne kadar?",
+  },
   {
     at: new Date(NOW - 17 * HOUR).toISOString(),
     link_id: "00000000-0000-4000-8000-000000000201",
@@ -221,6 +230,8 @@ function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) 
           card={state === "kart-yok" ? { ...card, tags: [], voice: null, for_us: [] } : card}
           view={state === "kart-onlar" ? "their" : "our"}
           slug="ornek-lojistik"
+          // The hand edit (F6) in our view: a save that always succeeds, so each state can be pressed through.
+          onSave={state === "kart-onlar" ? undefined : async () => {}}
         />
       ),
     // Yol and Paylaşım have no foot: the part draws none when the function gives nothing (a gap: its type asks for an object).
