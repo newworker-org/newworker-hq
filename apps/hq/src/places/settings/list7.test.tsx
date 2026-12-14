@@ -16,7 +16,7 @@ import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
 import { KIND_WORD } from "../../waiting/words.js";
 import { changedWord } from "../Settings.js";
-import { REASON_TITLE, reasonOf } from "../Today.js";
+import { REASON_TITLE, reasonOf } from "../../waiting/LineCard.js";
 import { deleteLine } from "./Danger.js";
 import { monthWords, percentOf } from "./Package.js";
 

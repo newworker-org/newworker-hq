@@ -1,13 +1,15 @@
 // A place whose page comes in a later set. A Brain's Geçmiş is places/History.tsx. Ekipler has its page (Teams.tsx),
 // Ayarlar its own (Settings.tsx), Kurallar its own (Rules.tsx). Until frame/built.ts turns one
 // on, its address is the not-found page; once on, a quiet page says so.
-// Bugün has its page (waiting/Bekleyen.tsx): in a customer's Brain it is the Onlar tab Bugün.
+// Bugün has its page (today/Queue.tsx, F10): a Brain's own Bugün is the same page for that Brain (sitting 2, C3).
 
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
+import { brainsQuery } from "../api/queries.js";
 import { BUILT } from "../frame/built.js";
 import { BRAIN_PLACES, type BrainPlaceKey, PLACE_NAME } from "../frame/scope.js";
+import { Queue } from "../today/Queue.js";
 import { H1, useTitle } from "../ui/bits.js";
-import { Bekleyen } from "../waiting/Bekleyen.js";
 import { NotFound } from "./Brain.js";
 import { History } from "./History.js";
 import { HouseRules, Rules as RulesOf } from "./Rules.js";
@@ -35,7 +37,7 @@ export const Rules = () => (BUILT.rules ? <HouseRules /> : <NotFound />);
 export function BrainSoon() {
   const { slug, tab } = useParams({ from: "/brains/$slug/$tab" });
   if (!(BRAIN_PLACES as readonly string[]).includes(tab)) return <NotFound />;
-  if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
+  if (tab === "today") return <BrainToday key={slug} slug={slug} />;
   if (tab === "teams" && BUILT.teams) return <TeamsOf slug={slug} />;
   if (tab === "settings" && BUILT.settings) return <Settings key={slug} slug={slug} />;
   if (tab === "live" && BUILT.brainHistory) return <History key={slug} slug={slug} />;
@@ -48,4 +50,11 @@ export function BrainSoon() {
   };
   if (!built[tab as Exclude<BrainPlaceKey, "today">]) return <NotFound />;
   return <Soon name={PLACE_NAME[tab as BrainPlaceKey]} />;
+}
+
+/** A Brain's own Bugün: the queue of this Brain only, with its Paylaşım, lines and suggestions beside it. */
+function BrainToday({ slug }: { slug: string }) {
+  const card = useQuery(brainsQuery).data?.brains.find((b) => b.slug === slug);
+  // Until the list arrives the Brain is named by its address only: the queue reads by the address anyway.
+  return <Queue brain={{ slug, name: card?.name ?? slug, ...(card ? { card } : {}) }} />;
 }

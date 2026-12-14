@@ -30,7 +30,7 @@ import { workerWord } from "../ui/words.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { age } from "../waiting/words.js";
 import { NotFound } from "./Brain.js";
-import { LineCard } from "./Today.js";
+import { LineCard } from "../waiting/LineCard.js";
 
 export type Job = z.infer<typeof jobView>;
 type Step = Job["steps"][number];
