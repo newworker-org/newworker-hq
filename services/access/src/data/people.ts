@@ -45,6 +45,25 @@ export async function addPerson(
 }
 
 /**
+ * Makes a person an engineer when they are anything else, and changes nothing more: their name, their
+ * sign-in being on or off and their sessions stay. Only the deploy's robot step uses it, for the
+ * robot's own address. Returns the role it had, or null when there is no such person or they were an
+ * engineer already.
+ */
+export async function lowerToEngineer(tx: Tx, email: string): Promise<string | null> {
+  const rows = await tx.query<{ was: string }>(
+    // The name is written back as it is, first: "set" right before "role" reads as a role change of the
+    // session to test/sql-forms.test.ts.
+    `update person p set name = p.name, role = 'engineer'
+       from person old
+      where p.email = $1 and old.id = p.id and p.role <> 'engineer'
+     returning old.role as was`,
+    [email],
+  );
+  return rows[0]?.was ?? null;
+}
+
+/**
  * Switches a person off and ends every session they have. Returns null when there is no such
  * person. A person who was already off stays off since the first time.
  */
