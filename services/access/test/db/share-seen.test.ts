@@ -130,12 +130,12 @@ const at = async (linkId: string, part: string) =>
       )
     )[0]?.ms,
   );
-/** Waits until the database's clock is clear of the last 5 s of its minute, so two quick notes fall in one minute. */
 /**
  * clearOfMinuteEnd may wait up to 6 s (from second 55 to the next minute) before the test's own work starts, past the
  * 5 s default: one run in twelve timed out in CI. The tests that wait get this much.
  */
 const MINUTE_WAIT = 20_000;
+/** Waits until the database's clock is clear of the last 5 s of its minute, so two quick notes fall in one minute. */
 async function clearOfMinuteEnd() {
   for (;;) {
     const r = await asOwner<{ s: string }>("select extract(second from now())::text as s");
