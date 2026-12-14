@@ -200,21 +200,37 @@ export function work(now: number) {
   return { jobs, queue };
 }
 
-/** The clash group both clash lines belong to: the two files that disagree. */
-export const clashGroup = (now: number) => ({
-  group: {
-    id: IDS.group,
-    records: [
-      { id: IDS.fileNew, title: "Örnek sözleşme 2026.pdf" },
-      { id: IDS.fileOld, title: "Örnek sözleşme 2024.pdf" },
-    ],
-    state: "open",
-    decision: null,
-    open: 1,
-    created_at: new Date(now - 180 * 60_000).toISOString(),
-  },
-  items: work(now).queue.filter((l) => l.kind === "clash"),
-});
+/** The clash group the clash line belongs to: the two files that disagree, on three pairs (F11.5: each row a switch). */
+export const clashGroup = (now: number) => {
+  const first = work(now).queue.find((l) => l.kind === "clash");
+  const pair = (n: number, headline: string, neu: string, old: string) =>
+    first && {
+      ...first,
+      ...(n === 0 ? {} : { id: uuid(7100 + n), title: headline, headline }),
+      sides: [
+        { body: neu, source: "Örnek sözleşme 2026.pdf", at: first.created_at },
+        { body: old, source: "Örnek sözleşme 2024.pdf", at: first.created_at },
+      ],
+    };
+  return {
+    group: {
+      id: IDS.group,
+      records: [
+        { id: IDS.fileNew, title: "Örnek sözleşme 2026.pdf" },
+        { id: IDS.fileOld, title: "Örnek sözleşme 2024.pdf" },
+      ],
+      state: "open",
+      decision: null,
+      open: 3,
+      created_at: new Date(now - 180 * 60_000).toISOString(),
+    },
+    items: [
+      pair(0, "", "31.03.2027", "31.12.2026"),
+      pair(1, "Ödeme süresi", "60 gün", "45 gün"),
+      pair(2, "Teslim saatleri", "07:00–19:00", "08:00–18:00"),
+    ].filter((x) => x !== undefined),
+  };
+};
 
 type Claim = z.input<typeof claimSheet>;
 const ref = (n: number, short: string, trust: "draft" | "checked" | "confirmed" = "draft") => ({

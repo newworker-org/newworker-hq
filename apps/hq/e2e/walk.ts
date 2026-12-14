@@ -676,6 +676,28 @@ const STATES: State[] = [
     },
   },
   {
+    // F11.5: a clash group in the decision window, one row set to Eski by hand.
+    name: "01d-bugun-karar-grup",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await page
+        .getByRole("button", { name: /^Sırayla karar ver/ })
+        .first()
+        .click();
+      await wait(page, 900);
+      const row = page.locator('[data-win-id="karar"] [data-pair] [data-row="keep_old"]');
+      for (let i = 0; i < 24 && (await row.count()) === 0; i++) {
+        await page.keyboard.press("ArrowRight");
+        await wait(page, 400);
+      }
+      if ((await row.count()) === 0) throw new Error("no clash group in the walk's queue");
+      await row.nth(Math.min(1, (await row.count()) - 1)).click();
+      await wait(page, 400);
+      await shot("01d-bugun-karar-grup");
+    },
+  },
+  {
     name: "02-rail-isler-sabit",
     run: async ({ page, shot }) => {
       await page.goto(`${base}/today`);

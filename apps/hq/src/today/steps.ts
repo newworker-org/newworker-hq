@@ -75,7 +75,15 @@ export type Answer = {
   windowOnly?: boolean;
   act:
     | { type: "decide"; body: { decision: string; choice?: string; cap_usd?: number } }
-    | { type: "group"; decision: "keep_old" | "take_new" | "both_true" }
+    | {
+        type: "group";
+        decision: "keep_old" | "take_new" | "both_true";
+        /**
+         * The rows set by hand in the decision window (Eski / Yeni), by item id. A row set the other way from
+         * `decision` is left out of the group's decision (`except`) and decided by itself.
+         */
+        rows?: Readonly<Record<string, "keep_old" | "take_new">>;
+      }
     | { type: "danger"; step: "confirm" | "cancel" }
     | { type: "open" };
 };

@@ -60,6 +60,7 @@ export const D = {
   new: "Yeni",
   spent: "Harcanan",
   limitLine: "Sınıra gelince araştırma ve ekip işleri bekler. Sor çalışır.",
+  byHand: (k: number) => `Elle seçilen ${n(k)} satır kendi seçimiyle karara bağlanır.`,
 } as const;
 
 /** What an answer does, in one line. The words are the lead's (not in the ruled book word for word). */
@@ -152,6 +153,8 @@ export function DecisionWindow({
     end: list.length === 0,
   }));
   const [asking, setAsking] = useState<Answer | null>(null);
+  /** A clash group's rows set by hand (Eski / Yeni), by entry, then by item. */
+  const [rows, setRows] = useState<ReadonlyMap<string, Rows>>(new Map());
   const [dir, setDir] = useState<"next" | "prev">("next");
   const last = useRef<{ key: string; id: string; word: string } | null>(null);
   const lastHold = useHold(last.current?.key ?? "");
@@ -176,7 +179,12 @@ export function DecisionWindow({
       setAsking(a);
       return;
     }
-    onAnswer(entry, a, reason);
+    const hand = rows.get(entry.id);
+    onAnswer(
+      entry,
+      a.act.type === "group" && hand ? { ...a, act: { ...a.act, rows: hand } } : a,
+      reason,
+    );
     last.current = { key: keyOf(entry), id: entry.id, word: a.word };
     setAsking(null);
     setDir("next");
@@ -343,8 +351,17 @@ export function DecisionWindow({
           dir === "next" ? "walk-in-next" : "walk-in-prev"
         }`}
       >
-        <Left entry={entry} answers={answers} who={who} onAnswer={give} />
-        <Right entry={entry} answers={answers} />
+        <Left
+          entry={entry}
+          answers={answers}
+          who={who}
+          onAnswer={give}
+          hand={rows.get(entry.id) ?? NO_ROWS}
+          onRow={(id, d) =>
+            setRows((m) => new Map(m).set(entry.id, { ...(m.get(entry.id) ?? {}), [id]: d }))
+          }
+        />
+        <Right entry={entry} answers={answers} hand={rows.get(entry.id) ?? NO_ROWS} />
       </div>
       {asking && (
         <div
@@ -442,11 +459,15 @@ function Left({
   answers,
   who,
   onAnswer,
+  hand,
+  onRow,
 }: {
   entry: Entry;
   answers: Answer[];
   who: Who;
   onAnswer: (a: Answer) => void;
+  hand: Rows;
+  onRow: (id: string, d: RowChoice) => void;
 }) {
   const line = entry.line;
   return (
@@ -457,7 +478,7 @@ function Left({
           {sentenceOf(line, { askedByMe: who.askedByMe })}
         </h3>
       </div>
-      <Proof entry={entry} answers={answers} onAnswer={onAnswer} />
+      <Proof entry={entry} answers={answers} onAnswer={onAnswer} hand={hand} onRow={onRow} />
     </div>
   );
 }
@@ -498,10 +519,14 @@ function Proof({
   entry,
   answers,
   onAnswer,
+  hand,
+  onRow,
 }: {
   entry: Entry;
   answers: Answer[];
   onAnswer: (a: Answer) => void;
+  hand: Rows;
+  onRow: (id: string, d: RowChoice) => void;
 }) {
   const line = entry.line;
   const slug = line.brain?.slug ?? null;
@@ -541,7 +566,7 @@ function Proof({
       );
     }
     case "clash":
-      if (entry.group) return <GroupProof entry={entry} />;
+      if (entry.group) return <GroupProof entry={entry} hand={hand} onRow={onRow} />;
       if (slug === null || line.points_at?.type !== "claim") return null;
       return <ClashProof entry={entry} slug={slug} />;
     case "match": {
@@ -607,38 +632,102 @@ function ClashProof({ entry, slug }: { entry: Entry; slug: string }) {
   );
 }
 
-/** A clash group: the two files as heads, one row per pair (its subject, the old value, the new one). */
-function GroupProof({ entry }: { entry: Entry }) {
+/** A clash group: the two files as heads, one row per pair (its subject, the old value, the new one), and the
+ * two-part switch Eski / Yeni. A row set by hand keeps its own answer; the foot's answer sets every other row. */
+function GroupProof({
+  entry,
+  hand,
+  onRow,
+}: {
+  entry: Entry;
+  hand: Rows;
+  onRow: (id: string, d: RowChoice) => void;
+}) {
   const data = entry.group?.data;
   if (!data) return <p className="text-grey-6">Okunuyor.</p>;
   const [a, b] = data.group.records;
+  const cols =
+    "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_112px] items-center gap-4";
   return (
-    <div className="grid gap-2">
-      <div className="grid grid-cols-[1fr_1fr_1fr] gap-4 border-b border-grey-2 pb-2">
+    <div className="grid">
+      <div className={`${cols} items-end pb-3`}>
         <span className="lbl text-grey-5">Konu</span>
-        <span className="lbl truncate text-grey-5" title={b.title}>
-          {D.old} · {b.title}
+        <span className="grid min-w-0 gap-0.5">
+          <span className="lbl text-grey-5">{D.old}</span>
+          <span className="truncate font-medium" title={b.title}>
+            {b.title}
+          </span>
         </span>
-        <span className="lbl truncate text-grey-5" title={a.title}>
-          {D.new} · {a.title}
+        <span className="grid min-w-0 gap-0.5">
+          <span className="lbl text-grey-5">{D.new}</span>
+          <span className="truncate font-medium" title={a.title}>
+            {a.title}
+          </span>
         </span>
+        <span />
       </div>
-      {data.items.map((l) => (
-        <div key={l.id} data-pair="" className="grid grid-cols-[1fr_1fr_1fr] gap-4 py-1">
-          <span className="truncate text-grey-6">{parts(l).headline}</span>
-          <span className="truncate">{l.sides?.[1].body ?? "—"}</span>
-          <span className="truncate text-paper">{l.sides?.[0].body ?? "—"}</span>
-        </div>
-      ))}
+      {data.items.map((l) => {
+        const v = hand[l.id];
+        const subject = parts(l).headline;
+        const tone = (side: RowChoice) =>
+          v === side ? "text-paper" : v === undefined ? "text-grey-6" : "text-grey-5";
+        return (
+          <div
+            key={l.id}
+            data-pair=""
+            data-hand={v ?? undefined}
+            className={`${cols} h-14 border-t border-grey-2`}
+          >
+            <span className="truncate font-medium">{subject}</span>
+            <span className={`truncate text-lead transition-colors ${tone("keep_old")}`}>
+              {l.sides?.[1].body ?? "—"}
+            </span>
+            <span className={`truncate text-lead transition-colors ${tone("take_new")}`}>
+              {l.sides?.[0].body ?? "—"}
+            </span>
+            {/* biome-ignore lint/a11y/useSemanticElements: a two-part switch, as the book draws it */}
+            <span role="group" aria-label={subject} className="flex w-[112px] border border-grey-3">
+              {(["keep_old", "take_new"] as const).map((side) => (
+                <BareButton
+                  key={side}
+                  onPress={() => onRow(l.id, side)}
+                  pressed={v === side}
+                  data={["row", side]}
+                  className={`h-[30px] flex-1 px-3 font-medium transition-colors ${
+                    v === side
+                      ? "bg-paper text-night"
+                      : "text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3"
+                  }`}
+                >
+                  {side === "keep_old" ? D.old : D.new}
+                </BareButton>
+              ))}
+            </span>
+          </div>
+        );
+      })}
       {entry.group && entry.group.n > data.items.length && (
-        <p className="text-grey-5">{T.more(entry.group.n - data.items.length)}</p>
+        <p className="pt-3 text-grey-5">{T.more(entry.group.n - data.items.length)}</p>
       )}
     </div>
   );
 }
 
+/** A row's answer by hand in a clash group. */
+export type RowChoice = "keep_old" | "take_new";
+type Rows = Readonly<Record<string, RowChoice>>;
+const NO_ROWS: Rows = {};
+
+/** How many rows set by hand go the other way from a group answer (each is then decided alone). */
+const byHand = (a: Answer, hand: Rows): number =>
+  a.act.type === "group" ? Object.values(hand).filter((d) => d !== a.key).length : 0;
+
+/** How many rows a group answer sets: the group's open clashes, less the rows set the other way by hand. */
+const groupCount = (entry: Entry, a: Answer, hand: Rows): number | undefined =>
+  entry.group ? entry.group.n - byHand(a, hand) : undefined;
+
 /** The right column: NE OLUR, one block per answer, then İLGİLİ. */
-function Right({ entry, answers }: { entry: Entry; answers: Answer[] }) {
+function Right({ entry, answers, hand }: { entry: Entry; answers: Answer[]; hand: Rows }) {
   const line = entry.line;
   const pick = line.question?.pick;
   return (
@@ -654,7 +743,8 @@ function Right({ entry, answers }: { entry: Entry; answers: Answer[] }) {
               className="grid gap-1 border-l border-grey-3 pl-3"
             >
               <p className="font-medium text-paper">{a.word}</p>
-              <p className="text-grey-6">{happens(line, a, entry.group?.n)}</p>
+              <p className="text-grey-6">{happens(line, a, groupCount(entry, a, hand))}</p>
+              {byHand(a, hand) > 0 && <p className="text-grey-5">{D.byHand(byHand(a, hand))}</p>}
               {agent && line.question && (
                 <p className="text-grey-5">
                   {D.agent}: {line.question.why}
