@@ -10,10 +10,11 @@
 // al". A copy that fails says so in one line and keeps nothing.
 //
 // Yok et (plan 6, task S4.1): founders only, closed until opened. Each act that is built shows what it would remove,
-// in numbers, a box for the Brain's name, and its button, which stays closed until the name matches. A copy is made
-// before anything runs. On a customer's Brain the act waits for a second founder: the others see a card with a
-// filled "Onayla" and a plain "Reddet"; the asker sees the wait and "Vazgeç". Each act is drawn by the task that
-// builds it (S4.2, S4.3): an act the server does not list is not drawn.
+// in numbers, and its button. The button opens a window that says plainly what will go, what stays and what runs
+// after, and a box for the Brain's name: the act runs once the name is typed (esad, 14 Dec 2026: no second founder,
+// on every Brain, our own included; Kalıcı sil is never offered on our own Brain). A copy is made before anything
+// runs. A request that waited for a second founder before that day keeps its card: another founder may still
+// confirm it, and anyone may cancel it. An act the server does not list is not drawn.
 
 import type {
   BrainCard,
@@ -216,6 +217,45 @@ export const ACT_LINE: Record<DangerAction, string> = {
   erase: "Beyni ve içindeki her şeyi kalıcı olarak siler.",
 };
 
+/** The window's lines: what will happen, in plain words, at most three. */
+export function actLines(act: {
+  action: DangerAction;
+  numbers: DangerNumbers;
+  price_usd: number | null;
+  wait_days: number | null;
+}): string[] {
+  const n = act.numbers;
+  switch (act.action) {
+    case "flush":
+      return [
+        `Silinecek: ${numbersText(n)}.`,
+        "Kalacak: ad, bölümler, şirket kartı, ayarlar, paket ve kişiler.",
+        "Önce yedek alınır ve 35 gün saklanır; yedek dosyaların kendisini saklamaz. Sonra hemen çalışır.",
+      ];
+    case "rebuild":
+      return [
+        `Silinecek: ${count(n.facts)} bilgi ve ${count(n.links)} bağ. Dosyalar ve konular kalır.`,
+        act.price_usd === null
+          ? "Sonra okunmuş her kaynak yeniden okunur."
+          : `Sonra okunmuş her kaynak yeniden okunur; en çok ${money(act.price_usd)} $ tutar ve ayın para sınırından düşer.`,
+        "Önce yedek alınır ve 35 gün saklanır. Sonra hemen çalışır.",
+      ];
+    case "erase":
+      return [
+        act.wait_days === null
+          ? "Beyin silinmeyi bekler, sonra içindeki her şeyle kalıcı olarak silinir."
+          : `Beyin ${act.wait_days} gün bekler, sonra içindeki her şeyle kalıcı olarak silinir: ${numbersText(n)}.`,
+        "Bekleme bitene kadar her kurucu durdurabilir.",
+        "Önce yedek alınır.",
+      ];
+    default:
+      return [ACT_LINE[act.action]];
+  }
+}
+
+const money = (usd: number) =>
+  usd.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** What an act would touch, in numbers only: "12 kaynak · 9 dosya · 340 bilgi · 41 konu · 18 bağ · 3,2 MB". */
 const count = (n: number) => n.toLocaleString("tr-TR");
 export const numbersText = (n: DangerNumbers) =>
@@ -247,12 +287,11 @@ export function dangerRefusal(code: string | undefined): string {
   }
 }
 
-/** One act: what it does, its numbers, the name box and its button. */
+/** One act: what it does, its numbers and its button, which opens the window with the name box. */
 function ActBlock({
   slug,
   name,
   act,
-  secondFounder,
   onDone,
 }: {
   slug: string;
@@ -264,25 +303,19 @@ function ActBlock({
     wait_days: number | null;
     closed: "own" | "life" | null;
   };
-  secondFounder: boolean;
   onDone: (request: DangerRequestView, brain: BrainCard) => void;
 }) {
-  const [typed, setTyped] = useState("");
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const word = ACT_WORD[act.action];
-  const matches = sameName(typed, name);
   const go = async () => {
     if (busy) return;
-    if (!matches) {
-      setError("Önce Beynin adını aynen yazın.");
-      return;
-    }
     setBusy(true);
     setError(undefined);
     try {
-      const reply = await api.askDanger(slug, act.action, typed);
-      setTyped("");
+      const reply = await api.askDanger(slug, act.action, name);
+      setAsking(false);
       onDone(reply.request, reply.brain);
     } catch (e) {
       setError(dangerRefusal(failureCode(e)));
@@ -299,12 +332,8 @@ function ActBlock({
       </p>
       {act.price_usd !== null && (
         <p data-price="" className="num text-grey-6">
-          Okunmuş kaynakları yeniden okumak en çok{" "}
-          {act.price_usd.toLocaleString("tr-TR", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}{" "}
-          $ tutar. Bu tutar ayın para sınırından düşer.
+          Okunmuş kaynakları yeniden okumak en çok {money(act.price_usd)} $ tutar. Bu tutar ayın
+          para sınırından düşer.
         </p>
       )}
       {act.wait_days !== null && (
@@ -313,7 +342,7 @@ function ActBlock({
         </p>
       )}
       {act.closed === "own" ? (
-        <p className="text-grey-5">Kendi Beynimizde bu işlem yapılmaz.</p>
+        <p className="text-grey-5">Kendi Beynimiz kalıcı olarak silinmez.</p>
       ) : act.closed === "life" ? (
         <p className="text-grey-5">
           {act.action === "erase"
@@ -323,43 +352,45 @@ function ActBlock({
               : "Beyin şu an bu işleme uygun değil."}
         </p>
       ) : (
-        <div className="grid gap-2">
-          <Field
-            label={`Onaylamak için Beynin adını yazın: ${name}`}
-            value={typed}
-            onChange={(next) => {
-              setTyped(next);
+        <div className="flex items-center gap-3">
+          <Button
+            kind="danger"
+            label={`${word}…`}
+            onPress={() => {
               setError(undefined);
+              setAsking(true);
             }}
           />
-          <div className="flex items-center gap-3">
-            <Button
-              kind={matches ? "danger" : "quiet"}
-              closed={!matches}
-              label={secondFounder ? `${word} için onay iste` : word}
-              loading={busy}
-              onPress={() => void go()}
-            />
-            <span className="text-grey-5">
-              {secondFounder
-                ? "Önce yedek alınır. Müşteri Beyni: ikinci bir kurucu onaylayınca çalışır."
-                : act.action === "erase"
-                  ? "Önce yedek alınır, sonra bekleme başlar."
-                  : "Önce yedek alınır, sonra hemen çalışır."}
-            </span>
-          </div>
+          <span className="text-grey-5">
+            {act.action === "erase"
+              ? "Ne olacağı açılan pencerede yazar. Önce yedek alınır, sonra bekleme başlar."
+              : "Ne olacağı açılan pencerede yazar. Önce yedek alınır, sonra hemen çalışır."}
+          </span>
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-grey-6">
-          {error}
-        </p>
-      )}
+      <Dialog
+        open={asking}
+        onOpenChange={(next) => {
+          setAsking(next);
+          if (!next) setError(undefined);
+        }}
+        title={`${name}: ${word}`}
+        lines={actLines(act)}
+        typeName={name}
+        act={word}
+        danger
+        loading={busy}
+        error={asking ? error : undefined}
+        onAct={() => void go()}
+      />
     </div>
   );
 }
 
-/** A request waiting for a second founder. The asker sees the wait and Vazgeç; another founder sees Onayla and Reddet. */
+/**
+ * A request that waited for a second founder before 14 Dec 2026. The asker sees Vazgeç (asked again, the act now runs
+ * at once); another founder sees Onayla and Reddet.
+ */
 function WaitingCard({
   slug,
   name,
@@ -396,7 +427,7 @@ function WaitingCard({
     <div data-waiting={request.id} className="rise-in grid gap-2 border border-grey-3 p-3">
       <p className="text-grey-7">
         {mine
-          ? `${word} isteğiniz ikinci bir kurucunun onayını bekliyor.`
+          ? `${word} isteğiniz eski kurala göre bekliyor. Vazgeçip yeniden isteyin: artık onay beklemeden çalışır.`
           : `${request.asked_by.name}, ${word} istedi. Onayınızı bekliyor.`}
       </p>
       <p className="num text-grey-5">
@@ -467,9 +498,7 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
           ? "Bilgiler silindi; dosyalar yeniden okunuyor. Yedeği Kopyala'da."
           : request.state === "done"
             ? `${word} yapıldı. Yedeği Kopyala'da.`
-            : request.state === "waiting"
-              ? `${word} isteği ikinci bir kurucunun onayını bekliyor.`
-              : `${word} isteği kapandı; hiçbir şey değişmedi.`,
+            : `${word} isteği kapandı; hiçbir şey değişmedi.`,
     );
     queries.setQueryData(brainQuery(brain.slug).queryKey, (now) =>
       now ? { ...now, brain: { ...now.brain, ...next } } : now,
@@ -526,7 +555,6 @@ export function DestroyLevel({ brain }: { brain: BrainCard }) {
                 slug={brain.slug}
                 name={brain.name}
                 act={act}
-                secondFounder={reply?.second_founder ?? false}
                 onDone={done}
               />
             ))}
