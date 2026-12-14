@@ -58,9 +58,11 @@ export const B = {
   copied: "Kopyalandı",
   goto: "Kaynağa git",
   again: "Yeniden sor",
-  // D3. The spent sentence has no number: the page read does not carry the link's cap.
+  // D3. The cap's number when the page read carries it (F11.3), else the sentence without it.
   spent:
     "Bu bağlantının soru hakkı doldu. Daha fazlası için size bağlantıyı gönderen kişiye yazın.",
+  spentOf: (cap: number) =>
+    `Bu bağlantının ${cap} soru hakkı doldu. Daha fazlası için size bağlantıyı gönderen kişiye yazın.`,
   closed: "Bu bağlantı artık açık değil.",
   busy: "Beyin şu an yanıt veremiyor. Biraz sonra yeniden deneyin.",
   fast: "Biraz bekleyin, sonra yeniden sorun.",

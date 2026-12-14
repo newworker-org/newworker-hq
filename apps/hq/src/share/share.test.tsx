@@ -118,6 +118,8 @@ describe("the code step", () => {
     [403, "Kod yanlış."],
     [423, "Bu bağlantı kilitlendi. Size gönderen kişiden yeni bir bağlantı isteyin."],
     [404, "Bu bağlantı açık değil. Süresi dolmuş ya da kaldırılmış olabilir."],
+    // F11.3: 410 link_closed, the right code on a link that has closed.
+    [410, "Bu bağlantı açık değil. Süresi dolmuş ya da kaldırılmış olabilir."],
     [429, "Çok fazla deneme. Biraz sonra yeniden deneyin."],
     [500, "Sayfa şimdi açılamadı. Biraz sonra yeniden deneyin."],
   ])("answer %i says its sentence", async (status, sentence) => {
@@ -215,6 +217,26 @@ describe("the page", () => {
       expect(document.body.textContent).not.toContain(word);
     }
     expect(screen.getByText("2. baskı · 3 Ara")).toBeTruthy();
+  });
+
+  it("a link that takes no questions has no Beyne sor bar (F11.3)", () => {
+    render(
+      <Read
+        data={makePage({ ask: { on: false, cap: 20, left: 0 } })}
+        ask={{ token: TOKEN, code: "042917" }}
+      />,
+    );
+    expect(screen.queryByText("Beyne sor", { selector: "label" })).toBeNull();
+  });
+
+  it("a link that takes questions has the bar", () => {
+    render(
+      <Read
+        data={makePage({ ask: { on: true, cap: 20, left: 17 } })}
+        ask={{ token: TOKEN, code: "042917" }}
+      />,
+    );
+    expect(screen.getByText("Beyne sor", { selector: "label" })).toBeTruthy();
   });
 
   it("a null card draws no company section", () => {

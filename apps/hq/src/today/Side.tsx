@@ -42,6 +42,29 @@ function Label({ id, name, count }: { id: string; name: string; count?: number }
 }
 
 type News = NonNullable<ReturnType<typeof useNews>>["brains"][number];
+type Share = NonNullable<News["share"]>;
+/** One line of a Brain's news: a Geçmiş line, or what prospects did through its links (F11.3). */
+type NewsLine = { at: string; sentence: string; share: boolean };
+
+/** What prospects did through the Brain's links since yesterday, in one sentence. No question's words. */
+export function shareSentence(share: Share): string {
+  const said: string[] = [];
+  if (share.opens > 0) said.push(`${n(share.opens)} kez açıldı`);
+  if (share.questions > 0) said.push(`${n(share.questions)} soru soruldu`);
+  return `Paylaşım ${said.join(", ")}.`;
+}
+
+/** A Brain's news lines newest first: its Geçmiş lines, and its links' line at the time of their newest act. */
+export function newsLines(news: News): NewsLine[] {
+  const lines: NewsLine[] = news.newest.map((l) => ({
+    at: l.at,
+    sentence: newsSentence(l),
+    share: false,
+  }));
+  if (news.share)
+    lines.push({ at: news.share.last_at, sentence: shareSentence(news.share), share: true });
+  return lines.sort((a, b) => b.at.localeCompare(a.at));
+}
 
 function useNews() {
   return useQuery(sinceYesterdayQuery).data;
@@ -69,7 +92,9 @@ function SinceYesterday({ colourOf }: { colourOf: (slug: string | undefined) => 
       <ul aria-label={T.since} className="grid">
         {shown.map((b) => {
           const key = b.brain?.id ?? "hq";
-          const newest = b.newest[0];
+          const lines = newsLines(b);
+          const newest = lines[0];
+          const more = b.lines + (b.share ? 1 : 0) - 1;
           const isOpen = open?.key === key;
           return (
             <li
@@ -100,10 +125,8 @@ function SinceYesterday({ colourOf }: { colourOf: (slug: string | undefined) => 
                   )}
                 </span>
                 <span className="flex min-w-0 gap-2 text-name text-grey-6">
-                  <span className="min-w-0 truncate">{newest ? newsSentence(newest) : ""}</span>
-                  {b.lines > 1 && (
-                    <span className="num flex-none text-grey-5">+{n(b.lines - 1)}</span>
-                  )}
+                  <span className="min-w-0 truncate">{newest?.sentence ?? ""}</span>
+                  {more > 0 && <span className="num flex-none text-grey-5">+{n(more)}</span>}
                 </span>
               </BareButton>
               {isOpen && <NewsCard news={b} from={read.from} colour={colourOf(b.brain?.slug)} />}
@@ -130,23 +153,30 @@ function NewsCard({ news, from, colour }: { news: News; from: string; colour: Co
         <b className="text-name font-medium">{news.brain?.name ?? "HQ"}</b>
       </p>
       <ul className="grid gap-2">
-        {news.newest.slice(0, 5).map((l) => (
-          <li key={`${l.at}:${newsSentence(l)}`} className="flex gap-3 text-name">
-            <span className="num w-16 flex-none text-grey-5">{newsTime(l.at, from)}</span>
-            <span className="min-w-0 text-grey-6">{newsSentence(l)}</span>
-          </li>
-        ))}
+        {newsLines(news)
+          .slice(0, 5)
+          .map((l) => (
+            <li key={`${l.at}:${l.sentence}`} className="flex gap-3 text-name">
+              <span className="num w-16 flex-none text-grey-5">{newsTime(l.at, from)}</span>
+              <span className="min-w-0 text-grey-6">{l.sentence}</span>
+            </li>
+          ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="S"
-          label={T.openHistory}
-          onPress={() =>
-            slug
-              ? void navigate({ to: "/brains/$slug/$tab", params: { slug, tab: "live" } })
-              : void navigate({ to: "/live" })
-          }
-        />
+        {/* What the news is about: a Brain's links when prospects came through them, else its Geçmiş. */}
+        {slug && news.share ? (
+          <Button size="S" label={T.openSharing} onPress={() => askBrainWindow(slug, "pay")} />
+        ) : (
+          <Button
+            size="S"
+            label={T.openHistory}
+            onPress={() =>
+              slug
+                ? void navigate({ to: "/brains/$slug/$tab", params: { slug, tab: "live" } })
+                : void navigate({ to: "/live" })
+            }
+          />
+        )}
         {slug && (
           <Button
             size="S"
@@ -165,18 +195,20 @@ function BrainSince({ slug }: { slug: string }) {
   const read = useNews();
   const navigate = useNavigate();
   const news = read?.brains.find((b) => b.brain?.slug === slug);
-  if (!read || !news || news.newest.length === 0) return null;
+  if (!read || !news) return null;
+  const lines = newsLines(news);
+  if (lines.length === 0) return null;
   return (
     <section data-block="since" aria-labelledby="dunden-beri" className="grid content-start gap-2">
-      <Label id="dunden-beri" name={T.since} count={news.lines} />
+      <Label id="dunden-beri" name={T.since} count={news.lines + (news.share ? 1 : 0)} />
       <ul aria-label={T.since} className="grid">
-        {news.newest.slice(0, NEWS_ROWS).map((l) => (
+        {lines.slice(0, NEWS_ROWS).map((l) => (
           <li
-            key={`${l.at}:${newsSentence(l)}`}
+            key={`${l.at}:${l.sentence}`}
             className="flex min-h-10 items-center gap-3 border-b border-grey-2 px-1 text-name"
           >
             <span className="num w-16 flex-none text-grey-5">{newsTime(l.at, read.from)}</span>
-            <span className="min-w-0 truncate text-grey-6">{newsSentence(l)}</span>
+            <span className="min-w-0 truncate text-grey-6">{l.sentence}</span>
           </li>
         ))}
       </ul>
