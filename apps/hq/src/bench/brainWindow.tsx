@@ -232,6 +232,7 @@ function seed(state: BrainWindowState, store: ReturnType<typeof createWindows>) 
           slug="ornek-lojistik"
           // The hand edit (F6) in our view: a save that always succeeds, so each state can be pressed through.
           onSave={state === "kart-onlar" ? undefined : async () => {}}
+          onTag={state === "kart-onlar" ? undefined : async () => {}}
         />
       ),
     // Yol and Paylaşım have no foot: the part draws none when the function gives nothing (a gap: its type asks for an object).

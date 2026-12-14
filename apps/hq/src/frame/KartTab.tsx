@@ -12,13 +12,17 @@
 // in each block's label line: label and value, two fields in one row. Kendi sözleriyle and each line
 // of Bizim için are edited the same way, as one text of up to three lines.
 //
-// Not drawn, because no call writes them (F5.8 has no tags): "×" on a tag and "+ Etiket". Geri al
-// shows only where it can put back exactly what stood: a found value written over cannot be found
-// again by a person's write, so that row says "Kaydedildi" alone.
+// Tags (PUT /api/brains/:slug/card/tag, F7.5, only when `onTag` is given): "×" on a tag (grey-4,
+// brighter under the pointer) removes it, "+ Etiket" at the end of the line adds one in place (Enter adds,
+// Esc leaves). A tag a person wrote stands dashed, as Bizden does. "+ Etiket" is not drawn on a card
+// that holds 12 (CARD_TAGS_MAX). After a write "Kaydedildi · Geri al" stands at the end of the line
+// for 5 s. Geri al shows only where it can put back exactly what stood: a found value (or a found
+// tag) written over or removed cannot be found again by a person's write, so it says "Kaydedildi" alone.
 
-import type { CardField, CompanyCard, cardFieldBody, FieldState } from "@hq/contracts";
+import type { CardField, CompanyCard, cardFieldBody, cardTagBody, FieldState } from "@hq/contracts";
+import { CARD_TAGS_MAX } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { ApiFailure, api } from "../api/client.js";
@@ -56,7 +60,14 @@ export const EDIT = {
   voiceLabel: "Kendi sözleriyle",
   voiceName: "Ses",
   edit: (label: string, value: string) => `${label}: ${value}, düzenle`,
+  addTag: "+ Etiket",
+  tagName: "Etiket",
+  tags: "Etiketler",
+  removeTag: (tag: string) => `${tag} etiketini kaldır`,
   failed: {
+    no_tag: "Bu etiket artık yok.",
+    tag_exists: "Bu etiket zaten var.",
+    tags_full: "Kartta en çok 12 etiket olur.",
     found_field: "Bulunan bir alan silinemez; üzerine yazılabilir.",
     no_field: "Bu alan artık yok.",
     card_unreadable: "Kart okunamadı; kaydedilmedi.",
@@ -80,6 +91,9 @@ export function SourceChip({ state }: { state: FieldState }) {
 }
 
 export type CardFieldBody = z.input<typeof cardFieldBody>;
+export type CardTagBody = z.input<typeof cardTagBody>;
+/** Adds or removes one tag; resolves when the card is saved, throws an ApiFailure when it is refused. */
+export type SaveTag = (body: CardTagBody) => Promise<void>;
 type EditGroup = CardFieldBody["group"];
 /** Writes one field; resolves when the card is saved, throws an ApiFailure when it is refused. */
 export type SaveField = (body: CardFieldBody) => Promise<void>;
@@ -397,6 +411,119 @@ function Row({
   );
 }
 
+/** The fold of a tag, as the service matches them (tr-TR, case folded). */
+const fold = (tag: string) => tag.trim().toLocaleLowerCase("tr-TR");
+
+/** The tag line's own state: adding, just saved (with its undo), refused. */
+type TagMark =
+  | { kind: "adding" }
+  | { kind: "saved"; undo: CardTagBody | null }
+  | { kind: "failed"; line: string };
+
+/** The tags: chips, "×" on the one under the pointer, "+ Etiket" at the end (F7.5). */
+function Tags({ card, onTag }: { card: CompanyCard; onTag?: SaveTag | undefined }) {
+  const [mark, setMark] = useState<TagMark | null>(null);
+  /** The tags shown at once while a write runs: added ones in, removed ones out. */
+  const [shown, setShown] = useState<{ add: string | null; gone: string | null }>({
+    add: null,
+    gone: null,
+  });
+  useEffect(() => {
+    if (mark?.kind !== "saved") return;
+    const t = setTimeout(() => setMark((m) => (m === mark ? null : m)), 5000);
+    return () => clearTimeout(t);
+  }, [mark]);
+  const ours = new Set((card.tags_ours ?? []).map(fold));
+  const tags = card.tags.filter((t) => shown.gone === null || fold(t) !== fold(shown.gone));
+  if (shown.add !== null && !tags.some((t) => fold(t) === fold(shown.add as string)))
+    tags.push(shown.add);
+  const editable = onTag !== undefined;
+  if (tags.length === 0 && !editable) return null;
+
+  const write = async (body: CardTagBody, undo: CardTagBody | null) => {
+    if (!onTag) return;
+    setShown(body.op === "add" ? { add: body.tag, gone: null } : { add: null, gone: body.tag });
+    setMark(null);
+    try {
+      await onTag(body);
+      setMark({ kind: "saved", undo });
+    } catch (error) {
+      setMark({ kind: "failed", line: failedLine(error) });
+    } finally {
+      setShown({ add: null, gone: null });
+    }
+  };
+  const add = (typed: string | null) => {
+    setMark(null);
+    const tag = (typed ?? "").replace(/\s+/g, " ").trim();
+    if (tag === "") return;
+    const had = card.tags.find((t) => fold(t) === fold(tag));
+    // A tag research found, added by hand, becomes ours: removing it again would drop it, not put it back.
+    void write({ tag, op: "add" }, had ? null : { tag, op: "remove" });
+  };
+  const remove = (tag: string) =>
+    // Only a tag of our own comes back exactly by an add; a found one would come back as ours.
+    void write({ tag, op: "remove" }, ours.has(fold(tag)) ? { tag, op: "add" } : null);
+
+  const full = card.tags.length >= CARD_TAGS_MAX;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 min-[2200px]:mb-6">
+      {tags.length > 0 && (
+        <ul aria-label={EDIT.tags} className="contents">
+          {tags.map((tag) => (
+            <li
+              key={tag}
+              data-tag={tag}
+              data-ours={ours.has(fold(tag)) || tag === shown.add ? "" : undefined}
+              className={`group inline-flex h-6 items-center gap-1 border pl-2 text-num text-grey-6 ${
+                ours.has(fold(tag)) || tag === shown.add
+                  ? "border-dashed border-grey-4"
+                  : "border-grey-3"
+              } ${editable ? "pr-[3px]" : "pr-2"}`}
+            >
+              {tag}
+              {editable && (
+                <BareButton
+                  onPress={() => remove(tag)}
+                  label={EDIT.removeTag(tag)}
+                  className="inline-flex size-[18px] items-center justify-center text-grey-4 group-hover:text-grey-6 hov:bg-grey-3 hov:text-paper"
+                >
+                  <X aria-hidden="true" size={12} />
+                </BareButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable &&
+        (mark?.kind === "adding" ? (
+          <span className="w-[136px]">
+            <InPlace label={EDIT.tagName} start="" onDone={add} />
+          </span>
+        ) : (
+          !full && (
+            <BareButton
+              onPress={() => setMark({ kind: "adding" })}
+              label={EDIT.addTag}
+              className="inline-flex h-6 items-center gap-1 border border-grey-2 pr-2 pl-1.5 text-num text-grey-5 hov:border-grey-3 hov:text-paper prs:bg-grey-3"
+            >
+              <Plus aria-hidden="true" size={12} />
+              {EDIT.tagName}
+            </BareButton>
+          )
+        ))}
+      {mark?.kind === "saved" && (
+        <SavedMark onUndo={mark.undo ? () => void write(mark.undo as CardTagBody, null) : null} />
+      )}
+      {mark?.kind === "failed" && (
+        <span role="alert" className="text-num text-risk">
+          {mark.line}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** "+ Alan ekle" in a block's label line. */
 function AddButton({ onPress, word = EDIT.add }: { onPress: () => void; word?: string }) {
   return (
@@ -414,6 +541,7 @@ export function KartBody({
   view,
   slug,
   onSave,
+  onTag,
   onEdit,
 }: {
   card: CompanyCard;
@@ -421,6 +549,8 @@ export function KartBody({
   slug: string;
   /** The hand edit (F5.8). Given, rows turn editable and the add buttons are drawn. */
   onSave?: SaveField | undefined;
+  /** The tags by hand (F7.5). Given, "×" and "+ Etiket" are drawn. */
+  onTag?: SaveTag | undefined;
   /** The old seam: given (and no onSave), a press hands the row over and the caller owns the field. */
   onEdit?: ((at: EditAt) => void) | undefined;
 }) {
@@ -457,18 +587,7 @@ export function KartBody({
 
   return (
     <div data-kart="" className="px-8 py-4 min-[2200px]:py-6">
-      {card.tags.length > 0 && (
-        <ul aria-label="Etiketler" className="mb-4 flex flex-wrap gap-2 min-[2200px]:mb-6">
-          {card.tags.map((tag) => (
-            <li
-              key={tag}
-              className="inline-flex h-6 items-center border border-grey-3 px-2 text-num text-grey-6"
-            >
-              {tag}
-            </li>
-          ))}
-        </ul>
-      )}
+      <Tags card={card} onTag={onTag} />
       <div className="grid grid-cols-2 gap-x-8 gap-y-6 min-[2200px]:gap-y-8">
         {card.groups.map((group) => (
           <section key={group.key} aria-label={GROUP[group.key]} className="min-w-0">
@@ -680,5 +799,19 @@ export function KartTab({
       old ? { ...old, card: reply.card } : { phase: null, card: reply.card },
     );
   };
-  return <KartBody card={card} view={view} slug={slug} onSave={may ? save : undefined} />;
+  const tag: SaveTag = async (body) => {
+    const reply = await api.cardTag(slug, body);
+    client.setQueryData(cardQuery(slug, name).queryKey, (old) =>
+      old ? { ...old, card: reply.card } : { phase: null, card: reply.card },
+    );
+  };
+  return (
+    <KartBody
+      card={card}
+      view={view}
+      slug={slug}
+      onSave={may ? save : undefined}
+      onTag={may ? tag : undefined}
+    />
+  );
 }

@@ -86,7 +86,9 @@ describe("the decision window", () => {
   });
 
   it("an answer by key is held with Geri al in the foot, and the next one comes in; the call goes when the hold ends", async () => {
-    HOLD.ms = 60;
+    // Long enough that the held answer is still in the foot when the next one has come in on a slow runner (60 ms ran
+    // out first in CI, 14 Dec 2026), and short of waitFor's 1 s for the call that goes when it ends.
+    HOLD.ms = 400;
     const { user, calls } = open(
       "/today",
       queue([spend(1), score(2)], { [DECIDE(1)]: decided(spend(1)) }),
