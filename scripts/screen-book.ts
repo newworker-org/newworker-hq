@@ -139,7 +139,13 @@ const FONTS_IN = `Promise.all([
   document.fonts.load("400 14px Archivo", "Aa İğş"),
   document.fonts.load("500 14px Archivo", "Aa İğş"),
 ]).then(() => document.fonts.ready).then(() => true)`;
-const NO_TRANSITIONS = "*:not(#rail), *::before, *::after { transition: none !important; }";
+// No rise either: an element that rose (ak-rise, fill "both") stays on a compositor layer at its end,
+// and whether Chromium keeps that layer when the picture is taken differs from run to run. Its text
+// is then drawn a fraction of a pixel apart: 2570 b4-source's source chip, 970 pixels, about one CI run
+// in four (reproduced on a laptop, same layout each time). Without the rise it is drawn one way. The
+// book listens to no animationend, so a state lands the same.
+const RISE = ".ak-q, .ak-s, .ak-srcs, .ak-acts, .tm-card, .tm-me, .tm-it";
+const NO_TRANSITIONS = `*:not(#rail), *::before, *::after { transition: none !important; } ${RISE} { animation: none !important; }`;
 // The book's own finishMotion: every animation with an end is set at its end.
 const FINISH = `{
   for (const a of document.getAnimations()) {
