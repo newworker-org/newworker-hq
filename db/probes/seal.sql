@@ -1992,10 +1992,10 @@ select pg_temp.must_fail('p265 a link shows no report that is not a room edition
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
 select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
-select pg_temp.same('p267 the guest may run exactly the eleven share functions (0083 adds share_ask and share_answer): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
+select pg_temp.same('p267 the guest may run exactly the twelve share functions (0083 adds share_ask and share_answer, 0084 share_seen): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
-  'share_answer,share_ask,share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_unlock');
+  'share_answer,share_ask,share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_seen,share_unlock');
 
 -- team talk
 insert into team_message (id, brain_id, team, person_id, body) values
@@ -5572,6 +5572,33 @@ select pg_temp.same('p752 the access service reads the part, and a link''s page 
   pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select (count(part) >= 0)::text from share_open$q$) || ' ' ||
   (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'share_open_page'),
   'true CREATE INDEX share_open_page ON public.share_open USING btree (link_id, at) WHERE (part IS NULL)');
+
+-- ---------- 6z3b. a part's note keeps the newest of each minute, since 0084 (F7.6) ----------
+-- share_seen() writes for the link of the request only, one row a minute for each part, moved to the newest note.
+-- Probes p768 to p770.
+-- The three notes are made by the owner (the function runs as the owner whoever calls it; p770 holds who may), so the
+-- rows can be counted after them.
+savepoint probe_seen_newest;
+select set_config('hq.share_token_sha256', 'good-token', true) as _, set_config('hq.share_code_sha256', 'good-code', true) as _;
+select public.share_seen('card', 3) as _, public.share_seen('card', 8) as _, public.share_seen('card', null) as _;
+select pg_temp.same('p768 a share link notes a part three times in one minute: one row, moved to the newest note and its seconds; a note with no seconds keeps them',
+  (select count(*)::text || ' ' || max(seconds)::text from share_open
+    where link_id = '00000000-0000-0000-0000-000000000051' and part = 'card' and at >= date_trunc('minute', now())),
+  '1 8');
+rollback to savepoint probe_seen_newest;
+select pg_temp.same('p769 with no open link of its own share_seen writes nothing and answers false; a part or seconds out of the list are refused',
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'no-such-token', true) || public.share_seen('map', 1)::text$q$) || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_share', '', array[
+    $q$select public.share_seen('people', 1)$q$, $q$select public.share_seen(null, 1)$q$,
+    $q$select public.share_seen('map', -1)$q$, $q$select public.share_seen('map', 86401)$q$], 'good-token'),
+  'no-such-tokenfalse x: ok');
+select pg_temp.same('p770 only the guest account may run share_seen, and it still cannot change or delete a row of share_open itself',
+  (select string_agg(r, ',' order by r) from unnest(array['hq_app', 'hq_ingest', 'hq_share', 'hq_maint']) r
+    where has_function_privilege(r, 'public.share_seen(text, integer)', 'execute')) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array[
+    $q$update share_open set seconds = 1 where link_id = '00000000-0000-0000-0000-000000000051'$q$,
+    $q$delete from share_open where link_id = '00000000-0000-0000-0000-000000000051'$q$], 'good-token'),
+  'hq_share x: ok');
 
 -- ---------- 6z4. a person's own edits of a Brain's company card, since 0082 (F5.8) ----------
 -- Sealed like every Brain table: one edit in Brain A and one in Brain B, as the owner. Probes p753 to p757.
