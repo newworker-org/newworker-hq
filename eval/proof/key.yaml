@@ -1,0 +1,102 @@
+# The answer key of the proof set (engine line, step 1; hq-v1/dec14-three-lines/engine.md).
+# Three invented files of an invented company, "Örnek Lojistik A.Ş." (no real company, CLAUDE.md rule 6).
+# This key is in the repository on purpose: the proof runs in a public workflow on every deploy. It is a smoke
+# test of speed and of the reading's shape, never a pass mark to tune the Reader on: gate A (esad's 25 files and
+# 30 questions, kept outside the repository) is the real test.
+#
+# Folding: small letters, Turkish letters as Latin ones (ç c, ğ g, ı i, İ i, ö o, ş s, ü u), a dot or comma between
+# two digits taken out ("2.400" is "2400", "8,33" is "833"), then every other mark a space, spaces joined.
+# Matching: a fact (its statement and quote, folded) matches a line when it holds every phrase of its "must"; a
+# phrase must start a word, and a phrase that ends in a digit must not be followed by another digit ("10" does
+# not match "10000"). A fact that matches a "facts" line is wanted; one that matches a "junk" line, or matches no line at all, is
+# junk. "clashes": a pair that should reach a person as a clash. "questions": asked of the Brain after the reading;
+# an answer is right when its Known text, folded, holds every word of "must".
+brain_name: Örnek Lojistik A.Ş.
+files:
+  - fiyat-listesi-2027.md
+  - iade-ve-hasar-proseduru.md
+  - haftalik-toplanti-notu.md
+facts:
+  # fiyat-listesi-2027.md: every price, limit and condition is wanted
+  - {id: F01, file: 1, must: [ankara, "2400"]}
+  - {id: F02, file: 1, must: [izmir, "2200"]}
+  - {id: F03, file: 1, must: [bursa, "1350"]}
+  - {id: F04, file: 1, must: [antalya, "3100"]}
+  - {id: F05, file: 1, must: [gaziantep, "3900"]}
+  - {id: F06, file: 1, must: [ankara, "21000"]}
+  - {id: F07, file: 1, must: [izmir, "19500"]}
+  - {id: F08, file: 1, must: [mersin, "31000"]}
+  - {id: F09, file: 1, must: [depolama, "420"]}
+  - {id: F10, file: 1, must: [ellecleme, "85"]}
+  - {id: F11, file: 1, must: [soguk, "1150"]}
+  - {id: F12, file: 1, must: [randevu, "350"]}
+  - {id: F13, file: 1, must: [hafta sonu, "40"]}
+  - {id: F14, file: 1, must: [sigorta, binde]}
+  - {id: F15, file: 1, must: [vade, "30"]}
+  - {id: F16, file: 1, must: ["200", "8"]}
+  - {id: F17, file: 1, must: [yakit, "10"]}
+  - {id: F18, file: 1, must: [adr]}
+  - {id: F19, file: 1, must: [kdv]}
+  - {id: F20, file: 1, must: [ocak 2027]}
+  # iade-ve-hasar-proseduru.md: the rules, limits, deadlines and who approves
+  - {id: F21, file: 2, must: [bildir, "3 is gunu"]}
+  - {id: F22, file: 2, must: [tutanak, fotograf]}
+  - {id: F23, file: 2, must: ["2 is gunu"]}
+  - {id: F24, file: 2, must: [eksper, "25000"]}
+  - {id: F25, file: 2, must: ["15 is gunu"]}
+  - {id: F26, file: 2, must: ["10000", operasyon mudur]}
+  - {id: F27, file: 2, must: ["10000", genel mudur]}
+  - {id: F28, file: 2, must: ["10 is gunu"]}
+  - {id: F29, file: 2, must: ["833", sdr]}
+  - {id: F30, file: 2, must: [depolama, police]}
+  - {id: F31, file: 2, must: [ambalaj]}
+  - {id: F32, file: 2, must: ["5 yil"]}
+  - {id: F33, file: 2, must: [operasyon mudur, talep]}
+  # haftalik-toplanti-notu.md: decisions, the complaint, the supplier, the changes, the roles
+  - {id: F34, file: 3, must: [ankara, "6"]}
+  - {id: F35, file: 3, must: [tuzla]}
+  - {id: F36, file: 3, must: [ornek gida, sicaklik]}
+  - {id: F37, file: 3, must: [sicaklik takibi, "20 aralik"]}
+  - {id: F38, file: 3, must: [ornek filo kiralama, "10"]}
+  - {id: F39, file: 3, must: ["95000"]}
+  - {id: F40, file: 3, must: [vade, "45"]}
+  - {id: F41, file: 3, must: [bursa, "1500"]}
+  - {id: F42, file: 3, must: [ornek tekstil, "250"]}
+  - {id: F43, file: 3, must: [ayse ornek, genel mudur]}
+  - {id: F44, file: 3, must: [mehmet ornek, operasyon mudur]}
+  - {id: F45, file: 3, must: [zeynep ornek, satis mudur]}
+  - {id: F46, file: 3, must: [can ornek, finans]}
+junk:
+  - {id: J01, file: 1, must: [bilgi amacli]}
+  - {id: J02, file: 1, must: [haklari saklidir]}
+  - {id: J03, file: 1, must: ["2 sayfa"]}
+  - {id: J04, file: 1, must: [fl 2027]}
+  - {id: J05, file: 1, must: [hazirlayan]}
+  - {id: J06, file: 2, must: [memnuniyet]}
+  - {id: J07, file: 2, must: [amac]}
+  - {id: J08, file: 2, must: [kapsar]}
+  - {id: J09, file: 2, must: [hasar, zarar gormesi]}
+  - {id: J10, file: 2, must: [kayip, teslim edilememesi]}
+  - {id: J11, file: 2, must: [yazili basvuru]}
+  - {id: J12, file: 2, must: [yukumlu]}
+  - {id: J13, file: 2, must: [ilk yayin]}
+  - {id: J14, file: 2, must: [revizyon]}
+  - {id: J15, file: 2, must: [kontrolsuz]}
+  - {id: J16, file: 3, must: [basladi]}
+  - {id: J17, file: 3, must: [bitti]}
+  - {id: J18, file: 3, must: [kabul edildi]}
+  - {id: J19, file: 3, must: [yilbasi]}
+  - {id: J20, file: 3, must: [kahve]}
+clashes:
+  - {id: C01, a: [vade, "30"], b: [vade, "45"]}
+questions:
+  - {id: Q01, ask: "İstanbul – Ankara parsiyel taşımada palet fiyatı ne kadar?", must: ["2400"]}
+  - {id: Q02, ask: "İstanbul – Bursa parsiyel fiyatı şu an palet başına ne kadar?", must: ["1500"]}
+  - {id: Q03, ask: "Ödeme vademiz kaç gün?", must: ["30", "45"]}
+  - {id: Q04, ask: "Müşteri hasarı en geç ne zaman bildirmeli?", must: ["3 is gunu"]}
+  - {id: Q05, ask: "10.000 TL üzerindeki tazminatları kim onaylar?", must: [genel mudur]}
+  - {id: Q06, ask: "Hangi tutarın üstündeki hasar taleplerinde eksper görevlendirilir?", must: ["25000"]}
+  - {id: Q07, ask: "Soğuk oda depolamanın aylık palet fiyatı ne?", must: ["1150"]}
+  - {id: Q08, ask: "Örnek Filo Kiralama Ltd. ile ne anlaşması yapıldı?", must: ["10", "2 yil"]}
+  - {id: Q09, ask: "Ankara yükleri 16 Aralık'tan sonra hangi depodan çıkacak?", must: [tuzla]}
+  - {id: Q10, ask: "Karayolu taşımalarında tazminat üst sınırı ne?", must: ["833", sdr]}

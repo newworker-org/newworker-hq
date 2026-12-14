@@ -29,6 +29,9 @@ describe("who can reach a danger act", () => {
       .map(({ path }) => path)
       .sort();
     expect(naming).toEqual([
+      // E1: pnpm proof run empties its one proof Brain (olcum-testi, guardSlug) through the Boşalt door, as the brief
+      // E1-proof says, signed as the proof person. It is a person's command, never an agent's; it names no other Brain.
+      "cli/proof.ts",
       "data/danger.ts",
       "data/index.ts",
       "routes/api.ts",

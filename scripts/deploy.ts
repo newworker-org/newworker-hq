@@ -34,6 +34,8 @@
 //               our own Brain's merge list as "Aynı mı?" cards in Bekleyen (pnpm engine:things newworker --suggest),
 //               signed in as hq_access: at most 20 open, never a card twice, numbers only in the log. It merges
 //               nothing: a person's yes on a card does
+//   proof read|run [<out file>]
+//               pnpm proof, numbers only: the reading of files on the live HQ (the workflow proof)
 //   relink plan|run <cap>
 //               our own Brain's sources the link step never read (pnpm engine:relink newworker), signed in as
 //               hq_access, numbers only: "plan" counts them, their pieces and the expected cost and queues nothing;
@@ -53,6 +55,7 @@ import { engineThings } from "../services/access/src/cli/engine-things.js";
 import { loopStatusCommand } from "../services/access/src/cli/loop-status.js";
 import { modelTry } from "../services/access/src/cli/model-try.js";
 import { people } from "../services/access/src/cli/people.js";
+import { proofCommand } from "../services/access/src/cli/proof.js";
 import { seenDriftCommand } from "../services/access/src/cli/seen-drift.js";
 import { workersSync } from "../services/access/src/cli/workers-sync.js";
 import { REPO_ROOT } from "./lib/config.js";
@@ -213,9 +216,27 @@ async function main(step: string | undefined, file: string | undefined): Promise
       }
       console.error("usage: tsx scripts/deploy.ts relink plan|run <cap>");
       return 2;
+    case "proof": {
+      // pnpm proof, numbers only. The inputs come through the environment, never pasted into a command.
+      const out = process.argv[4]?.trim();
+      const outArgs = out ? ["--out", out] : [];
+      if (file === "read") return proofCommand(asAccess(), ["read", ...outArgs], say);
+      if (file === "run") {
+        const args = [
+          "run",
+          "--cap",
+          process.env.PROOF_CAP_USD?.trim() ?? "",
+          "--wait",
+          process.env.PROOF_WAIT_MINUTES?.trim() || "40",
+        ];
+        if (process.env.PROOF_ASK === "yes") args.push("--ask");
+        return proofCommand(asAccess(), [...args, ...outArgs], say);
+      }
+      return 2;
+    }
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>|proof read|run",
       );
       return 2;
   }
