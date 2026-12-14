@@ -16,6 +16,7 @@ import {
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { MAX_TAKES } from "./loop.js";
+import { ROUND_KIND, ROUND_WORKER } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 import { waitDaysOf } from "./wait-days.js";
 
@@ -77,6 +78,11 @@ export type JobRow = {
   upload_counts: Record<string, number> | null;
   /** Contract list 7, line 8: what the job is about, from the ids of its first task's input; null when none says. */
   subject: JobSubject | null;
+  /**
+   * Contract line F7.2: the one cap the money wrapper holds the whole job to, as text dollars: a research round's cap,
+   * its root's `budget_usd` (events.md, Money rule 3). Null for any other job: each of its steps keeps its own cap.
+   */
+  cap_usd: string | null;
 };
 
 /**
@@ -310,8 +316,10 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
     result_id: string | null;
     legal_name: string | null;
     record_id: string | null;
+    round_cap: string | null;
   }>(
     `select t.id::text, t.brain_id::text, t.worker, t.kind, t.state, b.slug, b.name as brain_name,
+            case when t.worker = $2 and t.kind = $3 then t.budget_usd::text end as round_cap,
             b.legal_name,
             case when t.input->>'record_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                  then t.input->>'record_id' end as record_id,
@@ -322,7 +330,7 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
        left join person pa on pa.id = t.asked_by
        left join person pe on pe.id = t.ended_by
       where t.id = $1 and t.parent_id is null`,
-    [id],
+    [id, ROUND_WORKER, ROUND_KIND],
   );
   const root = roots[0];
   if (!root) return null;
@@ -393,6 +401,7 @@ export async function readJob(tx: Tx, id: string): Promise<JobRow | null> {
       root.result_kind && root.result_id ? { kind: root.result_kind, id: root.result_id } : null,
     upload_counts: uploadCounts,
     subject: await subjectOf(tx, root, uploadCounts),
+    cap_usd: root.round_cap,
   };
 }
 

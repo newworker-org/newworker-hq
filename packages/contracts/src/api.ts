@@ -1325,6 +1325,12 @@ export const teamStepView = z.object({
     .nullable(),
   branch: z.object({ team: z.string(), when: z.string() }).nullable(),
   gate: z.object({ item: z.string(), label: z.string() }).nullable(),
+  /**
+   * Contract line F7.3, optional: the agent's name on the team's road ("Okuyucu") and one sentence on what the step
+   * does in this team, both in plain Turkish from config/teams.yaml; null when the file gives none.
+   */
+  name: z.string().nullable().optional(),
+  line: z.string().nullable().optional(),
 });
 export const brainTeamLine = z.object({
   key: z.string(),
@@ -1521,6 +1527,12 @@ export const jobView = z.object({
   started_at: moment,
   ended_at: moment.nullable(),
   cost_usd: money,
+  /**
+   * Contract line F7.2, optional: the one cap the money wrapper holds the whole job to, beside `cost_usd` ("0,77 / 2 $").
+   * Only a research round has one: its root's `budget_usd`, set from its depth when it starts. Null for any other job
+   * (each of its steps keeps its own cap) and for a role that may not see money.
+   */
+  cap_usd: money.optional(),
   steps: z.array(jobStep),
   more: z.boolean(),
   notes: z.array(jobNoteView),

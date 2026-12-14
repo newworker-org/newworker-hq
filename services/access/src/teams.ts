@@ -9,6 +9,9 @@ import { CONDITION_NAMES, isCondition } from "./work/team-runner.js";
 
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
 const STEP_ID = /^[a-z][a-z0-9-]{0,31}$/;
+/** Contract line F7.3: the longest agent's name and step sentence the file may give a step. */
+export const STEP_NAME_MAX = 40;
+export const STEP_LINE_MAX = 120;
 
 const stepSchema = z.strictObject({
   /** The step's place in the team's flow. Left out: the worker's name. */
@@ -47,6 +50,10 @@ const stepSchema = z.strictObject({
   branch: z.strictObject({ team: z.string().regex(KEY), when: z.string().min(1) }).optional(),
   /** A person decides here: one item in Bekleyen. */
   gate: z.strictObject({ item: z.string().min(1), label: z.string().min(1) }).optional(),
+  /** Contract line F7.3: the agent's name on the team's road, in plain Turkish ("Okuyucu"). */
+  name: z.string().trim().min(1).max(STEP_NAME_MAX).optional(),
+  /** Contract line F7.3: one sentence, in plain Turkish, on what the step does in this team, for the lit node. */
+  line: z.string().trim().min(1).max(STEP_LINE_MAX).optional(),
 });
 
 const teamSchema = z.strictObject({
