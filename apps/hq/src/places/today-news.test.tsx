@@ -114,18 +114,20 @@ const replies = (more: Replies = {}): Replies => ({
 });
 
 describe("Bugün, contract list 7", () => {
-  it("Dünden beri: one line per Brain with its newest sentence, its count, and a press to its Geçmiş", async () => {
-    open("/today", replies());
+  it("Dünden beri: one row per Brain with its newest sentence and how many more; its card opens its Geçmiş", async () => {
+    const { user, router } = open("/today", replies());
     const list = await screen.findByRole("list", { name: "Dünden beri" });
-    const rows = within(list).getAllByRole("link");
+    const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("Örnek Lojistik");
     expect(rows[0]?.textContent).toContain("Karar verildi: Örnek Lojistik teslim süresi");
-    expect(rows[0]?.textContent).toContain("12 satır");
-    expect(rows[0]?.getAttribute("href")).toBe("/brains/ornek-lojistik/live");
-    // The house's own lines open the HQ's Geçmiş.
+    expect(rows[0]?.textContent).toContain("+11");
+    // The house's own lines stand as HQ.
     expect(rows[1]?.textContent).toContain("HQ");
-    expect(rows[1]?.getAttribute("href")).toBe("/live");
+    await user.click(within(rows[0] as HTMLElement).getAllByRole("button")[0] as HTMLElement);
+    const card = document.querySelector("[data-news-card]") as HTMLElement;
+    await user.click(within(card).getByRole("button", { name: "Geçmişi aç" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/brains/ornek-lojistik/live"));
   });
 
   it("Önerilen: each card its Brain, cost and one button; nothing is asked to start by the page", async () => {
@@ -133,19 +135,16 @@ describe("Bugün, contract list 7", () => {
     const list = await screen.findByRole("list", { name: "Önerilen" });
     const round = within(list).getByText("Araştırma turu (standart)").closest("li") as HTMLElement;
     expect(within(round).getByText("en çok 12 $")).toBeTruthy();
-    expect(within(round).getByText("7 açık soru")).toBeTruthy();
     const reread = within(list).getByText("14 dosyayı yeniden oku").closest("li") as HTMLElement;
     expect(within(reread).getByText("yaklaşık 0,90 $")).toBeTruthy();
-    expect(within(reread).getByRole("link", { name: "Beyni aç" }).getAttribute("href")).toBe(
-      "/brains/ornek-lojistik",
-    );
+    expect(within(reread).getByRole("button", { name: "Beyni aç" })).toBeTruthy();
     // The press opens the İş ver window; it posts nothing.
     await user.click(within(round).getByRole("button", { name: "Başlat" }));
     await screen.findByRole("dialog");
     expect(calls.some((c) => c.call.startsWith("POST"))).toBe(false);
   });
 
-  it("a clash card shows its two sides, the words and the source of each", async () => {
+  it("a clash card offers Karşılaştır, Yenisi geçsin and Eskisi kalsın; İkisi de doğru waits for the window", async () => {
     const clash = line(3, {
       kind: "clash",
       points_at: { type: "claim", id: guid(5003) },
@@ -159,28 +158,26 @@ describe("Bugün, contract list 7", () => {
       ],
     });
     open("/today", replies({ [QUEUE]: queue([clash]) }));
-    const sides = await waitFor(() => {
-      const el = document.querySelector("[data-clash-sides]");
-      if (!el) throw new Error("no sides yet");
+    const card = await waitFor(() => {
+      const el = document.querySelector(`[data-card="${guid(1003)}"]`);
+      if (!el) throw new Error("no card yet");
       return el as HTMLElement;
     });
-    expect(within(sides).getByRole("region", { name: "Yeni" }).textContent).toContain(
-      "Teslim süresi 72 saat.",
-    );
-    expect(sides.textContent).toContain("Örnek Ek protokol 1 · 10.12.2026");
-    expect(within(sides).getByRole("region", { name: "Eski" }).textContent).toContain(
-      "Kaynak yok · 02.11.2026",
-    );
+    expect(within(card).getByRole("button", { name: "Karşılaştır" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Yenisi geçsin" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Eskisi kalsın" })).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "İkisi de doğru" })).toBeNull();
   });
 
-  it("a cap card says the cap and the spend in dollars", async () => {
+  it("a cap card says the spend against the cap in dollars", async () => {
     const spend = line(4, {
       kind: "spend",
       points_at: null,
       cap: { cap: "job", raisable: true, waiting: 1, cap_usd: 12, spent_usd: 9.4 },
     });
     open("/today", replies({ [QUEUE]: queue([spend]) }));
-    expect(await screen.findByText("12 $ sınır · 9,40 $ harcandı")).toBeTruthy();
+    expect(await screen.findByText("9,40 / 12 $")).toBeTruthy();
+    expect(screen.getByText("Harcanan")).toBeTruthy();
   });
 
   it("the strip says what today cost, at the HQ", async () => {
@@ -209,10 +206,9 @@ describe("Bugün, contract list 7", () => {
     await screen.findByRole("list", { name: "Dünden beri" });
     await new Promise((done) => setTimeout(done, 200));
     expect(document.querySelector("[data-today-spend]")).toBeNull();
-    expect(document.querySelector("[data-cap-dollars]")).toBeNull();
     // A role that may not see money may not raise a cap either: it can only end the work.
-    expect(await screen.findByRole("button", { name: "İşi bitir" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sınırı yükselt" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Bitir" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "3 $ ekle" })).toBeNull();
     expect(screen.queryByRole("list", { name: "Önerilen" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/\d \$/);
     // Neither money read is asked for a role it does not serve.

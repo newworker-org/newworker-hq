@@ -437,6 +437,8 @@ describe("the source", () => {
       "ui/parts/HqMenu.tsx",
       "team/TeamView.tsx",
       "team/TeamWindow.tsx",
+      "today/Card.tsx",
+      "today/Queue.tsx",
       "ui/parts/PublicTag.tsx",
       "ui/parts/Window.tsx",
     ]);
@@ -492,6 +494,10 @@ describe("the source", () => {
       'team/TeamView.tsx: <p className="flex items-center gap-2 font-medium text-yellow">',
       // F1.x: the head's state word of a team's window, 6 px, only before "Çalışıyor" (alive).
       'team/TeamWindow.tsx: <i aria-hidden="true" className="live-blink block size-1.5 flex-none bg-yellow" />',
+      // Bugün (F10, sitting 2 C1): the kind's word on a waiting card, line and Hepsi row (needs you).
+      'today/Card.tsx: <span className="lbl flex-none text-yellow">{kindWord(entry.line)}</span>',
+      'today/Card.tsx: <span className="lbl flex-none text-yellow">{kindWord(entry.line)}</span>',
+      'today/Queue.tsx: <span className="lbl w-28 flex-none truncate text-yellow">{kindWord(entry.line)}</span>',
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

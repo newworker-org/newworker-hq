@@ -52,7 +52,6 @@
   "ui/states.tsx",
   "upload/EkleParts.tsx",
   "upload/EkleWindow.tsx",
-  "waiting/Bekleyen.tsx",
   "waiting/ClashGroup.tsx",
   "waiting/Compare.tsx",
   "waiting/DecideForm.tsx",
