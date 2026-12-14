@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
 import { type Fresh, PayView } from "./PayTab.js";
-import { disOf, endsAt, lastOpened } from "./payWords.js";
+import { disOf, endsAt, lastOpened, PAY } from "./payWords.js";
 
 const SLUG = "ornek-kimya";
 const H = 3_600_000;
@@ -259,6 +259,60 @@ describe("making a link", () => {
     expect(rows[0]).toMatch(/Örnek YöneticiHaritayı açtı · 6 dk$/);
     expect(rows[1]).toMatch(/Örnek YöneticiSayfayı açtı$/);
     expect(rows[2]).toMatch(/Adı verilmemiş bağlantıRaporu açtı · 40 sn$/);
+  });
+
+  it("a link's questions (F5.7): N soru on its row, Sordu lines in Kim ne gördü", async () => {
+    const at = new Date(Date.now() - H).toISOString();
+    const { user } = app(brainOf(share()), {
+      [LINKS]: [
+        200,
+        {
+          links: [
+            view(1, 3 * D, {
+              made_for: "Örnek Yönetici",
+              opens: 2,
+              last_opened_at: at,
+              questions: 1,
+            }),
+            view(2, 4 * D, { made_for: "Satın alma müdürü", questions: 0 }),
+          ],
+        },
+      ],
+      [SEEN]: [
+        200,
+        {
+          seen: [
+            {
+              at,
+              link_id: id(1),
+              made_for: "Örnek Yönetici",
+              kind: "question",
+              part: null,
+              seconds: null,
+              question: "Depolardaki belge yükü ne kadar?",
+            },
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Kimya");
+    const win = await pay(user);
+    const first = (
+      await within(win).findByText("Örnek Yönetici", { selector: "[data-for]" })
+    ).closest("li");
+    expect(first?.textContent).toMatch(/2 kez açıldı · son .* · 1 soru/);
+    const second = within(win).getByText("Satın alma müdürü").closest("li");
+    expect(second?.textContent).not.toContain("soru");
+    const column = await within(win).findByRole("complementary", { name: "Kim ne gördü" });
+    await waitFor(() => expect(column.querySelectorAll("[data-seen]").length).toBe(1));
+    expect(column.querySelector("[data-seen]")?.textContent).toMatch(
+      /Örnek YöneticiSordu: “Depolardaki belge yükü ne kadar\?”$/,
+    );
+  });
+
+  it("a question line with no text reads Sordu", () => {
+    expect(PAY.asked("")).toBe("Sordu");
+    expect(PAY.asked("Ne zaman?")).toBe("Sordu: “Ne zaman?”");
   });
 
   it("Kim ne gördü with no openings says so", async () => {
