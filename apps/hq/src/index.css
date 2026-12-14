@@ -350,6 +350,32 @@
   animation: nw-in var(--nw-panel) var(--nw-ease) 1 both;
 }
 
+/* The decision window's next item comes in from the right in 320; going back, from the left (C2). */
+@keyframes nw-walk-next {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes nw-walk-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@utility walk-in-next {
+  animation: nw-walk-next var(--nw-panel) var(--nw-ease) 1 both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@utility walk-in-prev {
+  animation: nw-walk-prev var(--nw-panel) var(--nw-ease) 1 both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* A menu opens from its top edge in 180, and closes back to it in 180 (the HQ menu, A2). */
 @keyframes nw-drop {
   from {

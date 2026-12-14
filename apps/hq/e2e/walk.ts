@@ -659,6 +659,20 @@ const STATES: State[] = [
     },
   },
   {
+    // F10.b: the decision window, opened from the head's "Sırayla karar ver", then one step on.
+    name: "01b-bugun-karar",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await page.getByRole("button", { name: /^Sırayla karar ver/ }).first().click();
+      await wait(page, 900);
+      await shot("01b-bugun-karar");
+      await page.keyboard.press("s");
+      await wait(page, 700);
+      await shot("01c-bugun-karar-sonraki");
+    },
+  },
+  {
     name: "02-rail-isler-sabit",
     run: async ({ page, shot }) => {
       await page.goto(`${base}/today`);
