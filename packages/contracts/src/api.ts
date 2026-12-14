@@ -1859,6 +1859,27 @@ export const queueLine = z.object({
    * (payload `report_id`, `points_at` the report; "Onay, taslak Beyin"). Left out on every other line.
    */
   approval: z.enum(["team_output", "draft_brain"]).optional(),
+  /**
+   * Task F11.6 (gap 5 of the F10 card, the values of a question card): where in its team the step that asks stands,
+   * "Toplantı ekibi · adım 3 / 5". `n` is the place of the asking task's worker among the steps of `team`
+   * (config/teams.yaml), from 1; `m` the team's steps. Only on a `question` or `approve` line that names a team whose
+   * steps hold that worker; left out otherwise. Optional.
+   */
+  step: z.object({ n: z.number().int().min(1), m: z.number().int().min(1) }).optional(),
+  /**
+   * Task F11.6 (gap 5): the four figures of "Onay, taslak Beyin", read from the room edition the item names: `facts`
+   * the facts it cites ("125 Bilgi"), `topics` the things those facts are about ("20 Konu"), `unknowns` the questions of
+   * the areas a share link may show that none of those facts answers ("35 Bilinmeyen"), and `number` the edition's
+   * report number (R-0003). Only on an `approve` line with `approval` `draft_brain`. Optional.
+   */
+  draft: z
+    .object({
+      facts: z.number().int().min(0),
+      topics: z.number().int().min(0),
+      unknowns: z.number().int().min(0),
+      number: z.number().int().min(1).nullable(),
+    })
+    .optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
