@@ -129,8 +129,25 @@ export function sentenceOf(line: QueueLine, opts: { askedByMe?: boolean } = {}):
  * the area of the fact ("· Teslim"), else the group packed in the title.
  */
 export function areaOf(line: QueueLine): string | null {
-  const g = line.team?.name?.trim() || line.area?.name?.trim() || line.group?.trim();
+  const team = line.team?.name?.trim();
+  // F11.6 (451): where the asking step stands in its team, "Toplantı ekibi · adım 3 / 5".
+  if (team && line.step) return `${team} · adım ${line.step.n} / ${line.step.m}`;
+  const g = team || line.area?.name?.trim() || line.group?.trim();
   return g ? g : null;
+}
+
+/** F11.6 (451): the four figures of a draft Brain's approval: 125 Bilgi, 20 Konu, 35 Bilinmeyen, R-0003. */
+export function draftFigures(line: QueueLine): { value: string; label: string }[] {
+  const d = line.draft;
+  if (line.approval !== "draft_brain" || !d) return [];
+  return [
+    { value: n(d.facts), label: "Bilgi" },
+    { value: n(d.topics), label: "Konu" },
+    { value: n(d.unknowns), label: "Bilinmeyen" },
+    ...(d.number !== null
+      ? [{ value: `R-${String(d.number).padStart(4, "0")}`, label: "Rapor" }]
+      : []),
+  ];
 }
 
 /** Up to two values for a full card: a number at 20 with its label under it. Only what the item carries. */
@@ -162,5 +179,7 @@ export function valuesOf(line: QueueLine): { value: string; label: string }[] {
       ];
     return [{ value: `%${a.level}`, label: "Kullanılan" }];
   }
+  // A draft Brain's card holds two of its four figures; the window shows all four.
+  if (line.approval === "draft_brain") return draftFigures(line).slice(0, 2);
   return [];
 }

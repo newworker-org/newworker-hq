@@ -90,7 +90,9 @@ export type Answer = {
         rows?: Readonly<Record<string, "keep_old" | "take_new">>;
       }
     | { type: "danger"; step: "confirm" | "cancel" }
-    | { type: "open" };
+    | { type: "open" }
+    /** F11.8: an answer that decides nothing and goes to a page (Taslağı aç: the draft's report; Düzelt: the team). */
+    | { type: "go"; to: string };
 };
 
 /** The cap a "3 $ ekle" raises to: three dollars over the cap that stopped the work. */
@@ -218,15 +220,32 @@ export function answersOf(line: QueueLine, who: Who): Answer[] {
     default: {
       // F11.3: a draft Brain's approval opens its draft; a team's output is fixed in its place, and refused only in
       // the window. Neither is answered in bulk: both leave the house.
-      if (line.approval === "draft_brain")
+      const slug = line.brain?.slug;
+      if (line.approval === "draft_brain") {
+        // The draft is the room edition the item names: its own report page (Tam sayfa).
+        const report = line.points_at?.type === "report" && slug ? line.points_at.id : null;
         return [
           { key: "approve", word: "Onayla", main: true, act: decide("approve") },
-          { key: "open", word: "Taslağı aç", act: { type: "open" } },
+          {
+            key: "draft",
+            word: "Taslağı aç",
+            act: report
+              ? { type: "go", to: `/brains/${slug}/reports/${report}` }
+              : { type: "open" },
+          },
         ];
+      }
       if (line.approval === "team_output")
         return [
           { key: "approve", word: "Onayla", main: true, act: decide("approve") },
-          { key: "open", word: "Düzelt", act: { type: "open" } },
+          {
+            key: "fix",
+            word: "Düzelt",
+            act:
+              line.team && slug
+                ? { type: "go", to: `/brains/${slug}/teams/${line.team.key}` }
+                : { type: "open" },
+          },
           { key: "dismiss", word: "Reddet", windowOnly: true, act: decide("dismiss") },
         ];
       // Every approval: Onayla, then Reddet. A "no" on a fact asks for its reason first.

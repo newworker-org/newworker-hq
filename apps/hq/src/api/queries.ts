@@ -204,6 +204,13 @@ export const packageQuery = (slug: string) =>
 export const roundsQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });
 
+/** F11.7: one research round with its open questions, for the road of a cap card. Asked once; no 2 s loop. */
+export const roundOpenQuery = (slug: string, id: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "research", id, "open"],
+    queryFn: () => api.roundOpen(slug, id),
+  });
+
 export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**
