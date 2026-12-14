@@ -47,7 +47,7 @@ export function sendOf(
       return api.decideDanger(slug, e.line.danger.request_id, act.step);
     throw new Error("nothing to send");
   };
-  if (act.type === "open") return null;
+  if (act.type === "open" || act.type === "go") return null;
   return async (keepalive) => {
     try {
       await call(keepalive);

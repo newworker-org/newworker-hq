@@ -26,10 +26,11 @@ import { DangerBody, DayLine, DayLink } from "../waiting/DangerCard.js";
 import { cancelHold, useHold } from "../waiting/hold.js";
 import { Fact } from "../waiting/Item.js";
 import { age, parts, REASON_WORD } from "../waiting/words.js";
+import { CapRoadView } from "./CapRoad.js";
 import { keyOf } from "./decide.js";
 import type { Entry } from "./read.js";
 import { type Answer, answersOf, STEP_NAME, type Who } from "./steps.js";
-import { areaOf, kindWord, sentenceOf, T, valuesOf } from "./words.js";
+import { areaOf, draftFigures, kindWord, sentenceOf, T, valuesOf } from "./words.js";
 
 export const DECIDE_ID = "karar";
 /** The track of squares is drawn for 2 to 24 entries. */
@@ -182,6 +183,11 @@ export function DecisionWindow({
 
   const give = (a: Answer, reason?: RejectReason, day?: string) => {
     if (!entry) return;
+    // A page to go to closes nothing in the walk: the window hands it on and stays where it is.
+    if (a.act.type === "go") {
+      onAnswer(entry, a);
+      return;
+    }
     if ((a.reason && !reason) || (a.date && !day)) {
       setAsking(a);
       return;
@@ -548,8 +554,8 @@ function Left({
   );
 }
 
-function Values({ entry }: { entry: Entry }) {
-  const vs = valuesOf(entry.line);
+function Values({ entry, all }: { entry: Entry; all?: { value: string; label: string }[] }) {
+  const vs = all ?? valuesOf(entry.line);
   if (vs.length === 0) return null;
   return (
     <dl className="flex flex-wrap gap-10">
@@ -603,6 +609,9 @@ function Proof({
           <Values entry={entry} />
           {cap?.cap_usd != null && cap.spent_usd != null && (
             <SpentBar spent={cap.spent_usd} cap={cap.cap_usd} />
+          )}
+          {slug !== null && cap?.job && (
+            <CapRoadView slug={slug} job={cap.job} team={line.team?.key ?? null} />
           )}
         </div>
       );
@@ -679,6 +688,9 @@ function Proof({
         </div>
       );
     default:
+      // F11.6 (451): a draft Brain's four figures; its report opens from Taslağı aç.
+      if (line.approval === "draft_brain" && line.draft)
+        return <Values entry={entry} all={draftFigures(line)} />;
       if (slug === null || !line.points_at) return null;
       if (line.points_at.type === "change_set")
         return <ChangeCard slug={slug} id={line.points_at.id} />;

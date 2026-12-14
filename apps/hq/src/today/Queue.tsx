@@ -154,6 +154,11 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
   const cut = read.data?.cut === true;
 
   const give = (list: readonly Entry[], a: Answer, reason?: RejectReason) => {
+    // F11.8: Taslağı aç and Düzelt decide nothing: they go to the draft's report or to the team.
+    if (a.act.type === "go") {
+      void navigate({ to: a.act.to });
+      return;
+    }
     answer(list, a, reason);
     lastKeys.current = list.map(keyOf);
   };

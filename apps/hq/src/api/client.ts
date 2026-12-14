@@ -379,6 +379,11 @@ export const api = {
       stop,
     );
   },
+  // F11.7: a round once, with the questions of its newest pass that nothing closes yet (the cap card's road).
+  roundOpen: async (slug: string, id: string) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(roundLiveReply, `/brains/${slug}/research/${anId(id)}/live?open=1`);
+  },
   // The teams and what each holds now (contract C6). The route comes with the teams task: until it
   // does, the call fails and the bar and the rail leave the numbers out.
   teams: () => ask(teamsReply, "/teams"),
