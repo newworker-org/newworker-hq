@@ -267,6 +267,14 @@ import { movePhase, type PhasePage, phaseView, systemTick, tickItem } from "./ph
 import { researchPlanRead } from "./plan.js";
 import { setHoldLevel3 } from "./privacy.js";
 import {
+  proofAsks,
+  proofBrainIds,
+  proofFacts,
+  proofFiles,
+  proofHolds,
+  proofRounds,
+} from "./proof.js";
+import {
   clashGroup,
   clashItems,
   decideGroup,
@@ -2053,6 +2061,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainsForDrift: () => work(pool, (tx) => brainsForDrift(tx)),
     /** Counts and times of the worker loop and the queues (pnpm loop:status). No name, no text. */
     loopStatus: () => work(pool, (tx) => loopStatus(tx)),
+    /** pnpm proof: numbers about the reading of files (data/proof.ts). */
+    proofBrainIds: () => work(pool, (tx) => proofBrainIds(tx)),
+    proofFiles: (brainId: string, select: Parameters<typeof proofFiles>[2]) =>
+      work(pool, (tx) => proofFiles(tx, brainId, select)),
+    proofAsks: (limit: number) => work(pool, (tx) => proofAsks(tx, limit)),
+    proofRounds: (limit: number) => work(pool, (tx) => proofRounds(tx, limit)),
+    proofHolds: (brainId: string) => work(pool, (tx) => proofHolds(tx, brainId)),
+    proofFacts: (brainId: string, recordIds: string[]) =>
+      work(pool, (tx) => proofFacts(tx, brainId, recordIds)),
     /** The loop's house beat (0036), on every tick. `took`: this tick took a task. */
     writeLoopBeat: (took: boolean) => work(pool, (tx) => writeLoopBeat(tx, took)),
     /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */

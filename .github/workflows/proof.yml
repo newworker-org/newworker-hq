@@ -1,0 +1,118 @@
+# The proof: how fast and how well the live HQ reads files (engine line, step 1). By hand only, from main only.
+# It prints numbers only: the repository is public, so the run logs are too. No Brain's name, title or text is printed.
+#
+#   mode read: free. Reads the live database as hq_access and prints one row of numbers for every file kept in the
+#              last days (pnpm proof read).
+#   mode run:  paid. Works only in the Brain olcum-testi: empties it, puts in the three invented files of
+#              eval/proof/files/, waits for the live loop and file reader, and matches the facts against
+#              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first.
+#
+# It shares the deploy's concurrency group, so a deploy and a proof never run at once. Each step gets only the
+# secrets it needs. Every action is pinned to a commit, as in deploy.yml.
+name: proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "read: numbers about files already read (free). run: put the three proof files in and time the reading (paid)."
+        type: choice
+        options:
+          - read
+          - run
+        default: read
+      cap_usd:
+        description: "For run: the most it may spend, in USD, like 2.50. Required for run."
+        type: string
+        default: ""
+      wait_minutes:
+        description: "For run: how long to wait for the reading, in minutes."
+        type: string
+        default: "40"
+      ask:
+        description: "For run: also ask the 10 questions of the key (paid)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  not-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The proof runs only from main
+        run: |
+          echo "The proof runs only from main. Nothing was changed."
+          echo "Choose Run workflow again, with the branch main."
+          exit 1
+
+  proof:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the inputs
+        run: |
+          if [ "$MODE" = "run" ] && [ -z "$CAP_USD" ]; then
+            echo "mode run needs cap_usd. Nothing was done."
+            exit 1
+          fi
+          case "$WAIT" in ''|*[!0-9]*) echo "wait_minutes must be a whole number."; exit 1;; esac
+        env:
+          MODE: ${{ inputs.mode }}
+          CAP_USD: ${{ inputs.cap_usd }}
+          WAIT: ${{ inputs.wait_minutes }}
+
+      - name: Check the database address
+        run: pnpm exec tsx scripts/deploy.ts address
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # The login is hq_access on the direct address, made as the deploy does (scripts/deploy.ts).
+      - name: Read the numbers (free)
+        if: ${{ inputs.mode == 'read' }}
+        run: pnpm exec tsx scripts/deploy.ts proof read "$RUNNER_TEMP/proof.json"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Put the proof files in and time the reading (paid)
+        if: ${{ inputs.mode == 'run' }}
+        run: pnpm exec tsx scripts/deploy.ts proof run "$RUNNER_TEMP/proof.json"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ANTHROPIC_API_KEY: ${{ inputs.ask && secrets.ANTHROPIC_API_KEY || '' }}
+          PROOF_CAP_USD: ${{ inputs.cap_usd }}
+          PROOF_WAIT_MINUTES: ${{ inputs.wait_minutes }}
+          PROOF_ASK: ${{ inputs.ask && 'yes' || '' }}
+
+      - name: Keep the numbers
+        if: ${{ always() }}
+        # Not pinned to a commit yet (as ci.yml's own upload): pin it to the commit of its tag before the first run.
+        uses: actions/upload-artifact@v7
+        with:
+          name: proof-numbers
+          path: ${{ runner.temp }}/proof.json
+          if-no-files-found: ignore
