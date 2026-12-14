@@ -21,6 +21,8 @@ export const OWN_DATABASE = [
   "test/db/upload-rates.test.ts",
   // S4.1b (0072): the day round writes a card for every Brain marked for deletion whose day came.
   "test/db/danger-cards.test.ts",
+  // W1: the wipe to day 0 deletes every Brain.
+  "test/db/wipe.test.ts",
   "test/db/model.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",

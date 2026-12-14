@@ -1,0 +1,132 @@
+# The wipe to day 0 (board W1; esad's card tap of 14 Dec 2026, 2:26 PM, then "no need backup just delete them").
+# By hand only: Actions, "wipe", "Run workflow", with the branch main. docs/deploy.md, "Wipe to day 0".
+#
+# It deletes every Brain on the real HQ and everything under it: files (in the database and in R2), facts, things,
+# jobs and their steps, reports, share links and their opens, Queue cards (also the house's), Geçmiş, copies,
+# members and invitations. It keeps the people and their sign-ins, the worker cards, the settings (sections,
+# questions, thing types, the shared link words, model routes, prices, budgets) and the money already spent this
+# month (spend_kept, so the caps still hold). Then the seed makes our own Brain again, empty. No copy is made first:
+# esad said so. It cannot be undone from here.
+#
+# mode:
+#   count       the default. Reads only: how many rows and kept files would go, and what stays. Changes nothing
+#   wipe        the database in one transaction (all of it or nothing, checked zero before the commit), then the
+#               kept files under brains/ in hq-files and hq-copies, then the seed, then the check
+#   files_only  only the kept files, for a run whose file step stopped half way
+# "wipe" and "files_only" run only with WIPE typed in the box "confirm".
+#
+# Like deploy.yml: from main only, the same environment and secrets, every action pinned to a commit, no step
+# prints a secret, the scripts print counts and table names only (the run logs are public). It shares deploy.yml's
+# concurrency group, so a deploy and a wipe never run at once.
+name: wipe
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "count: changes nothing. wipe: deletes every Brain, its files and everything under it, then makes our own Brain again, empty. files_only: only the kept files"
+        type: choice
+        options:
+          - count
+          - wipe
+          - files_only
+        default: count
+      confirm:
+        description: "For wipe and files_only: type WIPE"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  not-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The wipe runs only from main
+        run: |
+          echo "The wipe runs only from main. Nothing was changed."
+          exit 1
+
+  wipe:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Stop unless WIPE was typed
+        if: ${{ inputs.mode != 'count' && inputs.confirm != 'WIPE' }}
+        run: |
+          echo 'Type WIPE in the box "confirm" to run the wipe. Nothing was changed.'
+          exit 1
+
+      - name: Stop if a secret is missing
+        run: |
+          missing=0
+          for name in DATABASE_URL CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name:-}" ]; then echo "missing: $name"; missing=1; fi
+          done
+          if [ "$missing" = 1 ]; then echo "Nothing was changed. docs/deploy.md says where each one comes from."; exit 1; fi
+          echo "DATABASE_URL, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are set."
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the database address
+        run: pnpm exec tsx scripts/deploy.ts address
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: What would go, and what stays (reads only)
+        run: pnpm exec tsx scripts/wipe.ts count
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Delete every Brain in the database
+        if: ${{ inputs.mode == 'wipe' }}
+        run: pnpm exec tsx scripts/wipe.ts db
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          WIPE_CONFIRM: ${{ inputs.confirm }}
+
+      - name: Delete the kept files under brains/
+        if: ${{ inputs.mode == 'wipe' || inputs.mode == 'files_only' }}
+        run: pnpm exec tsx scripts/wipe.ts files
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WIPE_CONFIRM: ${{ inputs.confirm }}
+
+      - name: Our own Brain again, empty (the seed)
+        if: ${{ inputs.mode == 'wipe' }}
+        run: pnpm db:seed
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Check day 0
+        if: ${{ inputs.mode == 'wipe' }}
+        run: pnpm exec tsx scripts/wipe.ts check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
