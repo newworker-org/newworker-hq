@@ -261,6 +261,55 @@ describe("making a link", () => {
     expect(rows[2]).toMatch(/Adı verilmemiş bağlantıRaporu açtı · 40 sn$/);
   });
 
+  it("a link's questions (F5.7): N soru on its row, Sordu lines in Kim ne gördü", async () => {
+    const at = new Date(Date.now() - H).toISOString();
+    const { user } = app(brainOf(share()), {
+      [LINKS]: [
+        200,
+        {
+          links: [
+            view(1, 3 * D, {
+              made_for: "Örnek Yönetici",
+              opens: 2,
+              last_opened_at: at,
+              questions: 1,
+            }),
+            view(2, 4 * D, { made_for: "Satın alma müdürü", questions: 0 }),
+          ],
+        },
+      ],
+      [SEEN]: [
+        200,
+        {
+          seen: [
+            {
+              at,
+              link_id: id(1),
+              made_for: "Örnek Yönetici",
+              kind: "question",
+              part: null,
+              seconds: null,
+              question: "Depolardaki belge yükü ne kadar?",
+            },
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Kimya");
+    const win = await pay(user);
+    const first = (
+      await within(win).findByText("Örnek Yönetici", { selector: "[data-for]" })
+    ).closest("li");
+    expect(first?.textContent).toMatch(/2 kez açıldı · son .* · 1 soru/);
+    const second = within(win).getByText("Satın alma müdürü").closest("li");
+    expect(second?.textContent).not.toContain("soru");
+    const column = await within(win).findByRole("complementary", { name: "Kim ne gördü" });
+    await waitFor(() => expect(column.querySelectorAll("[data-seen]").length).toBe(1));
+    expect(column.querySelector("[data-seen]")?.textContent).toMatch(
+      /Örnek YöneticiSordu: “Depolardaki belge yükü ne kadar\?”$/,
+    );
+  });
+
   it("Kim ne gördü with no openings says so", async () => {
     const { user } = app(brainOf(share()), { [SEEN]: [200, { seen: [] }] });
     await headingIs("Örnek Kimya");
