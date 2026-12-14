@@ -9,7 +9,7 @@
 import type { BrainCard, BrainSectionLine, DataColor, SectionColor } from "@hq/contracts";
 import { DATA_COLORS, isClosedLife } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type FailureCode, failureCode } from "../api/client.js";
 import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js";
 import { subgroupCountsQuery } from "../api/subgroups.js";
@@ -154,6 +154,14 @@ function SectionDetail({
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // "Kaydedildi" goes after 2 s; the timer is cleared when the row goes, so it never sets state after that.
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedTimer.current !== null) clearTimeout(savedTimer.current);
+    },
+    [],
+  );
 
   if (!mayEdit)
     return (
@@ -202,7 +210,11 @@ function SectionDetail({
           : await api.resetSection(slug, section.code),
       );
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      if (savedTimer.current !== null) clearTimeout(savedTimer.current);
+      savedTimer.current = setTimeout(() => {
+        savedTimer.current = null;
+        setSaved(false);
+      }, 2000);
       // Geri al leaves with the change it took back: the row's own button keeps the focus.
       if (which === "reset")
         box.current
