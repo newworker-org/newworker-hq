@@ -1,11 +1,14 @@
 // The Brain window's two tabs: Şirket kartı read only (and its one seam), and Yol's history.
 
-import type { PhaseItem, PhaseMove } from "@hq/contracts";
-import { render, screen, within } from "@testing-library/react";
+import type { CompanyCard, PhaseItem, PhaseMove } from "@hq/contracts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ApiFailure } from "../api/client.js";
 import { englishIn } from "../test/english.js";
-import { KartBody } from "./KartTab.js";
+import { type CardFieldBody, KartBody, mayEditCard } from "./KartTab.js";
 import { sampleCard } from "./sampleCard.js";
 import { daysSince, passedDays, roadHistory, sinceWords } from "./yol.js";
 
@@ -95,8 +98,211 @@ describe("Şirket kartı", () => {
     await userEvent.setup().click(within(kim).getAllByRole("button")[0] as HTMLElement);
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ group: "who" }));
   });
+  it("is edited by our founders and engineers in the Biz view only", () => {
+    expect(mayEditCard("founder", "our")).toBe(true);
+    expect(mayEditCard("engineer", "our")).toBe(true);
+    expect(mayEditCard("founder", "their")).toBe(false);
+    expect(mayEditCard("customer", "our")).toBe(false);
+    expect(mayEditCard(undefined, "our")).toBe(false);
+  });
+});
+
+/** The Biz view draws the hold switch, which asks the query client. */
+const inQuery = (node: ReactNode) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    {node}
+  </QueryClientProvider>
+);
+
+/** The card as the service gives it back: a new field stands once it is written. */
+function Held({
+  card,
+  onSave,
+}: {
+  card: CompanyCard;
+  onSave: (body: CardFieldBody) => Promise<void>;
+}) {
+  const [now, setNow] = useState(card);
+  return (
+    <KartBody
+      card={now}
+      view="our"
+      slug="x"
+      onSave={async (body) => {
+        await onSave(body);
+        setNow((c) => ({
+          ...c,
+          groups: c.groups.map((g) =>
+            g.key === body.group && body.value !== null && body.value !== undefined
+              ? {
+                  ...g,
+                  fields: [
+                    ...g.fields,
+                    { label: body.label, value: body.value, state: "ours" as const },
+                  ],
+                }
+              : g,
+          ),
+        }));
+      }}
+    />
+  );
+}
+
+describe("Şirket kartı by hand (F6, on F5.8)", () => {
+  const card = sampleCard("Örnek Tekstil");
+  const setup = (onSave = vi.fn(async (_body: CardFieldBody) => {})) => {
+    const keys = vi.fn();
+    render(
+      inQuery(
+        // The window part closes on an Escape nobody prevented: the spy stands in for it.
+        // biome-ignore lint/a11y/noStaticElementInteractions: the test's stand-in for the window
+        <div onKeyDown={(e) => keys(e.key, e.defaultPrevented)}>
+          <KartBody card={card} view="our" slug="x" onSave={onSave} />
+        </div>,
+      ),
+    );
+    return { onSave, keys, user: userEvent.setup() };
+  };
+  const field = () => document.querySelector("[data-editing] input") as HTMLInputElement;
+
+  it("a press turns the value into a field in place, its text selected; Enter saves as Bizden", async () => {
+    const { onSave, user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
+    expect(field().value).toBe("Orta ölçek");
+    expect(field().selectionStart).toBe(0);
+    expect(field().selectionEnd).toBe("Orta ölçek".length);
+    await user.keyboard("Büyük ölçek{Enter}");
+    expect(onSave).toHaveBeenCalledWith({
+      group: "shape",
+      label: "Ciro",
+      value: "Büyük ölçek",
+      state: "ours",
+    });
+    expect(await screen.findByText("Kaydedildi")).toBeTruthy();
+  });
+
+  it("Geri al writes back what stood, exactly", async () => {
+    const { onSave, user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Kuruluş: /u }));
+    await user.keyboard("1988{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Geri al" }));
+    expect(onSave).toHaveBeenLastCalledWith({
+      group: "who",
+      label: "Kuruluş",
+      value: "1987",
+      state: "confirmed",
+    });
+  });
+
+  it("a found value written over says Kaydedildi with no Geri al: it cannot be found again by hand", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Grup: /u }));
+    await user.keyboard("Örnek Grup{Enter}");
+    expect(await screen.findByText("Kaydedildi")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+  });
+
+  it("reads the value out with the label, and gives the focus back to the row after Enter", async () => {
+    const { user } = setup();
+    const row = screen.getByRole("button", { name: "Ciro: Orta ölçek, düzenle" });
+    await user.click(row);
+    await user.keyboard("Büyük{Enter}");
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Ciro: /);
+  });
+
+  it("a pasted line break becomes a space; an empty value removes nothing", async () => {
+    const { onSave, user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Kendi sözleriyle: / }));
+    await user.paste("Önce güven,\n\tsonra iş.");
+    await user.keyboard("{Enter}");
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ group: "voice", value: "Önce güven, sonra iş." }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Büyüme: / }));
+    await user.keyboard("{Backspace}{Enter}");
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("a slow save does not end an edit the reader has moved on to", async () => {
+    let done: () => void = () => {};
+    const onSave = vi.fn(() => new Promise<void>((ok) => (done = ok)));
+    const { user } = setup(onSave);
+    await user.click(screen.getByRole("button", { name: /^Ciro: / }));
+    await user.keyboard("Büyük{Enter}");
+    await user.click(screen.getByRole("button", { name: /^Ülke: / }));
+    await act(async () => done());
+    expect(document.querySelector("[data-editing] input")).toBeTruthy();
+  });
+
+  it("Esc leaves the value as it was, at once, and the window does not close", async () => {
+    const { onSave, keys, user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
+    await user.keyboard("başka{Escape}");
+    expect(document.querySelector("[data-editing]")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^Ciro: /u }).textContent).toBe("Orta ölçek");
+    expect(keys).not.toHaveBeenCalledWith("Escape", false);
+  });
+
+  it("+ Alan ekle writes a new field, and Geri al removes it", async () => {
+    const onSave = vi.fn(async (_body: CardFieldBody) => {});
+    render(inQuery(<Held card={card} onSave={onSave} />));
+    const user = userEvent.setup();
+    const kim = screen.getByRole("region", { name: "Kim" });
+    await user.click(within(kim).getByRole("button", { name: "+ Alan ekle" }));
+    await user.keyboard("Vergi dairesi{Enter}Örnek{Enter}");
+    expect(onSave).toHaveBeenCalledWith({
+      group: "who",
+      label: "Vergi dairesi",
+      value: "Örnek",
+      state: "ours",
+    });
+    await user.click(await screen.findByRole("button", { name: "Geri al" }));
+    expect(onSave).toHaveBeenLastCalledWith({
+      group: "who",
+      label: "Vergi dairesi",
+      value: null,
+      state: "ours",
+    });
+  });
+
+  it("a refusal stands in the row in words, and the value goes back", async () => {
+    const onSave = vi.fn(async () => {
+      throw new ApiFailure("no_answer", 409, undefined, { error: "brain_archived" });
+    });
+    const { user } = setup(onSave);
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
+    await user.keyboard("Büyük{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("Bu Beyin arşivde.");
+    expect(screen.getByRole("button", { name: /^Ciro: /u }).textContent).toBe("Orta ölçek");
+  });
+
+  it("Kendi sözleriyle and Bizim için are edited the same way", async () => {
+    const onSave = vi.fn(async (_body: CardFieldBody) => {});
+    const user = userEvent.setup();
+    render(
+      inQuery(
+        <KartBody
+          card={{ ...card, for_us: [{ label: "Not", value: "Örnek not" }] }}
+          view="our"
+          slug="x"
+          onSave={onSave}
+        />,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: /^Not: /u }));
+    await user.keyboard("{Control>}a{/Control}Yeni not{Enter}");
+    expect(onSave).toHaveBeenCalledWith({
+      group: "for_us",
+      label: "Not",
+      value: "Yeni not",
+      state: "ours",
+    });
+  });
+
   it("speaks Turkish", () => {
-    render(<KartBody card={card} view="their" slug="x" />);
+    render(inQuery(<KartBody card={card} view="our" slug="x" onSave={async () => {}} />));
     expect(englishIn(document.body.textContent ?? "")).toEqual([]);
   });
 });
