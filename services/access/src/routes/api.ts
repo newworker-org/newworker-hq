@@ -1480,7 +1480,8 @@ export function apiRoutes(
     if (!asked.success) return badRequest(c);
     if ((await data.brainBySlug(slug)) === null) return notFound(c);
     // Only a real customer gets here as one (auth/face.ts WRITES); their Brain is their membership's.
-    const room = await askRefusal(c.get("viewer").side === "customer" ? slug : null);
+    const customer = c.get("viewer").side === "customer";
+    const room = await askRefusal(customer ? slug : null);
     if ("error" in room) return c.json({ error: room.error }, room.status);
     const queued = await withTurnRetry(() =>
       data.queueTurn(slug, {
@@ -1488,6 +1489,10 @@ export function apiRoutes(
         personId: c.get("person").id,
         conversationId: asked.data.conversation_id ?? null,
         budgetUsd: room.budgetUsd,
+        // Task F5.10: a customer's reserve is weighed again under the Brain's Ask lock, in the write's transaction.
+        ...(customer
+          ? { reserveMonth: brainMonthOf(platform.clock.now(), platform.monthZone ?? "UTC") }
+          : {}),
       }),
     );
     // Two turns took the same number twice in a row. The contract has no code of its own for it
@@ -1495,6 +1500,7 @@ export function apiRoutes(
     if (queued === "turn_taken") return c.json({ error: "server_error" }, 409);
     if (queued === null || queued.kind === "not_found") return notFound(c);
     if (queued.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
+    if (queued.kind === "no_room") return c.json({ error: "budget_reached" }, 429);
     // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
     void platform.asks?.start(queued.task_id);
     const { kind: _kind, ...reply } = queued;
