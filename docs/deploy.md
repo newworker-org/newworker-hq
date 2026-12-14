@@ -891,6 +891,33 @@ Cost: a Cron Trigger and one small Durable Object, a few cents a month at most o
 It is on the same Cloudflare account as the HQ: if Cloudflare itself is down, the watcher is
 down too.
 
+## The robot
+
+A robot can look at the live HQ for us and keep pictures. It signs in with a Cloudflare Access service token (a login for a program, with no e-mail) and acts as one person row, `Robot`, with the role `engineer`.
+
+**What it may do.** Read. The access service answers a good token with no e-mail whose `common_name` is exactly `HQ_ROBOT_ACCESS_CLIENT_ID` as the person `HQ_ROBOT_PERSON_EMAIL` (`services/access/src/auth/sign-in.ts`). It gets no session cookie. Any request that is not a GET or a HEAD is answered `403 not_allowed` before a route runs. A person who is switched off, a guest or a customer is refused as always. A token with no e-mail and any other name is `401`. With either setting empty, the robot's way in is off.
+
+**What GitHub needs.**
+
+| Kind | Name | What it holds |
+| --- | --- | --- |
+| Secret | `HQ_ROBOT_ACCESS_CLIENT_ID` | the service token's Client ID |
+| Secret | `HQ_ROBOT_ACCESS_CLIENT_SECRET` | the service token's Client Secret (shown once) |
+| Variable | `HQ_ROBOT_ACCESS_CLIENT_ID` | the same Client ID again: the Worker needs it as a plain setting |
+| Variable | `HQ_ROBOT_PERSON_EMAIL` | the robot's e-mail. Empty: the deploy uses `robot@invalid.example` |
+
+Make the token in Cloudflare (Zero Trust, Access, Service credentials, Service tokens, name `hq-robot`), and give the HQ's application a policy with the action **Service Auth** that includes it.
+
+**The deploy does the rest.** When the variable `HQ_ROBOT_ACCESS_CLIENT_ID` is set, the deploy puts both variables into the Worker (`services/access/wrangler.jsonc`), and its step "Add the robot's person" runs `scripts/deploy.ts robot-person`, which adds the person (`Robot`, role `engineer`). It adds the person once and never writes it again: a robot that was switched off stays off (`pnpm people:off`), and an address that already belongs to someone who is not an engineer is left as it is and fails the step. To stop the robot, switch the person off, or empty the variable.
+
+**Service tokens only.** Cloudflare Access also fills `common_name` from an mTLS client certificate. Keep the HQ application's Service Auth policy to the service token alone, never to a certificate, so nothing but the token can be the robot. The robot's person must be an engineer: any other role is refused (`403 not_on_the_list`).
+
+**Run a live look.** Actions, `live-look`, Run workflow. The inputs are `paths` (default `/today,/brains`) and `brains` (`all` also opens every Brain's page; `none` does not). The robot opens each page at 1536 by 864, waits for the network and 3 more seconds, and takes a picture. It stops any request to the HQ that is not a GET or a HEAD, sends the two Access headers to the HQ's own address only, and counts a redirect to another address as a failure. The log shows counts only, never an address, a name or a text: this repository's logs are public.
+
+The pictures (`01.png`, `02.png`, ..., numbered, never named by page) and `report.json` are sealed on the runner (`scripts/live-look-seal.sh`): AES-256-CBC under a random key and IV given as hex, an HMAC-SHA256 over the IV and the ciphertext under a second random key, and the three keys encrypted with the public key `config/live-look.pub.pem` (RSA-OAEP, SHA-256). The artifact `live-look` holds only `look.tar.enc`, `look.tar.mac` and `look.key.enc`, is uploaded only when the seal ran whole, and is kept for one day; the look is removed from the runner after. The workflow runs only from `main`. To open it, unzip it and run, with your own private key: `bash scripts/live-look-open.sh <unzipped folder> <private key> look`. It opens nothing when the MAC does not match.
+
+On a laptop: `HQ_URL=http://localhost:8787 CF_ACCESS_CLIENT_ID=x CF_ACCESS_CLIENT_SECRET=y OUT=look pnpm live-look` (the headers go only to that address; the HQ on a laptop does not ask for them).
+
 ## What is not proven yet
 
 - The worker loop on Cloudflare. Its image and its Worker were tested on a Linux machine, not

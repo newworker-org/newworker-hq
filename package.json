@@ -29,6 +29,7 @@
     "dev:hq": "pnpm --filter @hq/app dev",
     "dev:record": "cd services/record && uv run uvicorn --app-dir src record_service.app:app --reload --port 8788",
     "people:add": "tsx services/access/src/cli/people.ts add",
+    "live-look": "tsx scripts/live-look.ts",
     "people:off": "tsx services/access/src/cli/people.ts off",
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "file:title-facts": "tsx services/access/src/cli/title-facts.ts",

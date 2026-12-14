@@ -19,8 +19,10 @@ import {
   GUEST_HYPERDRIVE_NAME,
   HYPERDRIVE_NAME,
   PLACEHOLDER_ID,
+  PRODUCTION,
   recordDatabaseUrl,
   recordSecrets,
+  STAGING,
   workerSecrets,
   workSecrets,
 } from "./deploy.js";
@@ -550,6 +552,25 @@ describe("the Worker's settings file", () => {
     expect(text.split("\n").length).toBe(template.split("\n").length);
   });
 
+  it("the deploy fills in the robot's two settings, in production and in staging", () => {
+    for (const target of [PRODUCTION, STAGING]) {
+      const text = deployConfig(
+        template,
+        {
+          hyperdriveId: ID,
+          guestHyperdriveId: GUEST_ID,
+          teamDomain: "ornek.cloudflareaccess.com",
+          audience: "ornek-aud",
+          robotClientId: "ornek-robot.access",
+          robotPersonEmail: "robot@example.com",
+        },
+        target,
+      );
+      expect(text).toContain(`"HQ_ROBOT_ACCESS_CLIENT_ID": "ornek-robot.access"`);
+      expect(text).toContain(`"HQ_ROBOT_PERSON_EMAIL": "robot@example.com"`);
+    }
+  });
+
   it("holds the guest's binding, HYPERDRIVE_GUEST, in production and in staging", () => {
     const at = template.indexOf('"env": {');
     for (const part of [template.slice(0, at), template.slice(at)]) {
@@ -608,7 +629,20 @@ describe("the Worker's settings file", () => {
         CF_ACCESS_TEAM_DOMAIN: "https://Ornek.cloudflareaccess.com/",
         CF_ACCESS_AUD: "ornek-aud",
       }),
-    ).toEqual({ teamDomain: "ornek.cloudflareaccess.com", audience: "ornek-aud" });
+    ).toEqual({
+      teamDomain: "ornek.cloudflareaccess.com",
+      audience: "ornek-aud",
+      robotClientId: "",
+      robotPersonEmail: "",
+    });
+    expect(
+      checkWorkerSettings({
+        CF_ACCESS_TEAM_DOMAIN: "ornek.cloudflareaccess.com",
+        CF_ACCESS_AUD: "ornek-aud",
+        HQ_ROBOT_ACCESS_CLIENT_ID: "ornek-robot.access",
+        HQ_ROBOT_PERSON_EMAIL: "Robot@Example.com",
+      }),
+    ).toMatchObject({ robotClientId: "ornek-robot.access", robotPersonEmail: "robot@example.com" });
     expect(() => checkWorkerSettings({ CF_ACCESS_TEAM_DOMAIN: "", CF_ACCESS_AUD: "" })).toThrow(
       /Worker would not start: HQ_ENV is production and Cloudflare Access is not configured/,
     );
@@ -928,6 +962,7 @@ describe("the status of the worker loop in the deploy workflow", () => {
       "Seed (safe to repeat; keeps routes and budgets as they are)",
       "The three service logins",
       "Add a person who may sign in, when one was given",
+      "Add the robot's person, when the robot is set up",
       "Build the HQ page",
       "Hyperdrive and the Worker's settings",
       "Deploy the Worker",
