@@ -132,7 +132,10 @@ describe("Beyne sor", () => {
     const post = calls.find((c) => c.url.endsWith("/ask"));
     expect(post?.init?.method).toBe("POST");
     expect(JSON.parse(String(post?.init?.body))).toEqual({ question: Q });
-    expect((post?.init?.headers as Record<string, string>)["x-share-code"]).toBe(CODE);
+    expect((post?.init?.headers ?? {}) as Record<string, string>).toHaveProperty(
+      "x-share-code",
+      CODE,
+    );
     expect(await screen.findByText(/Örnek Market 12 mağaza işletiyor\./)).toBeTruthy();
     expect(screen.getByText(Q)).toBeTruthy();
     expect(screen.queryByText(B.working)).toBeNull();
