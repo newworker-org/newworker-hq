@@ -2677,6 +2677,51 @@ export const mapFactsReply = z.object({
   next: cursor.nullable(),
 });
 
+/**
+ * Task F7.4 (14 Dec 2026): GET brains/:slug/map/search?q=&limit=<1..50>, the Map's search over its three kinds.
+ * Each group sends its first `limit` (5 by default) and its `total`, for "Hepsi N". Read at the asker's level.
+ */
+export const MAP_SEARCH_MAX = 50;
+export const MAP_SEARCH_BODY = 500;
+export const mapSearchQuery = z.object({
+  q: z.string().trim().min(2).max(200),
+  limit: pageSize(MAP_SEARCH_MAX, 5),
+});
+export const mapSearchReply = z.object({
+  topics: z.object({
+    items: z
+      .array(z.object({ id, name: z.string(), section_code: z.string(), claims: count }))
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+  facts: z.object({
+    items: z
+      .array(
+        z.object({
+          id,
+          kind: z.enum(CLAIM_KINDS),
+          trust: z.enum(CLAIM_TRUST),
+          /** The sentence, cut to MAP_SEARCH_BODY characters. */
+          body: z.string().max(MAP_SEARCH_BODY),
+          section_code: z.string(),
+          /** The topic it is about, when the asker may see that topic. */
+          about: z.object({ id, name: z.string() }).nullable(),
+        }),
+      )
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+  files: z.object({
+    items: z
+      .array(
+        z.object({ id, title: z.string().nullable(), kind: z.enum(RECORD_KINDS), claims: count }),
+      )
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+});
+export type MapSearchReply = z.infer<typeof mapSearchReply>;
+
 export const thingClaimsReply = z.object({
   claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
   next: cursor.nullable(),
