@@ -131,6 +131,11 @@ const at = async (linkId: string, part: string) =>
     )[0]?.ms,
   );
 /** Waits until the database's clock is clear of the last 5 s of its minute, so two quick notes fall in one minute. */
+/**
+ * clearOfMinuteEnd may wait up to 6 s (from second 55 to the next minute) before the test's own work starts, past the
+ * 5 s default: one run in twelve timed out in CI. The tests that wait get this much.
+ */
+const MINUTE_WAIT = 20_000;
 async function clearOfMinuteEnd() {
   for (;;) {
     const r = await asOwner<{ s: string }>("select extract(second from now())::text as s");
@@ -183,7 +188,7 @@ describe("contract line F5.6: POST /api/p/:token/seen", () => {
     expect((await rows(l.id)).filter((r) => r.part === "map")).toEqual([
       { part: "map", seconds: 9 },
     ]);
-  });
+  }, MINUTE_WAIT);
 
   it("F7.6 (0084): a note in the next minute adds a row of its own; the earlier minute keeps its newest", async () => {
     const b = await madeBrain();
@@ -202,7 +207,7 @@ describe("contract line F5.6: POST /api/p/:token/seen", () => {
       { part: "map", seconds: 20 },
       { part: "map", seconds: 4 },
     ]);
-  });
+  }, MINUTE_WAIT);
 
   it("a wrong code counts one try and writes nothing; no code counts as a wrong one", async () => {
     const b = await madeBrain();
