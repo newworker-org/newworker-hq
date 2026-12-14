@@ -339,6 +339,9 @@ export type EditAt = { group: CompanyCard["groups"][number]["key"] | "voice"; fi
 /** A section label: the label type, grey-5, over a grey-2 line. */
 const label = "lbl tracking-[0.07em] text-grey-5";
 
+/** A value longer than this is a paragraph: three lines first, then "Tümü". A sentence is never cut. */
+export const LONG_VALUE = 240;
+
 function Row({
   field,
   value: shownValue,
@@ -363,28 +366,45 @@ function Row({
   // A field saved by hand is Bizden from the moment it is written.
   const state: FieldState | null = shownValue !== undefined ? "ours" : field.state;
   const box = useFocusBack<HTMLDivElement>(editing);
+  // Every sentence is shown whole (his word of 14 Dec: "why does every sentence get cut"). Only a long paragraph
+  // stands in three lines at first, with "Tümü" to open it.
+  const long = own !== null && own.length > LONG_VALUE;
+  const [whole, setWhole] = useState(false);
+  const clamp = long && !whole ? "line-clamp-3" : "";
   return (
     <div
       ref={box}
       data-row=""
-      className={`group relative flex h-9 items-center gap-2 border-b border-grey-2 pr-1 ${onEdit && !editing ? "hov:bg-grey-2" : ""}`}
+      className={`group relative flex min-h-9 items-start gap-2 border-b border-grey-2 py-1 pr-1 ${onEdit && !editing ? "hov:bg-grey-2" : ""}`}
     >
-      <span className="w-[116px] flex-none truncate pl-2 text-grey-5">{field.label}</span>
+      <span className="w-[116px] flex-none py-1 pl-2 break-words text-grey-5">{field.label}</span>
       {editing ? (
         <InPlace label={field.label} start={field.value ?? ""} onDone={onDone} />
-      ) : onEdit ? (
-        <BareButton
-          onPress={onEdit}
-          title={value}
-          label={EDIT.edit(field.label, value)}
-          className={`h-8 min-w-0 flex-1 cursor-text truncate px-2 text-left ${tone}`}
-        >
-          {value}
-        </BareButton>
       ) : (
-        <span title={value} className={`min-w-0 flex-1 truncate px-2 ${tone}`}>
-          {value}
-        </span>
+        <div className="flex min-w-0 flex-1 flex-col items-start">
+          {onEdit ? (
+            <BareButton
+              onPress={onEdit}
+              label={EDIT.edit(field.label, value)}
+              className={`min-h-7 w-full cursor-text px-2 py-1 text-left break-words whitespace-pre-line ${clamp} ${tone}`}
+            >
+              {value}
+            </BareButton>
+          ) : (
+            <span className={`w-full px-2 py-1 break-words whitespace-pre-line ${clamp} ${tone}`}>
+              {value}
+            </span>
+          )}
+          {long && (
+            <BareButton
+              onPress={() => setWhole(!whole)}
+              data={["whole", whole ? "open" : "folded"]}
+              className="cursor-pointer px-2 text-num text-grey-5 underline underline-offset-4 hover:text-paper"
+            >
+              {whole ? "Kısalt" : "Tümü"}
+            </BareButton>
+          )}
+        </div>
       )}
       {mark?.kind === "saved" ? (
         <SavedMark onUndo={onUndo} />
