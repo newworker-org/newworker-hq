@@ -640,7 +640,7 @@ export function searchTests() {
           [taskId],
         );
         // The Queue item names the search engine, not a model.
-        expect(items[0]?.title).toMatch(/^A search on serper by ornek-searcher was not made/);
+        expect(items[0]?.title).toBe("Web araması yapılmadı: turun sınırı doldu.");
         expect(items[0]?.title).not.toContain(MODEL);
       });
 
