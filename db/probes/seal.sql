@@ -1992,10 +1992,10 @@ select pg_temp.must_fail('p265 a link shows no report that is not a room edition
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
 select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
-select pg_temp.same('p267 the guest may run exactly the twelve share functions (0083 adds share_ask and share_answer, 0084 share_seen): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
+select pg_temp.same('p267 the guest may run exactly the fourteen share functions (0083 adds share_ask and share_answer, 0084 share_seen, 0087 share_ask_state and share_closed): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
-  'share_answer,share_ask,share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_seen,share_unlock');
+  'share_answer,share_ask,share_ask_state,share_brain,share_brain_kind,share_card,share_claims,share_closed,share_expires_at,share_link_id,share_room_report,share_sections,share_seen,share_unlock');
 
 -- team talk
 insert into team_message (id, brain_id, team, person_id, body) values
@@ -5832,6 +5832,30 @@ select pg_temp.same('p774 ask_room holds the Brain''s Ask lock, the key share_as
       and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('ask:00000000-0000-0000-0000-00000000000b')::bigint),
   '1');
 rollback to savepoint probe_ask_room;
+
+-- ---------- 6z6. what a guest's page knows of Beyne sor, and a closed link, since 0087 (F11.3) ----------
+-- share_ask_state() reads the link of the request only; share_closed() is true only with the right code on a link
+-- that has closed. Probes p775 to p777.
+savepoint probe_ask_state;
+select pg_temp.same('p775 an open link reads its own questions: on, the Brain''s cap, and the cap less what it asked; with no open link of its own, nothing',
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'good-token', true) || set_config('hq.share_code_sha256', 'good-code', true) || ' ' || (public.share_ask_state() ->> 'on') || ' ' || (public.share_ask_state() ->> 'cap') || ' ' || (public.share_ask_state() ->> 'left')$q$) || ' ' ||
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'no-such-token', true) || ' ' || coalesce(public.share_ask_state()::text, 'null')$q$),
+  (select 'good-tokengood-code true ' || b.guest_questions || ' '
+          || greatest(b.guest_questions - (select count(*) from answer a where a.link_id = l.id), 0)
+     from share_link l join brain b on b.id = l.brain_id where l.id = '00000000-0000-0000-0000-000000000051')
+   || ' no-such-token null');
+update share_link set revoked_at = now() where id = '00000000-0000-0000-0000-000000000051';
+select pg_temp.same('p776 a revoked link with the right code reads as closed; with a wrong code, or a token of no link, it does not',
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'good-token', true) || set_config('hq.share_code_sha256', 'good-code', true) || public.share_closed()::text$q$) || ' ' ||
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'good-token', true) || set_config('hq.share_code_sha256', 'bad-code', true) || public.share_closed()::text$q$) || ' ' ||
+  pg_temp.read_as('hq_share', '', $q$select set_config('hq.share_token_sha256', 'no-such-token', true) || set_config('hq.share_code_sha256', 'good-code', true) || public.share_closed()::text$q$),
+  'good-tokengood-codetrue good-tokenbad-codefalse no-such-tokengood-codefalse');
+rollback to savepoint probe_ask_state;
+select pg_temp.same('p777 only the guest account may run share_ask_state and share_closed',
+  (select string_agg(r || ':' || f, ',' order by r, f) from unnest(array['hq_app', 'hq_ingest', 'hq_share', 'hq_maint']) r,
+          unnest(array['public.share_ask_state()', 'public.share_closed()']) f
+    where has_function_privilege(r, f, 'execute')),
+  'hq_share:public.share_ask_state(),hq_share:public.share_closed()');
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
