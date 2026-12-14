@@ -52,10 +52,12 @@ export async function people(
       const there = await data.personByEmail(email);
       if (there) {
         if (there.role !== "engineer") {
+          // Not a reason to stop a deploy: the sign-in refuses a robot that is not an engineer, so the
+          // robot simply stays out until a person changes the row or names another address.
           say(
-            `robot: ${email} is a ${there.role}, not an engineer: not changed. Name another address.`,
+            `robot: ${email} is a ${there.role}, not an engineer: not changed, and the robot cannot sign in. Name another address, or make that row an engineer by hand.`,
           );
-          return 1;
+          return 0;
         }
         say(`robot: already there (${there.disabled_at ? "switched off" : "on"}), left as it is`);
         return 0;
