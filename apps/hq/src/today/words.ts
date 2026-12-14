@@ -124,9 +124,12 @@ export function sentenceOf(line: QueueLine, opts: { askedByMe?: boolean } = {}):
   }
 }
 
-/** The area or team after the Brain's name ("· Teslim"), when the item names one. */
+/**
+ * What stands after the Brain's name, when the item names one (F11.3): the team whose job asked ("· Araştırma"), else
+ * the area of the fact ("· Teslim"), else the group packed in the title.
+ */
 export function areaOf(line: QueueLine): string | null {
-  const g = line.group?.trim();
+  const g = line.team?.name?.trim() || line.area?.name?.trim() || line.group?.trim();
   return g ? g : null;
 }
 
@@ -147,7 +150,17 @@ export function valuesOf(line: QueueLine): { value: string; label: string }[] {
     return out.slice(0, 2);
   }
   if (line.kind === "allowance" && line.allowance) {
-    return [{ value: `%${line.allowance.level}`, label: "Kullanılan" }];
+    const a = line.allowance;
+    // F11.3: the month's spend against the allowance, read now ("9,80 / 12 $"), when the role sees money.
+    if (a.spent_usd != null && a.allowance_usd != null)
+      return [
+        {
+          value: `${dollars(a.spent_usd).replace(" $", "")} / ${dollars(a.allowance_usd)}`,
+          label: "Bu ay",
+        },
+        { value: `%${a.level}`, label: "Kullanılan" },
+      ];
+    return [{ value: `%${a.level}`, label: "Kullanılan" }];
   }
   return [];
 }

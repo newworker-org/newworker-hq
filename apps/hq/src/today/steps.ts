@@ -73,8 +73,13 @@ export type Answer = {
   bulk?: boolean;
   /** Only in the decision window, never on the card. */
   windowOnly?: boolean;
+  /** It asks one day first (İkisi de doğru: "Yenisi hangi tarihten beri doğru?"), sent as `true_from` (F11.2). */
+  date?: boolean;
   act:
-    | { type: "decide"; body: { decision: string; choice?: string; cap_usd?: number } }
+    | {
+        type: "decide";
+        body: { decision: string; choice?: string; cap_usd?: number; true_from?: string };
+      }
     | {
         type: "group";
         decision: "keep_old" | "take_new" | "both_true";
@@ -186,7 +191,13 @@ export function answersOf(line: QueueLine, who: Who): Answer[] {
         { key: "open", word: "Karşılaştır", main: true, act: { type: "open" } },
         { key: "take_new", word: "Yenisi geçsin", bulk: true, act: decide("take_new") },
         { key: "keep_old", word: "Eskisi kalsın", bulk: true, act: decide("keep_old") },
-        { key: "both_true", word: "İkisi de doğru", windowOnly: true, act: decide("both_true") },
+        {
+          key: "both_true",
+          word: "İkisi de doğru",
+          windowOnly: true,
+          date: true,
+          act: decide("both_true"),
+        },
       ];
     case "match": {
       const m = parts(line).match;
@@ -205,6 +216,19 @@ export function answersOf(line: QueueLine, who: Who): Answer[] {
     case "danger_day":
       return [{ key: "dismiss", word: "Gördüm", main: true, bulk: true, act: decide("dismiss") }];
     default: {
+      // F11.3: a draft Brain's approval opens its draft; a team's output is fixed in its place, and refused only in
+      // the window. Neither is answered in bulk: both leave the house.
+      if (line.approval === "draft_brain")
+        return [
+          { key: "approve", word: "Onayla", main: true, act: decide("approve") },
+          { key: "open", word: "Taslağı aç", act: { type: "open" } },
+        ];
+      if (line.approval === "team_output")
+        return [
+          { key: "approve", word: "Onayla", main: true, act: decide("approve") },
+          { key: "open", word: "Düzelt", act: { type: "open" } },
+          { key: "dismiss", word: "Reddet", windowOnly: true, act: decide("dismiss") },
+        ];
       // Every approval: Onayla, then Reddet. A "no" on a fact asks for its reason first.
       const fact = isFact(line);
       const outward = stepOf(line) === "approve";

@@ -18,6 +18,7 @@ import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { BareButton } from "../ui/parts/Bare.js";
 import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
 import { type Colour, colourOf as colourById } from "../ui/parts/Swatch.js";
 import { windows } from "../ui/parts/Window.js";
 import { Compare, CompareLook, useClashFiles, useOrientedLine } from "../waiting/Compare.js";
@@ -60,6 +61,9 @@ export const D = {
   new: "Yeni",
   spent: "Harcanan",
   limitLine: "Sınıra gelince araştırma ve ekip işleri bekler. Sor çalışır.",
+  since: "Yenisi hangi tarihten beri doğru?",
+  badDay: "Gün.ay.yıl olarak, bugünden sonra olmayan bir gün yazın.",
+  save: "Kaydet",
   byHand: (k: number) => `Elle seçilen ${n(k)} satır kendi seçimiyle karara bağlanır.`,
 } as const;
 
@@ -74,11 +78,14 @@ export function happens(line: Entry["line"], a: Answer, groupN?: number): string
           : `İş burada biter${waiting > 0 ? `; bekleyen ${n(waiting)} adım yapılmaz` : ""}.`;
       if (line.kind === "allowance" || line.kind === "danger_day") return "Satır kapanır.";
       if (line.kind === "match") return "İkisi ayrı kalır.";
+      if (line.approval === "team_output") return "Çıktı gönderilmez.";
       return "Reddedilir; Beyne bir şey yazılmaz.";
     case "raise":
       return `Sınır ${line.cap?.cap_usd != null ? `${n((line.cap.cap_usd ?? 0) + 3)} $` : "yükselir"}; bekleyen ${n(waiting)} adım sürer.`;
     case "approve":
       if (line.kind === "match") return "İkisi tek kayıt olur.";
+      if (line.approval === "draft_brain") return "Taslak onaylanır; bağlantı verilebilir.";
+      if (line.approval === "team_output") return "Çıktı onaylanır; ekip işi sürer.";
       return line.points_at?.type === "claim" ? "Bilgi Beyne yazılır." : "Onaylanır; iş sürer.";
     case "take_new":
       return groupN
@@ -173,18 +180,20 @@ export function DecisionWindow({
     return wrap < 0 ? { ...w, end: true } : { ...w, at: wrap };
   };
 
-  const give = (a: Answer, reason?: RejectReason) => {
+  const give = (a: Answer, reason?: RejectReason, day?: string) => {
     if (!entry) return;
-    if (a.reason && !reason) {
+    if ((a.reason && !reason) || (a.date && !day)) {
       setAsking(a);
       return;
     }
     const hand = rows.get(entry.id);
-    onAnswer(
-      entry,
-      a.act.type === "group" && hand ? { ...a, act: { ...a.act, rows: hand } } : a,
-      reason,
-    );
+    const given =
+      day && a.act.type === "decide"
+        ? { ...a, act: { ...a.act, body: { ...a.act.body, true_from: day } } }
+        : a.act.type === "group" && hand
+          ? { ...a, act: { ...a.act, rows: hand } }
+          : a;
+    onAnswer(entry, given, reason);
     last.current = { key: keyOf(entry), id: entry.id, word: a.word };
     setAsking(null);
     setDir("next");
@@ -237,6 +246,7 @@ export function DecisionWindow({
       else if (ev.key === "z" || ev.key === "Z") l.undo();
       else if (!l.end && (ev.key === "s" || ev.key === "S")) l.later();
       else if (!l.end && /^[1-9]$/.test(ev.key)) {
+        if (l.asking?.date) return;
         if (l.asking) {
           const r = REJECT_REASONS[Number(ev.key) - 1];
           if (r) l.give(l.asking, r);
@@ -363,7 +373,14 @@ export function DecisionWindow({
         />
         <Right entry={entry} answers={answers} hand={rows.get(entry.id) ?? NO_ROWS} />
       </div>
-      {asking && (
+      {asking?.date && (
+        <DayAsk
+          key={entry.id}
+          start={dayStart(entry.line)}
+          onSave={(d) => give(asking, undefined, d)}
+        />
+      )}
+      {asking && !asking.date && (
         <div
           data-reasons=""
           className="flex flex-none flex-wrap items-center gap-2 border-t border-grey-2 px-6 py-3"
@@ -415,6 +432,54 @@ export function DecisionWindow({
     };
   }, []);
   return null;
+}
+
+/** İkisi de doğru's day, preset to the day the new fact was written (the file's own date is not on the line). */
+export const dayStart = (line: Entry["line"]): string => {
+  const at = line.sides?.[0].at;
+  const d = at ? new Date(at) : new Date();
+  return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+};
+
+/** A day as a person writes it ("3.12.2026"), as the service takes it ("2026-12-03"); null when it is no day. */
+export function isoDay(typed: string): string | null {
+  const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(typed.trim());
+  if (!m) return null;
+  const [, d = "", mo = "", y = ""] = m;
+  const iso = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const back = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(back.getTime()) || back.toISOString().slice(0, 10) !== iso ? null : iso;
+}
+const trDayOf = (iso: string) => {
+  const [y, mo, d] = iso.split("-");
+  return `${Number(d)}.${Number(mo)}.${y}`;
+};
+
+/** "Yenisi hangi tarihten beri doğru?": one day, then Kaydet (F11.2's `true_from`). No day after today. */
+function DayAsk({ start, onSave }: { start: string; onSave: (day: string) => void }) {
+  const [typed, setTyped] = useState(trDayOf(start));
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+  const day = isoDay(typed);
+  const ok = day !== null && day <= today;
+  const save = () => ok && day && onSave(day);
+  return (
+    <div
+      data-day-ask=""
+      className="flex flex-none flex-wrap items-end gap-3 border-t border-grey-2 px-6 py-3"
+    >
+      <div className="w-[320px]">
+        <Field
+          label={D.since}
+          example="3.12.2026"
+          value={typed}
+          onChange={setTyped}
+          onSend={save}
+          error={typed.trim() !== "" && !ok ? D.badDay : undefined}
+        />
+      </div>
+      <Button kind="main" label={D.save} closed={!ok} onPress={save} />
+    </div>
+  );
 }
 
 /** The track: one 8 px square for each entry, 12 apart. Answered grey-6, the current one paper and framed, the rest an outline. */
@@ -588,13 +653,18 @@ function Proof({
         </div>
       );
     }
-    case "allowance":
+    case "allowance": {
+      const a = line.allowance;
       return (
         <div className="grid gap-4">
           <Values entry={entry} />
+          {a?.spent_usd != null && a.allowance_usd != null && (
+            <SpentBar spent={a.spent_usd} cap={a.allowance_usd} />
+          )}
           <p className="text-grey-6">{D.limitLine}</p>
         </div>
       );
+    }
     case "danger":
       return (
         <div className="border-l-2 border-risk pl-4">

@@ -1,6 +1,7 @@
 // Beyne sor on the prospect's page (screen book sitting 2, part D): the bar at the foot, and the chat screen it grows
 // into. The talk lives in this component's state only: nothing is stored, and a closed page forgets it. Every word is
-// in words.ts (B). What the server cannot tell is not drawn: the questions left, and whether answers are on.
+// in words.ts (B). The link's questions (F11.3) come with the page as `state`: "Kalan soru 17" in the top row, the
+// spent sentence with its number, and no bar at all on a link that takes no questions (SharePage decides that).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { monthName } from "../ui/dates.js";
@@ -72,11 +73,25 @@ const dayOf = (day: string) => {
 };
 const safeUrl = (url: string | null | undefined) => (siteOf(url) ? (url as string) : null);
 
-export function Beyne({ token, code, name }: { token: string; code: string; name: string }) {
+export function Beyne({
+  token,
+  code,
+  name,
+  state,
+}: {
+  token: string;
+  code: string;
+  name: string;
+  /** The link's questions when the page opened (`ask` of the page read); left out by an older server. */
+  state?: { on: boolean; cap: number; left: number } | undefined;
+}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
-  const [bad, setBad] = useState<"spent" | "closed" | null>(null);
+  const [left, setLeft] = useState<number | null>(state ? state.left : null);
+  const [bad, setBad] = useState<"spent" | "closed" | null>(
+    state && state.left === 0 ? "spent" : null,
+  );
   const [note, setNote] = useState<Note | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
   const seq = useRef(0);
@@ -146,7 +161,9 @@ export function Beyne({ token, code, name }: { token: string; code: string; name
       open();
       const slow = setTimeout(() => patch(key, { slow: true }), SLOW_MS);
       try {
-        const id = await sendQuestion(token, code, q);
+        const sent = await sendQuestion(token, code, q);
+        const id = sent.id;
+        if (sent.left !== null && alive.current) setLeft(sent.left);
         let read = await readAnswer(token, code, id);
         while (read.state === "pending") {
           await sleep(POLL_MS);
@@ -177,6 +194,7 @@ export function Beyne({ token, code, name }: { token: string; code: string; name
           // The question never counted: it leaves the talk, and the bar says why. Earlier answers stay.
           setTurns((ts) => ts.filter((t) => t.key !== key));
           setBad(why === "spent" ? "spent" : "closed");
+          if (why === "spent") setLeft((l) => (l === null ? l : 0));
         } else {
           patch(key, { status: "msg", say: why });
           // Busy, too fast and offline give the question back to the field.
@@ -268,7 +286,14 @@ export function Beyne({ token, code, name }: { token: string; code: string; name
     setTimeout(() => alive.current && setCopied((c) => (c === t.key ? null : c)), COPIED_MS);
   };
 
-  const off = bad === "closed" ? B.closed : bad === "spent" ? B.spent : undefined;
+  const off =
+    bad === "closed"
+      ? B.closed
+      : bad === "spent"
+        ? state && state.cap > 0
+          ? B.spentOf(state.cap)
+          : B.spent
+        : undefined;
   const noted = note ? turns.find((t) => t.key === note.key)?.sources?.[note.n - 1] : undefined;
 
   return (
@@ -288,6 +313,11 @@ export function Beyne({ token, code, name }: { token: string; code: string; name
             <Glyph name="back" />
             <span>{B.back}</span>
           </BareButton>
+          {left !== null && (
+            <p data-left="" className="ml-auto text-name text-grey-5">
+              {B.left} <b className="num font-medium text-paper">{left}</b>
+            </p>
+          )}
         </header>
         <div
           ref={talk}

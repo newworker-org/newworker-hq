@@ -32,7 +32,8 @@ async function ask(url: string, init: RequestInit) {
   }
   if (res.status === 403) throw new ShareError("wrong_code");
   if (res.status === 423) throw new ShareError("locked");
-  if (res.status === 404) throw new ShareError("closed");
+  // 410 link_closed (F11.3): the right code on a link that has closed. 404: no such link, or a wrong code on a closed one.
+  if (res.status === 404 || res.status === 410) throw new ShareError("closed");
   if (res.status === 429) throw new ShareError("too_many");
   throw new ShareError("failed");
 }

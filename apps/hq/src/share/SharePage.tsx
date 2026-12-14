@@ -193,7 +193,10 @@ export function Read({
       <header className="px-gutter py-6">
         <Lockup />
       </header>
-      <main ref={main} className={`mx-auto max-w-[1100px] px-gutter ${ask ? "pb-36" : "pb-16"}`}>
+      <main
+        ref={main}
+        className={`mx-auto max-w-[1100px] px-gutter ${ask && data.ask?.on !== false ? "pb-36" : "pb-16"}`}
+      >
         <div className="pb-12">
           <h1 className="text-title font-medium">{map.brain.name}</h1>
           <p className="mt-2 text-name text-grey-6">{W.sub}</p>
@@ -261,7 +264,9 @@ export function Read({
 
         <p className="border-t border-grey-2 pt-6 text-name text-grey-5">{W.foot}</p>
       </main>
-      {ask && <Beyne token={ask.token} code={ask.code} name={map.brain.name} />}
+      {ask && data.ask?.on !== false && (
+        <Beyne token={ask.token} code={ask.code} name={map.brain.name} state={data.ask} />
+      )}
     </div>
   );
 }
