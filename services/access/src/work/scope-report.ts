@@ -76,8 +76,11 @@ export function scopeReport(
     if (typeof edition !== "number" || !Number.isInteger(edition) || edition < 1) {
       throw new Error("the task names no edition");
     }
-    const at: ScopeKey = { scope: scope as ReportScope, key };
-    const target = `report:${at.scope}:${at.key === "" ? "-" : at.key}`;
+    // W6 need 6: the room edition, asked by research-close for the whole Brain only (data.md rule 5).
+    const room = task.input.room === true;
+    if (room && scope !== "brain") throw new Error("only the whole Brain has a room edition");
+    const at: ScopeKey = { scope: scope as ReportScope, key, ...(room ? { room: true } : {}) };
+    const target = `report:${at.scope}:${at.key === "" ? "-" : at.key}${room ? ":room" : ""}`;
 
     // A try that ends done without writing gives its k back (data/reports.ts releaseTry).
     const nothing = async (handover: string) => {
@@ -220,8 +223,9 @@ export function scopeReport(
       leadUnconfirmed = moved.leadUnconfirmed;
     }
 
+    // The room edition is the prospect's: no "what changed" and no gaps (both name facts of ours), no people line.
     const changed: Line[] =
-      state.previousAt === null
+      state.previousAt === null || room
         ? []
         : (
             await data.reports.changed(brainId, at, state.previousAt, {
@@ -230,9 +234,11 @@ export function scopeReport(
               chars: config.lineChars,
             })
           ).map((l) => ({ text: l.text, claims: [l.id] }));
-    const gaps: Line[] = (
-      await data.reports.gaps(brainId, at, { limit: config.gaps, chars: config.lineChars })
-    ).map((l) => ({ text: l.text, claims: [l.id] }));
+    const gaps: Line[] = room
+      ? []
+      : (await data.reports.gaps(brainId, at, { limit: config.gaps, chars: config.lineChars })).map(
+          (l) => ({ text: l.text, claims: [l.id] }),
+        );
 
     const idOf = new Map(calls.flatMap((c) => c.items.map((i) => [i.ref, i.fact.id] as const)));
     const body = scopeBody({ sentences, people, next, changed, gaps }, idOf);

@@ -23,6 +23,9 @@ import {
   CLOSE_GRADE_TARGET,
   CLOSE_GROUPS_TARGET,
   CLOSE_REPORT_TARGET,
+  CLOSE_ROOM_ITEM_TARGET,
+  CLOSE_ROOM_REPORT_TARGET,
+  CLOSE_ROOM_TARGET,
   CLOSE_WORKER,
 } from "../data/close.js";
 import type { Data } from "../data/index.js";
@@ -255,85 +258,170 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
     const pack = packSet ? "set" : state.brain.pack !== null ? "kept" : "none";
     const end = () => ({ handover: closeHandover(fields, pack, proposed, report) });
 
-    const graded = has("queued", CLOSE_GRADE_TARGET);
-    const asked = has("queued", CLOSE_REPORT_TARGET);
-    if (asked) {
-      report.edition = counted(asked.message, "edition");
-      report.asked = true;
-    }
-    if (graded) {
-      report.graded = true;
-      return end();
-    }
-    if (has("skipped", CLOSE_REPORT_TARGET)) return end();
+    /**
+     * W6 need 6 (data.md rule 5): the room-safe facts are marked for the room, the reporter is asked for the room
+     * edition (room = true, written from those facts only, never frozen by its writer), and once it is written the
+     * draft Brain's approval waits in Bekleyen (kind approve, payload report_id). Null: done (or skipped); else wait.
+     */
+    const roomPart = async (): Promise<HandlerResult | null> => {
+      const by = { taskId: task.id, attempts: task.attempts };
+      if (has("wrote", CLOSE_ROOM_ITEM_TARGET) || has("skipped", CLOSE_ROOM_REPORT_TARGET))
+        return null;
+      const marked = has("marked", CLOSE_ROOM_TARGET);
+      let roomFacts = counted(marked?.message ?? null, "room");
+      if (!marked) {
+        const done = await data.close.markRoom(brainId, by, action("marked", CLOSE_ROOM_TARGET));
+        if (done === null) throw lost("the room mark");
+        roomFacts = done.room;
+      }
+      const roomAsked = has("queued", CLOSE_ROOM_REPORT_TARGET);
+      let roomEdition = counted(roomAsked?.message ?? null, "edition");
+      if (!roomAsked) {
+        if (roomFacts < config.reportMinFacts) {
+          await tools.step({
+            kind: "note",
+            verb: "skipped",
+            state: "skipped",
+            target: CLOSE_ROOM_REPORT_TARGET,
+            message: { facts: roomFacts },
+          });
+          return null;
+        }
+        const made = await data.close.queueReport(
+          brainId,
+          by,
+          { rootId, tries: config.reportTries, room: true },
+          action("queued", CLOSE_ROOM_REPORT_TARGET),
+        );
+        if (made === null) throw lost("the room edition");
+        roomEdition = made.edition;
+      }
+      const written = await data.close.edition(brainId, roomEdition, config.reportTries, true);
+      if (written.kind !== "written") {
+        const askedAt = roomAsked?.at.getTime() ?? tools.now().getTime();
+        const waiting = tools.now().getTime() - askedAt < config.reportWaitMinutes * 60_000;
+        if (written.kind === "open" && waiting) {
+          return {
+            handover: "waiting for the room edition",
+            later: { seconds: config.waitSeconds },
+          };
+        }
+        if (waiting) {
+          const again = await data.close.askReportAgain(brainId, by, {
+            rootId,
+            edition: roomEdition,
+            tries: config.reportTries,
+            room: true,
+          });
+          if (again === null) throw lost("the next try of the room edition");
+          if (again.created) {
+            return {
+              handover: "waiting for the room edition",
+              later: { seconds: config.waitSeconds },
+            };
+          }
+        }
+        await tools.step({
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          target: CLOSE_ROOM_REPORT_TARGET,
+          message: { edition: roomEdition },
+        });
+        return null;
+      }
+      const item = await data.close.writeRoomItem(
+        brainId,
+        by,
+        { reportId: written.reportId, closeTaskId: task.id },
+        action("wrote", CLOSE_ROOM_ITEM_TARGET),
+      );
+      if (item === null) throw lost("the approval item");
+      return null;
+    };
 
-    if (!asked) {
-      const facts = await data.close.liveFacts(brainId);
-      if (facts < config.reportMinFacts) {
+    // The ordinary edition and its grade. Null: done with it (written, graded or skipped); else wait and come again.
+    const ordinary = async (): Promise<HandlerResult | null> => {
+      const graded = has("queued", CLOSE_GRADE_TARGET);
+      const asked = has("queued", CLOSE_REPORT_TARGET);
+      if (asked) {
+        report.edition = counted(asked.message, "edition");
+        report.asked = true;
+      }
+      if (graded) {
+        report.graded = true;
+        return null;
+      }
+      if (has("skipped", CLOSE_REPORT_TARGET)) return null;
+
+      if (!asked) {
+        const facts = await data.close.liveFacts(brainId);
+        if (facts < config.reportMinFacts) {
+          await tools.step({
+            kind: "note",
+            verb: "skipped",
+            state: "skipped",
+            target: CLOSE_REPORT_TARGET,
+            message: { facts },
+          });
+          return null;
+        }
+        const made = await data.close.queueReport(
+          brainId,
+          { taskId: task.id, attempts: task.attempts },
+          { rootId, tries: config.reportTries },
+          action("queued", CLOSE_REPORT_TARGET),
+        );
+        if (made === null) throw lost("the edition");
+        report.edition = made.edition;
+        report.asked = true;
+      }
+
+      const edition = await data.close.edition(brainId, report.edition, config.reportTries);
+      if (edition.kind !== "written") {
+        const askedAt = asked?.at.getTime() ?? tools.now().getTime();
+        const waited = tools.now().getTime() - askedAt;
+        const waiting = waited < config.reportWaitMinutes * 60_000;
+        if (edition.kind === "open" && waiting) {
+          return { handover: "waiting for the edition", later: { seconds: config.waitSeconds } };
+        }
+        if (waiting) {
+          // Every try ended and none wrote the edition: the next try while report_tries are left. No second step.
+          const again = await data.close.askReportAgain(
+            brainId,
+            { taskId: task.id, attempts: task.attempts },
+            { rootId, edition: report.edition, tries: config.reportTries },
+          );
+          if (again === null) throw lost("the next try");
+          if (again.created) {
+            return { handover: "waiting for the edition", later: { seconds: config.waitSeconds } };
+          }
+        }
         await tools.step({
           kind: "note",
           verb: "skipped",
           state: "skipped",
           target: CLOSE_REPORT_TARGET,
-          message: { facts },
+          message: { edition: report.edition },
         });
-        return end();
+        return null;
       }
-      const made = await data.close.queueReport(
+
+      const grade = await data.close.queueGrade(
         brainId,
         { taskId: task.id, attempts: task.attempts },
-        { rootId, tries: config.reportTries },
-        action("queued", CLOSE_REPORT_TARGET),
+        { closeTaskId: task.id, cardN: card.version, reportId: edition.reportId },
+        action("queued", CLOSE_GRADE_TARGET),
       );
-      if (made === null) throw lost("the edition");
-      report.edition = made.edition;
-      report.asked = true;
-    }
+      if (grade === null) throw lost("the grade");
+      report.graded = true;
+      return null;
+    };
+    const first = await ordinary();
+    if (first !== null) return first;
 
-    const edition = await data.close.edition(brainId, report.edition, config.reportTries);
-    if (edition.kind !== "written") {
-      const askedAt = asked?.at.getTime() ?? tools.now().getTime();
-      const waited = tools.now().getTime() - askedAt;
-      const waiting = waited < config.reportWaitMinutes * 60_000;
-      if (edition.kind === "open" && waiting) {
-        return {
-          handover: "waiting for the edition",
-          later: { seconds: config.waitSeconds },
-        };
-      }
-      if (waiting) {
-        // Every try ended and none wrote the edition: the next try while report_tries are left. No second step.
-        const again = await data.close.askReportAgain(
-          brainId,
-          { taskId: task.id, attempts: task.attempts },
-          { rootId, edition: report.edition, tries: config.reportTries },
-        );
-        if (again === null) throw lost("the next try");
-        if (again.created) {
-          return {
-            handover: "waiting for the edition",
-            later: { seconds: config.waitSeconds },
-          };
-        }
-      }
-      await tools.step({
-        kind: "note",
-        verb: "skipped",
-        state: "skipped",
-        target: CLOSE_REPORT_TARGET,
-        message: { edition: report.edition },
-      });
-      return end();
-    }
-
-    const grade = await data.close.queueGrade(
-      brainId,
-      { taskId: task.id, attempts: task.attempts },
-      { closeTaskId: task.id, cardN: card.version, reportId: edition.reportId },
-      action("queued", CLOSE_GRADE_TARGET),
-    );
-    if (grade === null) throw lost("the grade");
-    report.graded = true;
-    return end();
+    // ---------- W6 need 6: the room, its edition and the draft Brain's approval ----------
+    const room = await roomPart();
+    return room ?? end();
   };
 }
