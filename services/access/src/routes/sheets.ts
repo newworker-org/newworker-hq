@@ -10,6 +10,8 @@ import {
   claimSheet,
   mapFactsQuery,
   mapFactsReply,
+  mapSearchQuery,
+  mapSearchReply,
   recordPagesQuery,
   recordPagesReply,
   recordSheet,
@@ -87,6 +89,17 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     if (found === null) return notFound(c);
     if (found === "bad_cursor") return badRequest(c);
     return c.json(mapFactsReply.parse(found));
+  });
+
+  // Task F7.4: the Map's search over topics, facts and files.
+  sheets.get("/brains/:slug/map/search", async (c) => {
+    const slug = c.req.param("slug") ?? "";
+    if (!slugShape.safeParse(slug).success) return notFound(c);
+    const asked = mapSearchQuery.safeParse(c.req.query());
+    if (!asked.success) return badRequest(c);
+    const found = await data.sheets.mapSearch(slug, asked.data.q, asked.data.limit, viewOf(c));
+    if (found === null) return notFound(c);
+    return c.json(mapSearchReply.parse(found));
   });
 
   sheets.get("/brains/:slug/records/:id/pages", async (c) => {

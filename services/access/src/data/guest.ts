@@ -338,17 +338,10 @@ export interface GuestData {
   ): Promise<PageAnswer>;
   /**
    * Contract line F5.6: one part of the page stood in view. Unlock first, in its own piece of work; on "ok", a second
-   * piece of work tests that the link shows the part and writes one share_open row with the part, as the guest.
-   * `allowSeen(tokenHash, part)` says whether this request may write its row (the access service's limit); when it
-   * may not, nothing is written and the answer is still "ok".
+   * piece of work tests that the link shows the part and notes it through share_seen() (0084, F7.6): one share_open
+   * row a minute for the link and the part, holding the newest note of that minute (its moment and its seconds).
    */
-  seen(
-    token: string,
-    code: string,
-    part: SharePart,
-    seconds: number | null,
-    allowSeen?: (tokenHash: string, part: SharePart) => boolean,
-  ): Promise<SeenAnswer>;
+  seen(token: string, code: string, part: SharePart, seconds: number | null): Promise<SeenAnswer>;
   /**
    * Task F5.7: one question through the link. Unlock first, in its own piece of work; on "ok", `allowAsk(tokenHash)`
    * (the access service's limit) and `room()` (the run's budget and the Brain's month, weighed on our side), then a
@@ -460,7 +453,7 @@ export function createGuestData(
       return { answer: "ok", page: parsed.data, masked };
     },
 
-    async seen(token, code, part, seconds, allowSeen = () => true) {
+    async seen(token, code, part, seconds) {
       const tokenHash = await crypto.sha256Hex(token);
       const codeHash = await crypto.sha256Hex(typedCode(code));
       const answer = await unlockWith(tokenHash, codeHash);
@@ -479,12 +472,8 @@ export function createGuestData(
         // A null link: it closed (expired, revoked, archived) between the two pieces of work.
         if (!head || head.link === null) return "none";
         if (head.shown !== true) return "absent";
-        if (allowSeen(tokenHash, part)) {
-          await tx.query(
-            "insert into share_open (link_id, part, seconds) select public.share_link_id(), $1, $2",
-            [part, seconds],
-          );
-        }
+        // F7.6 (0084): one row a minute for the link and the part, holding the newest note of that minute.
+        await tx.query("select public.share_seen($1, $2)", [part, seconds]);
         return "ok";
       });
     },
