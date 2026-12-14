@@ -12,6 +12,7 @@ export function BareButton({
   pressed,
   current,
   title,
+  label,
   data,
 }: {
   className?: string;
@@ -22,6 +23,8 @@ export function BareButton({
   /** The step you are at (a road). */
   current?: "step";
   title?: string;
+  /** The name read out, where the words drawn are not the name (a value that turns into a field). */
+  label?: string;
   /** One data-* name and value, for a test or a style to find it. */
   data?: [name: string, value: string];
 }) {
@@ -29,6 +32,7 @@ export function BareButton({
     <button
       type="button"
       title={title}
+      aria-label={label}
       aria-pressed={pressed}
       aria-current={current}
       {...(data ? { [`data-${data[0]}`]: data[1] } : {})}
