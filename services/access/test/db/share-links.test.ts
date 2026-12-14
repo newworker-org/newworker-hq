@@ -119,7 +119,7 @@ describe("POST /api/brains/:slug/links", () => {
     expect(row?.token_sha256).toBe(sha(token));
     expect(row?.code_sha256).toBe(sha(out.code));
     expect(row?.allow_flags).toBe(false);
-    expect(row?.allow_answers).toBe(false);
+    expect(row?.allow_answers).toBe(true); // task F5.7: a new link takes questions
     expect(Math.abs((row?.left as number) - 5 * DAY)).toBeLessThan(60);
     const kind = await asOwner<{ code: string }>(
       "select code from section where brain_kind = 'company' and not us_only order by pos",

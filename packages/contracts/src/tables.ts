@@ -59,6 +59,9 @@ import {
   EXAMS,
   FLAG_REASONS,
   GOLD_CASE_STATES,
+  GUEST_MONTH_USD_MAX,
+  GUEST_QUESTIONS_MAX,
+  GUEST_USD_MAX,
   HISTORY_ACT_MAX,
   HISTORY_KINDS,
   HISTORY_SOURCES,
@@ -219,6 +222,11 @@ export const brain = z.object({
   // 0077 (contract line F3.1): the Brain's colour square, one of the six data colours; null only for our own Brain.
   // Given when the Brain is made (the least used), never changed after.
   color: z.enum(DATA_COLORS).nullable(),
+  // 0083 (task F5.7): what each share link of the Brain may ask, in questions and in dollars. A founder sets them.
+  guest_questions: int.min(0).max(GUEST_QUESTIONS_MAX),
+  guest_usd: numeric.pipe(z.number().min(0).max(GUEST_USD_MAX)),
+  // 0083 (task F5.7, review): what all guest questions of the Brain may spend in a calendar month (UTC).
+  guest_month_usd: numeric.pipe(z.number().min(0).max(GUEST_MONTH_USD_MAX)),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
@@ -971,6 +979,8 @@ export const answer = z.object({
   ask_back: text.min(1).max(300).nullable(),
   ask_back_pick: int.min(0).max(ASK_BACK_MAX_CHOICES).nullable(),
   ask_back_picked_at: timestamp.nullable(),
+  // 0083 (task F5.7). The share link a prospect asked through (same Brain, by key); only share_ask() writes it.
+  link_id: uuid.nullable(),
 });
 
 /** 0013. A group of turns one person started. Its day and title are worked out, never stored. */

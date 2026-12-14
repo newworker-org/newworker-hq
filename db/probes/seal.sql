@@ -33,6 +33,7 @@
 -- Probes 726 to 731 came with migration 0073 (a re-sort's preview) inside 0052's savepoint, after 0070's.
 -- Probe 732 came with migration 0074 (a re-sort applied and undone), beside 0073's.
 -- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
+-- Probes 758 to 766 came with migration 0083 (a prospect's question through a share link) and stand in part 6z5.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1991,10 +1992,10 @@ select pg_temp.must_fail('p265 a link shows no report that is not a room edition
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
 select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
   $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
-select pg_temp.same('p267 the guest may run exactly the nine share functions: not the extension, which belongs to the access service',
+select pg_temp.same('p267 the guest may run exactly the eleven share functions (0083 adds share_ask and share_answer): not the extension, which belongs to the access service, nor share_claims_of, share_guest_spend or share_link_spend',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
-  'share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_unlock');
+  'share_answer,share_ask,share_brain,share_brain_kind,share_card,share_claims,share_expires_at,share_link_id,share_room_report,share_sections,share_unlock');
 
 -- team talk
 insert into team_message (id, brain_id, team, person_id, body) values
@@ -5605,6 +5606,136 @@ select pg_temp.same('p756 the record service and a share link reach no card edit
 select pg_temp.same('p757 the erase right reads and deletes card edits', pg_temp.maint_works('x', 'card_edit', 2), 'x: ok');
 rollback to savepoint probe_card_edit;
 
+-- ---------- 6z5. a prospect asks through a share link, since 0083 (F5.7) ----------
+-- The guest writes a question only through share_ask(), for the link of its own request, under its caps, and reads only
+-- its own link's answers through share_answer(). Probes p758 to p767. Two questions at once are tested with two
+-- connections in services/access/test/db/guest-ask.test.ts (a probe file is one connection).
+savepoint probe_guest_ask;
+create function pg_temp.ask_as_guest(token text, code text, q text, budget numeric, today date) returns jsonb language plpgsql as $$
+declare
+  got jsonb;
+begin
+  execute 'set local role hq_share';
+  perform set_config('hq.share_token_sha256', token, true);
+  perform set_config('hq.share_code_sha256', code, true);
+  got := public.share_ask(q, budget, today::timestamptz, (today + 1)::timestamptz, today);
+  reset role;
+  perform set_config('hq.share_token_sha256', '', true);
+  perform set_config('hq.share_code_sha256', '', true);
+  return got;
+end $$;
+-- One read as the owner across Brains (hq.all_brains on for this read only).
+create function pg_temp.all_read(stmt text) returns text language plpgsql as $$
+declare
+  got text;
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  execute stmt into got;
+  perform set_config('hq.all_brains', 'off', true);
+  return got;
+end $$;
+select set_config('probe.claims_51', coalesce(pg_temp.all_read($q$select string_agg(c.id::text, ',' order by c.id)
+     from share_link l join report_claim rc on rc.brain_id = l.brain_id and rc.report_id = l.report_id and rc.used
+     join report r on r.brain_id = rc.brain_id and r.id = rc.report_id and r.room and r.frozen and r.sensitivity <= 2
+     join claim c on c.brain_id = rc.brain_id and c.id = rc.claim_id
+    where l.id = '00000000-0000-0000-0000-000000000051' and c.sensitivity <= 2 and c.state = 'live' and c.seen_by = 'room'
+      and c.trust in ('checked', 'confirmed') and c.section_code = 'B'$q$), '<none>'), true) as _;
+select pg_temp.same('p758 share_claims() still gives a link the facts its frozen room edition cites that claim_share lets through, and the access service reads the same through share_claims_of',
+  coalesce(pg_temp.peek('hq_share', '', $q$select string_agg(id::text, ',' order by id) from claim$q$, 'good-token'), '<none>') || '|' ||
+  coalesce(pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$select string_agg(x::text, ',' order by x) from share_claims_of('00000000-0000-0000-0000-000000000051') x$q$), '<null>'),
+  current_setting('probe.claims_51') || '|' || current_setting('probe.claims_51'));
+select set_config('probe.guest_answer',
+  pg_temp.ask_as_guest('good-token', 'good-code', ' Örnek: ne üretiyorsunuz? ', 5, '1990-01-15') ->> 'answer', true) as _;
+select pg_temp.same('p759 a guest''s question is written for its own link only: the answer row names it, with no asker, level 2 and its shown sections, and the task is the Answerer''s with the same view and a budget held to the link''s cap',
+  pg_temp.all_read(format($q$select a.link_id::text || ' ' || coalesce(a.asked_by::text, 'none') || ' ' || a.question || ' ' || a.asked_as_level || ' ' ||
+          array_to_string(a.asked_as_sections, ',') || ' ' || t.worker || ' ' || t.kind || ' ' || t.state || ' ' ||
+          (t.input -> 'asked_as' ->> 'link') || ' ' || (t.input -> 'asked_as' ->> 'level') || ' ' || t.budget_usd::text || ' ' ||
+          (t.input ->> 'answer_id' = a.id::text)::text
+     from answer a join task t on t.id = a.task_id
+    where a.id = %L$q$, current_setting('probe.guest_answer'))),
+  '00000000-0000-0000-0000-000000000051 none Örnek: ne üretiyorsunuz? 2 B answerer ask queued 00000000-0000-0000-0000-000000000051 2 2.00 true');
+select pg_temp.all_fail('p760 a share link reads and writes no answer and no task directly, and cannot ask for another link', '42501', 'hq_share', '', array[
+  'select count(*) from answer', 'select count(*) from task', 'select count(*) from answer_fact',
+  $q$insert into answer (brain_id, task_id, question, known, found, sensitivity, link_id) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000072', 'Örnek', '[]', false, 2, '00000000-0000-0000-0000-000000000051')$q$,
+  $q$insert into task (brain_id, worker, kind, trigger) values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand')$q$,
+  $q$update answer set question = 'Örnek'$q$,
+  'select share_claims_of(''00000000-0000-0000-0000-000000000051'')', 'select share_link_spend(''00000000-0000-0000-0000-000000000051'')'], 'good-token');
+select pg_temp.same('p761 share_answer gives a link its own question''s answer (pending until the task ends), and nothing for another link''s or an unknown id',
+  pg_temp.peek('hq_share', '', format($q$select share_answer(%L)::text$q$, current_setting('probe.guest_answer')), 'good-token') || ' ' ||
+  pg_temp.peek('hq_share', '', format($q$select share_answer(%L)::text$q$, current_setting('probe.guest_answer')), 'other-token') || ' ' ||
+  pg_temp.peek('hq_share', '', $q$select share_answer('00000000-0000-0000-0000-0000000000ff')::text$q$, 'good-token') || ' ' ||
+  pg_temp.peek('hq_share', '', format($q$select share_answer(%L)::text$q$, current_setting('probe.guest_answer')), 'good-token', 'wrong-code'),
+  format('{"id": "%s", "found": null, "known": [], "state": "pending", "sources": []} <null> <null> <null>', current_setting('probe.guest_answer')));
+-- The caps: questions, money, the link's own switch, and the Brain's Ask reserve under a package in force.
+update brain set guest_questions = 1 where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p762 a link that asked its questions is refused (link_cap), and nothing is written',
+  (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
+  pg_temp.all_read($q$select count(*)::text from answer where link_id = '00000000-0000-0000-0000-000000000051'$q$),
+  'link_cap 1');
+update brain set guest_questions = 20, guest_usd = 2 where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p763 the money of a link counts a question not ended at its budget: 2 dollars asked, nothing left',
+  (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
+  pg_temp.all_read($q$select share_link_spend('00000000-0000-0000-0000-000000000051')::text$q$),
+  'link_cap 2.00');
+update brain set guest_usd = 100 where id = '00000000-0000-0000-0000-00000000000a';
+select set_config('hq.all_brains', 'on', true) as _;
+insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on)
+  values ('00000000-0000-0000-0000-00000000000a', 10, 0, 1000, '1990-01-01', '1990-02-01');
+select set_config('hq.all_brains', 'off', true) as _;
+update share_link set allow_answers = false where id = '00000000-0000-0000-0000-000000000054';
+select pg_temp.same('p764 a Brain whose Ask reserve is spent refuses a guest''s question (brain_cap), and a link that does not allow answers refuses it (answers_off)',
+  (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
+  (pg_temp.ask_as_guest('other-token', 'good-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
+  (pg_temp.ask_as_guest('good-token', 'wrong-code', 'Örnek?', 1, '1990-01-15') ->> 'refused') || ' ' ||
+  pg_temp.must_fail('x', '22023', 'hq_share', '', $q$select share_ask(repeat('x', 501), 1, now(), now(), current_date)$q$, 'good-token') || ' ' ||
+  pg_temp.must_fail('x', '22023', 'hq_share', '', $q$select share_ask('Örnek?', 0, now(), now(), current_date)$q$, 'good-token'),
+  'brain_cap answers_off none x: ok x: ok');
+select pg_temp.same('p765 the access service reads a question''s link and the caps and may set the caps, never a question''s link; a share link reads neither',
+  pg_temp.read_as('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select count(link_id)::text from answer$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '', $q$update brain set guest_questions = 5, guest_usd = 1.5 where id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    format($q$update answer set link_id = null where id = %L$q$, current_setting('probe.guest_answer')),
+    $q$insert into answer (brain_id, task_id, question, known, found, sensitivity, link_id) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000072', 'Örnek', '[]', false, 2, '00000000-0000-0000-0000-000000000051')$q$]) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_share', '', array['select guest_questions from brain', 'select guest_usd from brain'], 'good-token') || ' ' ||
+  (select string_agg(r.rolname, ',' order by r.rolname) from pg_roles r
+    where r.rolname like 'hq\_%' and has_function_privilege(r.oid, 'public.share_claims_of(uuid)', 'execute')) || ' ' ||
+  coalesce((select string_agg(r.rolname, ',' order by r.rolname) from pg_roles r
+    where r.rolname like 'hq\_%' and (has_function_privilege(r.oid, 'public.share_link_spend(uuid)', 'execute')
+      or has_function_privilege(r.oid, 'public.share_guest_spend(uuid, uuid, timestamptz)', 'execute'))), 'nobody'),
+  '1 x: ok x: ok x: ok hq_app nobody');
+select pg_temp.same('p766 a Brain''s caps are 0 to 1000 questions and 0 to 100 dollars, and a question''s link is a link of its own Brain',
+  pg_temp.all_fail('x', '23514', current_user, '', array[
+    $q$update brain set guest_questions = -1 where id = '00000000-0000-0000-0000-00000000000a'$q$,
+    $q$update brain set guest_questions = 1001 where id = '00000000-0000-0000-0000-00000000000a'$q$,
+    $q$update brain set guest_usd = -0.01 where id = '00000000-0000-0000-0000-00000000000a'$q$,
+    $q$update brain set guest_usd = 100.01 where id = '00000000-0000-0000-0000-00000000000a'$q$]) || ' ' ||
+  pg_temp.must_fail('x', '23503', current_user, '',
+    format($q$select set_config('hq.all_brains', 'on', true); update answer set link_id = '00000000-0000-0000-0000-000000000054' where id = %L$q$,
+           current_setting('probe.guest_answer'))),
+  'x: ok x: ok');
+-- The Brain's guest month (task F5.7 review): every link's questions this calendar month (UTC), with no package in force
+-- on the day asked. Link 51 asked one question this month, held at its budget of 2 dollars (p759).
+update brain set guest_questions = 20, guest_usd = 100, guest_month_usd = 2 where id = '00000000-0000-0000-0000-00000000000a';
+insert into share_link (id, brain_id, token_sha256, code_sha256, sections, expires_at, allow_answers) values
+  ('00000000-0000-0000-0000-000000000056', '00000000-0000-0000-0000-00000000000a', 'month-token', 'good-code', array['B'],
+   now() + interval '1 day', true);
+select set_config('probe.month_refused', (pg_temp.ask_as_guest('good-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'refused')
+  || ' ' || (pg_temp.ask_as_guest('month-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'refused'), true) as _;
+update brain set guest_month_usd = 2.5 where id = '00000000-0000-0000-0000-00000000000a';
+select set_config('probe.month_answer', pg_temp.ask_as_guest('month-token', 'good-code', 'Örnek?', 5, '1990-03-15') ->> 'answer', true) as _;
+select pg_temp.same('p767 a Brain''s guest month holds every link of the Brain with no package: spent, both links are refused (brain_cap); raised by 0.50, the next question is held to 0.50; the cap is 0 to 1000 dollars and the access service may set it, a share link may not read it',
+  current_setting('probe.month_refused') || ' ' ||
+  pg_temp.all_read(format($q$select t.budget_usd::text from answer a join task t on t.id = a.task_id where a.id = %L$q$,
+                          current_setting('probe.month_answer'))) || ' ' ||
+  pg_temp.all_fail('x', '23514', current_user, '', array[
+    $q$update brain set guest_month_usd = -0.01 where id = '00000000-0000-0000-0000-00000000000a'$q$,
+    $q$update brain set guest_month_usd = 1000.01 where id = '00000000-0000-0000-0000-00000000000a'$q$]) || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '', $q$update brain set guest_month_usd = 1000 where id = '00000000-0000-0000-0000-00000000000a'$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select guest_month_usd from brain', 'good-token'),
+  'brain_cap brain_cap 0.50 x: ok x: ok x: ok');
+rollback to savepoint probe_guest_ask;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -5656,7 +5787,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, looked_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, resection_move_claim_same_brain, resection_move_resection_same_brain, resection_task_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_link_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_act_claim_same_brain, claim_act_from_same_brain, claim_act_to_same_brain, claim_act_undo_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, job_note_task_same_brain, looked_task_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, measure_result_compared_same_brain, measure_result_exam_run_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, record_same_text_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, resection_move_claim_same_brain, resection_move_resection_same_brain, resection_task_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_listed_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

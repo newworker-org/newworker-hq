@@ -47,6 +47,9 @@ import {
   GOLD_CASE_STATES,
   GRADE_SCORES,
   GRADE_WHY_MAX,
+  GUEST_MONTH_USD_MAX,
+  GUEST_QUESTIONS_MAX,
+  GUEST_USD_MAX,
   HEALTH_WORDS,
   HISTORY_KINDS,
   HISTORY_PAGE,
@@ -81,7 +84,9 @@ import {
   RUBRIC_WEIGHT_MAX,
   RUN_STEP_STATES,
   SEEN_MAX_HASHES,
+  SHARE_ANSWER_STATES,
   SHARE_PARTS,
+  SHARE_QUESTION_MAX,
   SORT_REASONS,
   STORAGE_LEVELS,
   TALLY_KEY,
@@ -1978,6 +1983,8 @@ export const linkView = z.object({
   last_opened_at: moment.nullable().optional(),
   /** Contract line F5.5: who the link was made for; null on links made before it. Optional. */
   made_for: z.string().nullable().optional(),
+  /** Task F5.7: how many questions a prospect asked through the link (Paylaşım's "N soru"). Optional. */
+  questions: count.optional(),
 });
 /** The code is shown once, here. */
 export const linkReply = z.object({
@@ -2006,9 +2013,12 @@ export const shareSeenLine = z.object({
   at: moment,
   link_id: id,
   made_for: z.string().nullable(),
-  kind: z.enum(["open", "part"]),
+  /** Task F5.7 adds "question": a prospect asked through the link ("Sordu: …"); part and seconds are null. */
+  kind: z.enum(["open", "part", "question"]),
   part: z.enum(SHARE_PARTS).nullable(),
   seconds: z.number().int().min(0).max(86400).nullable(),
+  /** Task F5.7: the question's text, cut to 200 characters, on a line of kind "question" only. Optional. */
+  question: z.string().max(200).optional(),
 });
 export const linksSeenReply = z.object({ seen: z.array(shareSeenLine).max(5) });
 /** The card a share link shows: never "who", never "for_us" (share_card()). */
@@ -2018,6 +2028,49 @@ export const sharedCard = z.object({
   groups: z.array(z.object({ key: z.enum(["shape", "what", "run"]), fields: z.array(cardField) })),
 });
 export const SHARE_CODE_HEADER = "x-share-code";
+/** Task F5.7: POST /api/p/:token/ask with the code in X-Share-Code. One question, 1 to 500 characters after the trim. */
+export const shareAskBody = z
+  .object({ question: z.string().trim().min(1).max(SHARE_QUESTION_MAX) })
+  .strict();
+/** Task F5.7: the question is written; its answer is read at GET /api/p/:token/ask/:id. */
+export const shareAskReply = z.object({ id });
+/**
+ * Task F5.7: GET /api/p/:token/ask/:id, a question this link asked. When done: whether it was found, the Known
+ * sentences, each with the facts it names that the link reads, and those facts (`sources`). Nothing else: no passage,
+ * no quote, no cost.
+ */
+export const shareAnswerReply = z.object({
+  id,
+  state: z.enum(SHARE_ANSWER_STATES),
+  found: z.boolean().nullable(),
+  known: z.array(
+    z.object({ n: z.number().int().min(0), sentence: z.string(), facts: z.array(id) }),
+  ),
+  sources: z.array(id),
+});
+/**
+ * Task F5.7: a Brain's caps for every one of its share links (`questions`, `usd`), and what all its guest questions
+ * may spend in a calendar month, UTC (`month_usd`). The dollars are null for a role that does not see money.
+ */
+export const guestCapsReply = z.object({
+  questions: z.number().int().min(0).max(GUEST_QUESTIONS_MAX),
+  usd: z.number().min(0).max(GUEST_USD_MAX).nullable(),
+  month_usd: z.number().min(0).max(GUEST_MONTH_USD_MAX).nullable(),
+});
+/** Whole cents: a float such as 1.15 is 114.99999999999999 cents, so the test allows a hair of float error. */
+const wholeCents = (v: number) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6;
+/** Task F5.7: PUT brains/:slug/guest-caps (founders). Dollars with at most two decimals. */
+export const guestCapsBody = z
+  .object({
+    questions: z.number().int().min(0).max(GUEST_QUESTIONS_MAX),
+    usd: z.number().min(0).max(GUEST_USD_MAX).refine(wholeCents, "at most two decimals"),
+    month_usd: z
+      .number()
+      .min(0)
+      .max(GUEST_MONTH_USD_MAX)
+      .refine(wholeCents, "at most two decimals"),
+  })
+  .strict();
 /** GET /api/p/:token/page: the link's own frozen room edition, a Map read made for the link, and the trimmed card. */
 export const prospectPage = z.object({
   report: z

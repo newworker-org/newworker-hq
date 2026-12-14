@@ -1,0 +1,17 @@
+{
+  "_what": "Task F5.7: a rate limit on a prospect's questions (POST /api/p/<token>/ask). Not applied: esad applies it by hand, docs/deploy.md step 7a, step C. The shape is a rule of the zone's http_ratelimit phase, as the Cloudflare API takes it.",
+  "description": "Share link questions",
+  "expression": "(http.request.method eq \"POST\" and starts_with(http.request.uri.path, \"/api/p/\") and ends_with(http.request.uri.path, \"/ask\"))",
+  "action": "block",
+  "ratelimit": {
+    "characteristics": ["ip.src", "cf.colo.id"],
+    "period": 60,
+    "requests_per_period": 6,
+    "mitigation_timeout": 600
+  },
+  "_free_plan": {
+    "period": 10,
+    "requests_per_period": 1,
+    "mitigation_timeout": 10
+  }
+}

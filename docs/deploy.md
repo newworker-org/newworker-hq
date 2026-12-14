@@ -204,6 +204,23 @@ One rule covers both copies, `hq` and `hq-staging`: it matches the path only.
 
 (developers.cloudflare.com/waf/rate-limiting-rules, "Availability", read on 2026-12-08.)
 
+**Step C. A slower limit on a prospect's questions (task F5.7).** Not applied yet: do it once,
+by hand, when the lead says the questions are on. Each question costs model money, so it gets a
+tighter limit of its own than step B. The rule is written down in
+`infra/cloudflare/share-ask-rate-limit.json`.
+
+1. As step B, steps 1 and 2. Rule name: `Share link questions`.
+2. **If incoming requests match**: choose **Edit expression** and paste the `expression` of the
+   file: a `POST` whose path starts with `/api/p/` and ends with `/ask`.
+3. **With the same characteristics**: **IP**.
+4. **When rate exceeds**: **6** requests, period **1 minute**. Then **Block** for **10 minutes**.
+5. Put it above `Share link calls`, and choose **Deploy**.
+
+On the **Free plan** the period and the block are 10 seconds only: set **1** request in
+**10 seconds**. The Free plan may also allow one rate limiting rule only; if Cloudflare refuses a
+second rule, leave step B as it is and tell the lead. The HQ still holds each link to one question
+in 5 seconds and to its caps (`brain.guest_questions`, `brain.guest_usd`) on its own side.
+
 **What Cloudflare keeps.** The HQ turns off the Worker's own request logs, so a share link's
 address is not written there. But Cloudflare's security logs (the blocked calls under
 **Security**, **Events**, and Access's own logs) show the path of each call, token included, for

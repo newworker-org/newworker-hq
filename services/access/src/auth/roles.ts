@@ -20,6 +20,7 @@ export const mayDo = {
   startResearch: FOUNDER, // POST /brains/:slug/research
   makeLink: FOUNDER, // POST /brains/:slug/links
   extendLink: FOUNDER, // POST /links/:id/extend
+  setGuestCaps: FOUNDER, // PUT /brains/:slug/guest-caps (task F5.7: what a prospect's questions may spend)
   invite: FOUNDER, // POST /brains/:slug/invitations (C2.2; a Brain's Sahip invites an Üye from their own door)
   pauseWorker: FOUNDER, // POST /workers/:worker/pause
   // The danger zone's Kopyala and Yok et levels (plan 3 U2.1, plan 6 S4): founders only. Never in FACE.

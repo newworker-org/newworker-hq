@@ -22,6 +22,7 @@ import {
   examMarkProblems,
   examQuestion,
   FILE_CHANGE_KINDS,
+  guestCapsBody,
   isNormalKey,
   linkerReply,
   MAX_FILE_BYTES,
@@ -139,6 +140,9 @@ describe("row schemas", () => {
       since: null,
       team_pauses: {}, // 0053
       color: "data-2", // 0077
+      guest_questions: 20, // 0083
+      guest_usd: "2.00",
+      guest_month_usd: "10.00",
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
@@ -454,6 +458,7 @@ describe("the engine's tables (0006)", () => {
       ask_back: null,
       ask_back_pick: null,
       ask_back_picked_at: null,
+      link_id: null, // 0083
     });
     expect(a.oldest_fact).toBe("2026-01-02");
     expect(answer.safeParse({ ...a, known: {} }).success).toBe(false);
@@ -728,5 +733,22 @@ describe("links (0055)", () => {
       false,
     );
     expect(linkerReply.safeParse({ links: [one] }).success).toBe(false);
+  });
+});
+
+describe("a Brain's guest caps (task F5.7)", () => {
+  const body = (usd: number, month_usd = 10) => ({ questions: 20, usd, month_usd });
+  it("takes whole cents, also those a float cannot hold exactly", () => {
+    for (const v of [0, 0.5, 1.15, 0.29, 2, 99.99, 100]) {
+      expect(guestCapsBody.safeParse(body(v)).success, String(v)).toBe(true);
+      expect(guestCapsBody.safeParse(body(1, v * 10)).success, String(v * 10)).toBe(true);
+    }
+  });
+  it("refuses a third decimal, out of range, and a missing month", () => {
+    for (const v of [0.501, 1.155, -0.01, 100.01])
+      expect(guestCapsBody.safeParse(body(v)).success, String(v)).toBe(false);
+    expect(guestCapsBody.safeParse(body(1, 1000.01)).success).toBe(false);
+    expect(guestCapsBody.safeParse(body(1, 0.291)).success).toBe(false);
+    expect(guestCapsBody.safeParse({ questions: 20, usd: 1 }).success).toBe(false);
   });
 });

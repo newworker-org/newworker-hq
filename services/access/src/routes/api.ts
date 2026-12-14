@@ -287,7 +287,23 @@ export function apiRoutes(
     });
 
   // The guest door: no sign-in, no cookie (src/routes/share.ts). It must stay above the sign-in check.
-  if (ours) api.route("/", shareRoutes(platform));
+  // Task F5.7: a prospect's question is weighed as one of ours is (askRefusal below: the Answerer's card, the month, the
+  // open run), on our own pool, and the guest's share_ask() is given the Brain's month for its Ask reserve.
+  if (ours)
+    api.route(
+      "/",
+      shareRoutes(platform, undefined, async () => {
+        const room = await askRefusal(null);
+        if ("error" in room) {
+          return { refused: room.error === "model_down" ? "model_down" : "brain_cap" };
+        }
+        const month = brainMonthOf(platform.clock.now(), platform.monthZone ?? "UTC");
+        return {
+          budgetUsd: room.budgetUsd,
+          month: { from: month.from, to: month.to, today: month.today },
+        };
+      }),
+    );
 
   // Everything below needs a person.
   api.use("*", signedIn);

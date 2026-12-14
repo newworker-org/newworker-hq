@@ -48,6 +48,7 @@ import {
   conversationTurns,
   customerAskerOf,
   findTurns,
+  guestAskerOf,
   type MarkInput,
   ownBrain,
   pickChoice,
@@ -827,6 +828,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       list: (slug: string) => shareLinks.listLinks(pool, slug),
       /** Contract line F5.6: the Brain's last five openings ("Kim ne gördü"). Null: no such Brain. */
       seen: (slug: string) => shareLinks.listSeen(pool, slug),
+      /** Task F5.7: a Brain's caps for its share links. Null: no such Brain. */
+      guestCaps: (slug: string) => shareLinks.guestCaps(pool, slug),
+      setGuestCaps: (
+        slug: string,
+        caps: Parameters<typeof shareLinks.setGuestCaps>[2],
+        personId: string,
+      ) => shareLinks.setGuestCaps(pool, slug, caps, personId),
     },
 
     // ---------- Reports: the reads and the ask (C4; data/reports.ts). Null: not found ----------
@@ -2061,8 +2069,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return done;
       }),
     notesOfTask: (taskId: string) => work(pool, (tx) => notesOfTask(tx, taskId)),
-    factsOfPassages: (brainId: string, passageIds: string[]) =>
-      work(pool, (tx) => factsOfPassages(tx, brainId, passageIds)),
+    factsOfPassages: (brainId: string, passageIds: string[], link: string | null = null) =>
+      work(pool, (tx) => factsOfPassages(tx, brainId, passageIds, link)),
+    /** Contract line F5.7: whether a share link's guest asked this task's question, and its link (data/ask.ts). */
+    guestAskerOf: (brainId: string, taskId: string) =>
+      work(pool, (tx) => inBrain(tx, brainId, () => guestAskerOf(tx, brainId, taskId))),
     /** C2.4: whether a customer asked this task's question, and then the areas they see (data/ask.ts). */
     customerAskerOf: (brainId: string, taskId: string) =>
       work(pool, (tx) => inBrain(tx, brainId, () => customerAskerOf(tx, brainId, taskId))),

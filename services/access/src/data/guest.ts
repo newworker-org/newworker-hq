@@ -287,6 +287,42 @@ export type PageAnswer =
 /** "absent": the link does not show that part (no report on the link, no card on its Brain): 400. */
 export type SeenAnswer = "ok" | "absent" | "wrong" | "locked" | "none";
 
+/**
+ * Task F5.7: what the access service weighs before a question is written, after the unlock: the budget of the
+ * Answerer's run and the Brain's month (askRefusal in routes/api.ts, on our own pool, never in this module), or why
+ * no question can be asked now.
+ */
+export type AskRoom =
+  | { budgetUsd: string; month: { from: Date; to: Date; today: string } }
+  | { refused: "model_down" | "brain_cap" };
+
+export type AskAnswer =
+  | { answer: "ok"; id: string; task: string }
+  | {
+      answer:
+        | "wrong"
+        | "locked"
+        | "none"
+        | "limited"
+        | "answers_off"
+        | "link_cap"
+        | "brain_cap"
+        | "model_down";
+    };
+
+/** Task F5.7: an answer as the guest reads it (share_answer, 0083). */
+export type GuestAnswerRead = {
+  id: string;
+  state: "pending" | "done" | "failed";
+  found: boolean | null;
+  known: { n: number; sentence: string; facts: string[] }[];
+  sources: string[];
+};
+
+export type GuestAnswer =
+  | { answer: "ok"; read: GuestAnswerRead }
+  | { answer: "wrong" | "locked" | "none" };
+
 export interface GuestData {
   /** Counts one try of this code on this token and says what it came to. Committed also on "wrong". */
   unlock(token: string, code: string): Promise<UnlockAnswer>;
@@ -313,7 +349,24 @@ export interface GuestData {
     seconds: number | null,
     allowSeen?: (tokenHash: string, part: SharePart) => boolean,
   ): Promise<SeenAnswer>;
+  /**
+   * Task F5.7: one question through the link. Unlock first, in its own piece of work; on "ok", `allowAsk(tokenHash)`
+   * (the access service's limit) and `room()` (the run's budget and the Brain's month, weighed on our side), then a
+   * second piece of work runs share_ask() as the guest: it locks the link, checks the caps and writes the task and the
+   * answer row, all in one statement.
+   */
+  ask(
+    token: string,
+    code: string,
+    question: string,
+    room: () => Promise<AskRoom>,
+    allowAsk?: (tokenHash: string) => boolean,
+  ): Promise<AskAnswer>;
+  /** Task F5.7: the answer of one of this link's questions (share_answer). Unlock first. "none" for any other id. */
+  answer(token: string, code: string, id: string): Promise<GuestAnswer>;
 }
+
+const ASK_REFUSALS: readonly string[] = ["none", "answers_off", "link_cap", "brain_cap"];
 
 export function createGuestData(
   pool: DbPool,
@@ -435,8 +488,50 @@ export function createGuestData(
         return "ok";
       });
     },
+
+    async ask(token, code, question, room, allowAsk = () => true) {
+      const tokenHash = await crypto.sha256Hex(token);
+      const codeHash = await crypto.sha256Hex(typedCode(code));
+      const answer = await unlockWith(tokenHash, codeHash);
+      if (answer !== "ok") return { answer };
+      if (!allowAsk(tokenHash)) return { answer: "limited" };
+      const weighed = await room();
+      if ("refused" in weighed) return { answer: weighed.refused };
+      const rows = await guestWork(pool, tokenHash, codeHash, (tx) =>
+        tx.query<{ out: { answer?: unknown; task?: unknown; refused?: unknown } | null }>(
+          "select public.share_ask($1, $2::numeric, $3, $4, $5::date) as out",
+          [question, weighed.budgetUsd, weighed.month.from, weighed.month.to, weighed.month.today],
+        ),
+      );
+      const out = rows[0]?.out ?? null;
+      if (out && typeof out.answer === "string" && typeof out.task === "string") {
+        return { answer: "ok", id: out.answer, task: out.task };
+      }
+      if (out && typeof out.refused === "string" && ASK_REFUSALS.includes(out.refused)) {
+        return { answer: out.refused as "none" | "answers_off" | "link_cap" | "brain_cap" };
+      }
+      throw new Error("share_ask() answered something unexpected");
+    },
+
+    async answer(token, code, id) {
+      const tokenHash = await crypto.sha256Hex(token);
+      const codeHash = await crypto.sha256Hex(typedCode(code));
+      const answer = await unlockWith(tokenHash, codeHash);
+      if (answer !== "ok") return { answer };
+      if (!UUID.test(id)) return { answer: "none" };
+      const rows = await guestWork(pool, tokenHash, codeHash, (tx) =>
+        tx.query<{ out: GuestAnswerRead | null }>("select public.share_answer($1::uuid) as out", [
+          id,
+        ]),
+      );
+      const out = rows[0]?.out ?? null;
+      if (out === null) return { answer: "none" };
+      return { answer: "ok", read: out };
+    },
   };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The card a guest sees names no fact (contract line C4): CardField.claims holds ids of the Brain's facts, which

@@ -20,6 +20,8 @@ export async function factsOfPassages(
   tx: Tx,
   brainId: string,
   passageIds: string[],
+  /** Contract line F5.7: a share link's guest asked. Only the facts that link's guest reads (share_claims_of, 0083). */
+  link: string | null = null,
 ): Promise<PassageFact[]> {
   if (passageIds.length === 0) return [];
   return inBrain(tx, brainId, async () => {
@@ -36,8 +38,9 @@ export async function factsOfPassages(
         where c.brain_id = $1 and c.passage_id = any($2::uuid[])
           and c.state = 'live' and c.trust in ('checked', 'confirmed')
           and c.kind not in ('gap', 'guess', 'idea')
+          and ($3::uuid is null or c.id in (select public.share_claims_of($3::uuid)))
         order by c.id`,
-      [brainId, passageIds],
+      [brainId, passageIds, link],
     );
     return rows.map((r) => ({
       id: r.id,
