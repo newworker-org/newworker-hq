@@ -10,6 +10,8 @@
 //               signed in as hq_access. Anything that differs stops the deploy
 //   person      adds one person who may sign in (pnpm people:add), from PERSON_EMAIL and
 //               PERSON_NAME, signed in as hq_access. Nothing to do when PERSON_EMAIL is empty
+//   robot-person adds the live-look robot's person (HQ_ROBOT_PERSON_EMAIL, role engineer), signed in as
+//               hq_access. Safe to repeat: adding a person who exists only writes the same row again
 //   record-secrets <file>
 //               writes the four secrets of the Worker hq-record (the file reader's container)
 //               to <file>, readable by this user only, for "wrangler deploy --secrets-file"
@@ -178,6 +180,12 @@ async function main(step: string | undefined, file: string | undefined): Promise
         throw new DeployError("Give both the person's e-mail and name, or neither.");
       return people(["add", email, name, "founder"], asAccess(), say);
     }
+    case "robot-person": {
+      const email = process.env.HQ_ROBOT_PERSON_EMAIL?.trim() ?? "";
+      if (!email)
+        throw new DeployError("HQ_ROBOT_PERSON_EMAIL is empty: there is no robot to add.");
+      return people(["add", email, "Robot", "engineer"], asAccess(), say);
+    }
     case "seen-drift":
       return seenDriftCommand(asAccess(), [], say);
     case "status":
@@ -207,7 +215,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
       return 2;
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>",
       );
       return 2;
   }

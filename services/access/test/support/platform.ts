@@ -84,11 +84,14 @@ export async function accessKeyPair() {
       expiresAt?: Date | null;
       key?: CryptoKeyLike;
       kid?: string;
+      /** A service token has this and no e-mail: its client id. */
+      commonName?: string;
     } = {},
     now: Date = new Date(),
   ): Promise<string> {
     const payload: JWTPayload = { type: "app", country: "TR" };
     if (options.email !== null) payload.email = options.email ?? "ornek@example.com";
+    if (options.commonName !== undefined) payload.common_name = options.commonName;
     const jwt = new SignJWT(payload)
       .setProtectedHeader({ alg: "RS256", kid: options.kid ?? "ornek-key-1" })
       .setIssuer(options.issuer ?? `https://${TEAM}`)

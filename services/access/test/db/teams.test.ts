@@ -108,7 +108,7 @@ beforeAll(async () => {
 
 describe("GET /api/teams", () => {
   it("signed out: 401", async () => {
-    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    const none = harness({ env: "development", access: null, devSignInEmail: null, robot: null });
     try {
       expect((await none.call("/api/teams")).status).toBe(401);
     } finally {

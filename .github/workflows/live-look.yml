@@ -1,0 +1,85 @@
+# The live look (docs/deploy.md, "The robot"): by hand, a read-only robot signs in to the live HQ with
+# a Cloudflare Access service token, opens a few pages, and keeps a picture of each. The pictures and
+# the report are sealed before they leave the runner, because this repository's runs are public.
+# What is uploaded is two files: look.tar.enc (the folder, AES-256-CBC) and look.key.enc (its random key,
+# encrypted with config/live-look.pub.pem). Only the holder of the private key can open them.
+#
+# To open a run's artifact (download and unzip "live-look" first; <private key> is the holder's own file):
+#   openssl pkeyutl -decrypt -inkey <private key> -pkeyopt rsa_padding_mode:oaep -in look.key.enc -out look.key
+#   openssl enc -d -aes-256-cbc -pbkdf2 -pass file:look.key -in look.tar.enc -out look.tar
+#   mkdir look && tar -xf look.tar -C look      # 01.png, 02.png, ... and report.json
+#   rm look.key look.tar
+name: live-look
+
+on:
+  workflow_dispatch:
+    inputs:
+      paths:
+        description: "Pages to open, a comma list from the root (default /today,/brains)"
+        type: string
+        default: "/today,/brains"
+      brains:
+        description: "all: also open the page of every Brain. none: only the pages above"
+        type: choice
+        options: [all, none]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Stop if the robot's token is missing
+        env:
+          HQ_ROBOT_ACCESS_CLIENT_ID: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_ID }}
+          HQ_ROBOT_ACCESS_CLIENT_SECRET: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_SECRET }}
+        run: |
+          missing=0
+          for name in HQ_ROBOT_ACCESS_CLIENT_ID HQ_ROBOT_ACCESS_CLIENT_SECRET; do
+            if [ -z "${!name}" ]; then echo "Missing secret: $name (docs/deploy.md, \"The robot\")"; missing=1; fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install the browser
+        run: pnpm exec playwright-core install --with-deps chromium
+
+      # The screen gets counts only (the script prints no address, name or text). A page that shows an error
+      # makes this step red; the sealed files are still kept (the next steps run always).
+      - name: Look
+        run: pnpm exec tsx scripts/live-look.ts
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.HQ_ROBOT_ACCESS_CLIENT_SECRET }}
+          LOOK_PATHS: ${{ inputs.paths }}
+          LOOK_BRAINS: ${{ inputs.brains }}
+          OUT: ${{ runner.temp }}/look
+
+      - name: Seal the pictures and the report
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/look" ]; then bash scripts/live-look-seal.sh "$RUNNER_TEMP/look"; fi
+
+      - name: Keep the sealed files
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-look
+          path: |
+            ${{ runner.temp }}/look/look.tar.enc
+            ${{ runner.temp }}/look/look.key.enc
+          if-no-files-found: ignore
+          retention-days: 1
