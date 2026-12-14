@@ -55,11 +55,17 @@ describe("the service refuses to start", () => {
       /HQ_ENV is "development"/,
     ],
     ["without its database login", { ACCESS_DATABASE_URL: "" }, /ACCESS_DATABASE_URL is not set/],
-  ])("%s", (_, env, words) => {
-    const run = start(env);
-    expect(run.status).toBe(1);
-    expect(run.stderr).toMatch(/The access service will not start\./);
-    expect(run.stderr).toMatch(words);
-    expect(run.stdout).not.toMatch(/access service on http/);
-  });
+  ])(
+    "%s",
+    (_, env, words) => {
+      const run = start(env);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toMatch(/The access service will not start\./);
+      expect(run.stderr).toMatch(words);
+      expect(run.stdout).not.toMatch(/access service on http/);
+      // Each case starts a whole tsx process (the first also compiles the service cold): 5.7 s on a busy CI runner was
+      // seen, past vitest's 5 s. The spawn has 20 s of its own; the test gets a little more.
+    },
+    30_000,
+  );
 });
