@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiFailure } from "../api/client.js";
 import { englishIn } from "../test/english.js";
-import { type CardFieldBody, KartBody, mayEditCard } from "./KartTab.js";
+import { type CardFieldBody, type CardTagBody, KartBody, mayEditCard } from "./KartTab.js";
 import { sampleCard } from "./sampleCard.js";
 import { daysSince, passedDays, roadHistory, sinceWords } from "./yol.js";
 
@@ -304,5 +304,76 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
   it("speaks Turkish", () => {
     render(inQuery(<KartBody card={card} view="our" slug="x" onSave={async () => {}} />));
     expect(englishIn(document.body.textContent ?? "")).toEqual([]);
+  });
+});
+
+describe("Şirket kartı's tags by hand (F7.5)", () => {
+  const card = {
+    ...sampleCard("Örnek Tekstil"),
+    tags: ["Tekstil", "İhracat"],
+    tags_ours: ["İhracat"],
+  };
+  const setup = (onTag = vi.fn(async (_body: CardTagBody) => {}), c: CompanyCard = card) => {
+    render(
+      inQuery(<KartBody card={c} view="our" slug="x" onSave={async () => {}} onTag={onTag} />),
+    );
+    return { onTag, user: userEvent.setup() };
+  };
+
+  it("+ Etiket adds one in place: Enter writes it, and it stands dashed as ours", async () => {
+    const { onTag, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Etiket" }));
+    await user.keyboard("  Örnek   etiket {Enter}");
+    expect(onTag).toHaveBeenCalledWith({ tag: "Örnek etiket", op: "add" });
+    expect(await screen.findByText("Kaydedildi")).toBeTruthy();
+    // Geri al takes the new tag back off.
+    await user.click(screen.getByRole("button", { name: "Geri al" }));
+    expect(onTag).toHaveBeenLastCalledWith({ tag: "Örnek etiket", op: "remove" });
+  });
+
+  it("Esc leaves it as it was: nothing is written", async () => {
+    const { onTag, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Etiket" }));
+    await user.keyboard("Yarım{Escape}");
+    expect(onTag).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "+ Etiket" })).toBeTruthy();
+  });
+
+  it("× removes a tag; only one of ours can be put back exactly", async () => {
+    const { onTag, user } = setup();
+    await user.click(screen.getByRole("button", { name: "İhracat etiketini kaldır" }));
+    expect(onTag).toHaveBeenCalledWith({ tag: "İhracat", op: "remove" });
+    expect(await screen.findByRole("button", { name: "Geri al" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Tekstil etiketini kaldır" }));
+    expect(onTag).toHaveBeenLastCalledWith({ tag: "Tekstil", op: "remove" });
+    await screen.findByText("Kaydedildi");
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+  });
+
+  it("a person's tag is dashed; a found one is not", () => {
+    setup();
+    expect(document.querySelector('[data-tag="İhracat"]')?.hasAttribute("data-ours")).toBe(true);
+    expect(document.querySelector('[data-tag="Tekstil"]')?.hasAttribute("data-ours")).toBe(false);
+  });
+
+  it("no + Etiket on a card that holds 12", () => {
+    const tags = Array.from({ length: 12 }, (_, i) => `Örnek ${i + 1}`);
+    setup(undefined, { ...card, tags, tags_ours: [] });
+    expect(screen.queryByRole("button", { name: "+ Etiket" })).toBeNull();
+  });
+
+  it("a refusal says why in words, and the tag stays", async () => {
+    const onTag = vi.fn(async () => {
+      throw new ApiFailure("no_answer", 409, undefined, { error: "tag_exists" });
+    });
+    const { user } = setup(onTag);
+    await user.click(screen.getByRole("button", { name: "+ Etiket" }));
+    await user.keyboard("İhracat{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("Bu etiket zaten var.");
+  });
+
+  it("is not drawn for a customer's view: no × and no + Etiket", () => {
+    render(<KartBody card={card} view="their" slug="x" />);
+    expect(screen.queryByRole("button", { name: /etiketini kaldır|Etiket/u })).toBeNull();
   });
 });
