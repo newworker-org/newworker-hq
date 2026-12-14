@@ -4,9 +4,11 @@
 # test of speed and of the reading's shape, never a pass mark to tune the Reader on: gate A (esad's 25 files and
 # 30 questions, kept outside the repository) is the real test.
 #
-# Matching: a fact's statement and quote, folded (small letters, Turkish letters as Latin ones, the dots and commas
-# inside a number taken out: "2.400" is "2400", "8,33" is "833"), match a line when they hold every word of its
-# "must". A fact that matches a "facts" line is wanted; one that matches a "junk" line, or matches no line at all, is
+# Folding: small letters, Turkish letters as Latin ones (ç c, ğ g, ı i, İ i, ö o, ş s, ü u), a dot or comma between
+# two digits taken out ("2.400" is "2400", "8,33" is "833"), then every other mark a space, spaces joined.
+# Matching: a fact (its statement and quote, folded) matches a line when it holds every phrase of its "must"; a
+# phrase must start a word, and a phrase that ends in a digit must not be followed by another digit ("10" does
+# not match "10000"). A fact that matches a "facts" line is wanted; one that matches a "junk" line, or matches no line at all, is
 # junk. "clashes": a pair that should reach a person as a clash. "questions": asked of the Brain after the reading;
 # an answer is right when its Known text, folded, holds every word of "must".
 brain_name: Örnek Lojistik A.Ş.
@@ -68,7 +70,7 @@ junk:
   - {id: J01, file: 1, must: [bilgi amacli]}
   - {id: J02, file: 1, must: [haklari saklidir]}
   - {id: J03, file: 1, must: ["2 sayfa"]}
-  - {id: J04, file: 1, must: [fl202701]}
+  - {id: J04, file: 1, must: [fl 2027]}
   - {id: J05, file: 1, must: [hazirlayan]}
   - {id: J06, file: 2, must: [memnuniyet]}
   - {id: J07, file: 2, must: [amac]}
@@ -80,8 +82,8 @@ junk:
   - {id: J13, file: 2, must: [ilk yayin]}
   - {id: J14, file: 2, must: [revizyon]}
   - {id: J15, file: 2, must: [kontrolsuz]}
-  - {id: J16, file: 3, must: ["1000"]}
-  - {id: J17, file: 3, must: ["1115"]}
+  - {id: J16, file: 3, must: [basladi]}
+  - {id: J17, file: 3, must: [bitti]}
   - {id: J18, file: 3, must: [kabul edildi]}
   - {id: J19, file: 3, must: [yilbasi]}
   - {id: J20, file: 3, must: [kahve]}
