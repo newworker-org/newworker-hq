@@ -1910,6 +1910,12 @@ export const decideBody = z.object({
    * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
    */
   cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
+  /**
+   * Task F11.2 (gap 9 of the F10 card, esad's "Yes, all nine", 14 Dec 2026): on `both_true` of a clash ("İkisi de
+   * doğru"), the day the new fact is true from ("Yenisi hangi tarihten beri doğru?"). The new fact's `true_from`
+   * becomes this day, `date_basis` `stated`. Refused on any other decision.
+   */
+  true_from: day.optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
@@ -1946,6 +1952,13 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (body.cap_usd !== undefined && !(kind === "spend" && body.decision === "approve")) {
       ctx.addIssue({ code: "custom", path: ["cap_usd"], message: "a new cap is not taken here" });
+    }
+    if (body.true_from !== undefined && !(kind === "clash" && body.decision === "both_true")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["true_from"],
+        message: "a day is taken on both_true only",
+      });
     }
   });
 export const decideReply = z.object({ item: queueLine });
@@ -2347,11 +2360,18 @@ export const clashItemsQuery = z.object({ after: cursor.optional(), limit: pageS
 export const clashItemsReply = z.object({ items: z.array(queueLine), next: cursor.nullable() });
 export const CLASH_EXCEPT_MAX = 100;
 /** POST clash-groups/:id/decide. `except` are items to leave open, each decided on its own later. */
-export const clashDecideBody = z.object({
-  decision: z.enum(CLASH_DECISIONS),
-  note: z.string().trim().max(2000).optional(),
-  except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
-});
+export const clashDecideBody = z
+  .object({
+    decision: z.enum(CLASH_DECISIONS),
+    note: z.string().trim().max(2000).optional(),
+    except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
+    /** Task F11.2: on `both_true`, the day every new fact of the group is true from, as `decideBody.true_from`. */
+    true_from: day.optional(),
+  })
+  .refine((b) => b.true_from === undefined || b.decision === "both_true", {
+    path: ["true_from"],
+    message: "a day is taken on both_true only",
+  });
 export const clashDecideReply = z.object({
   group: clashGroupView,
   /** The items this call decided. */
