@@ -1278,6 +1278,16 @@ export const roundLiveReply = z.object({
   cursor: z.string(),
   /** The cursor's event is gone (a restore): the screen draws what stands and goes on from `cursor`. */
   reset: z.boolean(),
+  /**
+   * Task F11.7 (gap 7 of the F10 card), only with ?open=1: the questions of the round's newest pass that nothing has
+   * closed yet ("AÇIK KALAN 3 SORU"), in the pass's order, each as the plan line names it. Empty before the first pass.
+   */
+  open_questions: z
+    .array(
+      z.object({ key: questionKey, area: z.string(), area_name: z.string(), text: z.string() }),
+    )
+    .max(100)
+    .optional(),
 });
 
 // C6. Teams and their window.
@@ -1798,6 +1808,13 @@ export const queueLine = z.object({
       waiting: count,
       cap_usd: z.number().nonnegative().nullable().optional(),
       spent_usd: z.number().nonnegative().nullable().optional(),
+      /**
+       * Task F11.7 (gap 7 of the F10 card), optional: the job the cap stopped (the stopped task's `root_id`, or the task
+       * itself when it is a first task), with its first task's worker and kind; null when the item points at no task.
+       * The card reads the job's steps from GET jobs/:id and, for a research round (worker `research-plan`), "Tur 3 / 3",
+       * the counts and the open questions from GET brains/:slug/research/:id/live?open=1.
+       */
+      job: z.object({ id, worker: z.string(), kind: z.string() }).nullable().optional(),
     })
     .optional(),
   /**

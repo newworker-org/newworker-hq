@@ -33,7 +33,7 @@ import {
 } from "@hq/contracts";
 import { LIST_DONE, LIST_QUEUED } from "../work/list-reader.js";
 import { hostOf } from "./round-events.js";
-import { ROUND_KIND, ROUND_WORKER } from "./rounds.js";
+import { ROUND_KIND, ROUND_WORKER, type RoundQuestion, roundClosed } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** The loop's timer: it starts every 5 minutes (infra/, the worker's cron). A wait twice as long is "Takıldı". */
@@ -66,6 +66,9 @@ export type LiveRoundEvent = {
   name: string | null;
 };
 
+/** Task F11.7: a question of the round still open, named as the plan line names it (data/plan.ts). */
+export type OpenQuestion = { key: string; area: string; area_name: string; text: string };
+
 export type LiveRound = {
   taskId: string;
   depth: string;
@@ -92,6 +95,8 @@ export type LiveRound = {
     lastReadAt: Date | null;
   }[];
   events: LiveRoundEvent[];
+  /** Task F11.7: only when asked (input.open): the newest pass's questions nothing has closed, in its order. */
+  openQuestions?: OpenQuestion[];
   cursor: string;
   reset: boolean;
 };
@@ -148,6 +153,8 @@ export async function liveRound(
     after: string | null;
     now: Date;
     passesOf: (depth: string) => number;
+    /** Task F11.7: also the open questions, closed by the windows of config/research.yaml. */
+    open?: { windows: Readonly<Record<string, number>> };
   },
 ): Promise<(LiveRound & { passes: number }) | null> {
   const brains = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
@@ -401,7 +408,76 @@ export async function liveRound(
     capUsd: root.cap,
     sites: siteList,
     ...feed,
+    ...(input.open
+      ? { openQuestions: await openQuestions(tx, brainId, input.rootId, input.open.windows) }
+      : {}),
   };
+}
+
+/**
+ * Task F11.7 (gap 7 of the F10 card): the questions of the round's newest pass (its note step "round pass <n>", keys
+ * and ids only) that nothing closes now, as roundClosed decides it for the next pass. A hole is named by its question,
+ * a gap by its own claim's words, read in the Brain. Asked only for the cap card, not every 2 s.
+ */
+async function openQuestions(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  windows: Readonly<Record<string, number>>,
+): Promise<OpenQuestion[]> {
+  const rows = await tx.query<{ message: { questions?: unknown } | null }>(
+    `select message from run_step
+      where task_id = $1 and verb = 'queued' and target ~ '^round pass [0-9]+$'
+      order by n desc limit 1`,
+    [rootId],
+  );
+  const list = rows[0]?.message?.questions;
+  const asked = Array.isArray(list) ? (list as RoundQuestion[]) : [];
+  if (asked.length === 0) return [];
+  const closed = await roundClosed(tx, brainId, asked, windows);
+  const open = asked.filter((q) => !closed.has(q.key));
+  if (open.length === 0) return [];
+  const names = new Map(
+    (
+      await tx.query<{ code: string; name: string }>(
+        "select code, name from section where brain_kind = 'company'",
+      )
+    ).map((r) => [r.code, r.name]),
+  );
+  const codes = open.flatMap((q) => (q.kind === "hole" && q.code ? [q.code] : []));
+  const gapIds = open.flatMap((q) => (q.kind === "gap" && q.claim_id ? [q.claim_id] : []));
+  const holes = new Map(
+    (codes.length === 0
+      ? []
+      : await tx.query<{ code: string; section_code: string; body: string }>(
+          "select code, section_code, body from question where brain_kind = 'company' and code = any($1::text[])",
+          [codes],
+        )
+    ).map((r) => [r.code, r]),
+  );
+  const gaps = new Map(
+    (gapIds.length === 0
+      ? []
+      : await inBrain(tx, brainId, () =>
+          tx.query<{ id: string; section_code: string; body: string }>(
+            "select id::text, section_code, body from claim where brain_id = $1 and id = any($2::uuid[])",
+            [brainId, gapIds],
+          ),
+        )
+    ).map((r) => [r.id, r]),
+  );
+  return open.flatMap((q) => {
+    const row = q.kind === "hole" ? holes.get(q.code ?? "") : gaps.get(q.claim_id ?? "");
+    if (!row) return [];
+    return [
+      {
+        key: q.key,
+        area: row.section_code,
+        area_name: names.get(row.section_code) ?? row.section_code,
+        text: row.body,
+      },
+    ];
+  });
 }
 
 /**
