@@ -95,7 +95,7 @@ function Seen({ seen, now }: { seen: PaySeen[] | null | "failed"; now: number })
               </span>
               <span className="min-w-0">
                 <span className="block text-paper">{s.made_for ?? PAY.noName}</span>
-                <span className="block text-grey-6">
+                <span className="block break-words text-grey-6">
                   {s.kind === "question"
                     ? PAY.asked(s.question ?? "")
                     : s.kind === "open" || s.part === null

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
 import { type Fresh, PayView } from "./PayTab.js";
-import { disOf, endsAt, lastOpened } from "./payWords.js";
+import { disOf, endsAt, lastOpened, PAY } from "./payWords.js";
 
 const SLUG = "ornek-kimya";
 const H = 3_600_000;
@@ -308,6 +308,11 @@ describe("making a link", () => {
     expect(column.querySelector("[data-seen]")?.textContent).toMatch(
       /Örnek YöneticiSordu: “Depolardaki belge yükü ne kadar\?”$/,
     );
+  });
+
+  it("a question line with no text reads Sordu", () => {
+    expect(PAY.asked("")).toBe("Sordu");
+    expect(PAY.asked("Ne zaman?")).toBe("Sordu: “Ne zaman?”");
   });
 
   it("Kim ne gördü with no openings says so", async () => {
