@@ -53,6 +53,19 @@ export function queueRoutes(platform: Platform, data: Data) {
     return t ? { key: t.key, name: t.name } : null;
   };
   /**
+   * F11.6 (gap 5): where the asking step stands in its team, "adım 3 / 5": the place of its worker among the team's
+   * steps, from 1. Null when the team is not known or its steps do not hold that worker.
+   */
+  const stepOf = (
+    team: { key: string } | null,
+    worker: string | null | undefined,
+  ): { n: number; m: number } | null => {
+    if (team === null || !worker) return null;
+    const t = (platform.teams ?? []).find((x) => x.key === team.key);
+    const i = t?.steps.findIndex((s) => s.worker === worker) ?? -1;
+    return t && i >= 0 ? { n: i + 1, m: t.steps.length } : null;
+  };
+  /**
    * F11.3 (gap 8): the month of a full-month card, read now as GET package reads it. Only on an open 100% line of the
    * current month whose Brain has a package in force; dollars only for a role that sees money.
    */
@@ -93,6 +106,8 @@ export function queueRoutes(platform: Platform, data: Data) {
         return c.json({ error: "brain_archived" }, 409);
       case "not_allowed":
         return c.json({ error: "not_allowed" }, 403);
+      case "room_report_stale":
+        return c.json({ error: "room_report_stale" }, 409);
       default:
         return badRequest(c, r.message);
     }
@@ -117,8 +132,11 @@ export function queueRoutes(platform: Platform, data: Data) {
     const money = moneyOf(c);
     const items = await Promise.all(
       page.items.map(async (i) => {
-        const { job_worker, ...line } = await monthMoney(capForRole(i, money), money);
-        return { ...line, team: teamOf(job_worker) };
+        const { job_worker, ask_worker, ...line } = await monthMoney(capForRole(i, money), money);
+        const team = teamOf(job_worker);
+        const step =
+          line.kind === "question" || line.kind === "approve" ? stepOf(team, ask_worker) : null;
+        return { ...line, team, ...(step ? { step } : {}) };
       }),
     );
     return c.json(queueReply.parse({ ...page, items }));
