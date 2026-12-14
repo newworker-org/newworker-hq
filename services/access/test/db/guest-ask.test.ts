@@ -13,6 +13,7 @@ import {
   SHARE_CODE_HEADER,
   shareAnswerReply,
   shareAskReply,
+  sharedClaimReply,
 } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -697,6 +698,38 @@ describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
     expect((await answerCall(other, id)).status).toBe(404);
     expect((await answerCall(w.l, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await answerCall(w.l, "ornek")).status).toBe(404);
+  });
+
+  it("GET claims/:id (task F11.2): a fact the link's edition cites, with its file; any other fact is 404", async () => {
+    const w = await world();
+    const claimCall = (id: string, code = w.l.code) =>
+      h.call(`/api/p/${w.l.token}/claims/${id}`, { headers: { [SHARE_CODE_HEADER]: code } });
+    const ok = await claimCall(w.facts.cited);
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.headers.get("cache-control")).toContain("no-store");
+    const read = sharedClaimReply.parse(ok.json);
+    expect(read.body).toBe("Örnek kazan basıncı yüksek.");
+    expect(read.record).toEqual({ title: "Örnek Kazan Defteri", url: null, doc_date: null });
+    // Not cited, for us only since the freeze, level 3, about a person, ours-only area: never read.
+    for (const id of [
+      w.facts.uncited,
+      w.facts.ours,
+      w.facts.high,
+      w.facts.aboutPerson,
+      w.facts.usOnly,
+    ]) {
+      expect((await claimCall(id)).status).toBe(404);
+    }
+    expect((await claimCall("00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    expect((await claimCall("ornek")).status).toBe(404);
+    // Another Brain's link never reads this fact.
+    const other = await world();
+    const elsewhere = await h.call(`/api/p/${other.l.token}/claims/${w.facts.cited}`, {
+      headers: { [SHARE_CODE_HEADER]: other.l.code },
+    });
+    expect(elsewhere.status).toBe(404);
+    const wrong = w.l.code === "000001" ? "000002" : "000001";
+    expect((await claimCall(w.facts.cited, wrong)).status).toBe(403);
   });
 
   it("a wrong code is 403 and counts one try; no question is written", async () => {

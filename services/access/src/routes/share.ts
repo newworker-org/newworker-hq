@@ -9,6 +9,7 @@ import {
   shareAskBody,
   shareAskReply,
   shareCode,
+  sharedClaimReply,
   shareSeenBody,
   unlockBody,
 } from "@hq/contracts";
@@ -201,6 +202,33 @@ export function shareRoutes(
       const reply = shareAnswerReply.parse({
         ...read.read,
         known: read.read.known.map((k) => ({ ...k, sentence: scrub(k.sentence ?? "") })),
+      });
+      c.header("Cache-Control", "no-store");
+      return c.json(reply);
+    } catch (cause) {
+      return fault(c, cause);
+    }
+  });
+
+  // Task F11.2 (gap 2 of the F10 card): one fact an answer names, for Beyne sor's sources (api.md, S4 need 6).
+  api.get("/p/:token/claims/:id", async (c) => {
+    const token = c.req.param("token") ?? "";
+    if (!TOKEN.test(token)) return notFound(c);
+    const code = codeOf(c);
+    const door_ = door();
+    if (!door_) return fault(c, new Error("no guest pool"));
+    try {
+      const read = await door_.claim(token, code, c.req.param("id") ?? "");
+      if (read.answer !== "ok") return refusal(c, read.answer);
+      // A checked identifier never leaves in a guest's reply (S4 rule 7), as on the page.
+      const r = read.read;
+      const reply = sharedClaimReply.parse({
+        short: scrub(r.short),
+        body: scrub(r.body),
+        record: r.record && {
+          ...r.record,
+          title: r.record.title === null ? null : scrub(r.record.title),
+        },
       });
       c.header("Cache-Control", "no-store");
       return c.json(reply);

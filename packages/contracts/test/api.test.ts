@@ -825,6 +825,22 @@ describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
       false,
     );
     expect(clashDecideBody.safeParse({ decision: "take_new", except: ["x"] }).success).toBe(false);
+    // Task F11.2: a day on both_true only, as YYYY-MM-DD.
+    expect(
+      clashDecideBody.safeParse({ decision: "both_true", true_from: "2026-03-01" }).success,
+    ).toBe(true);
+    expect(
+      clashDecideBody.safeParse({ decision: "take_new", true_from: "2026-03-01" }).success,
+    ).toBe(false);
+    expect(clashDecideBody.safeParse({ decision: "both_true", true_from: "1 Mart" }).success).toBe(
+      false,
+    );
+    const clash = decideBodyFor("clash");
+    expect(clash.safeParse({ decision: "both_true", true_from: "2026-03-01" }).success).toBe(true);
+    expect(clash.safeParse({ decision: "keep_old", true_from: "2026-03-01" }).success).toBe(false);
+    expect(
+      decideBodyFor("approve").safeParse({ decision: "approve", true_from: "2026-03-01" }).success,
+    ).toBe(false);
     expect(
       clashDecideReply.safeParse({
         group: { ...group, state: "decided", decision: "take_new", open: 0 },

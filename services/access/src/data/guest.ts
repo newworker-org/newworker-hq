@@ -323,6 +323,17 @@ export type GuestAnswer =
   | { answer: "ok"; read: GuestAnswerRead }
   | { answer: "wrong" | "locked" | "none" };
 
+/** Gap 2 of the F10 card (task F11.2): one fact a guest opens, as `sharedClaimReply`. */
+export type GuestClaimRead = {
+  short: string;
+  body: string;
+  record: { title: string | null; url: string | null; doc_date: string | null } | null;
+};
+
+export type GuestClaim =
+  | { answer: "ok"; read: GuestClaimRead }
+  | { answer: "wrong" | "locked" | "none" };
+
 export interface GuestData {
   /** Counts one try of this code on this token and says what it came to. Committed also on "wrong". */
   unlock(token: string, code: string): Promise<UnlockAnswer>;
@@ -357,6 +368,12 @@ export interface GuestData {
   ): Promise<AskAnswer>;
   /** Task F5.7: the answer of one of this link's questions (share_answer). Unlock first. "none" for any other id. */
   answer(token: string, code: string, id: string): Promise<GuestAnswer>;
+  /**
+   * Task F11.2 (gap 2 of the F10 card): one fact the link reads, for Beyne sor's sources. Unlock first. Read as the
+   * guest account, so the row rules decide: only a fact its own room edition cites and claim_share lets through, and
+   * its file only when record_share lets it through (else `record` is null). "none" for any other id.
+   */
+  claim(token: string, code: string, id: string): Promise<GuestClaim>;
 }
 
 const ASK_REFUSALS: readonly string[] = ["none", "answers_off", "link_cap", "brain_cap"];
@@ -516,6 +533,43 @@ export function createGuestData(
       const out = rows[0]?.out ?? null;
       if (out === null) return { answer: "none" };
       return { answer: "ok", read: out };
+    },
+
+    async claim(token, code, id) {
+      const tokenHash = await crypto.sha256Hex(token);
+      const codeHash = await crypto.sha256Hex(typedCode(code));
+      const answer = await unlockWith(tokenHash, codeHash);
+      if (answer !== "ok") return { answer };
+      if (!UUID.test(id)) return { answer: "none" };
+      const rows = await guestWork(pool, tokenHash, codeHash, (tx) =>
+        tx.query<{
+          short: string;
+          body: string;
+          record_id: string | null;
+          title: string | null;
+          url: string | null;
+          doc_date: string | null;
+        }>(
+          `select c.short, c.body, r.id::text as record_id, r.title, r.url, r.doc_date::text as doc_date
+             from claim c
+             left join record r on r.brain_id = c.brain_id and r.id = c.record_id
+            where c.id = $1::uuid`,
+          [id],
+        ),
+      );
+      const row = rows[0];
+      if (!row) return { answer: "none" };
+      return {
+        answer: "ok",
+        read: {
+          short: row.short,
+          body: row.body,
+          record:
+            row.record_id === null
+              ? null
+              : { title: row.title, url: row.url, doc_date: row.doc_date },
+        },
+      };
     },
   };
 }
