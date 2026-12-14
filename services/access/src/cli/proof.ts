@@ -43,7 +43,8 @@ import { readRunCaps } from "./engine-run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const PROOF_SLUG = "olcum-testi";
-export const PROOF_NAME = "Ölçüm testi";
+// The invented company of eval/proof/key.yaml (brain_name): the Reader takes the Brain's name as "our company".
+export const PROOF_NAME = "Örnek Lojistik A.Ş.";
 export const PROOF_EMAIL = "proof@invalid.example";
 const USE = [
   "Use: pnpm proof read [--days <n>] [--brain <slug>] [--out <file>]",
@@ -209,10 +210,12 @@ export async function proofRun(
   const pollMs = deps.pollMs ?? 20_000;
 
   // 1. the person, the Brain
-  // Made as an engineer when missing; one that exists keeps its role (pnpm people:add makes the same row).
+  // Made as a founder when missing: the database lets only a founder sign Boşalt (migration 0041). The address
+  // cannot receive mail or sign in, so the row opens no door (esad's yes to line E6, 14 Dec 2026). One that exists
+  // keeps its role.
   const person =
     (await data.personByEmail(PROOF_EMAIL)) ??
-    (await data.addPerson({ email: PROOF_EMAIL, name: "Proof runner", role: "engineer" })).person;
+    (await data.addPerson({ email: PROOF_EMAIL, name: "Proof runner", role: "founder" })).person;
   guardSlug(PROOF_SLUG);
   let brain = await data.brainBySlug(PROOF_SLUG);
   if (brain === null) {
@@ -248,7 +251,7 @@ export async function proofRun(
     });
     if (typeof done === "string") {
       say(
-        `Boşalt was refused (${done}). Nothing was changed.${done === "copy_failed" ? " (The database lets only a founder sign this act; the proof person is an engineer.)" : ""}`,
+        `Boşalt was refused (${done}). Nothing was changed.${done === "copy_failed" && person.role !== "founder" ? " (The database lets only a founder sign this act, and the proof person is not one.)" : ""}`,
       );
       return 1;
     }

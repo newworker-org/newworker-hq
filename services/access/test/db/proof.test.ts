@@ -153,9 +153,7 @@ describe("proof run, up to the model calls", () => {
     expect(await data.openRun()).toBeNull();
 
     // A second run finds the Brain full and empties it through the door first.
-    // The database lets only a founder sign the danger act flush (migration 0041), and the brief names role engineer:
-    // here, in a scratch database, the proof person is made a founder to see the door work. The live case is reported.
-    await asOwner("update person set role = 'founder' where email = 'proof@invalid.example'");
+    // The proof person is a founder (line E6): only a founder signs the danger act flush (migration 0041).
     const second = await go();
     expect(second, lines.join("\n")).toBe(0);
     expect(lines.join("\n")).toContain("emptied through Boşalt");
@@ -169,7 +167,7 @@ describe("proof run, up to the model calls", () => {
     // The first three files were removed from the store by the door.
     const text = lines.join("\n");
     expect(text).toContain("Files kept: 3");
-    expect(text).not.toContain("Ölçüm");
+    expect(text).not.toContain("Örnek Lojistik");
   });
 
   it("refuses to run without a cap, and above the house's line", async () => {

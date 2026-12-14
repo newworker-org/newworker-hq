@@ -110,8 +110,7 @@ jobs:
 
       - name: Keep the numbers
         if: ${{ always() }}
-        # Not pinned to a commit yet (as ci.yml's own upload): pin it to the commit of its tag before the first run.
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proof-numbers
           path: ${{ runner.temp }}/proof.json
