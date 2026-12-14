@@ -190,6 +190,9 @@ function stepView(s: TeamStep) {
     loop: s.loop ?? null,
     branch: s.branch ?? null,
     gate: s.gate ?? null,
+    // Contract line F7.3: the agent's name and the step's one sentence, as the file gives them.
+    name: s.name ?? null,
+    line: s.line ?? null,
   };
 }
 
