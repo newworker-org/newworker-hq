@@ -91,7 +91,7 @@ export function sentenceOf(line: QueueLine, opts: { askedByMe?: boolean } = {}):
       // The stored title of a cap is the money wrapper's log line, not a sentence for a person.
       const cap = line.cap;
       const usd = cap?.cap_usd != null ? `${dollars(cap.cap_usd)} ` : "";
-      const what = cap?.cap === "round" ? "Araştırma turu" : "Bir iş";
+      const what = cap?.cap === "round" ? "Araştırma turu" : "Bir iş harcama";
       const waits = cap && cap.waiting > 0 ? ` ${n(cap.waiting)} adım bekliyor.` : "";
       return `${what} ${usd}sınırına geldi.${waits}`;
     }
@@ -145,9 +145,6 @@ export function valuesOf(line: QueueLine): { value: string; label: string }[] {
       });
     if (c.waiting > 0) out.push({ value: n(c.waiting), label: "Bekleyen adım" });
     return out.slice(0, 2);
-  }
-  if (line.kind === "question" && line.question) {
-    return [{ value: n(line.question.choices.length), label: "Seçenek" }];
   }
   if (line.kind === "allowance" && line.allowance) {
     return [{ value: `%${line.allowance.level}`, label: "Kullanılan" }];

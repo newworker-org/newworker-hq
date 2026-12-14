@@ -15,11 +15,12 @@ import { usePanel } from "../shell/panel.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { BareButton } from "../ui/parts/Bare.js";
 import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
 import { LINE_BG } from "../ui/parts/Swatch.js";
 import { Failed, Loading } from "../ui/states.js";
 import { cancelHold, onSettled, useHeldKeys, useHold } from "../waiting/hold.js";
 import { age } from "../waiting/words.js";
-import { Answers, BrainTag, EntryCard, Folded } from "./Card.js";
+import { Answers, BrainTag, EntryCard, Folded, Tick } from "./Card.js";
 import { keyOf, undoAll, useAnswer, useColours, useWho } from "./decide.js";
 import { type Entry, useWaiting, weight } from "./read.js";
 import { Side } from "./Side.js";
@@ -39,6 +40,13 @@ import { kindWord, sentenceOf, T, todayWord } from "./words.js";
 const n = (v: number) => v.toLocaleString("tr-TR");
 /** Past this many rows Hepsi groups them by Brain. */
 export const GROUP_PAST = 30;
+
+/** On the wide screen each column keeps its place, even when the one before it is empty. */
+const COLUMN = {
+  stop: "wide:col-start-1",
+  approve: "wide:col-start-2",
+  ask: "wide:col-start-3",
+} as const;
 
 type Search = { hepsi?: 1; tur?: string; beyin?: string; is?: string };
 type TickOf = (
@@ -203,7 +211,7 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
 
   const onKeys = (ev: React.KeyboardEvent) => {
     const t = ev.target as HTMLElement;
-    if (t.closest("input,textarea,select,[role=dialog]")) return;
+    if (t.closest("input,textarea,select,[aria-modal]")) return;
     const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-queue] [data-card]"));
     const at = cards.findIndex((c) => c.contains(t));
     const focus = (i: number) => cards[i]?.querySelector<HTMLElement>("button,a[href]")?.focus();
@@ -298,7 +306,7 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
           );
           if (of.length === 0) return null;
           return (
-            <div key={step} className="grid content-start gap-8">
+            <div key={step} className={`grid content-start gap-8 ${COLUMN[step]}`}>
               {[step, ...(step === "ask" ? (["note"] as const) : [])].map((s) => (
                 <StepBlock
                   key={s}
@@ -370,14 +378,14 @@ function StepBlock({
           {STEP_NAME[step]}
         </h2>
         <span className="num text-paper">{n(total)}</span>
-        <button
-          type="button"
+        <BareButton
+          onPress={() => {}}
           title={STEP_TIP[step]}
-          aria-label={STEP_TIP[step]}
+          label={STEP_TIP[step]}
           className="cursor-help px-1 text-name text-grey-5"
         >
           ?
-        </button>
+        </BareButton>
         {bulkStep(step) && (
           <BareButton
             onPress={() => setTicked(new Set([...ticked, ...entries.map((e) => e.id)]))}
@@ -501,6 +509,10 @@ function Whole({
         rows: found.filter((e) => (e.line.brain?.slug ?? "") === slug),
       }))
     : [{ slug: null as string | null, rows: found }];
+  const nameOf = (slug: string) =>
+    brains.find((b) => b.slug === slug)?.name ??
+    live.find((e) => e.line.brain?.slug === slug)?.line.brain?.name ??
+    slug;
   const shownBrains = [...new Set(live.map((e) => e.line.brain?.slug).filter(Boolean))] as string[];
   const total = found.reduce((t, e) => t + weight(e), 0);
   return (
@@ -523,28 +535,26 @@ function Whole({
           </BareButton>
         ))}
         {!brainFixed && (
-          <select
-            aria-label={T.allBrains}
-            value={state.brain ?? ""}
-            onChange={(e) => set({ ...state, brain: e.target.value || null })}
-            className="h-8 cursor-pointer border border-grey-3 bg-night px-2 text-name text-paper"
-          >
-            <option value="">{T.allBrains}</option>
-            {shownBrains.map((slug) => (
-              <option key={slug} value={slug}>
-                {brains.find((b) => b.slug === slug)?.name ??
-                  live.find((e) => e.line.brain?.slug === slug)?.line.brain?.name}
-              </option>
-            ))}
-          </select>
+          <Field
+            kind="picker"
+            label={T.allBrains}
+            hideLabel
+            choices={[T.allBrains, ...shownBrains.map(nameOf)]}
+            chosen={state.brain === null ? T.allBrains : nameOf(state.brain)}
+            onChoose={(c) =>
+              set({ ...state, brain: shownBrains.find((slug) => nameOf(slug) === c) ?? null })
+            }
+            className="w-56"
+          />
         )}
-        <input
-          type="search"
+        <Field
+          kind="one"
+          label={T.search}
+          hideLabel
+          example={T.search}
           value={state.q}
-          onChange={(e) => set({ ...state, q: e.target.value })}
-          placeholder={T.search}
-          aria-label={T.search}
-          className="h-8 w-64 border border-grey-3 bg-night px-3 text-name text-paper placeholder:text-grey-5 focus:border-paper focus:outline-none"
+          onChange={(q) => set({ ...state, q })}
+          className="w-64"
         />
       </div>
       {found.length === 0 ? (
@@ -623,16 +633,7 @@ function Row({
       className="group flex h-14 min-w-0 items-center gap-3 border-b border-grey-2 px-2 hover:bg-grey-1 focus-within:bg-grey-1"
     >
       {tick ? (
-        <button
-          type="button"
-          aria-pressed={tick.on}
-          aria-label={T.pick}
-          data-tick=""
-          onClick={(ev) => tick.onTick(ev.shiftKey)}
-          className={`grid size-4 flex-none cursor-pointer place-items-center border ${tick.on ? "border-paper bg-paper" : "border-grey-4"}`}
-        >
-          {tick.on && <i aria-hidden="true" className="block size-2 bg-night" />}
-        </button>
+        <Tick {...tick} shown />
       ) : (
         <i aria-hidden="true" className="block size-4 flex-none" />
       )}

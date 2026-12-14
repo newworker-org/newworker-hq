@@ -64,19 +64,27 @@ function Top({ entry, colour, tick }: Pick<CardProps, "entry" | "colour" | "tick
 }
 
 /** The tick square (16): drawn on hover, and on every card once one is ticked. Shift and a press ticks a range. */
-function Tick({ on, shown, onTick }: NonNullable<CardProps["tick"]>) {
+export function Tick({ on, shown, onTick }: NonNullable<CardProps["tick"]>) {
+  // The part's press gives no event: the Shift of the same click is read on its way down.
+  const shift = useRef(false);
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      aria-label={T.pick}
-      title={T.pick}
-      data-tick=""
-      onClick={(e) => onTick(e.shiftKey)}
-      className={`grid size-4 flex-none cursor-pointer place-items-center border ${on ? "border-paper bg-paper" : "border-grey-4"} ${shown || on ? "" : "invisible group-hover:visible focus-visible:visible"}`}
+    <span
+      className={`flex-none ${shown || on ? "" : "invisible group-hover:visible focus-within:visible"}`}
+      onClickCapture={(e) => {
+        shift.current = e.shiftKey;
+      }}
     >
-      {on && <i aria-hidden="true" className="block size-2 bg-night" />}
-    </button>
+      <BareButton
+        pressed={on}
+        label={T.pick}
+        title={T.pick}
+        data={["tick", ""]}
+        onPress={() => onTick(shift.current)}
+        className={`grid size-4 cursor-pointer place-items-center border ${on ? "border-paper bg-paper" : "border-grey-4"}`}
+      >
+        {on && <i aria-hidden="true" className="block size-2 bg-night" />}
+      </BareButton>
+    </span>
   );
 }
 
@@ -124,10 +132,11 @@ export function Answers({
 
 /** The five fixed reasons, as a small list under the button. Esc closes it. */
 function Reasons({ onPick, onClose }: { onPick: (r: RejectReason) => void; onClose: () => void }) {
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => list.current?.querySelector<HTMLElement>("button")?.focus(), []);
   return (
     <ul
+      ref={list}
       aria-label={T.why}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -137,16 +146,15 @@ function Reasons({ onPick, onClose }: { onPick: (r: RejectReason) => void; onClo
       }}
       className="absolute top-full left-0 z-10 mt-1 grid w-48 border border-grey-3 bg-grey-1 py-1"
     >
-      {REJECT_REASONS.map((r, i) => (
+      {REJECT_REASONS.map((r) => (
         <li key={r}>
-          <button
-            ref={i === 0 ? first : undefined}
-            type="button"
-            onClick={() => onPick(r)}
-            className="h-8 w-full cursor-pointer px-3 text-left text-name hover:bg-grey-2 focus-visible:bg-grey-2 focus-visible:outline-none"
+          <BareButton
+            onPress={() => onPick(r)}
+            data={["reason", r]}
+            className="h-8 w-full cursor-pointer px-3 text-left text-name hover:bg-grey-2"
           >
             {REASON_WORD[r]}
-          </button>
+          </BareButton>
         </li>
       ))}
     </ul>
@@ -165,10 +173,10 @@ export function Folded({
   hold: Hold;
   onUndo: () => void;
 }) {
-  const undo = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const held = hold.phase === "held";
   useEffect(() => {
-    if (held) undo.current?.focus();
+    if (held) box.current?.querySelector<HTMLElement>("[data-undo]")?.focus();
   }, [held]);
   return (
     <div
@@ -184,14 +192,13 @@ export function Folded({
       </p>
       {brain}
       {held && (
-        <button
-          ref={undo}
-          type="button"
-          onClick={onUndo}
+        <BareButton
+          onPress={onUndo}
+          data={["undo", ""]}
           className="ml-auto flex-none cursor-pointer text-name text-paper underline"
         >
           {T.undo}
-        </button>
+        </BareButton>
       )}
       {held && (
         <i aria-hidden="true" className="hold-run absolute bottom-0 left-0 block h-px bg-paper" />
