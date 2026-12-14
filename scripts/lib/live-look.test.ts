@@ -96,5 +96,7 @@ describe("the small helpers", () => {
   it("pictures are numbered, never named by address", () => {
     expect(pictureName(0)).toBe("01.png");
     expect(pictureName(11)).toBe("12.png");
+    expect(pictureName(0, 1)).toBe("01-2.png");
+    expect(pictureName(2, 4)).toBe("03-5.png");
   });
 });
