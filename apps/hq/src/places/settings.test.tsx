@@ -2,8 +2,8 @@
 // sections first with "Değişti", a change by PATCH and "Geri al" by reset. fetch answers with invented replies.
 
 import { type BrainCard, type BrainSectionLine, brainSectionsReply } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { countsSample, sectionSample } from "../test/fixtures-subgroups.js";
 import { headingIs, open, type Replies, signedIn } from "../test/open.js";
@@ -149,6 +149,35 @@ describe("Ayarlar", () => {
     await user.click(screen.getByRole("button", { name: "Geri al: Kimlik" }));
     await waitFor(() => expect(rows()[0]).not.toContain("Değişti"));
     expect(rows()[0]).toContain("Kimlik");
+  });
+
+  it("the 2 s timer of Kaydedildi is cleared when the page goes, so it never sets state after", async () => {
+    const renamed = line(0, { name: "Örnek Kimlik" });
+    const { user } = open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`PATCH /api/brains/${SLUG}/sections/I`]: [200, { sections_version: 1, section: renamed }],
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    await user.click(screen.getByRole("button", { name: /^IKimlik/ }));
+    const name = screen.getByRole("textbox", { name: "Ad" });
+    await user.clear(name);
+    await user.type(name, "Örnek Kimlik");
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      await user.click(screen.getByRole("button", { name: "Kaydet" }));
+      await waitFor(() => expect(rows()[0]).toContain("Örnek Kimlik"));
+      const at = set.mock.calls.findIndex(([, ms]) => ms === 2000);
+      expect(at).toBeGreaterThanOrEqual(0);
+      const timer = set.mock.results[at]?.value;
+      cleanup();
+      expect(clear).toHaveBeenCalledWith(timer);
+    } finally {
+      set.mockRestore();
+      clear.mockRestore();
+    }
   });
 
   it("a refused change says what to do, and the typed value stays", async () => {
