@@ -97,6 +97,12 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        end as danger_asker,
        case when q.kind = 'spend' then (select count(*)::int from task w
                                           where w.state = 'person' and w.wait_item = q.id) end as cap_waiting,
+       -- F11.7 (gap 7): the job the cap stopped, for the card's road (GET jobs/:id, the round's live read).
+       case when q.kind = 'spend' then (select json_build_object('id', coalesce(t.root_id, t.id)::text,
+                                                                 'worker', coalesce(rt.worker, t.worker),
+                                                                 'kind', coalesce(rt.kind, t.kind))
+                                          from task t left join task rt on rt.id = t.root_id
+                                         where t.id = q.task_id) end as cap_job,
        -- F11.3 (gap 5): the worker of the first task of the item's job, which names its team (config/teams.yaml).
        (select coalesce(rt.worker, t.worker) from task t left join task rt on rt.id = t.root_id
          where t.id = q.task_id) as job_worker,
@@ -124,6 +130,7 @@ type LineRow = {
   question: unknown;
   cap: string | null;
   cap_waiting: number | null;
+  cap_job: { id: string; worker: string; kind: string } | null;
   cap_usd: string | null;
   cap_spent_usd: string | null;
   allowance: unknown;
@@ -470,6 +477,7 @@ function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
             // money wrapper wrote them in the card's payload. The route takes them out for a role without money.
             cap_usd: usdOf(r.cap_usd),
             spent_usd: usdOf(r.cap_spent_usd),
+            job: r.cap_job,
           },
         }
       : {}),

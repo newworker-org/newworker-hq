@@ -1624,6 +1624,11 @@ export function apiRoutes(
     if (after === null || (after !== undefined && !isRoundCursor(after))) {
       return c.json({ error: "bad_request" }, 400);
     }
+    // Task F11.7: ?open=1 adds the open questions (the cap card asks once; the Map's 2 s ask leaves it out).
+    const open = one(c, "open");
+    if (open === null || (open !== undefined && open !== "1")) {
+      return c.json({ error: "bad_request" }, 400);
+    }
     const depths = platform.research?.depths;
     const read = await data.liveRound({
       slug,
@@ -1631,6 +1636,7 @@ export function apiRoutes(
       after: after ?? null,
       now: platform.clock.now(),
       passesOf: (d) => (depths && d in depths ? depths[d as keyof typeof depths].passes : 0),
+      ...(open === "1" ? { open: { windows: platform.research?.questionWindows ?? {} } } : {}),
     });
     if (read === null) return notFound(c);
     const money = moneyOf(c);
@@ -1678,6 +1684,7 @@ export function apiRoutes(
         })),
         cursor: read.cursor,
         reset: read.reset,
+        ...(read.openQuestions ? { open_questions: read.openQuestions } : {}),
       }),
     );
   });
