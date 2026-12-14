@@ -138,7 +138,7 @@ describe("the tabs follow the scope", () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "Bugün" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe(`${OWN}/today`);
     await user.click(banner().getByRole("link", { name: "Harita" }));
     await headingIs("Örnek Şirket");
@@ -239,7 +239,7 @@ describe("the tabs follow the scope", () => {
       "/brains/ornek-tekstil",
     );
     await user.click(banner().getByRole("link", { name: "Bugün" }));
-    await headingIs("Sizi bekleyen iş yok.");
+    await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
     // Back to Biz, where the Brain's Bugün is the same place: the bar stays on it.
     await user.click(banner().getByRole("button", { name: "Biz" }));

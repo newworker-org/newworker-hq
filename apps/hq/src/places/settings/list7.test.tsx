@@ -14,9 +14,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../../test/fixtures.js";
 import { open, type Replies, signedIn } from "../../test/open.js";
+import { REASON_TITLE, reasonOf } from "../../waiting/LineCard.js";
 import { KIND_WORD } from "../../waiting/words.js";
 import { changedWord } from "../Settings.js";
-import { REASON_TITLE, reasonOf } from "../Today.js";
 import { deleteLine } from "./Danger.js";
 import { monthWords, percentOf } from "./Package.js";
 
@@ -239,18 +239,18 @@ describe("Bugün, the 80% and 100% notices", () => {
       ],
     });
     const section = await waitFor(() => {
-      const el = document.querySelector('[data-reason="allowance"]');
+      const el = document.querySelector('[data-step-block="note"]');
       if (!el) throw new Error("not yet");
       return el as HTMLElement;
     });
-    expect(within(section).getByRole("heading", { name: "İş hakkı" })).toBeTruthy();
+    // Bugün of sitting 2 (F10): a notice stands in Bilginize, as a line with its kind's word İş hakkı.
+    expect(within(section).getByRole("heading", { name: "Bilginize" })).toBeTruthy();
+    expect(section.textContent).toMatch(/İş hakkı/);
     expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
     expect(within(section).queryByRole("button", { name: "Reddet" })).toBeNull();
     expect(within(section).queryByRole("link", { name: "Paket ve para'yı aç" })).toBeNull();
-    expect(
-      within(section).getByRole("button", { name: "Gördüm" }).getAttribute("title"),
-    ).toBeNull();
     expect(section.textContent).not.toMatch(/\$/);
+    expect(section.textContent).toMatch(/%80’i kullanıldı/);
     expect(KIND_WORD("allowance")).toBe("İş hakkı");
   });
 
@@ -268,13 +268,11 @@ describe("Bugün, the 80% and 100% notices", () => {
       ],
     });
     const section = await waitFor(() => {
-      const el = document.querySelector('[data-reason="allowance"]');
+      const el = document.querySelector('[data-step-block="note"]');
       if (!el) throw new Error("not yet");
       return el as HTMLElement;
     });
     expect(within(section).getByRole("button", { name: "Gördüm" })).toBeTruthy();
-    // At 100% there is a move left: the package, at its month bar.
-    const go = within(section).getByRole("link", { name: "Paket ve para'yı aç" });
-    expect(go.getAttribute("href")).toBe(`/brains/${SLUG}/settings#bu-ay`);
+    expect(section.textContent).toMatch(/%100’ü kullanıldı/);
   });
 });
