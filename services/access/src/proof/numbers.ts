@@ -33,6 +33,16 @@ export function num(v: unknown, digits = 0): string {
 const minutes = (from: number, to: number | null): number | null =>
   to === null ? null : Math.round(((to - from) / 60) * 10) / 10;
 
+/** Counts by code, for the lines and the output file alike: a key that is not a plain code is counted as "other". */
+export function byCode(m: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(m)) {
+    const c = code(k);
+    out[c] = (out[c] ?? 0) + (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  }
+  return out;
+}
+
 export function fileNumbers(raw: FileRaw, brain: number, file: number): FileNumbers {
   const doneMin = {} as Record<ProofStage, number | null>;
   for (const [name] of PROOF_STAGES) {
@@ -48,8 +58,8 @@ export function fileNumbers(raw: FileRaw, brain: number, file: number): FileNumb
     wakeMin: minutes(raw.kept, raw.stages.parser.first),
     doneMin,
     facts: raw.facts,
-    cards: raw.cards,
-    reasons: raw.reasons,
+    cards: byCode(raw.cards),
+    reasons: byCode(raw.reasons),
     usd: Math.round(raw.usd * 1e6) / 1e6,
   };
 }

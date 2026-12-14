@@ -3,7 +3,7 @@
 // the Brain is made, emptied through the Boşalt door, the three records and their parser tasks exist. It joins the
 // own-database files because it opens a run, and a run is the whole database's.
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -108,16 +108,23 @@ describe("proof read", () => {
     expect(mins(file?.stages.reader.last)).toBe(20);
 
     const lines: string[] = [];
+    const out = join(mkdtempSync(join(tmpdir(), "proof-out-")), "proof.json");
     const status = await proofCommand(
       { ACCESS_DATABASE_URL: ACCESS_URL },
-      ["read", "--days", "1"],
+      ["read", "--days", "1", "--out", out],
       (l) => lines.push(l),
     );
     expect(status).toBe(0);
     const text = lines.join("\n");
     expect(text).toContain("pages 3, passages 2");
     expect(text).toContain("low_confidence 1");
-    for (const secret of ["Örnek", "Gizli", name]) expect(text).not.toContain(secret);
+    // The output file is kept by the workflow as a public artifact: numbers and codes only, like the lines.
+    const kept = readFileSync(out, "utf8");
+    expect(JSON.parse(kept).files).toHaveLength(1);
+    for (const secret of ["Örnek", "Gizli", name, brain, record, "ornek-proof"]) {
+      expect(text).not.toContain(secret);
+      expect(kept).not.toContain(secret);
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { guardSlug, PROOF_SLUG, parseProofArgs } from "../src/cli/proof.js";
 import type { FileRaw } from "../src/data/proof.js";
 import { clashFound, fold, holdsPhrase, matches, matchKey, parseKey } from "../src/proof/fold.js";
-import { fileLine, fileNumbers, median, num, totals } from "../src/proof/numbers.js";
+import { byCode, fileLine, fileNumbers, median, num, totals } from "../src/proof/numbers.js";
 
 const KEY = join(import.meta.dirname, "..", "..", "..", "eval", "proof", "key.yaml");
 
@@ -84,6 +84,16 @@ describe("the guards of pnpm proof", () => {
 });
 
 describe("the numbers-only printer", () => {
+  it("keeps only plain codes as keys, in the lines and in the output file", () => {
+    expect(
+      byCode({ approve: 2, "Örnek Şirket A.Ş.": 1, "a name with spaces": 3, low_confidence: 1 }),
+    ).toEqual({
+      approve: 2,
+      other: 4,
+      low_confidence: 1,
+    });
+  });
+
   const raw: FileRaw & { name: string; title: string } = {
     id: "00000000-0000-0000-0000-000000000000",
     kept: 1000,

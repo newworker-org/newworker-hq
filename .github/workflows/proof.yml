@@ -5,7 +5,7 @@
 #              last days (pnpm proof read).
 #   mode run:  paid. Works only in the Brain olcum-testi: empties it, puts in the three invented files of
 #              eval/proof/files/, waits for the live loop and file reader, and matches the facts against
-#              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first.
+#              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first, at most 0.50 USD.
 #
 # It shares the deploy's concurrency group, so a deploy and a proof never run at once. Each step gets only the
 # secrets it needs. Every action is pinned to a commit, as in deploy.yml.
@@ -22,7 +22,7 @@ on:
           - run
         default: read
       cap_usd:
-        description: "For run: the most it may spend, in USD, like 2.50. Required for run."
+        description: "For run: the most it may spend, in USD, at most 0.50. Required for run."
         type: string
         default: ""
       wait_minutes:
@@ -76,6 +76,18 @@ jobs:
             exit 1
           fi
           case "$WAIT" in ''|*[!0-9]*) echo "wait_minutes must be a whole number."; exit 1;; esac
+          # The standing yes is at most 0.50 USD a proof (esad, 14 Dec 2026). A larger run needs its own yes and its
+          # own change here.
+          if [ "$MODE" = "run" ]; then
+            if ! printf '%s' "$CAP_USD" | grep -Eq '^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$'; then
+              echo "cap_usd must be a plain number of dollars, like 0.50. Nothing was done."
+              exit 1
+            fi
+            if ! awk -v c="$CAP_USD" 'BEGIN { exit !(c + 0 > 0 && c + 0 <= 0.50) }'; then
+              echo "cap_usd must be above 0 and at most 0.50. Nothing was done."
+              exit 1
+            fi
+          fi
         env:
           MODE: ${{ inputs.mode }}
           CAP_USD: ${{ inputs.cap_usd }}
