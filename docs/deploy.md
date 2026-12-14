@@ -735,7 +735,9 @@ The loop and the file reader wake when there is work, at any hour, and sleep whe
 - **A press.** When a person's change in the HQ is taken (a 2xx answer to a change under `/api/`),
   the Worker `hq-access` wakes the loop through its service binding `WORK_WAKE`. A research
   round, an upload's finish, a dropped file, a new drop and "Tekrar dene" also wake the file
-  reader (`RECORD_WAKE`). A wake is an empty POST: it carries no task, no Brain, no text. The loop
+  reader (`RECORD_WAKE`). A question (Sor, and a prospect's question through a share link) is
+  answered by the loop too: the Worker holds no model key, it only queues the Answerer's task and
+  wakes the loop (task F8). A wake is an empty POST: it carries no task, no Brain, no text. The loop
   and the reader still read their work from the database (`services/access/src/platform/wake.ts`).
   It goes on after the person's answer is sent, so it never slows a click, and a wake that fails
   is written to the log only.
@@ -791,6 +793,32 @@ nothing, and may run with "status only". Then set "relink" to "run" and "relink 
 you will spend, like 1.50, on a normal deploy run. It queues the link step for those files and
 refuses, queueing nothing, when there is no cap or the cost would be over it. The log shows numbers
 only. Running it twice is safe: a file that already has a link task is left alone.
+
+## Wipe to day 0
+
+esad's word of 14 Dec 2026 (board W1): every Brain goes, with no copy first, and he builds our own Brain again from
+zero. The workflow **wipe** (`.github/workflows/wipe.yml`) does it, by hand only, from `main`:
+
+1. **Actions**, **wipe**, **Run workflow**, branch `main`, mode **count**. It changes nothing: the log lists how many
+   rows of each table and how many kept files under `brains/` would go, and what stays.
+2. The same with mode **wipe** and `WIPE` typed in **confirm**. In order: every Brain and everything under it is
+   deleted in the database, in one transaction (all of it or nothing; it counts again before the commit and rolls
+   back if any row is left); then every object under `brains/` in `hq-files` and `hq-copies`; then `pnpm db:seed`
+   makes our own Brain again, empty, with its package; then a check that our own Brain is the only one.
+3. If the file step stopped half way (the log says how many failed), run it again with mode **files_only** and
+   `WIPE`. It deletes what is left.
+
+What goes: every row of every table with a `brain_id` (facts, things, files, passages, jobs and their steps,
+reports, share links and their opens, Queue cards, also the house's own, Geçmiş, copies' rows, members and
+invitations, danger requests), and the batch calls of those jobs. What stays: the people and their sign-ins, the
+worker cards and switches, sections, questions, thing types, the shared link words, model routes, prices, budgets,
+and the money already spent (`spend_kept`: a deleted step leaves its cost there, so the month's caps still hold).
+
+Copies in `hq-copies` are locked 35 days (step 8b): Cloudflare refuses to delete them, the log counts them as
+"locked", and the bucket's lifecycle rule drops them on day 36. An upload in parts that never finished is ended by R2
+after seven days. The wipe uses the deploy's own secrets (`DATABASE_URL`, `CLOUDFLARE_API_TOKEN` with **Workers R2
+Storage**, **Edit**, `CLOUDFLARE_ACCOUNT_ID`) and nothing else. It shares the deploy's queue, so it never runs beside
+a deploy. A worker loop task already running when the Brains go fails on its next write; nothing is left waiting.
 
 ## See what the worker loop is doing
 

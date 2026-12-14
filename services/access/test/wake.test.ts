@@ -62,13 +62,20 @@ describe("whom a change wakes", () => {
     expect(wakeFor("PUT", "/api/brains/ornek-sirket/package", 200).loop).toBe(true);
   });
 
+  it("a prospect's question through a share link wakes the loop: it queued the Answerer's task (F8)", () => {
+    expect(wakeFor("POST", "/api/p/token/ask", 202)).toEqual({ loop: true, reader: false });
+    expect(wakeFor("POST", "/api/p/token/ask/extra", 202)).toEqual({ loop: false, reader: false });
+  });
+
   it("no work means no wake: a read, a refusal, a failure, a guest call, signing out, an upload's single part", () => {
     const none = { loop: false, reader: false };
     expect(wakeFor("GET", "/api/brains/ornek-sirket/research", 200)).toEqual(none);
     expect(wakeFor("HEAD", "/api/brains", 200)).toEqual(none);
     expect(wakeFor("POST", "/api/brains/ornek-sirket/research", 409)).toEqual(none);
     expect(wakeFor("POST", "/api/brains/ornek-sirket/research", 500)).toEqual(none);
-    expect(wakeFor("POST", "/api/p/token/ask", 200)).toEqual(none);
+    expect(wakeFor("POST", "/api/p/token/seen", 200)).toEqual(none);
+    expect(wakeFor("POST", "/api/p/token/unlock", 200)).toEqual(none);
+    expect(wakeFor("POST", "/api/p/token/ask", 429)).toEqual(none);
     expect(wakeFor("POST", "/api/sign-out", 200)).toEqual(none);
     expect(wakeFor("PUT", "/api/brains/ornek-sirket/uploads/0b7c/parts/3", 200)).toEqual(none);
     expect(wakeFor("POST", "/somewhere", 200)).toEqual(none);
