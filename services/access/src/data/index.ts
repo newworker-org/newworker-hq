@@ -96,11 +96,13 @@ import {
   closeSources,
   closeState,
   liveFacts,
+  markRoom,
   packsOf,
   queueClose,
   queueCloseGrade,
   queueCloseReport,
   writeCloseCard,
+  writeRoomItem,
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
 import {
@@ -2584,7 +2586,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       queueReport: (
         brainId: string,
         by: { taskId: string; attempts: number },
-        input: { rootId: string; tries: number },
+        input: { rootId: string; tries: number; room?: boolean },
         step: NewStep,
       ) =>
         work(pool, async (tx) => {
@@ -2595,14 +2597,31 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       askReportAgain: (
         brainId: string,
         by: { taskId: string; attempts: number },
-        input: { rootId: string; edition: number; tries: number },
+        input: { rootId: string; edition: number; tries: number; room?: boolean },
       ) =>
         work(pool, async (tx) => {
           if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
           return askCloseReportAgain(tx, brainId, input);
         }),
-      edition: (brainId: string, edition: number, tries: number) =>
-        work(pool, (tx) => closeEdition(tx, brainId, edition, tries)),
+      edition: (brainId: string, edition: number, tries: number, room = false) =>
+        work(pool, (tx) => closeEdition(tx, brainId, edition, tries, room)),
+      /** W6 need 6: marks the room-safe facts for the room, held to the task's lease. Null: no longer this runner's. */
+      markRoom: (brainId: string, by: { taskId: string; attempts: number }, step: NewStep) =>
+        work(pool, async (tx) => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return markRoom(tx, brainId, step);
+        }),
+      /** W6 need 6: the draft Brain's approval item, held to the task's lease. Null: no longer this runner's. */
+      writeRoomItem: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        input: { reportId: string; closeTaskId: string },
+        step: NewStep,
+      ) =>
+        work(pool, async (tx) => {
+          if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
+          return writeRoomItem(tx, brainId, input, step);
+        }),
       /** Queues the edition's grade, held to the task's lease. Null: the task is no longer this runner's. */
       queueGrade: (
         brainId: string,

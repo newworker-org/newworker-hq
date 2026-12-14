@@ -1302,3 +1302,212 @@ describe("the close's edition and its grade (W6B)", () => {
     for (const r of rows) expect(r.t).not.toContain("ZQXWORD");
   });
 });
+
+// ---------- W6 need 6: the room, the room edition and the draft Brain's approval ----------
+
+describe("the close's room edition and the draft Brain's approval (W6 need 6)", () => {
+  const ROOM_SECTIONS = ["B", "D", "N"];
+  /** A fact from a public page (origin crawl), checked, level 2, in an area a share link may show. */
+  async function pageFact(
+    brain: string,
+    body: string,
+    o: { section?: string; origin?: string; trust?: string; kind?: string } = {},
+  ) {
+    n += 1;
+    const rec = await owner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, url, sensitivity, state)
+       values ($1, 'note', $2, $3, $4, 2, 'read') returning id::text`,
+      [
+        brain,
+        o.origin ?? "crawl",
+        `Örnek sayfa ${n}`,
+        o.origin === "typed" ? null : `https://ornek.example/s${n}`,
+      ],
+    );
+    const made = await owner<{ id: string }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state, sensitivity,
+                          sensitivity_stated, trust, check_verdict, checked_by_worker, checked_at)
+       values ($1, $6, $2, $3, $4, 'hand', $5, 'live', 2, 2, $7,
+               case when $7 = 'checked' then 'holds' end, case when $7 = 'checked' then 'ornek-checker' end,
+               case when $7 = 'checked' then now() end) returning id::text`,
+      [
+        brain,
+        o.section ?? (ROOM_SECTIONS[n % 3] as string),
+        `Örnek kısa ${n}`,
+        body,
+        rec[0]?.id,
+        o.kind ?? "fact",
+        o.trust ?? "checked",
+      ],
+    );
+    return made[0]?.id ?? "";
+  }
+  const reporterTasks = (brain: string) =>
+    owner<{ id: string; state: string; input: Record<string, unknown> }>(
+      `select id::text, state, input from task where brain_id = $1 and worker = 'reporter' order by created_at, id`,
+      [brain],
+    );
+  const runQueued = async (brain: string, worker: "reporter" | "grader") => {
+    const ids = await owner<{ id: string }>(
+      "select id::text from task where brain_id = $1 and worker = $2 and state = 'queued'",
+      [brain, worker],
+    );
+    for (const { id } of ids) {
+      await again(id);
+      await run(id);
+    }
+  };
+  const roomItems = (brain: string) =>
+    owner<{
+      id: string;
+      kind: string;
+      title: string;
+      payload: unknown;
+      task_id: string;
+      state: string;
+    }>(
+      `select id::text, kind, title, payload, task_id::text, state from queue_item
+        where brain_id = $1 and payload ? 'report_id' order by created_at`,
+      [brain],
+    );
+  /** The close, the ordinary edition, the close, the room edition, the close: as the loop takes them. */
+  async function closeToItem(brain: string, id: string) {
+    await run(id); // asks the ordinary edition
+    await runQueued(brain, "reporter");
+    await again(id);
+    await run(id); // grade queued; marks the room, asks the room edition
+    await runQueued(brain, "reporter");
+    await again(id);
+    return run(id); // the item
+  }
+
+  it("marks only the room-safe facts, writes one unfrozen room edition from them and one approval item", async () => {
+    const brain = await newBrain();
+    const clean: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      clean.push(await pageFact(brain, `Örnek Mobilya sayfada yazan bilgi ${lettersOnly(i)}.`));
+    }
+    const typed = await pageFact(brain, "Örnek Mobilya dosyadan bir bilgi.", { origin: "typed" });
+    const ours = await pageFact(brain, "Örnek Mobilya bizim notumuz.", { section: "H" });
+    const draft = await pageFact(brain, "Örnek Mobilya denetlenmemiş bilgi.", { trust: "draft" });
+    const guess = await pageFact(brain, "Örnek Mobilya belki büyür.", { kind: "guess" });
+    const id = await queueClose(brain, await newRoot(brain));
+    expect(await closeToItem(brain, id)).toMatchObject({ state: "done" });
+
+    const marked = await owner<{ id: string; seen_by: string }>(
+      "select id::text, seen_by from claim where brain_id = $1",
+      [brain],
+    );
+    const room = new Set(marked.filter((m) => m.seen_by === "room").map((m) => m.id));
+    expect([...room].sort()).toEqual([...clean].sort());
+    for (const left of [typed, ours, draft, guess]) expect(room.has(left)).toBe(false);
+
+    const eds = await owner<{
+      id: string;
+      edition: number;
+      room: boolean;
+      frozen: boolean;
+      kind: string;
+      body: { people: unknown[]; changed: unknown[]; gaps: unknown[] };
+    }>(
+      "select id::text, edition, room, frozen, kind, body from report where brain_id = $1 and room",
+      [brain],
+    );
+    expect(eds).toHaveLength(1);
+    expect(eds[0]).toMatchObject({ edition: 1, room: true, frozen: false, kind: "guest" });
+    expect(eds[0]?.body.people).toEqual([]);
+    expect(eds[0]?.body.changed).toEqual([]);
+    expect(eds[0]?.body.gaps).toEqual([]);
+    const linked = await owner<{ claim_id: string }>(
+      "select claim_id::text from report_claim where report_id = $1",
+      [eds[0]?.id],
+    );
+    expect(linked.length).toBeGreaterThan(0);
+    for (const l of linked) expect(room.has(l.claim_id)).toBe(true);
+    // The ordinary edition is written and frozen as before; the room edition's reporter task says room.
+    expect(
+      await owner<{ room: boolean; frozen: boolean }>(
+        "select room, frozen from report where brain_id = $1 and not room",
+        [brain],
+      ),
+    ).toEqual([{ room: false, frozen: true }]);
+    expect((await reporterTasks(brain)).map((t) => t.input.room ?? false)).toEqual([false, true]);
+
+    const items = await roomItems(brain);
+    expect(items).toEqual([
+      {
+        id: items[0]?.id,
+        kind: "approve",
+        title: "Taslak Beyin bağlantıdan önce onayınızı bekliyor",
+        payload: { report_id: eds[0]?.id },
+        task_id: id,
+        state: "open",
+      },
+    ]);
+    const steps = (await stepsOf(id)).filter((s) => s.target?.startsWith("close room"));
+    expect(steps.map((s) => [s.verb, s.target])).toEqual([
+      ["marked", "close room"],
+      ["queued", "close room report"],
+      ["wrote", "close room item"],
+    ]);
+    expect(steps[0]?.message).toEqual({ marked: 14, room: 14 });
+    expect(steps[2]?.message).toEqual({ report_id: eds[0]?.id, item_id: items[0]?.id });
+
+    // Twice: a take again after the item writes nothing more.
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect(await roomItems(brain)).toHaveLength(1);
+    expect((await stepsOf(id)).filter((s) => s.target?.startsWith("close room"))).toHaveLength(3);
+
+    // A second round: room edition 2, a second item; facts already marked are not counted again.
+    const id2 = await queueClose(brain, await newRoot(brain));
+    expect(await closeToItem(brain, id2)).toMatchObject({ state: "done" });
+    expect(
+      (
+        await owner<{ edition: number }>(
+          "select edition from report where brain_id = $1 and room order by edition",
+          [brain],
+        )
+      ).map((e) => e.edition),
+    ).toEqual([1, 2]);
+    expect(await roomItems(brain)).toHaveLength(2);
+    const marked2 = (await stepsOf(id2)).find((s) => s.target === "close room");
+    expect(marked2?.message).toEqual({ marked: 0, room: 14 });
+  }, 60_000);
+
+  it("fewer room facts than report_min_facts: no room edition, no item, the close ends done", async () => {
+    const brain = await newBrain();
+    for (let i = 0; i < 12; i++) {
+      await pageFact(brain, `Örnek Mobilya dosya bilgisi ${lettersOnly(i)}.`, { origin: "typed" });
+    }
+    await pageFact(brain, "Örnek Mobilya sayfada bir bilgi.");
+    const id = await queueClose(brain, await newRoot(brain));
+    await run(id);
+    await runQueued(brain, "reporter");
+    await again(id);
+    expect(await run(id)).toMatchObject({ state: "done" });
+    expect((await reporterTasks(brain)).map((t) => t.input.room ?? false)).toEqual([false]);
+    expect(await roomItems(brain)).toEqual([]);
+    expect(
+      (await stepsOf(id))
+        .filter((s) => s.target?.startsWith("close room"))
+        .map((s) => [s.verb, s.target, s.message]),
+    ).toEqual([
+      ["marked", "close room", { marked: 1, room: 1 }],
+      ["skipped", "close room report", { facts: 1 }],
+    ]);
+  }, 30_000);
+
+  it("the seal: marking Brain A's facts for the room leaves Brain B's alone", async () => {
+    const a = await newBrain();
+    const b = await newBrain();
+    const inB = await pageFact(b, "Örnek Gıda sayfada bir bilgi.");
+    await pageFact(a, "Örnek Mobilya sayfada bir bilgi.");
+    const id = await queueClose(a, await newRoot(a));
+    await run(id);
+    expect(
+      (await owner<{ seen_by: string }>("select seen_by from claim where id = $1", [inB]))[0]
+        ?.seen_by,
+    ).toBe("us");
+  });
+});

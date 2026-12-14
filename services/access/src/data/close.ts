@@ -23,6 +23,12 @@ export const CLOSE_CARD_TARGET = "close card";
 export const CLOSE_GROUPS_TARGET = "close groups";
 export const CLOSE_REPORT_TARGET = "close report";
 export const CLOSE_GRADE_TARGET = "close grade";
+/** W6 need 6: the step that marked the Brain's room-safe facts for the room (data.md rule 5). */
+export const CLOSE_ROOM_TARGET = "close room";
+/** W6 need 6: the step that asked the reporter for the room edition, or skipped it. */
+export const CLOSE_ROOM_REPORT_TARGET = "close room report";
+/** W6 need 6: the step that wrote the draft Brain's approval item (Bekleyen, payload report_id). */
+export const CLOSE_ROOM_ITEM_TARGET = "close room item";
 
 /** The statement that queues a close. Its budget is the close card's budget.usd ($3). */
 export const QUEUE_CLOSE_SQL = `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state, wake_at, dedupe)
@@ -280,6 +286,9 @@ export async function writeCloseCard(
 // ---------- W6B: the first report and its grade ----------
 
 const WHOLE = { scope: "brain" as const, key: "" };
+/** W6 need 6: the room edition of the whole Brain. Its editions are numbered apart from the ordinary ones. */
+const ROOM = { scope: "brain" as const, key: "", room: true };
+const atOf = (room: boolean) => (room ? ROOM : WHOLE);
 const OPEN_TRY = ["queued", "running", "waiting"];
 
 /** The Brain's live facts, from its counts (tally_sum `facts:live`), in one statement. */
@@ -298,13 +307,19 @@ export function liveFacts(tx: Tx, brainId: string): Promise<number> {
 export const NEWEST_EDITION_SQL = `select id::text, edition from report
       where brain_id = $1 and scope = 'brain' and scope_key = '' and not room
       order by edition desc limit 1`;
+/** W6 need 6: the newest room edition, through report_latest as the ordinary one. */
+export const NEWEST_ROOM_SQL = `select id::text, edition from report
+      where brain_id = $1 and scope = 'brain' and scope_key = '' and room
+      order by edition desc limit 1`;
+const newestSql = (room: boolean) => (room ? NEWEST_ROOM_SQL : NEWEST_EDITION_SQL);
 
 export function newestEdition(
   tx: Tx,
   brainId: string,
+  room = false,
 ): Promise<{ id: string; edition: number } | null> {
   return inBrain(tx, brainId, async () => {
-    const rows = await tx.query<{ id: string; edition: number }>(NEWEST_EDITION_SQL, [brainId]);
+    const rows = await tx.query<{ id: string; edition: number }>(newestSql(room), [brainId]);
     return rows[0] ?? null;
   });
 }
@@ -317,20 +332,21 @@ export function newestEdition(
 export async function queueCloseReport(
   tx: Tx,
   brainId: string,
-  input: { rootId: string; tries: number },
+  input: { rootId: string; tries: number; room?: boolean },
   step: NewStep,
 ): Promise<{ edition: number; taskId: string }> {
+  const room = input.room === true;
   await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
     reportLockKey(brainId, WHOLE),
   ]);
-  const newest = await newestEdition(tx, brainId);
+  const newest = await newestEdition(tx, brainId, room);
   const edition = (newest?.edition ?? 0) + 1;
   const root = await tx.query<{ asked_by: string | null }>(
     "select asked_by::text from task where id = $1 and brain_id = $2",
     [input.rootId, brainId],
   );
   const made = await queueReport(tx, brainId, {
-    ...WHOLE,
+    ...atOf(room),
     edition,
     trigger: "hand",
     askedBy: root[0]?.asked_by ?? null,
@@ -348,15 +364,16 @@ export async function queueCloseReport(
 export async function askCloseReportAgain(
   tx: Tx,
   brainId: string,
-  input: { rootId: string; edition: number; tries: number },
+  input: { rootId: string; edition: number; tries: number; room?: boolean },
 ): Promise<{ created: boolean }> {
+  const room = input.room === true;
   await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
     reportLockKey(brainId, WHOLE),
   ]);
-  const newest = await newestEdition(tx, brainId);
+  const newest = await newestEdition(tx, brainId, room);
   if (newest !== null && newest.edition >= input.edition) return { created: false };
   const dedupes = Array.from({ length: input.tries + SPENT_SLACK }, (_, i) =>
-    reportDedupe(brainId, WHOLE, input.edition, i + 1),
+    reportDedupe(brainId, atOf(room), input.edition, i + 1),
   );
   const made = await tx.query<{ n: number; open: boolean }>(
     `select count(*)::int as n, coalesce(bool_or(state = any($3::text[])), false) as open
@@ -370,7 +387,7 @@ export async function askCloseReportAgain(
     [input.rootId, brainId],
   );
   const again = await queueReport(tx, brainId, {
-    ...WHOLE,
+    ...atOf(room),
     edition: input.edition,
     trigger: "hand",
     askedBy: root[0]?.asked_by ?? null,
@@ -393,9 +410,10 @@ export async function closeEdition(
   brainId: string,
   edition: number,
   tries: number,
+  room = false,
 ): Promise<CloseEdition> {
   const dedupes = Array.from({ length: tries + SPENT_SLACK }, (_, i) =>
-    reportDedupe(brainId, WHOLE, edition, i + 1),
+    reportDedupe(brainId, atOf(room), edition, i + 1),
   );
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ id: string | null; edition: number | null; open: boolean }>(
@@ -403,7 +421,7 @@ export async function closeEdition(
               exists (select 1 from task t where t.dedupe = any($2::text[]) and t.brain_id = $1
                          and t.state = any($3::text[])) as open
          from (select 1) one
-         left join lateral (${NEWEST_EDITION_SQL}) n on true`,
+         left join lateral (${newestSql(room)}) n on true`,
       [brainId, dedupes, OPEN_TRY],
     ),
   );
@@ -437,4 +455,92 @@ export async function queueCloseGrade(
     [brainId, input.closeTaskId, input.reportId],
   );
   return id;
+}
+
+// ---------- W6 need 6: the room edition and the draft Brain's approval ----------
+
+/**
+ * The statement that marks the Brain's facts for the room (data.md rule 5, the room rule of contract PR 4): live,
+ * `checked` or `confirmed`, level 2 or lower, not a guess, an idea or an objection, in an area that is not ours only and
+ * whose floor is 2 or lower, and resting on a record the fetcher kept from a public page (origin `crawl` or `lookup`)
+ * that is not removed. A fact from a file a person dropped is never marked by code. Prices are kept out by the areas:
+ * the price question (F3) is in F, which is ours only. $1 the Brain. Answers the ids it marked.
+ */
+export const MARK_ROOM_SQL = `update claim c set seen_by = 'room'
+         from record r, brain b, section s
+        where c.brain_id = $1 and c.seen_by = 'us' and c.state = 'live'
+          and c.trust in ('checked', 'confirmed') and c.sensitivity <= 2
+          and c.kind not in ('guess', 'idea', 'objection')
+          and r.brain_id = c.brain_id and r.id = c.record_id and r.origin in ('crawl', 'lookup')
+          and r.removed_at is null
+          and b.id = c.brain_id and s.brain_kind = b.kind and s.code = c.section_code
+          and not s.us_only and s.sensitivity_floor <= 2
+       returning c.id`;
+
+/**
+ * Marks the Brain's room-safe facts for the room and writes the step that says how many (`marked`) and how many live
+ * facts now are for the room (`room`), all or none. Safe twice: a fact already marked is not counted again.
+ */
+export async function markRoom(
+  tx: Tx,
+  brainId: string,
+  step: NewStep,
+): Promise<{ marked: number; room: number }> {
+  return inBrain(tx, brainId, async () => {
+    const marked = (await tx.query(MARK_ROOM_SQL, [brainId])).length;
+    const room = await tx.query<{ n: number }>(
+      `select count(*)::int as n from claim c
+         join brain b on b.id = c.brain_id
+         join section s on s.brain_kind = b.kind and s.code = c.section_code
+        where c.brain_id = $1 and c.state = 'live' and c.seen_by = 'room'
+          and c.trust in ('checked', 'confirmed') and c.sensitivity <= 2
+          and not s.us_only and s.sensitivity_floor <= 2`,
+      [brainId],
+    );
+    const counts = { marked, room: room[0]?.n ?? 0 };
+    await writeStep(tx, { ...step, message: counts });
+    return counts;
+  });
+}
+
+/** The words of the draft Brain's approval item, as Bekleyen stores them (Turkish at the source, task F11.1). */
+export const ROOM_ITEM_TITLE = "Taslak Beyin bağlantıdan önce onayınızı bekliyor";
+
+/**
+ * W6 need 6: the draft Brain's approval, one Bekleyen item of kind `approve` with `payload { report_id }` naming the room
+ * edition (`roomReportPayload`; points_at the report), made by the close, and the step that says so, all or none. One
+ * item a room edition: an item already made for it is answered, and nothing is written twice. A report that is not an
+ * unfrozen room edition of this Brain is refused (thrown).
+ */
+export async function writeRoomItem(
+  tx: Tx,
+  brainId: string,
+  input: { reportId: string; closeTaskId: string },
+  step: NewStep,
+): Promise<{ itemId: string; created: boolean }> {
+  return inBrain(tx, brainId, async () => {
+    const report = await tx.query<{ ok: boolean }>(
+      `select (room and not frozen) as ok from report where brain_id = $1 and id = $2::uuid for update`,
+      [brainId, input.reportId],
+    );
+    if (report[0]?.ok !== true)
+      throw new Error("the report is not an unfrozen room edition of this Brain");
+    const there = await tx.query<{ id: string }>(
+      `select id::text from queue_item
+        where brain_id = $1 and kind = 'approve' and payload ->> 'report_id' = $2
+        order by created_at limit 1`,
+      [brainId, input.reportId],
+    );
+    if (there[0]) return { itemId: there[0].id, created: false };
+    const made = await tx.query<{ id: string }>(
+      `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+       values ($1, 'approve', $2, jsonb_build_object('report_id', $3::text), $4::uuid, $5)
+       returning id::text`,
+      [brainId, ROOM_ITEM_TITLE, input.reportId, input.closeTaskId, CLOSE_WORKER],
+    );
+    const itemId = made[0]?.id;
+    if (!itemId) throw new Error("the approval item was not written");
+    await writeStep(tx, { ...step, message: { report_id: input.reportId, item_id: itemId } });
+    return { itemId, created: true };
+  });
 }
