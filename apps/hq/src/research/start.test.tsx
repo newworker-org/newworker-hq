@@ -92,9 +92,6 @@ const IDENTITY = {
 };
 /** Types the name, presses Bul and confirms the one found: the window moves on to the request. */
 async function confirm(user: ReturnType<typeof userEvent.setup>, name = "Örnek Sigorta") {
-  // The door's first step, the kind, when the window is still on it (R3.3).
-  const first = await screen.findByRole("button", { name: /^(Devam|Bul)$/ });
-  if (first.textContent === "Devam") await user.click(first);
   await user.type(await screen.findByLabelText("Şirketin adı"), name);
   await user.click(screen.getByRole("button", { name: "Bul" }));
   await user.click(await screen.findByRole("button", { name: "Onayla" }));
@@ -406,7 +403,6 @@ describe("a new company", () => {
       { ...FOUND, [NEW]: [409, { error: "slug_taken" }] },
       null,
     );
-    await user.click(await screen.findByRole("button", { name: "Devam" }));
     await user.click(await screen.findByRole("button", { name: "Bul" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Bir ad ya da site yazın.");
     expect(count("POST /api/identity")).toBe(0);
@@ -610,13 +606,13 @@ describe("where it opens", () => {
     }
   });
 
-  it("opens the one door, on its kind step, at /brains?arastir=1 and /brains?yeni=1", async () => {
+  it("opens the one door, on Bu mu?, at /brains?arastir=1 and /brains?yeni=1", async () => {
     open("/brains?arastir=1");
-    expect(await screen.findByRole("heading", { name: "Ne için bir Beyin?" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "Şirket" })).toHaveProperty("checked", true);
+    expect(await screen.findByRole("button", { name: "Bul" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Şirket" })).toBeNull();
     cleanup();
     open("/brains?yeni=1");
-    expect(await screen.findByRole("heading", { name: "Ne için bir Beyin?" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Bul" })).toBeTruthy();
     const button = screen.getByRole("button", { name: "Yeni Beyin", hidden: true });
     expect(within(document.body).getByRole("dialog")).toBeTruthy();
     expect(button).toBeTruthy();
