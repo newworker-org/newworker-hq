@@ -175,7 +175,10 @@ export async function proofAsks(
   return rows.map((r) => ({ seconds: r.seconds, usd: Number(r.usd) }));
 }
 
-/** The last research rounds: minutes from the first to the last step, pages read by the file reader, the money. */
+/**
+ * The last research rounds: minutes from the first to the last step, the pages read, the money. A page of the web is
+ * one fetcher task that ended done (a page that failed is not counted); a file in the round is one parser task.
+ */
 export async function proofRounds(
   tx: Tx,
   limit: number,
@@ -183,7 +186,9 @@ export async function proofRounds(
   const rows = await tx.query<{ minutes: number | null; pages: number; usd: string }>(
     `select extract(epoch from max(s.at) - min(s.at))::float8 / 60 as minutes,
             (select count(*)::int from task f
-              where f.root_id = t.id and f.worker = 'parser' and not (f.input ? 'part')) as pages,
+              where f.root_id = t.id
+                and ((f.worker = 'fetcher' and f.state = 'done')
+                  or (f.worker = 'parser' and not (f.input ? 'part')))) as pages,
             coalesce(sum(s.cost_usd), 0)::text as usd
        from task t
        left join task u on u.root_id = t.id

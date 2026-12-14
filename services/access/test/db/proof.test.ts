@@ -93,6 +93,26 @@ describe("proof read", () => {
       true,
     );
 
+    // A research round: two pages of the web read, one that failed, and one file. Pages are 3.
+    const round = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, state)
+         values ($1::uuid, 'research-plan', 'research', 'ask', 'done') returning id::text`,
+        [brain],
+      )
+    )[0]?.id as string;
+    const under = (worker: string, state: string) =>
+      asOwner(
+        `insert into task (brain_id, worker, kind, trigger, parent_id, state)
+         values ($1::uuid, $2, 'intake', 'ask', $3::uuid, $4)`,
+        [brain, worker, round, state],
+      );
+    await under("fetcher", "done");
+    await under("fetcher", "done");
+    await under("fetcher", "failed");
+    await under("parser", "done");
+    expect((await data.proofRounds(5))[0]?.pages).toBe(3);
+
     const [file] = await data.proofFiles(brain, { days: 2 });
     expect(file?.pages).toBe(3);
     expect(file?.passages).toBe(2);
