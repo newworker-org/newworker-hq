@@ -1305,6 +1305,12 @@ export const teamStepView = z.object({
     .nullable(),
   branch: z.object({ team: z.string(), when: z.string() }).nullable(),
   gate: z.object({ item: z.string(), label: z.string() }).nullable(),
+  /**
+   * Contract line F7.3, optional: the agent's name on the team's road ("Okuyucu") and one sentence on what the step
+   * does in this team, both in plain Turkish from config/teams.yaml; null when the file gives none.
+   */
+  name: z.string().nullable().optional(),
+  line: z.string().nullable().optional(),
 });
 export const brainTeamLine = z.object({
   key: z.string(),
