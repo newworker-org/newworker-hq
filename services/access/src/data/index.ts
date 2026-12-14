@@ -773,6 +773,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         limit: number,
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.mapFacts(tx, slug, id, view, after, limit)),
+      mapSearch: (slug: string, q: string, limit: number, view: AskerView | null = null) =>
+        work(pool, (tx) => sheets.mapSearch(tx, slug, q, limit, view)),
       recordPages: (
         slug: string,
         id: string,
