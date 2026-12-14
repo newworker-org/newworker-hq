@@ -18,8 +18,10 @@ import {
   ASK_BACK_MAX_CHOICES,
   BRAIN_UNITS,
   CARD_EDIT_GROUPS,
+  CARD_FIELD_GROUPS,
   CARD_HISTORY_MAX,
   CARD_LABEL_MAX,
+  CARD_TAG_MAX,
   CARD_VALUE_MAX,
   CHANGE_LINE_ACTIONS,
   CHANGE_LINE_STATES,
@@ -791,6 +793,16 @@ export const CARD_GROUPS = ["who", "shape", "what", "run"] as const;
 export const companyCard = z.object({
   title: z.string().nullable(),
   tags: z.array(z.string()),
+  /**
+   * Contract line F7.5 (0085): the tags a person added by hand, as written (each is in `tags` too). A research close
+   * never drops one. Missing on a card no person has tagged. Never on a share link's card.
+   */
+  tags_ours: z.array(z.string()).optional(),
+  /**
+   * Contract line F7.5: the tags a person removed, case folded (tr-TR), the newest CARD_TAGS_GONE_MAX. A research close
+   * never adds one again; a person may. Never on a share link's card.
+   */
+  tags_gone: z.array(z.string()).optional(),
   groups: z.array(z.object({ key: z.enum(CARD_GROUPS), fields: z.array(cardField) })),
   voice: cardField.nullable(),
   for_us: z.array(z.object({ label: z.string(), value: z.string() })),
@@ -817,13 +829,21 @@ const cardText = (max: number) =>
  */
 export const cardFieldBody = z
   .object({
-    group: z.enum(CARD_EDIT_GROUPS),
+    group: z.enum(CARD_FIELD_GROUPS),
     label: cardText(CARD_LABEL_MAX),
     value: cardText(CARD_VALUE_MAX).nullable(),
     state: z.enum(["ours", "confirmed"]),
   })
   .strict();
 export const cardFieldReply = z.object({ card: companyCard });
+/**
+ * Contract line F7.5 (item 17 of the card of 14 Dec 2026, his "Yes to the six"; migration 0085). PUT
+ * /api/brains/:slug/card/tag: a person adds a tag to the card or removes one, whoever wrote it. The reply is
+ * cardFieldReply's.
+ */
+export const cardTagBody = z
+  .object({ tag: cardText(CARD_TAG_MAX), op: z.enum(["add", "remove"]) })
+  .strict();
 /** Contract line F5.8. GET card/history: a person's edits of the card, newest first. */
 export const cardEditView = z.object({
   at: moment,

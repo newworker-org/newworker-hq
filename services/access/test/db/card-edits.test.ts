@@ -401,3 +401,114 @@ describe("contract line F5.8: a research close keeps a person's fields", () => {
     expect(card.voice).toEqual({ label: "Ses", value: "Örnek bizim ses", state: "ours" });
   });
 });
+
+describe("contract line F7.5: PUT card/tag", () => {
+  const tag = (slug: string, body: unknown) =>
+    h.call(`/api/brains/${slug}/card/tag`, { method: "PUT", body });
+
+  it("adds a tag as ours on a Brain with no card, refuses it twice, and the history names the part tags", async () => {
+    const b = await madeBrain();
+    const r = await tag(b.slug, { tag: "  Örnek Tekstil ", op: "add" });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const card = cardFieldReply.parse(r.json).card;
+    expect(card.tags).toEqual(["Örnek Tekstil"]);
+    expect(card.tags_ours).toEqual(["Örnek Tekstil"]);
+    expect((await stored(b.id)).tags_ours).toEqual(["Örnek Tekstil"]);
+    const again = await tag(b.slug, { tag: "örnek tekstil", op: "add" });
+    expect(again.status).toBe(409);
+    expect(again.json).toEqual({ error: "tag_exists" });
+    const lines = await history(b.slug);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      group: "tags",
+      label: "Örnek Tekstil",
+      before: null,
+      after: { label: "Örnek Tekstil", state: "ours" },
+    });
+    const read = await h.call(`/api/brains/${b.slug}/card`);
+    expect(cardReply.parse(read.json).card?.tags).toEqual(["Örnek Tekstil"]);
+  });
+
+  it("adding a tag research found makes it ours where it stands; removing a found tag remembers it as gone", async () => {
+    const b = await madeBrain();
+    await foundCard(b.id);
+    const mine = await tag(b.slug, { tag: "ÖRNEK", op: "add" });
+    expect(mine.status, JSON.stringify(mine.json)).toBe(200);
+    expect(cardFieldReply.parse(mine.json).card).toMatchObject({
+      tags: ["Örnek"],
+      tags_ours: ["Örnek"],
+    });
+    const removed = await tag(b.slug, { tag: "örnek", op: "remove" });
+    expect(removed.status, JSON.stringify(removed.json)).toBe(200);
+    const card = await stored(b.id);
+    expect(card.tags).toEqual([]);
+    expect(card.tags_ours).toBeUndefined();
+    expect(card.tags_gone).toEqual(["örnek"]);
+    const missing = await tag(b.slug, { tag: "örnek", op: "remove" });
+    expect(missing.status).toBe(404);
+    expect(missing.json).toEqual({ error: "no_tag" });
+    const lines = await history(b.slug);
+    expect(lines.map((l) => [l.group, l.before, l.after])).toEqual([
+      ["tags", { label: "Örnek", state: "ours" }, null],
+      ["tags", { label: "Örnek", state: "found" }, { label: "Örnek", state: "ours" }],
+    ]);
+    // Added again by hand: no longer gone.
+    await tag(b.slug, { tag: "Örnek", op: "add" });
+    expect((await stored(b.id)).tags_gone).toBeUndefined();
+  });
+
+  it("refuses a 13th tag (tags_full) and a bad body, and writes nothing then", async () => {
+    const b = await madeBrain();
+    for (let i = 1; i <= 12; i += 1) {
+      const r = await tag(b.slug, { tag: `Örnek ${i}`, op: "add" });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+    }
+    const full = await tag(b.slug, { tag: "Örnek 13", op: "add" });
+    expect(full.status).toBe(409);
+    expect(full.json).toEqual({ error: "tags_full" });
+    for (const body of [
+      { tag: "", op: "add" },
+      { tag: "x".repeat(41), op: "add" },
+      { tag: "Ör\nnek", op: "add" },
+      { tag: "Örnek", op: "flip" },
+      { tag: "Örnek", op: "add", extra: 1 },
+    ]) {
+      const r = await tag(b.slug, body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await history(b.slug)).toHaveLength(12);
+  });
+
+  it("an archived Brain is 409 brain_archived; no such Brain is 404; our Onlar view cannot tag", async () => {
+    const b = await madeBrain();
+    const view = await h.call(`/api/brains/${b.slug}/card/tag`, {
+      method: "PUT",
+      body: { tag: "Örnek", op: "add" },
+      headers: { "x-hq-view": "owner" },
+    });
+    expect(view.status).toBe(403);
+    await asOwner("update brain set life = 'archived' where id = $1", [b.id], true);
+    expect((await tag(b.slug, { tag: "Örnek", op: "add" })).status).toBe(409);
+    expect((await tag("ornek-yok-boyle", { tag: "Örnek", op: "add" })).status).toBe(404);
+  });
+
+  it("a research close keeps a person's tag it refuses and does not bring back a tag a person removed", async () => {
+    const b = await madeBrain();
+    await foundCard(b.id);
+    await tag(b.slug, { tag: "Örnek", op: "remove" });
+    await tag(b.slug, { tag: "Örnek Bizim", op: "add" });
+    const merged = mergeFound(
+      await stored(b.id),
+      {
+        title: null,
+        tags: ["örnek", "Örnek Yeni"],
+        fields: [],
+        voice: null,
+        refused: { title: false, tags: ["örnek bizim"], fields: [] },
+      },
+      readCloseConfig().tagsMax,
+    );
+    if (merged === "unreadable") throw new Error("the card did not read");
+    expect(merged.card.tags).toEqual(["Örnek Bizim", "Örnek Yeni"]);
+  });
+});

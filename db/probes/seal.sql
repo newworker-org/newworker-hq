@@ -5601,7 +5601,8 @@ select pg_temp.same('p770 only the guest account may run share_seen, and it stil
   'hq_share x: ok');
 
 -- ---------- 6z4. a person's own edits of a Brain's company card, since 0082 (F5.8) ----------
--- Sealed like every Brain table: one edit in Brain A and one in Brain B, as the owner. Probes p753 to p757.
+-- Sealed like every Brain table: one edit in Brain A and one in Brain B, as the owner. Probes p753 to p757, and p771
+-- (0085, the part tags).
 savepoint probe_card_edit;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into card_edit (brain_id, person_id, group_key, label, before, after) values
@@ -5620,9 +5621,9 @@ select pg_temp.same('p754 the access service adds a card edit only in the Brain 
     $q$update card_edit set label = 'Örnek'$q$,
     $q$delete from card_edit$q$]),
   'x: ok x: ok');
-select pg_temp.all_fail('p755 a card edit names one of the six parts, a trimmed label of 1 to 80 characters with no control character, and a field on at least one side', '23514', 'hq_app',
+select pg_temp.all_fail('p755 a card edit names one of the seven parts (0085 adds tags), a trimmed label of 1 to 80 characters with no control character, and a field on at least one side', '23514', 'hq_app',
   '00000000-0000-0000-0000-00000000000a', array[
-  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'tags', 'Ürün', '{}')$q$,
+  $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'title', 'Ürün', '{}')$q$,
   $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', '', '{}')$q$,
   $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', ' Ürün', '{}')$q$,
   $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', repeat('x', 81), '{}')$q$,
@@ -5631,6 +5632,13 @@ select pg_temp.all_fail('p755 a card edit names one of the six parts, a trimmed 
   $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'what', 'Ürün', '"Örnek"')$q$]);
 select pg_temp.same('p756 the record service and a share link reach no card edit', pg_temp.no_access('x', 'card_edit'), 'x: ok');
 select pg_temp.same('p757 the erase right reads and deletes card edits', pg_temp.maint_works('x', 'card_edit', 2), 'x: ok');
+-- 0085 (F7.5): a tag added or removed by hand is a card edit of the part 'tags', held by the same seal.
+select pg_temp.same('p771 the access service adds a tag edit (part tags) in the Brain it named, and not in another Brain',
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into card_edit (brain_id, person_id, group_key, label, after) values (current_brain(), '00000000-0000-0000-0000-000000000091', 'tags', 'Örnek', '{"label": "Örnek", "state": "ours"}')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into card_edit (brain_id, person_id, group_key, label, before) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000091', 'tags', 'Örnek', '{"label": "Örnek", "state": "found"}')$q$),
+  'x: ok x: ok');
 rollback to savepoint probe_card_edit;
 
 -- ---------- 6z5. a prospect asks through a share link, since 0083 (F5.7) ----------
