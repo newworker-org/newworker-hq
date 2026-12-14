@@ -735,7 +735,9 @@ The loop and the file reader wake when there is work, at any hour, and sleep whe
 - **A press.** When a person's change in the HQ is taken (a 2xx answer to a change under `/api/`),
   the Worker `hq-access` wakes the loop through its service binding `WORK_WAKE`. A research
   round, an upload's finish, a dropped file, a new drop and "Tekrar dene" also wake the file
-  reader (`RECORD_WAKE`). A wake is an empty POST: it carries no task, no Brain, no text. The loop
+  reader (`RECORD_WAKE`). A question (Sor, and a prospect's question through a share link) is
+  answered by the loop too: the Worker holds no model key, it only queues the Answerer's task and
+  wakes the loop (task F8). A wake is an empty POST: it carries no task, no Brain, no text. The loop
   and the reader still read their work from the database (`services/access/src/platform/wake.ts`).
   It goes on after the person's answer is sent, so it never slows a click, and a wake that fails
   is written to the log only.
