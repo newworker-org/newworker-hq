@@ -90,6 +90,8 @@ export type Win = {
   running?: boolean;
   /** Where "Sola al" shrinks to (the job's tile on the left strip). None: a plain close. */
   foldTo?: () => Element | null;
+  /** odak: the walk through several items (the decision window's "2 / 10", Önceki, Sonraki), at the head's right. */
+  walk?: ReactNode;
   tabs?: WinTab[];
   tab?: string;
   body?: ReactNode | ((win: Win) => ReactNode);
@@ -677,6 +679,7 @@ function Head({
         content
       )}
       <span className="flex flex-none items-center">
+        {!folded && win.walk}
         {controls.map((c) => {
           const { icon, label } = CONTROL[c](win);
           return (

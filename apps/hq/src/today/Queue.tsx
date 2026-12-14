@@ -11,7 +11,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { brainsQuery } from "../api/queries.js";
-import { usePanel } from "../shell/panel.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { BareButton } from "../ui/parts/Bare.js";
 import { Button } from "../ui/parts/Button.js";
@@ -21,6 +20,7 @@ import { Failed, Loading } from "../ui/states.js";
 import { cancelHold, onSettled, useHeldKeys, useHold } from "../waiting/hold.js";
 import { age } from "../waiting/words.js";
 import { Answers, BrainTag, EntryCard, Folded, Tick } from "./Card.js";
+import { DecisionWindow } from "./Decide.js";
 import { keyOf, undoAll, useAnswer, useColours, useWho } from "./decide.js";
 import { type Entry, useWaiting, weight } from "./read.js";
 import { Side } from "./Side.js";
@@ -56,8 +56,12 @@ type TickOf = (
 type All = { step: Step | "all"; brain: string | null; q: string };
 type Bulk = { id: number; keys: string[]; ids: string[]; word: string; step: Step };
 
-/** What opens an entry in the middle. Until the decision window comes, the panel of what it points at. */
+/** What opens an entry in the middle. By default the decision window (Decide.tsx), walking the list from it. */
 export type OpenEntry = (e: Entry, list: readonly Entry[]) => void;
+
+/** The entries in the order of the steps (İş durdu first), each step oldest first as read. */
+const byStep = (list: readonly Entry[]): Entry[] =>
+  STEPS.flatMap((s) => list.filter((e) => e.step === s));
 
 /** One Brain's Bugün: its address and name, and its card once the Brains list has it (Paylaşım reads it). */
 export type QueueBrain = { slug: string; name: string; card?: BrainCard };
@@ -66,7 +70,6 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
   useTitle(T.title);
   const search = useSearch({ strict: false }) as Search;
   const navigate = useNavigate();
-  const panel = usePanel();
   const { read, entries: all } = useWaiting(brain?.slug);
   const colourOf = useColours();
   const whoOf = useWho();
@@ -78,6 +81,8 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
   const lastKeys = useRef<string[]>([]);
   const anchor = useRef<string | null>(null);
   const bulkId = useRef(0);
+  const [walk, setWalk] = useState<{ list: Entry[]; start: number; n: number } | null>(null);
+  const walkN = useRef(0);
   const [whole, setWhole] = useState<All | null>(() =>
     search.hepsi === 1 || search.beyin || search.tur
       ? {
@@ -105,7 +110,13 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
     setBulks((bs) => bs.filter((b) => b.keys.some((k) => held.has(k))));
   }, [held]);
 
-  // ?is=<id>: that entry is brought into view and its first control takes the focus.
+  const opened = useRef(new Set<string>());
+  const startWalk = useCallback((list: readonly Entry[], start: number) => {
+    walkN.current += 1;
+    setWalk({ list: [...list], start, n: walkN.current });
+  }, []);
+
+  // ?is=<id>: that entry is brought into view, and the decision window opens on it (once per address).
   useEffect(() => {
     if (!search.is || entries.length === 0) return;
     const at = entries.find(
@@ -115,19 +126,27 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
     const el = document.querySelector<HTMLElement>(`[data-card="${at.id}"]`);
     el?.scrollIntoView({ block: "center" });
     el?.querySelector<HTMLElement>("button")?.focus();
-  }, [search.is, entries]);
+    if (!openIn && !opened.current.has(search.is)) {
+      opened.current.add(search.is);
+      const order = byStep(entries);
+      startWalk(order, Math.max(0, order.indexOf(at)));
+    }
+  }, [search.is, entries, openIn, startWalk]);
 
   const open: OpenEntry = useCallback(
     (e, list) => {
       if (openIn) return openIn(e, list);
-      const slug = e.line.brain?.slug;
-      const at = e.line.points_at;
-      if (!slug || !at) return;
-      if (at.type === "claim") panel.open("fact", { slug, id: at.id });
-      else if (at.type === "record") panel.open("source", { slug, id: at.id });
-      else if (at.type === "change_set") panel.open("change", { slug, id: at.id });
+      // The window walks every waiting entry, in the order of the steps, starting from this one.
+      const order = byStep(list.filter((x) => x.id === e.id || !held.has(keyOf(x))));
+      startWalk(
+        order,
+        Math.max(
+          0,
+          order.findIndex((x) => x.id === e.id),
+        ),
+      );
     },
-    [openIn, panel],
+    [openIn, held, startWalk],
   );
 
   const waiting = entries.filter((e) => !held.has(keyOf(e)));
@@ -206,6 +225,10 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
         setTicked(new Set());
       }}
       onDrop={() => setTicked(new Set())}
+      onWalk={() => {
+        startWalk(byStep(pickedEntries), 0);
+        setTicked(new Set());
+      }}
     />
   );
 
@@ -268,6 +291,14 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
           </p>
         )}
       </div>
+      {count > 0 && (
+        <Button
+          kind="main"
+          size="M"
+          label={`${T.sequence} · ${n(waiting.length)}`}
+          onPress={() => startWalk(byStep(waiting), 0)}
+        />
+      )}
     </div>
   );
 
@@ -338,6 +369,17 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
           <Side brain={brain} colourOf={colourOf} />
         </div>
       </div>
+      {walk && (
+        <DecisionWindow
+          key={walk.n}
+          list={walk.list}
+          start={walk.start}
+          whoOf={whoOf}
+          colourOf={colourOf}
+          onAnswer={(e, a, r) => give([e], a, r)}
+          onEnd={() => setWalk(null)}
+        />
+      )}
     </div>
   );
 }
@@ -429,11 +471,13 @@ function BulkBar({
   answers,
   onAnswer,
   onDrop,
+  onWalk,
 }: {
   picked: Entry[];
   answers: (e: Entry) => Answer[];
   onAnswer: (word: string) => void;
   onDrop: () => void;
+  onWalk: () => void;
 }) {
   const shared = sharedAnswers(picked.map(answers));
   return (
@@ -452,6 +496,12 @@ function BulkBar({
           onPress={() => onAnswer(s.word)}
         />
       ))}
+      <Button
+        kind={shared.length === 0 ? "main" : "quiet"}
+        size="M"
+        label={`${T.sequence} · ${n(picked.length)}`}
+        onPress={onWalk}
+      />
       <BareButton
         onPress={onDrop}
         className="ml-auto cursor-pointer text-name text-grey-6 hover:text-paper"
