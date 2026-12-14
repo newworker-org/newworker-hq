@@ -36,3 +36,38 @@ export const edition = (n: number, day: string) => `${n}. baskı · ${day}`;
 export const areaLine = (name: string, things: number, claims: number) =>
   `${name}: ${things} konu, ${claims} bilgi`;
 export const claimsOf = (n: number) => `${n} bilgi`;
+
+// Beyne sor (screen book sitting 2, part D).
+export const B = {
+  label: "Beyne sor",
+  send: "Gönder",
+  back: "Sayfaya dön",
+  left: "Kalan soru",
+  samples: "Örnek sorular",
+  starters: [
+    "Şirketimiz hakkında neler biliyorsunuz?",
+    "En güncel bilginiz hangisi?",
+    "Bu bilgileri nereden aldınız?",
+  ],
+  line: "Yanıtlar yalnızca bu sayfadaki bilgilerden gelir. Sorularınızı newworker da görür.",
+  working: "Beyin yanıtı yazıyor.",
+  slow: "Biraz daha sürüyor.",
+  unknown: "Bilmiyorum. Bunu ancak sizin kayıtlarınız bilir.",
+  sources: "Kaynaklar",
+  copy: "Kopyala",
+  copied: "Kopyalandı",
+  goto: "Kaynağa git",
+  again: "Yeniden sor",
+  // D3. The spent sentence has no number: the page read does not carry the link's cap.
+  spent:
+    "Bu bağlantının soru hakkı doldu. Daha fazlası için size bağlantıyı gönderen kişiye yazın.",
+  closed: "Bu bağlantı artık açık değil.",
+  busy: "Beyin şu an yanıt veremiyor. Biraz sonra yeniden deneyin.",
+  fast: "Biraz bekleyin, sonra yeniden sorun.",
+  failed: "Yanıt yazılamadı.",
+  offline: "Çevrimdışısınız.",
+} as const;
+
+export const example = (name: string) => `${name} hakkında bir soru yazın`;
+export const source = (n: number) => `Kaynak ${n}`;
+export const countOf = (n: number, max: number) => `${n} / ${max}`;
