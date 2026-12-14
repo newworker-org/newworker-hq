@@ -4,9 +4,13 @@
 import { clashGroupReply, decideReply, queueLine, queueReply } from "@hq/contracts";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { open, type Replies, signedIn } from "../test/open.js";
+import { open as openApp, type Replies, signedIn } from "../test/open.js";
+import { ADDRESS, onUpload } from "../test/upload.js";
 import { HOLD, resetHolds } from "./hold.js";
 import { REST_MS } from "./Item.js";
+
+/** The upload review list shows the same lines, forms and holds the old Bekleyen page did. */
+const open = (address: string, replies: Replies) => openApp(address, onUpload(replies));
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
@@ -51,10 +55,7 @@ const head = (n: number) => screen.findByRole("button", { name: new RegExp(`Örn
 
 describe("a decision on a line is held", () => {
   it("Onayla sends nothing before 10 seconds and one call after; the line says what will happen", async () => {
-    const { user, calls } = open(
-      "/today?hepsi=1",
-      withQueue([line(1), line(2)], { [DECIDE(1)]: done(1) }),
-    );
+    const { user, calls } = open(ADDRESS, withQueue([line(1), line(2)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     const strip = document.querySelector("[data-hold]") as HTMLElement;
@@ -80,7 +81,7 @@ describe("a decision on a line is held", () => {
   });
 
   it("Geri al within 10 seconds: nothing is ever sent, the form is back, the focus is on Onayla", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     await user.click(screen.getByRole("button", { name: "Geri al" }));
@@ -93,28 +94,8 @@ describe("a decision on a line is held", () => {
     expect(document.querySelector(`[data-item="${guid(1001)}"]`)).not.toBeNull();
   });
 
-  it("the heading takes a held line off once, and gives it back at Geri al", async () => {
-    const { user } = open("/today?hepsi=1", {
-      ...withQueue([line(1), line(2)], { [DECIDE(1)]: done(1) }),
-      [FIRST]: [
-        200,
-        queueReply.parse({ items: [line(1), line(2)], next: null, next_id: null, total: 12 }),
-      ],
-    });
-    const heading = (t: string) =>
-      waitFor(() => expect(document.querySelector("h1")?.textContent).toBe(t));
-    await heading("12 iş sizi bekliyor.");
-    await user.click(await head(1));
-    await user.click(screen.getByRole("button", { name: "Onayla" }));
-    await heading("11 iş sizi bekliyor.");
-    await wait(2_000);
-    await heading("11 iş sizi bekliyor.");
-    await user.click(screen.getByRole("button", { name: "Geri al" }));
-    await heading("12 iş sizi bekliyor.");
-  });
-
   it("Reddet with a reason and a fix, then Geri al: both are still there", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Reddet" }));
     await user.click(screen.getByRole("radio", { name: "Eski" }));
@@ -132,7 +113,7 @@ describe("a decision on a line is held", () => {
   });
 
   it("a double press starts one hold and sends one call", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     const go = screen.getByRole("button", { name: "Onayla" });
     fireEvent.click(go);
@@ -143,10 +124,7 @@ describe("a decision on a line is held", () => {
   });
 
   it("pagehide sends a held decision at once, with keepalive", async () => {
-    const { user, calls, fetch } = open(
-      "/today?hepsi=1",
-      withQueue([line(1)], { [DECIDE(1)]: done(1) }),
-    );
+    const { user, calls, fetch } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     expect(posts(calls).length).toBe(0);
@@ -160,7 +138,7 @@ describe("a decision on a line is held", () => {
 
   it("a hold started on Bugün is still sent after the app moves to another page", async () => {
     const { user, calls, router } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       withQueue([line(1)], { [DECIDE(1)]: done(1), "GET /api/ask": [200, {}] }),
     );
     await user.click(await head(1));
@@ -174,7 +152,7 @@ describe("a decision on a line is held", () => {
   // Leaving the screen during the hold: by brief A2 the hold is a module store that outlives the row,
   // so the decision is still sent, once, when its 10 seconds are over (and at once on pagehide).
   it("leaving the screen during the hold: the decision is still sent, once, never twice", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     cleanup();
@@ -185,7 +163,7 @@ describe("a decision on a line is held", () => {
   });
 
   it("Geri al, then leaving the screen: nothing is ever sent", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     await user.click(screen.getByRole("button", { name: "Geri al" }));
@@ -195,7 +173,7 @@ describe("a decision on a line is held", () => {
   });
 
   it("leaving the screen after the call went out sends no second call", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     await wait(10_500);
@@ -205,39 +183,25 @@ describe("a decision on a line is held", () => {
     await wait(30_000);
     expect(posts(calls).length).toBe(1);
   });
-
-  it("the open line lives in the address (?is=) and is pinned again on load", async () => {
-    const { user, router } = open("/today?hepsi=1", withQueue([line(1), line(2)]));
-    await user.click(await head(2));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ is: guid(1002) }));
-    cleanup();
-    const again = open(`/today?is=${guid(1002)}`, withQueue([line(1), line(2)]));
-    const second = await head(2);
-    await waitFor(() => expect(second.getAttribute("aria-expanded")).toBe("true"));
-    expect(again.calls.filter((c) => c.call.startsWith("POST")).length).toBe(0);
-  });
 });
 
 describe("a 401 on the send", () => {
   const key = `hq.bekleyen.item:${guid(1001)}`;
-  it("a 401 after the person has gone to another page puts the address back on the line first", async () => {
+  it("a 401 after the person has gone to another page keeps the draft", async () => {
     const { user, router } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }], "GET /api/ask": [200, {}] }),
     );
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     await act(() => router.navigate({ to: "/rules" }));
     await wait(10_500);
-    await waitFor(() => expect(router.state.location.href).toBe(`/today?hepsi=1&is=${guid(1001)}`));
     expect(sessionStorage.getItem(key)).not.toBeNull();
   });
 
   it("keeps the draft as unsent; coming back to the address restores the line, the choices and the sentence, and sends nothing", async () => {
-    const first = open(
-      `/today?is=${guid(1001)}`,
-      withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }] }),
-    );
+    const first = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }] }));
+    await first.user.click(await head(1));
     await waitFor(async () => expect((await head(1)).getAttribute("aria-expanded")).toBe("true"));
     await first.user.click(screen.getByRole("button", { name: "Reddet" }));
     await first.user.click(screen.getByRole("radio", { name: "Gereksiz" }));
@@ -258,8 +222,9 @@ describe("a 401 on the send", () => {
     cleanup();
     resetHolds();
 
-    const again = open(`/today?is=${guid(1001)}`, withQueue([line(1)]));
+    const again = open(ADDRESS, withQueue([line(1)]));
     const row = await head(1);
+    await again.user.click(row);
     await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
     expect(screen.getByRole("radio", { name: "Gereksiz" }).getAttribute("aria-checked")).toBe(
       "true",
@@ -285,8 +250,9 @@ describe("a 401 on the send", () => {
         at: Date.now() - 25 * 60 * 60 * 1000,
       }),
     );
-    open(`/today?is=${guid(1001)}`, withQueue([line(1)]));
+    const { user } = open(ADDRESS, withQueue([line(1)]));
     const row = await head(1);
+    await user.click(row);
     await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
     expect(screen.queryByText(/kaydedilmedi/)).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
@@ -305,7 +271,7 @@ describe("a decision held when the page goes away", () => {
     );
 
   it("is sent at once, and its draft says it left instead of unsent", async () => {
-    const { user, calls } = open("/today?hepsi=1", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    const { user, calls } = open(ADDRESS, withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));
     await user.click(screen.getByRole("button", { name: "Onayla" }));
     expect(stored().unsent).toBe(true);
@@ -320,7 +286,7 @@ describe("a decision held when the page goes away", () => {
   it("back on the page, a line still open says it was not saved", async () => {
     leftDraft();
     const { user } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       withQueue([line(1)], {
         [CHECK]: [200, queueReply.parse({ items: [line(1)], next: null, next_id: null })],
       }),
@@ -333,10 +299,20 @@ describe("a decision held when the page goes away", () => {
 
   it("back on the page, a line the service has closed says nothing, goes, and its draft is dropped", async () => {
     leftDraft();
+    // The upload list and the check read the same address: the first read has both lines, the later ones only line 2.
+    let reads = 0;
     const { user } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       withQueue([line(1), line(2)], {
-        [CHECK]: [200, queueReply.parse({ items: [line(2)], next: null, next_id: null })],
+        [CHECK]: () =>
+          json(
+            200,
+            queueReply.parse({
+              items: reads++ === 0 ? [line(1), line(2)] : [line(2)],
+              next: null,
+              next_id: null,
+            }),
+          ),
       }),
     );
     await user.click(await head(1));
@@ -379,7 +355,7 @@ describe("a clash group decision is held the same way", () => {
     }) as HTMLButtonElement;
 
   it("is sent after 10 seconds with the same except as at the press; Geri al gives back the lines taken out", async () => {
-    const { user, calls } = open("/today?hepsi=1", replies());
+    const { user, calls } = open(ADDRESS, replies());
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
@@ -407,7 +383,7 @@ describe("a clash group decision is held the same way", () => {
     expect(posts(calls)[0]?.body).toEqual({ decision: "take_new", except: [lines[0]?.id] });
   });
   it("a pointer resting on a group row and then leaving the screen never calls onPoint late", async () => {
-    open("/today?hepsi=1", replies());
+    open(ADDRESS, replies());
     const row = (await screen.findByRole("button", { name: /\d iş/ })).closest("li") as HTMLElement;
     const ids: unknown[] = [];
     const set = globalThis.setTimeout;
@@ -436,7 +412,7 @@ describe("a clash group decision is held the same way", () => {
   });
 
   it("a line whose own decision is held goes back to the group with that hold taken back: nothing of it is sent", async () => {
-    const { user, calls } = open("/today?hepsi=1", replies());
+    const { user, calls } = open(ADDRESS, replies());
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     const own = within(screen.getByRole("group", { name: "Karar" }));
@@ -454,7 +430,7 @@ describe("a clash group decision is held the same way", () => {
       gkey,
       JSON.stringify({ decision: "take_new", left: true, at: Date.now() }),
     );
-    const first = open("/today?hepsi=1", replies());
+    const first = open(ADDRESS, replies());
     await first.user.click(await screen.findByRole("button", { name: /\d iş/ }));
     expect(await screen.findByText(/Bu karar kaydedilmedi/)).toBeTruthy();
     expect(JSON.parse(sessionStorage.getItem(gkey) ?? "null").unsent).toBe(true);
@@ -466,7 +442,7 @@ describe("a clash group decision is held the same way", () => {
     );
     const decided = { ...view, state: "decided", decision: "take_new", open: 1 };
     const second = open(
-      "/today?hepsi=1",
+      ADDRESS,
       withQueue(lines, { [GROUP]: [200, clashGroupReply.parse({ group: decided, items: [] })] }),
     );
     await second.user.click(await screen.findByRole("button", { name: /\d iş/ }));
@@ -474,7 +450,7 @@ describe("a clash group decision is held the same way", () => {
     expect(screen.queryByText(/Bu karar kaydedilmedi/)).toBeNull();
   });
   it("while a line taken out has its own hold, the group's buttons are off and its Geri al stays", async () => {
-    const { user, calls } = open("/today?hepsi=1", replies());
+    const { user, calls } = open(ADDRESS, replies());
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));

@@ -10,22 +10,25 @@ import {
   claimSheet,
   decideReply,
   queueLine,
-  queueReply,
   recordSheet,
 } from "@hq/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, RouterContextProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
+import { makeRouter } from "../router.js";
 import { FactSheet } from "../sheets/FactSheet.js";
 import { SourceSheet } from "../sheets/SourceSheet.js";
 import { PanelProvider } from "../shell/panel.js";
 import { brain } from "../test/fixtures.js";
-import { answerWith, hang, open, type Replies, signedIn } from "../test/open.js";
+import { answerWith, hang, type Replies, signedIn } from "../test/open.js";
 import { uploads } from "../upload/queue.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
+import { Item } from "../waiting/Item.js";
+import type { QueueLine } from "../waiting/types.js";
 import { ChangeCard } from "./ChangeCard.js";
 import { ChangeLines } from "./ChangeLines.js";
 import { ChangesList, FILE_PAGES } from "./ChangesList.js";
@@ -487,7 +490,36 @@ describe("Değişiklikler", () => {
   });
 });
 
-describe("Bekleyen", () => {
+/** One Item where a list puts it: pinned by a press, its notice said under it, inside the router's context. */
+function OneLine({ item }: { item: QueueLine }) {
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
+  return (
+    <>
+      {notice !== null && <p role="status">{notice}</p>}
+      <ul>
+        {!gone && (
+          <Item
+            line={item}
+            open={pinned === item.id}
+            dim={false}
+            pinned={pinned === item.id}
+            leaving={false}
+            onPoint={() => {}}
+            onPin={setPinned}
+            onGone={(_id, said) => {
+              setNotice(said ?? null);
+              setGone(true);
+            }}
+          />
+        )}
+      </ul>
+    </>
+  );
+}
+
+describe("a line that points at a set", () => {
   const ITEM = uuid(1001);
   const item = queueLine.parse({
     id: ITEM,
@@ -498,15 +530,17 @@ describe("Bekleyen", () => {
     brain: { slug: SLUG, name: "Örnek Danışmanlık" },
     points_at: { type: "change_set", id: SET },
   });
-  const FIRST = "GET /api/queue?state=open&limit=50";
   const decide = `POST /api/queue/${ITEM}/decide`;
 
   it("shows the set's card in place of the old line and sends Onayla once, then the sentence of a 409", async () => {
     let sends = 0;
-    const { user } = open(
-      "/today?hepsi=1",
+    // The line stands where the lists put it: one Item, pinned by a press, inside the router's context.
+    const router = makeRouter(createMemoryHistory({ initialEntries: ["/rules"] }));
+    const { user } = show(
+      <RouterContextProvider router={router}>
+        <OneLine item={item} />
+      </RouterContextProvider>,
       withBrain({
-        [FIRST]: [200, queueReply.parse({ items: [item], next: null, next_id: null })],
         [`GET ${base}/changes/${SET}`]: [
           200,
           read(set({ lines: 812 }), 10, { replace: 812, retire: 0 }),
