@@ -2,7 +2,7 @@
 
 import type { CompanyCard, PhaseItem, PhaseMove } from "@hq/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -168,7 +168,7 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
 
   it("a press turns the value into a field in place, its text selected; Enter saves as Bizden", async () => {
     const { onSave, user } = setup();
-    await user.click(screen.getByRole("button", { name: "Ciro: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
     expect(field().value).toBe("Orta ölçek");
     expect(field().selectionStart).toBe(0);
     expect(field().selectionEnd).toBe("Orta ölçek".length);
@@ -184,7 +184,7 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
 
   it("Geri al writes back what stood, exactly", async () => {
     const { onSave, user } = setup();
-    await user.click(screen.getByRole("button", { name: "Kuruluş: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Kuruluş: /u }));
     await user.keyboard("1988{Enter}");
     await user.click(await screen.findByRole("button", { name: "Geri al" }));
     expect(onSave).toHaveBeenLastCalledWith({
@@ -197,19 +197,51 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
 
   it("a found value written over says Kaydedildi with no Geri al: it cannot be found again by hand", async () => {
     const { user } = setup();
-    await user.click(screen.getByRole("button", { name: "Grup: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Grup: /u }));
     await user.keyboard("Örnek Grup{Enter}");
     expect(await screen.findByText("Kaydedildi")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
   });
 
+  it("reads the value out with the label, and gives the focus back to the row after Enter", async () => {
+    const { user } = setup();
+    const row = screen.getByRole("button", { name: "Ciro: Orta ölçek, düzenle" });
+    await user.click(row);
+    await user.keyboard("Büyük{Enter}");
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Ciro: /);
+  });
+
+  it("a pasted line break becomes a space; an empty value removes nothing", async () => {
+    const { onSave, user } = setup();
+    await user.click(screen.getByRole("button", { name: /^Kendi sözleriyle: / }));
+    await user.paste("Önce güven,\n\tsonra iş.");
+    await user.keyboard("{Enter}");
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ group: "voice", value: "Önce güven, sonra iş." }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Büyüme: / }));
+    await user.keyboard("{Backspace}{Enter}");
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("a slow save does not end an edit the reader has moved on to", async () => {
+    let done: () => void = () => {};
+    const onSave = vi.fn(() => new Promise<void>((ok) => (done = ok)));
+    const { user } = setup(onSave);
+    await user.click(screen.getByRole("button", { name: /^Ciro: / }));
+    await user.keyboard("Büyük{Enter}");
+    await user.click(screen.getByRole("button", { name: /^Ülke: / }));
+    await act(async () => done());
+    expect(document.querySelector("[data-editing] input")).toBeTruthy();
+  });
+
   it("Esc leaves the value as it was, at once, and the window does not close", async () => {
     const { onSave, keys, user } = setup();
-    await user.click(screen.getByRole("button", { name: "Ciro: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
     await user.keyboard("başka{Escape}");
     expect(document.querySelector("[data-editing]")).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Ciro: düzenle" }).textContent).toBe("Orta ölçek");
+    expect(screen.getByRole("button", { name: /^Ciro: /u }).textContent).toBe("Orta ölçek");
     expect(keys).not.toHaveBeenCalledWith("Escape", false);
   });
 
@@ -240,10 +272,10 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
       throw new ApiFailure("no_answer", 409, undefined, { error: "brain_archived" });
     });
     const { user } = setup(onSave);
-    await user.click(screen.getByRole("button", { name: "Ciro: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Ciro: /u }));
     await user.keyboard("Büyük{Enter}");
     expect((await screen.findByRole("alert")).textContent).toBe("Bu Beyin arşivde.");
-    expect(screen.getByRole("button", { name: "Ciro: düzenle" }).textContent).toBe("Orta ölçek");
+    expect(screen.getByRole("button", { name: /^Ciro: /u }).textContent).toBe("Orta ölçek");
   });
 
   it("Kendi sözleriyle and Bizim için are edited the same way", async () => {
@@ -259,7 +291,7 @@ describe("Şirket kartı by hand (F6, on F5.8)", () => {
         />,
       ),
     );
-    await user.click(screen.getByRole("button", { name: "Not: düzenle" }));
+    await user.click(screen.getByRole("button", { name: /^Not: /u }));
     await user.keyboard("{Control>}a{/Control}Yeni not{Enter}");
     expect(onSave).toHaveBeenCalledWith({
       group: "for_us",

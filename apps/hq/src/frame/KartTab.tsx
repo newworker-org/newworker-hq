@@ -55,7 +55,7 @@ export const EDIT = {
   value: "Değer",
   voiceLabel: "Kendi sözleriyle",
   voiceName: "Ses",
-  edit: (label: string) => `${label}: düzenle`,
+  edit: (label: string, value: string) => `${label}: ${value}, düzenle`,
   failed: {
     found_field: "Bulunan bir alan silinemez; üzerine yazılabilir.",
     no_field: "Bu alan artık yok.",
@@ -260,11 +260,13 @@ function useCardEdit(save: SaveField | undefined) {
     const at = keyOf(body.group, body.label);
     setShown((m) => new Map(m).set(at, body.value));
     setMark(null);
+    // A slow answer never takes the place of a row the reader has moved on to.
+    const settle = (next: Mark) => setMark((m) => (m === null || m.at === at ? next : m));
     try {
       await save(body);
-      setMark({ at, kind: "saved", undo });
+      settle({ at, kind: "saved", undo });
     } catch (error) {
-      setMark({ at, kind: "failed", line: failedLine(error) });
+      settle({ at, kind: "failed", line: failedLine(error) });
     } finally {
       setShown((m) => {
         const next = new Map(m);
@@ -283,14 +285,11 @@ function useCardEdit(save: SaveField | undefined) {
   ) => {
     setMark(null);
     if (typed === null) return;
-    const value = typed.trim();
+    // A card's text holds no line break or tab (the service refuses them): a pasted one becomes a space.
+    const value = typed.replace(/\s+/g, " ").trim();
     const old = before?.value ?? null;
-    if (value === (old ?? "")) return;
-    const removable =
-      before !== null &&
-      (group === "for_us" || before.state === "ours" || before.state === "confirmed");
-    // An empty value removes a field a person wrote; a found one is kept as it was.
-    if (value === "" && !removable) return;
+    // An empty value leaves the field as it was: the spec has no removal by hand.
+    if (value === "" || value === (old ?? "")) return;
     // Geri al writes back exactly what stood: a person's field, or nothing where there was none.
     const undo: CardFieldBody | null =
       before === null
@@ -299,11 +298,25 @@ function useCardEdit(save: SaveField | undefined) {
             (group === "for_us" || before.state === "ours" || before.state === "confirmed")
           ? { group, label, value: old, state: before.state === "confirmed" ? "confirmed" : "ours" }
           : null;
-    void write({ group, label, value: value === "" ? null : value, state: "ours" }, undo);
+    void write({ group, label, value, state: "ours" }, undo);
   };
 
   const undo = (body: CardFieldBody) => void write(body, null);
   return { mark, setMark, adding, setAdding, shown, change, undo };
+}
+
+/** When an edit ends and the focus fell to the page, it goes back to the row's own button. */
+function useFocusBack<E extends HTMLElement>(editing: boolean) {
+  const box = useRef<E>(null);
+  const was = useRef(editing);
+  useEffect(() => {
+    if (was.current && !editing) {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost) box.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+    was.current = editing;
+  }, [editing]);
+  return box;
 }
 
 /** What a hand edit would be given: the group and the row, and the field. */
@@ -335,8 +348,10 @@ function Row({
   const tone = own === null ? "text-grey-5" : "text-paper";
   // A field saved by hand is Bizden from the moment it is written.
   const state: FieldState | null = shownValue !== undefined ? "ours" : field.state;
+  const box = useFocusBack<HTMLDivElement>(editing);
   return (
     <div
+      ref={box}
       data-row=""
       className={`group relative flex h-9 items-center gap-2 border-b border-grey-2 pr-1 ${onEdit && !editing ? "hov:bg-grey-2" : ""}`}
     >
@@ -347,7 +362,7 @@ function Row({
         <BareButton
           onPress={onEdit}
           title={value}
-          label={EDIT.edit(field.label)}
+          label={EDIT.edit(field.label, value)}
           className={`h-8 min-w-0 flex-1 cursor-text truncate px-2 text-left ${tone}`}
         >
           {value}
@@ -421,7 +436,15 @@ export function KartBody({
   };
   const addTo = (group: EditGroup) => (added: { label: string; value: string } | null) => {
     edit.setAdding(null);
-    if (added) edit.change(group, added.label, null, added.value);
+    if (!added) return;
+    const name = added.label.replace(/\s+/g, " ").trim();
+    // A label the block already has is that field written over, with its own undo.
+    const had =
+      group === "for_us"
+        ? card.for_us.find((f) => f.label === name)
+        : card.groups.find((g) => g.key === group)?.fields.find((f) => f.label === name);
+    const before = had ? { value: had.value, state: "state" in had ? had.state : null } : null;
+    edit.change(group, name, before, added.value);
   };
 
   const voiceLabel = card.voice?.label ?? EDIT.voiceName;
@@ -516,7 +539,7 @@ export function KartBody({
               {editable ? (
                 <BareButton
                   onPress={() => startEdit(voiceAt)}
-                  label={EDIT.edit(EDIT.voiceLabel)}
+                  label={EDIT.edit(EDIT.voiceLabel, voiceValue)}
                   className="group mt-4 mb-2 block w-full cursor-text pl-2 text-left hov:bg-grey-2"
                 >
                   <blockquote className="text-head leading-[1.35] text-paper">
@@ -584,7 +607,7 @@ export function KartBody({
                     ) : editable ? (
                       <BareButton
                         onPress={() => startEdit(at)}
-                        label={EDIT.edit(item.label)}
+                        label={EDIT.edit(item.label, value)}
                         className="block w-full cursor-text text-left hov:bg-grey-2"
                       >
                         <span className="text-grey-5">{item.label}: </span>
