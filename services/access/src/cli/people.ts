@@ -12,6 +12,8 @@ import { createData } from "../data/index.js";
 import { normalEmail } from "../email.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 
+/** The robot's own address: the deploy's default for HQ_ROBOT_PERSON_EMAIL. */
+export const ROBOT_EMAIL = "robot@invalid.example";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USAGE =
   "usage: pnpm people:add <email> <name> [founder|engineer|guest]\n       pnpm people:off <email>";
@@ -52,8 +54,17 @@ export async function people(
       const there = await data.personByEmail(email);
       if (there) {
         if (there.role !== "engineer") {
-          // Not a reason to stop a deploy: the sign-in refuses a robot that is not an engineer, so the
-          // robot simply stays out until a person changes the row or names another address.
+          // The robot's own address (the default of HQ_ROBOT_PERSON_EMAIL) belongs to the robot alone:
+          // nobody signs in as it through Access, so a row there with more power is lowered to an
+          // engineer, which only takes power away. Any other address, proof@invalid.example (a founder
+          // by esad's yes, E6) among them, is left as it is.
+          if (email === ROBOT_EMAIL) {
+            const was = await data.lowerToEngineer(email);
+            say(
+              `robot: ${email} was a ${was ?? there.role}; now an engineer (name and on/off kept)`,
+            );
+            return 0;
+          }
           say(
             `robot: ${email} is a ${there.role}, not an engineer: not changed, and the robot cannot sign in. Name another address, or make that row an engineer by hand.`,
           );

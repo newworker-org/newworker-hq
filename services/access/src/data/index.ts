@@ -257,6 +257,7 @@ import {
   addPerson,
   endCustomerSession,
   endSession,
+  lowerToEngineer,
   personByEmail,
   removeMember,
   sessionPerson,
@@ -591,6 +592,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     personByEmail: (email: string): Promise<Person | null> =>
       work(pool, (tx) => personByEmail(tx, email)),
+    lowerToEngineer: (email: string): Promise<string | null> =>
+      work(pool, (tx) => lowerToEngineer(tx, email)),
 
     addPerson: (input: { email: string; name: string; role: PersonRole | null }) =>
       work(pool, async (tx) => {
