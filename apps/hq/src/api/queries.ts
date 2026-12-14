@@ -256,6 +256,9 @@ export const reportsQuery = (slug: string, scope: "brain" | "group" | "thing", k
     queryFn: () => api.reports(slug, scope, key),
   });
 /** A Brain's share links (F3.2): newest first, at most 20. */
+/** F5.6: Kim ne gördü, the last five openings across a Brain's links. */
+export const linksSeenQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "links", "seen"], queryFn: () => api.linksSeen(slug) });
 export const linksQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "links"], queryFn: () => api.links(slug) });
 /** The view is in the key: what Biz saw never stands on the screen in Onlar, not even while Onlar's list comes. */

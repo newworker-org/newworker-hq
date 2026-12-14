@@ -6,19 +6,32 @@
 // a change of tab or closing the window forgets it for good. A draft Brain shows the one block: no link
 // is given before it is approved.
 //
-// Not drawn, because nothing reads it yet (SPEC part D): "Kim ne gördü", a link's "kimin için" and its
-// questions. The links take the whole body width. `PayTab` has the reads and writes, `PayView` is the
+// "Kimin için" (F5.5): the form asks who the link is for, and a row that has it leads with it.
+// "Kim ne gördü" (F5.6): the right column, the last five openings across the links, newest first.
+// Not drawn, because nothing reads it yet (SPEC part D): a link's questions (F5.7). The links take the whole body width. `PayTab` has the reads and writes, `PayView` is the
 // drawing (the bench draws it from samples).
 
-import type { BrainCard, linkView } from "@hq/contracts";
+import {
+  type BrainCard,
+  type linkView,
+  SHARE_LINK_MADE_FOR_MAX,
+  type shareSeenLine,
+} from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
-import { brainQuery, brainsQuery, linksQuery, reportsQuery } from "../api/queries.js";
+import {
+  brainQuery,
+  brainsQuery,
+  linksQuery,
+  linksSeenQuery,
+  reportsQuery,
+} from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { Button } from "../ui/parts/Button.js";
+import { Field } from "../ui/parts/Field.js";
 import { windows } from "../ui/parts/Window.js";
 import {
   chipTime,
@@ -33,6 +46,7 @@ import {
 } from "./payWords.js";
 
 export type PayLink = z.infer<typeof linkView>;
+export type PaySeen = z.infer<typeof shareSeenLine>;
 /** A link just made: the code is in memory here and nowhere else. */
 export type Fresh = { id: string; path: string; code: string };
 
@@ -59,6 +73,42 @@ function focusButton(scope: Element | null, words: string) {
   found?.focus({ preventScroll: true });
 }
 
+/** Kim ne gördü: when, who the link was for, and what they opened ("Haritayı açtı · 6 dk"). */
+function Seen({ seen, now }: { seen: PaySeen[] | null | "failed"; now: number }) {
+  return (
+    <aside aria-label={PAY.seenLabel} className="border-l border-grey-2 px-6 pt-6 pb-8">
+      <h3 className={`${label} flex h-8 items-center border-b border-grey-2`}>{PAY.seenLabel}</h3>
+      {seen === "failed" ? (
+        <p className="py-3 text-grey-5">{PAY.noAnswer}</p>
+      ) : seen === null ? null : seen.length === 0 ? (
+        <p className="py-3 text-grey-5">{PAY.seenNone}</p>
+      ) : (
+        <ul>
+          {seen.map((s) => (
+            <li
+              key={`${s.at}-${s.link_id}-${s.part ?? ""}`}
+              data-seen=""
+              className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 border-b border-grey-2 py-3"
+            >
+              <span className="text-lbl whitespace-nowrap text-grey-5">
+                {lastOpened(s.at, now)}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-paper">{s.made_for ?? PAY.noName}</span>
+                <span className="block text-grey-6">
+                  {s.kind === "open" || s.part === null
+                    ? PAY.seenOpen
+                    : `${PAY.seenPart[s.part] ?? PAY.seenOpen}${s.seconds !== null && s.seconds > 0 ? ` · ${PAY.stood(s.seconds)}` : ""}`}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}
+
 function DraftBlock({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="flex h-full min-h-72 flex-col items-center justify-center gap-4 px-8 text-center">
@@ -76,6 +126,7 @@ export function PayView({
   name,
   share,
   links,
+  seen,
   canMake,
   now,
   onMake,
@@ -85,22 +136,25 @@ export function PayView({
   initial,
 }: {
   /** The bench: where the tab starts (the form open, a link just made, a row asking to close). */
-  initial?: { days?: number; fresh?: Fresh; ask?: string; copied?: string };
+  initial?: { days?: number; who?: string; fresh?: Fresh; ask?: string; copied?: string };
   name: string;
   share: NonNullable<BrainCard["share"]>;
   /** null while the read is pending, "failed" when it did not answer. */
   links: PayLink[] | null | "failed";
+  /** Kim ne gördü: null while the read is pending, "failed" when it did not answer. */
+  seen: PaySeen[] | null | "failed";
   /** A room edition to share exists. */
   canMake: boolean | null;
   now: number;
-  onMake: (days: number) => Promise<Fresh>;
+  /** `madeFor` is who the link is for, trimmed; "" leaves it out. */
+  onMake: (days: number, madeFor: string) => Promise<Fresh>;
   onExtend: (id: string) => Promise<void>;
   onRevoke: (id: string) => Promise<void>;
   onOpenDraft: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState<{ days: number } | null>(
-    initial?.days ? { days: initial.days } : null,
+  const [form, setForm] = useState<{ days: number; who: string } | null>(
+    initial?.days ? { days: initial.days, who: initial.who ?? "" } : null,
   );
   const [fresh, setFresh] = useState<Fresh | null>(initial?.fresh ?? null);
   const [copied, setCopied] = useState<string | null>(initial?.copied ?? null);
@@ -109,6 +163,13 @@ export function PayView({
   // The line of what failed: under the form ("make") or under a row (its id).
   const [fail, setFail] = useState<{ at: string; line: string } | null>(null);
   const [focus, setFocus] = useState<{ scope: string; words: string } | null>(null);
+  // Yeni bağlantı puts the focus in "Kimin için", once the form is drawn.
+  const [wantWho, setWantWho] = useState(false);
+  useEffect(() => {
+    if (!wantWho) return;
+    root.current?.querySelector<HTMLInputElement>("[data-form] input")?.focus();
+    setWantWho(false);
+  }, [wantWho]);
   // True from a press until the answer: two presses can land before a draw.
   const busy = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -167,7 +228,7 @@ export function PayView({
     busy.current.add("make");
     setFail(null);
     try {
-      const made = await onMake(form.days);
+      const made = await onMake(form.days, form.who.trim());
       setForm(null);
       setFresh(made);
       setCopied(null);
@@ -225,67 +286,76 @@ export function PayView({
   );
 
   return (
-    <div ref={root} data-pay="" className="min-h-full px-8 pt-6 pb-8">
-      <div className="mb-4 flex h-8 items-center gap-3">
-        <h3 className={label}>
-          {PAY.label}
-          {settled ? ` · ${alive.length}` : ""}
-        </h3>
-        <span className="flex-1" />
-        {settled && canMake && !form && (
-          <Button
-            kind="main"
-            label={PAY.newLink}
-            icon="plus"
-            onPress={() => {
-              setForm({ days: 5 });
-              setFresh(null);
-              setFail(null);
-              setFocus({ scope: "[data-form]", words: "5" });
+    <div className="grid min-h-full grid-cols-[minmax(0,1fr)_320px]">
+      <div ref={root} data-pay="" className="min-w-0 px-8 pt-6 pb-8">
+        <div className="mb-4 flex h-8 items-center gap-3">
+          <h3 className={label}>
+            {PAY.label}
+            {settled ? ` · ${alive.length}` : ""}
+          </h3>
+          <span className="flex-1" />
+          {settled && canMake && !form && (
+            <Button
+              kind="main"
+              label={PAY.newLink}
+              icon="plus"
+              onPress={() => {
+                setForm({ days: 5, who: "" });
+                setFresh(null);
+                setFail(null);
+                setWantWho(true);
+              }}
+            />
+          )}
+        </div>
+
+        {links === "failed" && <p role="alert">{PAY.noAnswer}</p>}
+
+        {form && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: the keys of its controls bubble here: Enter makes the link, Esc cancels it
+          <div
+            data-form=""
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setForm(null);
+                setFail(null);
+                setFocus({ scope: "", words: PAY.newLink });
+              } else if (
+                event.key === "Enter" &&
+                !(event.target as HTMLElement).textContent?.match(/^(Vazgeç|Oluştur)$/)
+              ) {
+                event.preventDefault();
+                void make();
+              }
             }}
-          />
-        )}
-      </div>
-
-      {links === "failed" && <p role="alert">{PAY.noAnswer}</p>}
-
-      {form && (
-        // biome-ignore lint/a11y/noStaticElementInteractions: the keys of its controls bubble here: Enter makes the link, Esc cancels it
-        <div
-          data-form=""
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              setForm(null);
-              setFail(null);
-              setFocus({ scope: "", words: PAY.newLink });
-            } else if (
-              event.key === "Enter" &&
-              !(event.target as HTMLElement).textContent?.match(/^(Vazgeç|Oluştur)$/)
-            ) {
-              event.preventDefault();
-              void make();
-            }
-          }}
-          className="mb-4 grid gap-3 border border-grey-3 bg-night p-4"
-        >
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <span className={`${label} mb-2 block`}>{PAY.howMany}</span>
-              <fieldset aria-label={PAY.howMany} className="m-0 flex border-0 p-0">
-                {[1, 2, 3, 4, 5].map((d) => (
-                  <Button
-                    key={d}
-                    label={String(d)}
-                    pressed={form.days === d}
-                    className={`w-8 px-0! ${d > 1 ? "-ml-px" : ""}`}
-                    onPress={() => setForm({ days: d })}
-                  />
-                ))}
-              </fieldset>
+            className="mb-4 grid gap-3 border border-grey-3 bg-night p-4"
+          >
+            <div className="flex items-end justify-between gap-4">
+              <Field
+                label={PAY.forWho}
+                example={PAY.forWhoHint}
+                value={form.who}
+                onChange={(who) => setForm({ ...form, who: who.slice(0, SHARE_LINK_MADE_FOR_MAX) })}
+                className="min-w-0 flex-1"
+              />
+              <div>
+                <span className={`${label} mb-2 block`}>{PAY.howMany}</span>
+                <fieldset aria-label={PAY.howMany} className="m-0 flex border-0 p-0">
+                  {[1, 2, 3, 4, 5].map((d) => (
+                    <Button
+                      key={d}
+                      label={String(d)}
+                      pressed={form.days === d}
+                      className={`w-8 px-0! ${d > 1 ? "-ml-px" : ""}`}
+                      onPress={() => setForm({ ...form, days: d })}
+                    />
+                  ))}
+                </fieldset>
+              </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex justify-end gap-2">
               <Button
                 label={PAY.cancel}
                 onPress={() => {
@@ -296,133 +366,147 @@ export function PayView({
               />
               <Button kind="main" label={PAY.make} onPress={() => void make()} />
             </div>
+            {fail?.at === "make" && <p role="alert">{fail.line}</p>}
           </div>
-          {fail?.at === "make" && <p role="alert">{fail.line}</p>}
-        </div>
-      )}
+        )}
 
-      {fresh && !form && (
-        <div data-fresh="" className="mb-4 border border-grey-3 bg-night">
-          <div className="border-b border-grey-2 px-4 py-3">
-            <h4 className={label}>{PAY.newLink}</h4>
-          </div>
-          <div className="grid min-h-14 grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-4 border-b border-grey-2 px-4 py-2">
-            <span className={label}>{PAY.address}</span>
-            <span data-url="" className="truncate text-lead text-paper">
-              {address}
-            </span>
-            {copyButton("url", address)}
-          </div>
-          <div className="grid min-h-14 grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-4 border-b border-grey-2 px-4 py-2">
-            <span className={label}>{PAY.code}</span>
-            <span data-code="" className="text-title leading-none font-medium tracking-[0.08em]">
-              {grouped(fresh.code)}
-            </span>
-            {copyButton("code", fresh.code)}
-          </div>
-          <div className="flex items-center gap-2 px-4 py-3">
-            <Button
-              label={copied === "both" ? PAY.copied : PAY.invite}
-              icon={copied === "both" ? "check" : undefined}
-              className={copied === "both" ? "text-paper!" : ""}
-              onPress={() => copy("both", PAY.invitation(name, address, grouped(fresh.code)))}
-            />
-            <span className="flex-1" />
-            <Button
-              label={PAY.done}
-              onPress={() => {
-                setFresh(null);
-                setCopied(null);
-                setFocus({ scope: "", words: PAY.newLink });
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {settled && (
-        <ul aria-label={PAY.label} className="border-t border-grey-2">
-          {alive.map((l) => {
-            const ms = new Date(l.expires_at).getTime() - now;
-            const over = l.locked || !(ms > 0);
-            const last = !over && ms < DAY;
-            const asking = ask === l.id;
-            const opens = l.opens ?? 0;
-            const word = l.locked ? PAY.locked : PAY.over;
-            const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";
-            const rowFail = fail?.at === l.id ? fail.line : null;
-            return (
-              <li
-                key={l.id}
-                data-link={l.id}
-                data-fresh-row={fresh?.id === l.id ? "" : undefined}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && asking) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setAsk(null);
-                    setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.close });
-                  }
+        {fresh && !form && (
+          <div data-fresh="" className="mb-4 border border-grey-3 bg-night">
+            <div className="border-b border-grey-2 px-4 py-3">
+              <h4 className={label}>{PAY.newLink}</h4>
+            </div>
+            <div className="grid min-h-14 grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-4 border-b border-grey-2 px-4 py-2">
+              <span className={label}>{PAY.address}</span>
+              <span data-url="" className="truncate text-lead text-paper">
+                {address}
+              </span>
+              {copyButton("url", address)}
+            </div>
+            <div className="grid min-h-14 grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-4 border-b border-grey-2 px-4 py-2">
+              <span className={label}>{PAY.code}</span>
+              <span data-code="" className="text-title leading-none font-medium tracking-[0.08em]">
+                {grouped(fresh.code)}
+              </span>
+              {copyButton("code", fresh.code)}
+            </div>
+            <div className="flex items-center gap-2 px-4 py-3">
+              <Button
+                label={copied === "both" ? PAY.copied : PAY.invite}
+                icon={copied === "both" ? "check" : undefined}
+                className={copied === "both" ? "text-paper!" : ""}
+                onPress={() => copy("both", PAY.invitation(name, address, grouped(fresh.code)))}
+              />
+              <span className="flex-1" />
+              <Button
+                label={PAY.done}
+                onPress={() => {
+                  setFresh(null);
+                  setCopied(null);
+                  setFocus({ scope: "", words: PAY.newLink });
                 }}
-                className={`border-b border-grey-2 transition-colors ${fresh?.id === l.id ? "-mx-3 bg-grey-2 px-3" : ""}`}
-              >
-                <div className="flex min-h-18 items-center gap-6 py-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-lead font-medium">
-                      {opens > 0
-                        ? `${PAY.opened(opens)}${l.last_opened_at ? ` · ${PAY.and(lastOpened(l.last_opened_at, now))}` : ""}`
-                        : PAY.never}
+              />
+            </div>
+          </div>
+        )}
+
+        {settled && (
+          <ul aria-label={PAY.label} className="border-t border-grey-2">
+            {alive.map((l) => {
+              const ms = new Date(l.expires_at).getTime() - now;
+              const over = l.locked || !(ms > 0);
+              const last = !over && ms < DAY;
+              const asking = ask === l.id;
+              const opens = l.opens ?? 0;
+              const seen =
+                opens > 0
+                  ? `${PAY.opened(opens)}${l.last_opened_at ? ` · ${PAY.and(lastOpened(l.last_opened_at, now))}` : ""}`
+                  : l.made_for
+                    ? PAY.opened(0)
+                    : PAY.never;
+              const word = l.locked ? PAY.locked : PAY.over;
+              const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";
+              const rowFail = fail?.at === l.id ? fail.line : null;
+              return (
+                <li
+                  key={l.id}
+                  data-link={l.id}
+                  data-fresh-row={fresh?.id === l.id ? "" : undefined}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && asking) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setAsk(null);
+                      setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.close });
+                    }
+                  }}
+                  className={`border-b border-grey-2 transition-colors ${fresh?.id === l.id ? "-mx-3 bg-grey-2 px-3" : ""}`}
+                >
+                  <div className="flex min-h-18 items-center gap-6 py-3">
+                    <div className="min-w-0 flex-1">
+                      {l.made_for ? (
+                        <>
+                          <div data-for="" className="truncate text-lead font-medium">
+                            {l.made_for}
+                          </div>
+                          <div className="mt-1 truncate text-grey-6">{seen}</div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="truncate text-lead font-medium">{seen}</div>
+                          <div className="mt-1 text-grey-5">{PAY.ends(endsAt(l.expires_at))}</div>
+                        </>
+                      )}
                     </div>
-                    <div className="mt-1 text-grey-5">{PAY.ends(endsAt(l.expires_at))}</div>
+                    <div className="flex w-34 flex-none items-center gap-2">
+                      <Squares n={over ? 0 : daysLeft(ms)} />
+                      <span
+                        data-time=""
+                        className={`whitespace-nowrap ${tone} ${flash === l.id ? "time-flash" : ""}`}
+                      >
+                        {over ? word : chipTime(ms)}
+                      </span>
+                    </div>
+                    <div className="flex flex-none items-center gap-2">
+                      {asking ? (
+                        <>
+                          <span className="mr-1 text-paper">{PAY.ask}</span>
+                          <Button label={PAY.close} onPress={() => void revoke(l.id)} />
+                          <Button
+                            label={PAY.cancel}
+                            onPress={() => {
+                              setAsk(null);
+                              setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.close });
+                            }}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <Button label={PAY.extend} onPress={() => void extend(l.id)} />
+                          <Button
+                            label={PAY.close}
+                            className="ml-4"
+                            onPress={() => {
+                              setAsk(l.id);
+                              setFail(null);
+                              setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.cancel });
+                            }}
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex w-34 flex-none items-center gap-2">
-                    <Squares n={over ? 0 : daysLeft(ms)} />
-                    <span
-                      data-time=""
-                      className={`whitespace-nowrap ${tone} ${flash === l.id ? "time-flash" : ""}`}
-                    >
-                      {over ? word : chipTime(ms)}
-                    </span>
-                  </div>
-                  <div className="flex flex-none items-center gap-2">
-                    {asking ? (
-                      <>
-                        <span className="mr-1 text-paper">{PAY.ask}</span>
-                        <Button label={PAY.close} onPress={() => void revoke(l.id)} />
-                        <Button
-                          label={PAY.cancel}
-                          onPress={() => {
-                            setAsk(null);
-                            setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.close });
-                          }}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <Button label={PAY.extend} onPress={() => void extend(l.id)} />
-                        <Button
-                          label={PAY.close}
-                          className="ml-4"
-                          onPress={() => {
-                            setAsk(l.id);
-                            setFail(null);
-                            setFocus({ scope: `[data-link="${l.id}"]`, words: PAY.cancel });
-                          }}
-                        />
-                      </>
-                    )}
-                  </div>
-                </div>
-                {rowFail && (
-                  <p role="alert" className="pb-3">
-                    {rowFail}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  {rowFail && (
+                    <p role="alert" className="pb-3">
+                      {rowFail}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <Seen seen={seen} now={now} />
     </div>
   );
 }
@@ -433,6 +517,7 @@ export function PayTab({ brain }: { brain: BrainCard }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const links = useQuery(linksQuery(slug));
+  const seen = useQuery(linksSeenQuery(slug));
   const editions = useQuery(reportsQuery(slug, "brain", ""));
   const edition = editions.data ? shareable(editions.data.editions) : null;
   const share = brain.share;
@@ -454,11 +539,16 @@ export function PayTab({ brain }: { brain: BrainCard }) {
           ? "failed"
           : (links.data?.links ?? null)
       }
+      seen={seen.isError ? "failed" : (seen.data?.seen ?? null)}
       canMake={editions.isPending || editions.isError ? null : edition !== null}
       now={Date.now()}
-      onMake={async (days) => {
+      onMake={async (days, madeFor) => {
         if (!edition) throw new Error("no edition");
-        const reply = await api.makeLink(slug, { report_id: edition.id, days });
+        const reply = await api.makeLink(slug, {
+          report_id: edition.id,
+          days,
+          ...(madeFor !== "" ? { made_for: madeFor } : {}),
+        });
         // Not awaited: the code is shown first, whatever the refresh does.
         void refresh();
         return { id: reply.link.id, path: reply.path, code: reply.code };
