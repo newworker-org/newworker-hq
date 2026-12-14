@@ -59,6 +59,7 @@ import {
   type linkBody,
   linkReply,
   linksReply,
+  linksSeenReply,
   liveReply,
   mapFactsReply,
   mapReply,
@@ -899,6 +900,11 @@ export const api = {
   extendLink: async (id: string) =>
     ask(extendReply, `/links/${anId(id)}/extend`, { method: "POST" }),
   /** A Brain's share links, newest first (F3.2). */
+  /** F5.6: the Brain's last five openings across its links, newest first (Kim ne gördü). */
+  linksSeen: async (slug: string) => {
+    brainSlug(slug);
+    return ask(linksSeenReply, `/brains/${slug}/links/seen`);
+  },
   links: async (slug: string) => {
     brainSlug(slug);
     return ask(linksReply, `/brains/${slug}/links`);
