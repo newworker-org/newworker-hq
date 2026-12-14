@@ -469,7 +469,9 @@ function Values({ entry }: { entry: Entry }) {
     <dl className="flex flex-wrap gap-10">
       {vs.map((v) => (
         <div key={v.label} className="grid gap-1">
-          <dd className="text-figure leading-none font-medium tabular-nums text-paper">{v.value}</dd>
+          <dd className="text-figure leading-none font-medium tabular-nums text-paper">
+            {v.value}
+          </dd>
           <dt className="lbl text-grey-5">{v.label}</dt>
         </div>
       ))}
@@ -738,11 +740,15 @@ function End({ walk, decided, left }: { walk: Walk; decided: number; left: numbe
       <h3 className="text-title font-medium">{D.end}</h3>
       <dl className="flex gap-16">
         <div className="grid gap-2">
-          <dd className="text-figure leading-none font-medium tabular-nums text-paper">{n(decided)}</dd>
+          <dd className="text-figure leading-none font-medium tabular-nums text-paper">
+            {n(decided)}
+          </dd>
           <dt className="lbl text-grey-5">{D.decided}</dt>
         </div>
         <div className="grid gap-2">
-          <dd className="text-figure leading-none font-medium tabular-nums text-paper">{n(left)}</dd>
+          <dd className="text-figure leading-none font-medium tabular-nums text-paper">
+            {n(left)}
+          </dd>
           <dt className="lbl text-grey-5">{D.left}</dt>
         </div>
       </dl>
