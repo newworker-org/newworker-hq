@@ -299,6 +299,8 @@ describe("the source", () => {
       "research/live/Sites.tsx",
       "research/live/TopLine.tsx",
       "review/Review.tsx",
+      // Beyne sor on the prospect's page (sitting 2, D2): the working sign under a question, alive while the Brain writes.
+      "share/Beyne.tsx",
       // The flow window (W3.1): the live sign while a job moves, and the square on what needs the person.
       // Muhammed's yes, 10 Dec; parts.test.tsx fails if the part shows yellow anywhere else.
       "ui/parts/Flow.tsx",
@@ -414,7 +416,17 @@ describe("the source", () => {
       .split("\n")
       .find((l) => /\.style\b/.test(l));
     expect(line).toMatch(/el\.style\.setProperty\(`--win-\$\{k\}`, v\)/);
-    expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual(put);
+    // And one place more: the source note of the prospect's page (share/Beyne.tsx) stands where the reader pressed, written
+    // as two --note-* properties and nothing else.
+    const all = linesWith(/\bstyle\s*=|\.style\b|cssText/);
+    const note = all.filter((at) => at.startsWith("share/Beyne.tsx"));
+    expect(note).toHaveLength(2);
+    const beyne = readFileSync(join(src, "share", "Beyne.tsx"), "utf8").split("\n");
+    for (const at of note)
+      expect(beyne[Number(at.split(":")[1]) - 1]).toMatch(
+        /style\.setProperty\("--note-(top|left)"/,
+      );
+    expect(all.filter((at) => !at.startsWith("share/Beyne.tsx"))).toEqual(put);
   });
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
@@ -434,6 +446,7 @@ describe("the source", () => {
       "frame/PayTab.tsx",
       "frame/YolTab.tsx",
       "ui/parts/BrainButton.tsx",
+      "ui/parts/Composer.tsx",
       "ui/parts/HqMenu.tsx",
       "team/TeamView.tsx",
       "team/TeamWindow.tsx",
@@ -511,6 +524,8 @@ describe("the source", () => {
       "ui/parts/Card.tsx:425",
       // Ekipler (A2.2): the number of a team's jobs that wait for the person (needs you; designs/4-agent-area.md 4c).
       "ui/parts/Card.tsx:443",
+      // Beyne sor's bar (sitting 2, D1): the send button is yellow only while there is text, as Sor's is.
+      'ui/parts/Composer.tsx: ? "cursor-pointer border-yellow bg-yellow text-night"',
       // The road of a flow (F1.e2, sitting 1 B2): the small yellow square at the corner of a step that calls a model.
       "ui/parts/Flow.tsx:173",
       // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
@@ -545,6 +560,8 @@ describe("the source", () => {
       "reports/OneReport.tsx",
       // The prospect's page (S4C): its summary is the answer's one size, 18 px.
       "share/SharePage.tsx",
+      // Beyne sor (sitting 2, D2): an answer is the answer's one size, 18 px.
+      "share/Beyne.tsx",
     ];
     const shipped = files.filter(
       (file) =>

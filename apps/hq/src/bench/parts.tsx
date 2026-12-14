@@ -3,6 +3,7 @@
 // states a person can press, and how one cell is drawn.
 
 import { type ReactNode, useState } from "react";
+import { B, countOf, example } from "../share/words.js";
 import { Button, type ButtonKind, type Size } from "../ui/parts/Button.js";
 import {
   BrainCard,
@@ -14,6 +15,7 @@ import {
 } from "../ui/parts/Card.js";
 import { Chip, Count } from "../ui/parts/Chip.js";
 import { CommandBar, CommandPanel } from "../ui/parts/CommandBar.js";
+import { Composer } from "../ui/parts/Composer.js";
 import { Dialog, DialogBody, Scrim } from "../ui/parts/Dialog.js";
 import { Field, type FieldKind } from "../ui/parts/Field.js";
 import { FloatPanel } from "../ui/parts/FloatPanel.js";
@@ -344,6 +346,28 @@ const box = (children: ReactNode, size = "h-[360px] w-[400px]") => (
   <div className={`relative overflow-hidden border border-grey-2 ${size}`}>{children}</div>
 );
 
+/** The prospect's bar, as the bench shows it: it keeps what is typed, and sends nothing. */
+function ComposerSample({ kind }: { kind: string }) {
+  const [value, setValue] = useState(
+    kind === "text" ? "Kaç mağazanız var?" : kind === "count" ? "a".repeat(437) : "",
+  );
+  return (
+    <div className="flex w-full justify-center py-2">
+      <Composer
+        label={B.label}
+        example={example("Örnek Market")}
+        value={value}
+        onChange={setValue}
+        onSend={() => setValue("")}
+        sendLabel={B.send}
+        max={500}
+        count={countOf}
+        off={kind === "spent" ? B.spent : kind === "closed" ? B.closed : undefined}
+      />
+    </div>
+  );
+}
+
 export const PARTS: PartDef[] = [
   {
     id: "button",
@@ -363,6 +387,19 @@ export const PARTS: PartDef[] = [
       const [k, s] = kind.split(".") as [ButtonKind, Size];
       return <SampleButton kind={k} size={s} force={asState(state)} dangerous={k === "danger"} />;
     },
+  },
+  {
+    id: "composer",
+    name: "Beyne sor çubuğu",
+    kinds: [
+      ["rest", "Boş"],
+      ["text", "Yazılmış"],
+      ["count", "437 / 500"],
+      ["spent", "Soru hakkı doldu"],
+      ["closed", "Bağlantı kapalı"],
+    ],
+    states: ["rest"],
+    draw: (kind) => <ComposerSample kind={kind} />,
   },
   {
     id: "field",
