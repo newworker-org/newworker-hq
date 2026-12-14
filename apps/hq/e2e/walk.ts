@@ -664,7 +664,10 @@ const STATES: State[] = [
     run: async ({ page, shot }) => {
       await page.goto(`${base}/today`);
       await wait(page, 2500);
-      await page.getByRole("button", { name: /^Sırayla karar ver/ }).first().click();
+      await page
+        .getByRole("button", { name: /^Sırayla karar ver/ })
+        .first()
+        .click();
       await wait(page, 900);
       await shot("01b-bugun-karar");
       await page.keyboard.press("s");
