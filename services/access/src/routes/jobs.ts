@@ -169,6 +169,8 @@ export function jobView(job: JobRow, money: boolean) {
     started_at: job.started_at,
     ended_at: open ? null : (ends.sort().at(-1) ?? job.started_at),
     cost_usd: money ? sum(job.steps.map((s) => s.cost_usd)) : null,
+    // Contract line F7.2: the job's one cap (a round's), under the money rule as its cost is.
+    cap_usd: money && job.cap_usd !== null ? Number(job.cap_usd) : null,
     steps: job.steps.map((s) => ({
       id: s.id,
       parent_id: s.parent_id,
