@@ -10,7 +10,9 @@ import {
   type claimSheet as claimShape,
   isClosedLife,
   MAP_FACT_FLAGS,
+  MAP_SEARCH_BODY,
   type MapFact,
+  type MapSearchReply,
   OPAQUE_CURSOR,
   RECORD_SHEET_FIRST,
   type recordSheet as recordShape,
@@ -20,7 +22,7 @@ import {
 } from "@hq/contracts";
 import { z } from "zod";
 import type { AskerView } from "./answer.js";
-import { askedAsOf } from "./ask.js";
+import { askedAsOf, searchPattern } from "./ask.js";
 import { writeAudit } from "./audit.js";
 import { carryTies, lockOpenItems } from "./ties.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -684,6 +686,119 @@ export async function mapFacts(
         flags: MAP_FACT_FLAGS.filter((f) => r[f]),
       })),
       next,
+    };
+  });
+}
+
+/**
+ * The SQL twin of plainQuestion() (ask.ts), the fold of answer.question_plain (0013), on any text expression:
+ * never lower(), which follows the database's language setting.
+ */
+const FOLD = (x: string) =>
+  `translate(translate(translate(normalize(${x}, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû'),
+     'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁÃÄÅÆÈÉÊËÌÍÏÐÑÒÓÔÕØÙÚÝÞ',
+     'abcdefghijklmnopqrstuvwxyzàáãäåæèéêëìíïðñòóôõøùúýþ'), 'ışğüöçâîû', 'isguocaiu')`;
+
+/** A thing the asker may see, in SQL (thingSeen): $3 the level, $4 the areas. */
+const THING_SEEN = (t: string) =>
+  `${t}.merged_into is null and ${t}.sensitivity <= $3 and ${t}.section_code = any($4::text[])
+   and (${t}.kind <> all($5::text[]) or $3 >= 3)`;
+
+/**
+ * Task F7.4: the Map's search. Topics by name or alias, facts by their sentence, files by title; each group its
+ * first `limit` and its total, at the asker's level. Folded the Turkish way on both sides, anywhere in the text.
+ * Null: no such Brain.
+ */
+export async function mapSearch(
+  tx: Tx,
+  slug: string,
+  q: string,
+  limit: number,
+  view: AskerView | null,
+): Promise<MapSearchReply | null> {
+  const brain = await brainOf(tx, slug);
+  if (brain === null) return null;
+  return inBrain(tx, brain.id, async () => {
+    const v = await viewOf(tx, brain.id, view);
+    const args = [brain.id, searchPattern(q), v.level, v.sections, [...THING_KINDS_PERSON], limit];
+    const liveClaims = (about: string) =>
+      `(select count(*)::int from claim c
+         where c.brain_id = $1 and c.${about} and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")})`;
+    const topics = await tx.query<{
+      id: string;
+      name: string;
+      section_code: string;
+      claims: number;
+      total: number;
+    }>(
+      `with hit as (
+         select t.id, t.name, t.section_code from thing t
+          where t.brain_id = $1 and ${THING_SEEN("t")}
+            and (${FOLD("t.name")} like $2 escape '\\'
+                 or exists (select from unnest(t.aliases) a where ${FOLD("a")} like $2 escape '\\')))
+       select h.id::text, h.name, h.section_code, ${liveClaims("about_id = h.id")} as claims,
+              count(*) over ()::int as total
+         from hit h order by claims desc, h.name, h.id limit $6`,
+      args,
+    );
+    const facts = await tx.query<{
+      id: string;
+      kind: MapSearchReply["facts"]["items"][number]["kind"];
+      trust: MapSearchReply["facts"]["items"][number]["trust"];
+      body: string;
+      section_code: string;
+      about_id: string | null;
+      about_name: string | null;
+      total: number;
+    }>(
+      `select c.id::text, c.kind, c.trust, left(c.body, ${MAP_SEARCH_BODY}) as body, c.section_code,
+              t.id::text as about_id, t.name as about_name, count(*) over ()::int as total
+         from claim c
+         left join thing t on t.brain_id = c.brain_id and t.id = c.about_id and ${THING_SEEN("t")}
+        where c.brain_id = $1 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
+          and ${FOLD("c.body")} like $2 escape '\\'
+        order by c.created_at desc, c.id desc limit $6`,
+      args,
+    );
+    const files = await tx.query<{
+      id: string;
+      title: string | null;
+      kind: MapSearchReply["files"]["items"][number]["kind"];
+      claims: number;
+      total: number;
+    }>(
+      `with hit as (
+         select r.id, r.title, r.kind from record r
+          where r.brain_id = $1 and r.removed_at is null and r.sensitivity <= $3
+            and ${FOLD("r.title")} like $2 escape '\\')
+       select h.id::text, h.title, h.kind, ${liveClaims("record_id = h.id")} as claims,
+              count(*) over ()::int as total
+         from hit h order by claims desc, h.title, h.id limit $5`,
+      [brain.id, searchPattern(q), v.level, v.sections, limit],
+    );
+    return {
+      topics: {
+        items: topics.map(({ total: _, ...t }) => t),
+        total: topics[0]?.total ?? 0,
+      },
+      facts: {
+        items: facts.map((f) => ({
+          id: f.id,
+          kind: f.kind,
+          trust: f.trust,
+          body: f.body,
+          section_code: f.section_code,
+          about:
+            f.about_id !== null && f.about_name !== null
+              ? { id: f.about_id, name: f.about_name }
+              : null,
+        })),
+        total: facts[0]?.total ?? 0,
+      },
+      files: {
+        items: files.map(({ total: _, ...f }) => f),
+        total: files[0]?.total ?? 0,
+      },
     };
   });
 }
