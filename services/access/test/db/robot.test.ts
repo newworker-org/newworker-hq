@@ -3,7 +3,7 @@
 
 import { apiError } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { people } from "../../src/cli/people.js";
+import { people, ROBOT_EMAIL } from "../../src/cli/people.js";
 import { readSettings } from "../../src/settings.js";
 import { AUD, accessKeyPair, TEAM } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness } from "./support.js";
@@ -154,6 +154,33 @@ describe("the robot", () => {
       [founder.email],
     );
     expect(kept).toEqual([{ name: "Örnek Kurucu", role: "founder" }]);
+  });
+
+  it("the robot step lowers a founder at the robot's own address to an engineer, and keeps the rest", async () => {
+    const lines: string[] = [];
+    const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+    await addPerson(on.data, { name: "Örnek Robot", role: "founder", email: ROBOT_EMAIL });
+    await on.data.switchOffPerson(ROBOT_EMAIL, on.clock.now());
+    expect(await people(["robot", ROBOT_EMAIL], env, (l) => lines.push(l))).toBe(0);
+    expect(lines.at(-1)).toContain("was a founder; now an engineer");
+    const rows = await asOwner<{ name: string; role: string; off: boolean }>(
+      "select name, role, disabled_at is not null as off from person where email = $1",
+      [ROBOT_EMAIL],
+    );
+    expect(rows).toEqual([{ name: "Örnek Robot", role: "engineer", off: true }]);
+  });
+
+  it("the robot step leaves a founder at proof@invalid.example as it is", async () => {
+    const lines: string[] = [];
+    const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+    const email = "proof@invalid.example";
+    await addPerson(on.data, { name: "Örnek Ölçüm", role: "founder", email });
+    expect(await people(["robot", email], env, (l) => lines.push(l))).toBe(0);
+    expect(lines.at(-1)).toContain("the robot cannot sign in");
+    const rows = await asOwner<{ role: string }>("select role from person where email = $1", [
+      email,
+    ]);
+    expect(rows).toEqual([{ role: "founder" }]);
   });
 
   // Last: it switches the shared robot row off.
