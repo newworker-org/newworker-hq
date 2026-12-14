@@ -31,6 +31,7 @@ vi.mock("../map/BrainMap.js", () => ({
         drawn.ready = true;
       },
       select: (dot: number) => on.select(dot),
+      hover: () => {},
       setFilter: () => {},
       fit: () => {},
       setTurn: () => {},
@@ -2081,6 +2082,15 @@ describe("the thing sheet, deeper (WM3): summary, key facts with the holes, open
     expect(work.textContent).not.toContain("çelişki");
     await page.user.click(within(work).getByRole("button", { name: /taslak/ }));
     expect(await within(side()).findByText("Örnek Kimya taslağı 2.")).toBeTruthy();
+  });
+
+  it("the unanswered count puts the focus on the first open question, lit (14 Dec: nothing happened)", async () => {
+    const page = await openThing({ [`${base}/things/${kimya.id}`]: [200, sheet()] });
+    const work = await within(side()).findByRole("region", { name: "Açık işler" });
+    await page.user.click(within(work).getByRole("button", { name: /cevapsız soru/ }));
+    const hole = side().querySelector("[data-hole]") as HTMLElement;
+    expect(hole.contains(document.activeElement)).toBe(true);
+    expect(hole.hasAttribute("data-lit")).toBe(true);
   });
 
   it("counts the clashes on the topic's facts, and the press opens the first one's fact", async () => {

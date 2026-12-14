@@ -101,6 +101,10 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   // The Brain's open clashes (the first 50, as the quick card reads them), to count this topic's.
   const clashes = useQuery(queueQuery({ brain: slug, kind: "clash", limit: 50 })).data?.items;
   const gapsAt = useRef<HTMLElement>(null);
+  // "N cevapsız soru" brings the first open question among the key facts into view and puts the focus on its Sor,
+  // so a press always shows where they are, even when they already stand in view (his word of 14 Dec: "nothing
+  // happens when i click on it").
+  const firstHole = useRef<HTMLLIElement>(null);
   const setReading = (state: ReadState) => setReadState({ of: sheet, state });
   if (sheet === undefined) return <Waiting asked={asked} />;
 
@@ -197,7 +201,16 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
     {
       word: WORDS.workUnanswered,
       n: holes.length,
-      open: () => gapsAt.current?.scrollIntoView({ block: "start", behavior: "smooth" }),
+      open: () => {
+        const row = firstHole.current ?? gapsAt.current;
+        row?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        const target = row?.querySelector<HTMLElement>("button") ?? row;
+        target?.focus({ preventScroll: true });
+        if (row) {
+          row.dataset.lit = "";
+          setTimeout(() => delete row.dataset.lit, 1600);
+        }
+      },
     },
   ].filter((w) => w.n > 0);
 
@@ -327,11 +340,13 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
               </li>
             ))}
             {/* What is not known yet stands among what is: a hollow row, and Sor asks the Brain. */}
-            {holes.map((h) => (
+            {holes.map((h, i) => (
               <li
                 key={h.question_code}
+                ref={i === 0 ? firstHole : undefined}
+                tabIndex={-1}
                 data-hole=""
-                className="my-1 flex items-center gap-2.5 border border-dashed border-grey-3 py-1 pr-1 pl-2.5 text-name"
+                className="my-1 flex items-center gap-2.5 border border-dashed border-grey-3 py-1 pr-1 pl-2.5 text-name outline-none transition-colors duration-(--nw-fast) data-lit:border-paper data-lit:bg-grey-2"
               >
                 <span className="min-w-0 flex-1 break-words text-grey-6">
                   {h.label} <span className="text-grey-5">· {WORDS.unknown}</span>

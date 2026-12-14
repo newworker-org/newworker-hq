@@ -147,6 +147,54 @@ describe("the bottom strip: three zones (A6)", () => {
   });
 });
 
+describe("İşler lists what the strip counts (14 Dec: the strip said jobs run, its panel showed none)", () => {
+  it("a research round the loop runs, in no one's own list, stands under Hepsi, Süren", async () => {
+    const round = {
+      id: "00000000-0000-4000-8000-000000000777",
+      worker: "researcher",
+      kind: "research",
+      brain: { slug: "ornek-danismanlik", name: "Örnek Danışmanlık" },
+      started_by: null,
+      state: "running",
+      wait: null,
+      at: null,
+      stop_reason: null,
+      ended_by: null,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+      cost_usd: 0.1,
+    };
+    const { user } = await show("/brains", {
+      ...feed(...sample.steps),
+      "GET /api/jobs": [200, { jobs: [] }],
+      "GET /api/teams": [
+        200,
+        {
+          teams: [
+            {
+              key: "arastirma",
+              mark: "AR",
+              name: "Araştırma",
+              working: 1,
+              waiting_for_person: 0,
+              stopped: 0,
+            },
+          ],
+        },
+      ],
+      "GET /api/teams/arastirma/jobs": [200, { jobs: [round], next: null, next_id: null }],
+    } as never);
+    await user.click(zone("jobs"));
+    const win = await screen.findByRole("region", { name: "İşler" });
+    await waitFor(() =>
+      expect(
+        win.querySelector('[data-row="00000000-0000-4000-8000-000000000777"]')?.textContent,
+      ).toContain("Araştırma"),
+    );
+    expect(within(win).getByRole("tab", { name: /Süren/ }).textContent).toContain("1");
+  });
+});
+
 describe("one feed for the frame", () => {
   it("the Live page and the strip share one ask: the first ask is made once", async () => {
     const { count } = await show("/live", feed());

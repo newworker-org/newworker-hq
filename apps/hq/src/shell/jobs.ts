@@ -9,9 +9,10 @@
 // Finished: the read sends open jobs only today, so a finished tile appears only if a reply carries one.
 
 import type { jobLine } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
-import { jobsQuery } from "../api/queries.js";
+import { api } from "../api/client.js";
+import { jobsQuery, meQuery, teamsQuery } from "../api/queries.js";
 import { age } from "../waiting/words.js";
 
 export type JobLine = z.infer<typeof jobLine>;
@@ -159,4 +160,43 @@ export function jobTiles(
 /** The strip's jobs, read every 15 s. Undefined until the read answers; a failed read draws no tiles. */
 export function useJobs(): readonly JobLine[] | undefined {
   return useQuery(jobsQuery).data?.jobs;
+}
+
+/** The states of a job that has not ended. */
+const OPEN_STATES: ReadonlySet<JobLine["state"]> = new Set(["queued", "running", "person"]);
+/** Roles that may read our teams' jobs in every Brain (GET /api/teams/:key/jobs, contract list 7, line 9). */
+const ALL_ROLES: ReadonlySet<string> = new Set(["founder", "engineer"]);
+
+/**
+ * Every open job İşler can name, so "Hepsi" lists what the bottom strip counts (his word of 14 Dec: the strip says
+ * jobs run, its panel showed none). GET /api/jobs gives only my jobs and those waiting for a person; a research
+ * round or a reading started by the loop is in neither. So for a founder or an engineer the newest jobs of each of
+ * our teams in every Brain are read too, and their open ones joined in, once each. Asked again every 15 s.
+ */
+export function useOpenJobs(): readonly JobLine[] | undefined {
+  const mine = useJobs();
+  const role = useQuery(meQuery).data?.person.role;
+  const wide = role !== undefined && ALL_ROLES.has(role);
+  const teams = useQuery({ ...teamsQuery, enabled: wide }).data?.teams;
+  const reads = useQueries({
+    queries: (wide ? (teams ?? []) : []).map((t) => ({
+      queryKey: ["jobs", "our-team", t.key],
+      queryFn: () => api.ourTeamJobs(t.key),
+      refetchInterval: 15_000,
+      retry: false,
+    })),
+  });
+  if (mine === undefined) return undefined;
+  const seen = new Set(mine.map((j) => j.id));
+  const more: JobLine[] = [];
+  for (const r of reads)
+    for (const j of r.data?.jobs ?? [])
+      if (OPEN_STATES.has(j.state) && !seen.has(j.id)) {
+        seen.add(j.id);
+        more.push(j);
+      }
+  if (more.length === 0) return mine;
+  return [...mine, ...more].sort(
+    (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id),
+  );
 }
