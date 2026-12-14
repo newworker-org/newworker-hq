@@ -1,10 +1,12 @@
-// The prospect's page: the code, then one page to read. It holds the code in memory only.
+// The prospect's page: the code, then one page to read. It holds the code in memory only, and uses it once more
+// for each part that stood in view (seen.ts, contract line F5.6).
 
-import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Lockup } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { page as getPage, type ProspectPage, ShareError, unlock } from "./api.js";
 import { Questions } from "./Questions.js";
+import { sendSeen, type Tell, type ToldPart, watchParts } from "./seen.js";
 import { all, edition, W } from "./words.js";
 
 const ShareMap = lazy(() => import("./ShareMap.js").then((m) => ({ default: m.ShareMap })));
@@ -19,12 +21,25 @@ const SAY: Record<string, string> = {
 };
 
 export function SharePage({ token }: { token: string }) {
-  const [data, setData] = useState<ProspectPage | null>(null);
-  if (data) return <Read data={data} />;
-  return <CodeStep token={token} onOpen={setData} />;
+  const [open, setOpen] = useState<{ data: ProspectPage; code: string } | null>(null);
+  const code = open?.code;
+  const tell = useCallback<Tell>(
+    (part, seconds, leaving) => {
+      if (code) sendSeen(token, code, part, seconds, leaving);
+    },
+    [token, code],
+  );
+  if (open) return <Read data={open.data} onSeen={tell} />;
+  return <CodeStep token={token} onOpen={(data, typed) => setOpen({ data, code: typed })} />;
 }
 
-function CodeStep({ token, onOpen }: { token: string; onOpen: (d: ProspectPage) => void }) {
+function CodeStep({
+  token,
+  onOpen,
+}: {
+  token: string;
+  onOpen: (d: ProspectPage, code: string) => void;
+}) {
   const [code, setCode] = useState("");
   const [said, setSaid] = useState("");
   const busy = useRef(false);
@@ -44,7 +59,7 @@ function CodeStep({ token, onOpen }: { token: string; onOpen: (d: ProspectPage) 
     setSaid("");
     try {
       await unlock(token, typed);
-      onOpen(await getPage(token, typed));
+      onOpen(await getPage(token, typed), typed);
     } catch (err) {
       setSaid(SAY[err instanceof ShareError ? err.refusal : "failed"] ?? W.failed);
     } finally {
@@ -90,9 +105,21 @@ function CodeStep({ token, onOpen }: { token: string; onOpen: (d: ProspectPage) 
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  part,
+  children,
+}: {
+  title: string;
+  /** The part this section is, for "Kim ne gördü". */
+  part?: ToldPart;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="grid grid-cols-[200px_1fr] gap-x-10 border-t border-grey-2 py-10 max-[900px]:grid-cols-1 max-[900px]:gap-y-4">
+    <section
+      data-share-part={part}
+      className="grid grid-cols-[200px_1fr] gap-x-10 border-t border-grey-2 py-10 max-[900px]:grid-cols-1 max-[900px]:gap-y-4"
+    >
       <h2 className="lbl text-grey-5">{title}</h2>
       <div className="min-w-0">{children}</div>
     </section>
@@ -127,8 +154,13 @@ function Lines({ title, lines }: { title: string; lines: { text: string }[] }) {
   );
 }
 
-export function Read({ data }: { data: ProspectPage }) {
+export function Read({ data, onSeen }: { data: ProspectPage; onSeen?: Tell }) {
   const { report, card, map } = data;
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!onSeen || !main.current) return;
+    return watchParts(main.current, onSeen);
+  }, [onSeen]);
   const groups = (card?.groups ?? []).filter((g) => g.fields.length > 0);
   const areas = map.sections.filter((s) => !s.us_only);
   const order = new Map(areas.map((s, i) => [s.code, i] as const));
@@ -151,7 +183,7 @@ export function Read({ data }: { data: ProspectPage }) {
       <header className="px-gutter py-6">
         <Lockup />
       </header>
-      <main className="mx-auto max-w-[1100px] px-gutter pb-16">
+      <main ref={main} className="mx-auto max-w-[1100px] px-gutter pb-16">
         <div className="pb-12">
           <h1 className="text-title font-medium">{map.brain.name}</h1>
           <p className="mt-2 text-name text-grey-6">{W.sub}</p>
@@ -163,7 +195,7 @@ export function Read({ data }: { data: ProspectPage }) {
         </div>
 
         {card && (
-          <Section title={W.company}>
+          <Section title={W.company} part="card">
             {card.title && <p className="text-head font-medium">{card.title}</p>}
             {card.tags.length > 0 && (
               <p className="mt-1 text-name text-grey-6">{card.tags.join(" · ")}</p>
@@ -189,7 +221,7 @@ export function Read({ data }: { data: ProspectPage }) {
           </Section>
         )}
 
-        <Section title={W.report.lead}>
+        <Section title={W.report.lead} part={report ? "report" : undefined}>
           {report ? (
             <>
               <p className="max-w-[62ch] text-[18px] leading-[1.62] text-paper">
@@ -206,7 +238,7 @@ export function Read({ data }: { data: ProspectPage }) {
           )}
         </Section>
 
-        <Section title={W.map}>
+        <Section title={W.map} part="map">
           <Suspense fallback={null}>
             <ShareMap map={map} />
           </Suspense>
