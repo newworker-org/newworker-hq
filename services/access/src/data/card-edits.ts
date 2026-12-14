@@ -10,6 +10,8 @@ import {
   type BrainLife,
   CARD_GROUPS,
   CARD_LABEL_MAX,
+  CARD_TAGS_GONE_MAX,
+  CARD_TAGS_MAX,
   type CardField,
   type CompanyCard,
   companyCard,
@@ -18,10 +20,17 @@ import {
 import type { DbPool } from "../platform/types.js";
 import { inBrain, work } from "./tx.js";
 
-export type CardEditGroup = "who" | "shape" | "what" | "run" | "voice" | "for_us";
+export type CardEditGroup = "who" | "shape" | "what" | "run" | "voice" | "for_us" | "tags";
+
+/** Contract line F7.5 (0085): one tag added or removed by hand. */
+export type CardTagEdit = {
+  /** Trimmed by the route, 1 to 40 characters. */
+  tag: string;
+  op: "add" | "remove";
+};
 
 export type CardFieldEdit = {
-  group: CardEditGroup;
+  group: Exclude<CardEditGroup, "tags">;
   /** Trimmed by the route. Ignored for voice, which keeps its own label. */
   label: string;
   /** Trimmed by the route. Null: remove a field a person wrote. */
@@ -41,7 +50,13 @@ export type CardEdited =
         /** A remove of a field the card does not hold. */
         | "no_field"
         /** A remove of a field research found: a person may only overwrite it. */
-        | "found_field";
+        | "found_field"
+        /** F7.5: an add of a tag a person already added. */
+        | "tag_exists"
+        /** F7.5: an add to a card that holds CARD_TAGS_MAX tags. */
+        | "tags_full"
+        /** F7.5: a remove of a tag the card does not hold. */
+        | "no_tag";
     };
 
 export type CardEditLine = {
@@ -87,7 +102,7 @@ const kept = (f: { label: string; value: string | null; state?: string | null })
 
 type Applied =
   | { card: CompanyCard; label: string; before: object | null; after: object | null }
-  | { refused: "no_field" | "found_field" };
+  | { refused: "no_field" | "found_field" | "tag_exists" | "tags_full" | "no_tag" };
 
 /** A person may remove what a person wrote; research's found values are only ever overwritten. */
 const written = (state: string | null | undefined) => state === "ours" || state === "confirmed";
@@ -160,12 +175,78 @@ export function applyFieldEdit(stored: CompanyCard, edit: CardFieldEdit): Applie
   };
 }
 
+/**
+ * Contract line F7.5: the card with one tag added or removed. Pure. A tag is matched trimmed and case folded (tr-TR), as
+ * the close's merge matches it. An add puts the tag in `tags` and `tags_ours` and takes it out of `tags_gone`; an add of
+ * a tag research found makes it the person's (it stays where it stands). A remove takes the tag out of `tags` and
+ * `tags_ours`, whoever wrote it, and puts its folded form in `tags_gone` (the newest CARD_TAGS_GONE_MAX kept), so no
+ * close brings it back. The history row is `{ label, state }`: "ours" for a person's tag, "found" for research's.
+ */
+export function applyTagEdit(stored: CompanyCard, edit: CardTagEdit): Applied {
+  const card = structuredClone(stored);
+  const key = fold(edit.tag);
+  const ours = card.tags_ours ?? [];
+  const gone = card.tags_gone ?? [];
+  const at = card.tags.findIndex((t) => fold(t) === key);
+  const was = at === -1 ? undefined : card.tags[at];
+  const wasOurs = ours.some((t) => fold(t) === key);
+  if (edit.op === "add") {
+    if (was !== undefined && wasOurs) return { refused: "tag_exists" };
+    if (was === undefined && card.tags.length >= CARD_TAGS_MAX) return { refused: "tags_full" };
+    const label = was ?? edit.tag;
+    if (was === undefined) card.tags.push(label);
+    card.tags_ours = [...ours.filter((t) => fold(t) !== key), label];
+    card.tags_gone = gone.filter((t) => t !== key);
+    if (card.tags_gone.length === 0) delete card.tags_gone;
+    return {
+      card,
+      label,
+      before: was === undefined ? null : { label: was, state: "found" },
+      after: { label, state: "ours" },
+    };
+  }
+  if (was === undefined) return { refused: "no_tag" };
+  card.tags.splice(at, 1);
+  card.tags_ours = ours.filter((t) => fold(t) !== key);
+  if (card.tags_ours.length === 0) delete card.tags_ours;
+  card.tags_gone = [...gone.filter((t) => t !== key), key].slice(-CARD_TAGS_GONE_MAX);
+  return {
+    card,
+    label: was,
+    before: { label: was, state: wasOurs ? "ours" : "found" },
+    after: null,
+  };
+}
+
 /** One field set or removed, under the card's lock, with its line in card_edit. At most 5 statements. */
-export async function editCardField(
+export function editCardField(
   pool: DbPool,
   slug: string,
   personId: string,
   edit: CardFieldEdit,
+): Promise<CardEdited> {
+  return editCard(pool, slug, personId, edit.group, edit.label, (card) =>
+    applyFieldEdit(card, edit),
+  );
+}
+
+/** Contract line F7.5: one tag added or removed, under the card's lock, with its line in card_edit (part "tags"). */
+export function editCardTag(
+  pool: DbPool,
+  slug: string,
+  personId: string,
+  edit: CardTagEdit,
+): Promise<CardEdited> {
+  return editCard(pool, slug, personId, "tags", edit.tag, (card) => applyTagEdit(card, edit));
+}
+
+async function editCard(
+  pool: DbPool,
+  slug: string,
+  personId: string,
+  group: CardEditGroup,
+  typed: string,
+  apply: (card: CompanyCard) => Applied,
 ): Promise<CardEdited> {
   return work(pool, async (tx) => {
     // One statement: the Brain, its life and its card, under the card's row lock, so an archive that commits meanwhile
@@ -185,7 +266,7 @@ export async function editCardField(
       if (!companyCard.safeParse(stored).success) return { refused: "card_unreadable" as const };
       card = stored as CompanyCard;
     }
-    const applied = applyFieldEdit(card, edit);
+    const applied = apply(card);
     if ("refused" in applied) return { refused: applied.refused };
     return inBrain(tx, brain.id, async () => {
       // 0069 reads every fact the card adds; an edit adds none, so the Brain is named only for the seal.
@@ -199,8 +280,8 @@ export async function editCardField(
         [
           brain.id,
           personId,
-          edit.group,
-          historyLabel(applied.label, edit.label),
+          group,
+          historyLabel(applied.label, typed),
           applied.before === null ? null : JSON.stringify(applied.before),
           applied.after === null ? null : JSON.stringify(applied.after),
         ],

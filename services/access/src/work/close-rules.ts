@@ -131,7 +131,10 @@ export function closeRequest(input: {
     }
   }
   if (input.card?.title) data.push(`title: ${collapse(input.card.title)} [found]`);
-  for (const tag of input.card?.tags ?? []) data.push(`tag: ${collapse(tag)} [found]`);
+  // F7.5: a tag a person added is marked as theirs, as their fields are: it is not checked again.
+  const oursTags = new Set((input.card?.tags_ours ?? []).map(fold));
+  for (const tag of input.card?.tags ?? [])
+    data.push(`tag: ${collapse(tag)} [${oursTags.has(fold(tag)) ? "ours" : "found"}]`);
   let group: string | null = null;
   for (const f of input.facts) {
     if (f.grp !== group) {
@@ -507,10 +510,15 @@ export function mergeFound(
   }
   if (kept.title !== null) card.title = kept.title;
   else if (refused.title) card.title = null;
+  // Contract line F7.5 (0085): a tag a person added stays though research refuses it, and a tag a person removed is not
+  // added again.
+  const oursTags = new Set((card.tags_ours ?? []).map(fold));
+  const removedTags = new Set(card.tags_gone ?? []);
   const goneTags = new Set(refused.tags);
-  card.tags = card.tags.filter((x) => !goneTags.has(fold(x)));
+  card.tags = card.tags.filter((x) => oursTags.has(fold(x)) || !goneTags.has(fold(x)));
   for (const tag of kept.tags) {
     if (card.tags.length >= tagsMax) break;
+    if (removedTags.has(fold(tag))) continue;
     if (!card.tags.some((x) => fold(x) === fold(tag))) card.tags.push(tag);
   }
   if (kept.voice !== null && (card.voice === null || card.voice.state === "found")) {
