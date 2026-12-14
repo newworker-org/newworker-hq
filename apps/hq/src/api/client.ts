@@ -23,6 +23,7 @@ import {
   type cardFieldBody,
   cardFieldReply,
   cardReply,
+  type cardTagBody,
   changeDismissReply,
   changeLinesReply,
   changeRead,
@@ -441,6 +442,11 @@ export const api = {
   cardField: async (slug: string, body: z.input<typeof cardFieldBody>) => {
     brainSlug(slug);
     return ask(cardFieldReply, `/brains/${slug}/card/field`, { method: "PUT", body });
+  },
+  /** F7.5: one tag added to the card or removed from it by a person; the reply is the whole card. */
+  cardTag: async (slug: string, body: z.input<typeof cardTagBody>) => {
+    brainSlug(slug);
+    return ask(cardFieldReply, `/brains/${slug}/card/tag`, { method: "PUT", body });
   },
   // The phase gate and its moves, and the two writes (api.md, "Phases"). Only newworker's people see them.
   phase: async (slug: string) => {
