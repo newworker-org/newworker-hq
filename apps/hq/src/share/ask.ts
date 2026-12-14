@@ -14,8 +14,9 @@ export type Claim = z.infer<typeof sharedClaimReply>;
 
 /**
  * What stopped a question, as far as the server tells it apart:
- * spent 429 link_cap · fast 429 too_many_requests · busy 409 brain_cap or 503 model_down · closed 404, 423, 403 ·
- * off 403 answers_off (the page read does not say it, so it is drawn as the closed link) · offline no reply at all ·
+ * spent 429 link_cap · fast 429 too_many_requests · busy 409 brain_cap or 503 model_down · closed 410 link_closed
+ * (F11.3), 404, 423, 403 · off 403 answers_off (a link the page read says takes questions, turned off since) ·
+ * offline no reply at all ·
  * failed anything else, or an answer whose state is failed.
  */
 export type AskRefusal = "spent" | "fast" | "busy" | "closed" | "off" | "offline" | "failed";
@@ -47,12 +48,16 @@ async function call(url: string, code: string, init: RequestInit = {}) {
   if (res.status === 429) throw new AskError(error === "link_cap" ? "spent" : "fast");
   if (res.status === 409 || res.status === 503) throw new AskError("busy");
   if (res.status === 403) throw new AskError(error === "answers_off" ? "off" : "closed");
-  if (res.status === 404 || res.status === 423) throw new AskError("closed");
+  if (res.status === 404 || res.status === 410 || res.status === 423) throw new AskError("closed");
   throw new AskError("failed");
 }
 
-/** Sends the question and gives back its id. */
-export async function sendQuestion(token: string, code: string, question: string): Promise<string> {
+/** Sends the question and gives back its id, and the questions the link has left when the server says it (F11.3). */
+export async function sendQuestion(
+  token: string,
+  code: string,
+  question: string,
+): Promise<{ id: string; left: number | null }> {
   const body = await call(path(token, "ask"), code, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -60,7 +65,7 @@ export async function sendQuestion(token: string, code: string, question: string
   });
   const parsed = shareAskReply.safeParse(body);
   if (!parsed.success) throw new AskError("failed");
-  return parsed.data.id;
+  return { id: parsed.data.id, left: parsed.data.left ?? null };
 }
 
 export async function readAnswer(token: string, code: string, id: string): Promise<Answer> {

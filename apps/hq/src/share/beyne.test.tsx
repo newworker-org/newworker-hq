@@ -343,4 +343,48 @@ describe("Beyne sor", () => {
     expect(screen.getByText(B.slow)).toBeTruthy();
     vi.useRealTimers();
   });
+
+  describe("the link's questions (F11.3)", () => {
+    const left = () => document.querySelector("[data-left]")?.textContent;
+
+    it("shows Kalan soru in the top row, and the number the ask gives back after a question", async () => {
+      stub({ ask: { status: 202, body: { id: ASK_ID, left: 16 } } });
+      const user = userEvent.setup();
+      render(
+        <Beyne
+          token={TOKEN}
+          code={CODE}
+          name="Örnek Market"
+          state={{ on: true, cap: 20, left: 17 }}
+        />,
+      );
+      await user.click(field());
+      expect(left()).toBe("Kalan soru 17");
+      await user.type(field(), `${Q}{Enter}`);
+      await screen.findByText(/Örnek Market 12 mağaza/);
+      expect(left()).toBe("Kalan soru 16");
+    });
+
+    it("a link with no question left opens on the spent sentence, with its number", () => {
+      stub();
+      render(
+        <Beyne
+          token={TOKEN}
+          code={CODE}
+          name="Örnek Market"
+          state={{ on: true, cap: 20, left: 0 }}
+        />,
+      );
+      expect(screen.getByText(B.spentOf(20))).toBeTruthy();
+      expect(screen.queryByLabelText("Örnek Market hakkında bir soru yazın")).toBeNull();
+    });
+
+    it("410 link_closed: the link closed while the page was open", async () => {
+      stub({ ask: { status: 410, body: { error: "link_closed" } } });
+      const user = userEvent.setup();
+      mount();
+      await ask(user);
+      expect(await screen.findByText(B.closed)).toBeTruthy();
+    });
+  });
 });
