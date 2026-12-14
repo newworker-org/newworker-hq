@@ -1507,6 +1507,12 @@ export const jobView = z.object({
   started_at: moment,
   ended_at: moment.nullable(),
   cost_usd: money,
+  /**
+   * Contract line F7.2, optional: the one cap the money wrapper holds the whole job to, beside `cost_usd` ("0,77 / 2 $").
+   * Only a research round has one: its root's `budget_usd`, set from its depth when it starts. Null for any other job
+   * (each of its steps keeps its own cap) and for a role that may not see money.
+   */
+  cap_usd: money.optional(),
   steps: z.array(jobStep),
   more: z.boolean(),
   notes: z.array(jobNoteView),
