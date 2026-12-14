@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { stuckMinutesFromText, teamOfBrain, teamsFromText } from "../src/teams.js";
+import {
+  STEP_LINE_MAX,
+  STEP_NAME_MAX,
+  stuckMinutesFromText,
+  teamOfBrain,
+  teamsFromText,
+} from "../src/teams.js";
 import { readResearchConfig } from "../src/work/research-config.js";
 
 // The Worker has no workers/ folder: it parses the bundled text without the cards check.
@@ -64,5 +70,34 @@ describe("config/teams.yaml as text, as the Worker reads it", () => {
     expect(() => teamsFromText(text.replace("stuck_minutes: 10", "stuck_minutes: 0"))).toThrow(
       /not valid/,
     );
+  });
+  it("gives every step an agent's name and one sentence, in Turkish, within their lengths (F7.3)", () => {
+    for (const team of teamsFromText(text)) {
+      for (const s of team.steps) {
+        expect(s.name, `${team.key}/${s.id}`).toMatch(/\S/);
+        expect(s.name?.length ?? 0).toBeLessThanOrEqual(STEP_NAME_MAX);
+        expect(s.line, `${team.key}/${s.id}`).toMatch(/\.$/);
+        expect(s.line?.length ?? 0).toBeLessThanOrEqual(STEP_LINE_MAX);
+      }
+    }
+    const read = teamsFromText(text)
+      .find((t) => t.key === "beyin")
+      ?.steps.find((s) => s.id === "read");
+    expect(read?.name).toBe("Okuyucu");
+  });
+
+  it("refuses a step sentence that is too long or empty (F7.3)", () => {
+    const long = "a".repeat(STEP_LINE_MAX + 1);
+    expect(() =>
+      teamsFromText(text.replace("name: Ayırıcı, line: ", `name: Ayırıcı, line: ${long} `)),
+    ).toThrow(/not valid/);
+    expect(() =>
+      teamsFromText(
+        text.replace(
+          "{id: sort, worker: sorter, name: Ayırıcı,",
+          '{id: sort, worker: sorter, name: "",',
+        ),
+      ),
+    ).toThrow(/not valid/);
   });
 });
