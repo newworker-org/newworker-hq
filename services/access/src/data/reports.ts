@@ -24,7 +24,15 @@ import { allowedTypes } from "./types.js";
 
 /** The scopes a call may name. `batch` is the review's own and answers 400 here. */
 export type ReportScope = "brain" | "group" | "thing";
-export type ScopeKey = { scope: ReportScope; key: string };
+/**
+ * A scope a report is written for. `room` (W6 need 6, data.md rule 5): the prospect's edition of the whole Brain, written
+ * only from facts a share link may read, never frozen by its writer (a person approves it in Bekleyen). Its editions are
+ * numbered apart from the ordinary ones. Only scope `brain` has it.
+ */
+export type ScopeKey = { scope: ReportScope; key: string; room?: boolean };
+
+/** Whether a scope is the room edition (only the whole Brain's can be). */
+export const isRoom = (at: ScopeKey): boolean => at.room === true && at.scope === "brain";
 
 /** The worker that writes a report. */
 export const REPORTER = "reporter";
@@ -316,7 +324,7 @@ async function reporterBudget(tx: Tx): Promise<string> {
 
 /** The dedupe of try k of edition n of a scope. */
 export const reportDedupe = (brainId: string, at: ScopeKey, edition: number, k: number): string =>
-  `report:${brainId}:${at.scope}:${at.key === "" ? "-" : at.key}:${edition}:${k}`;
+  `report:${brainId}:${at.scope}:${at.key === "" ? "-" : at.key}${isRoom(at) ? ":room" : ""}:${edition}:${k}`;
 
 /** The key of the reporter's write lock on a scope (writeScopeEdition); the close takes the same lock. */
 export const reportLockKey = (brainId: string, at: ScopeKey): string =>
@@ -344,13 +352,15 @@ export async function queueReport(
   input: {
     scope: ReportScope;
     key: string;
+    /** W6 need 6: the room edition (scope brain only). */
+    room?: boolean;
     edition: number;
     trigger: "ask" | "schedule" | "hand";
     askedBy: string | null;
     tries: number;
   },
 ): Promise<{ taskId: string; created: boolean }> {
-  const at: ScopeKey = { scope: input.scope, key: input.key };
+  const at: ScopeKey = { scope: input.scope, key: input.key, room: input.room === true };
   const dedupes = Array.from({ length: input.tries + SPENT_SLACK }, (_, i) =>
     reportDedupe(brainId, at, input.edition, i + 1),
   );
@@ -382,7 +392,12 @@ export async function queueReport(
       REPORTER,
       input.trigger,
       input.askedBy,
-      JSON.stringify({ scope: input.scope, key: input.key, edition: input.edition }),
+      JSON.stringify({
+        scope: input.scope,
+        key: input.key,
+        edition: input.edition,
+        ...(isRoom(at) ? { room: true } : {}),
+      }),
       budgetUsd,
       next,
     ],
@@ -587,6 +602,15 @@ function scopeSql(at: ScopeKey): ScopeSql {
 const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
 
 /**
+ * W6 need 6: what a fact of the room edition must be, the rule of claim_room_ok (0017) said inline for the sample (the
+ * function per row would scan the Brain once a row): level 2 or lower, checked or confirmed, marked for the room, in an
+ * area that is not ours only and whose floor is 2 or lower. And never about a person: the room edition has no people
+ * line (report_room_has_no_people). Only the brain scope's joins (`sc`, the person test) are named.
+ */
+export const ROOM_FACT = `c.sensitivity <= 2 and c.trust in ('checked', 'confirmed') and c.seen_by = 'room'
+         and not sc.us_only and sc.sensitivity_floor <= 2 and not {person}`;
+
+/**
  * The group's facts for the sample, read from the other end (review B6B, finding 4): first the type's things by
  * `type_key` (thing_type_key), with the things merged into them (thing_merged_into), then each one's live facts
  * through claim_about_live. The same rows as scopeSql's group, with the same group, label, person test and level.
@@ -622,7 +646,7 @@ function groupSampleFrom(): { from: string; s: ScopeSql } {
 export type ScopeState = {
   /** The scope still exists (a thing not merged, a type still allowed). */
   exists: boolean;
-  /** The newest edition number that is not a room edition (0: none). */
+  /** The newest edition number of the scope, ordinary or room as the scope asks (0: none). */
   newest: number;
   /** When that edition was written (null: none yet). */
   previousAt: Date | null;
@@ -651,15 +675,15 @@ export async function scopeState(
       mine: string | null;
     }>(
       `select coalesce((select max(r.edition) from report r
-                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room), 0)::int as newest,
+                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5), 0)::int as newest,
               (select r.written_at from report r
-                where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room
+                where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5
                 order by r.edition desc limit 1) as previous_at,
               b.hold_level3 as hold, (b.life in ('archived', 'to_be_deleted')) as archived,
               (select t.handover from task t
                 where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
          from brain b where b.id = $1`,
-      [brainId, at.scope, at.key, taskId],
+      [brainId, at.scope, at.key, taskId, isRoom(at)],
     ),
   );
   const row = rows[0];
@@ -708,13 +732,14 @@ export async function scopeSample(
   const groups = `$${k + 2}`;
   // The groups are ranked with windows over the facts, not by joining a table of counts back to them: with the
   // seal's row counts hidden that join was a nested loop of every fact against every group.
+  const room = isRoom(at) ? `and ${fill(ROOM_FACT, s)}` : "";
   const sql = `
     with base as (
       select c.id, c.record_id, c.body, ${s.level} as sensitivity, c.created_at, c.trust,
              ${fill(s.grp, s)} as grp, ${fill(s.label, s)} as label
         from ${from}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS} and ${SHOWN_OK}
-         and ${levelOk(s.level)} and ${s.where}),
+         and ${levelOk(s.level)} and ${s.where} ${room}),
     counted as (select b.*, count(*) over (partition by b.grp) as n from base b),
     ranked as (
       select x.*, dense_rank() over (order by (x.grp = '~people'), x.n desc, x.grp) as dr,
@@ -896,12 +921,13 @@ export async function writeScopeEdition(
     ]);
     const exists = await scopeExists(tx, brainId, w.at);
     if (!exists) return { kind: "skipped", why: "gone" };
+    const room = isRoom(w.at);
     const state = await tx.query<{ newest: number; mine: boolean }>(
       `select coalesce((select max(r.edition) from report r
-                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room), 0)::int as newest,
+                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5), 0)::int as newest,
               coalesce((select t.handover like 'edition % written%' from task t
                          where t.id = $4::uuid and t.brain_id = $1), false) as mine`,
-      [brainId, w.at.scope, w.at.key, w.taskId],
+      [brainId, w.at.scope, w.at.key, w.taskId, room],
     );
     const s = state[0];
     if (!s) throw new Error("the scope's editions were not read");
@@ -911,16 +937,16 @@ export async function writeScopeEdition(
       `select c.id::text as id from claim c
          left join record r on r.id = c.record_id and r.brain_id = c.brain_id
         where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live' and r.removed_at is null
-          and ${SHOWN_OK}`,
-      [brainId, w.links.map((l) => l.id)],
+          and ${SHOWN_OK} and (not $3::boolean or public.claim_room_ok($1, c.id))`,
+      [brainId, w.links.map((l) => l.id), room],
     );
     const live = new Set(stillLive.map((r) => r.id));
     const kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
     if (kept === null) return { kind: "skipped", why: "changed" };
     const made = await tx.query<{ id: string }>(
       `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
-       values ($1, $2, $3, $4, false, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
-      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body)],
+       values ($1, $2, $3, $4, $6, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
+      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body), room],
     );
     const reportId = made[0]?.id;
     if (!reportId) throw new Error("the report was not written");
@@ -932,10 +958,13 @@ export async function writeScopeEdition(
     // The check that every claim a body names is one of its links is deferred to the end of the piece of work, when
     // no Brain is named and the seal would hide the links from it. Run it now, with the Brain named.
     await tx.query("set constraints report_cites_linked immediate");
-    await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
-      brainId,
-      reportId,
-    ]);
+    // W6 need 6: a room edition is never frozen by its writer: a person approves it in Bekleyen first.
+    if (!room) {
+      await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
+        brainId,
+        reportId,
+      ]);
+    }
     await tx.query("update task set handover = $3 where id = $1::uuid and brain_id = $2", [
       w.taskId,
       brainId,
