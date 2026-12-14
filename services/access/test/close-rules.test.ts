@@ -498,6 +498,43 @@ describe("mergeFound", () => {
     expect(text).toContain("One whose facts no longer hold it is removed.");
   });
 
+  it("F7.5: a tag a person added is sent as theirs, and the merge keeps it and leaves out a tag a person removed", () => {
+    const card = {
+      title: null,
+      tags: ["Örnek Bizim", "Örnek Bulunan"],
+      tags_ours: ["Örnek Bizim"],
+      tags_gone: ["örnek silinen"],
+      groups: [],
+      voice: null,
+      for_us: [],
+    };
+    const text = closeRequest({
+      brainName: "Örnek",
+      card,
+      facts: [],
+      packs: [],
+      config: readCloseConfig(),
+      draw: () => "kxq",
+    });
+    expect(text).toContain("tag: Örnek Bizim [ours]");
+    expect(text).toContain("tag: Örnek Bulunan [found]");
+    const m = mergeFound(
+      card,
+      {
+        title: null,
+        tags: ["Örnek Silinen", "Örnek Yeni"],
+        fields: [],
+        voice: null,
+        refused: { title: false, tags: ["örnek bizim", "örnek bulunan"], fields: [] },
+      },
+      8,
+    );
+    if (m === "unreadable") throw new Error("unreadable");
+    expect(m.card.tags).toEqual(["Örnek Bizim", "Örnek Yeni"]);
+    expect(m.card.tags_ours).toEqual(["Örnek Bizim"]);
+    expect(m.card.tags_gone).toEqual(["örnek silinen"]);
+  });
+
   it("writes the title and voice when there are none, and refuses a card of another shape", () => {
     const m = mergeFound(null, { title: "Örnek", tags: [], fields: [], voice: "söz" }, 8);
     if (m === "unreadable") throw new Error("unreadable");

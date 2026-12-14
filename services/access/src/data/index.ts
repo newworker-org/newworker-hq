@@ -820,6 +820,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     cardEdits: {
       edit: (slug: string, personId: string, edit: cardEdits.CardFieldEdit) =>
         cardEdits.editCardField(pool, slug, personId, edit),
+      /** Contract line F7.5: a tag added or removed by hand (PUT card/tag). */
+      tag: (slug: string, personId: string, edit: cardEdits.CardTagEdit) =>
+        cardEdits.editCardTag(pool, slug, personId, edit),
       history: (slug: string, limit: number) => cardEdits.cardHistory(pool, slug, limit),
     },
 

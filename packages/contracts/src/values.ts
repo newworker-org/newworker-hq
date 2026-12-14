@@ -871,10 +871,21 @@ export const DANGER_SNAPSHOT_KEY_MAX = 500;
  * The drift test fails when this map and the database disagree, in either direction.
  */
 /**
- * 0082 (contract line F5.8). The parts of a company card a person may edit by hand: the four groups, the card's own
+ * 0082 (contract line F5.8). The parts of a company card whose fields a person may edit by hand (PUT card/field): the four groups, the card's own
  * words (voice, one field) and "Bizim için" (for_us, rows of a label and a value, no state).
  */
-export const CARD_EDIT_GROUPS = ["who", "shape", "what", "run", "voice", "for_us"] as const;
+export const CARD_FIELD_GROUPS = ["who", "shape", "what", "run", "voice", "for_us"] as const;
+/**
+ * The parts a history row of card_edit names (the check card_edit_group): the six of CARD_FIELD_GROUPS, and, since 0085
+ * (contract line F7.5), "tags", the card's tags added and removed by hand.
+ */
+export const CARD_EDIT_GROUPS = [...CARD_FIELD_GROUPS, "tags"] as const;
+/** Contract line F7.5. A tag a person adds, at most this many characters (as research's tags, close-rules TAG_CHARS). */
+export const CARD_TAG_MAX = 40;
+/** Contract line F7.5. A card holds at most this many tags; a person's add past it is refused (409 tags_full). */
+export const CARD_TAGS_MAX = 12;
+/** Contract line F7.5. The card remembers at most this many tags a person removed (tags_gone), the newest kept. */
+export const CARD_TAGS_GONE_MAX = 50;
 /** 0082 (contract line F5.8). A hand-edited field's label, at most this many characters (the check card_edit_label). */
 export const CARD_LABEL_MAX = 80;
 /** Contract line F5.8. A hand-edited field's value, at most this many characters (the access service's limit). */
