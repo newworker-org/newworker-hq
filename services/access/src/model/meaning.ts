@@ -13,6 +13,7 @@
 
 import type { Data, Refusal, WrittenStep } from "../data/index.js";
 import type { Cards, Clock } from "../platform/types.js";
+import { spendTitle } from "./spend-title.js";
 
 /** How many numbers a meaning has. The database column is vector(1024). */
 export const MEANING_DIMENSIONS = 1024;
@@ -197,7 +198,8 @@ export function createMeaning(deps: MeaningDeps) {
           error: cut(reason),
           at: now,
         },
-        title: `A meaning call by ${task.worker} was not made: ${reason}`.slice(0, 200),
+        // Task F11.1: a Turkish title from fixed words; the reason stays in the step's error.
+        title: spendTitle("meaning", why, typeof payload.cap === "string" ? payload.cap : null),
         payload: { why, job: "meaning", model: plan.model, ...payload },
       };
       return { ok: false, why, reason, step: await data.refuseCall(refusal) };
