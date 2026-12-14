@@ -899,8 +899,23 @@ export async function answerOf(
   const passages =
     order.length === 0
       ? []
-      : await tx.query<{ id: string; record_id: string; title: string; kind: RecordKind }>(
-          `select p.id::text, r.id::text as record_id, r.title, r.kind from passage p
+      : await tx.query<{
+          id: string;
+          record_id: string;
+          title: string;
+          kind: RecordKind;
+          page: number | null;
+          page_last: number | null;
+          date: string | null;
+          date_basis: "stated" | "file" | null;
+        }>(
+          // F7.1: the page from the passage, the date the paper states, else the file's own day in Istanbul.
+          `select p.id::text, r.id::text as record_id, r.title, r.kind, p.page,
+                  case when p.page_last > p.page then p.page_last end as page_last,
+                  coalesce(r.doc_date, (r.file_date at time zone 'Europe/Istanbul')::date)::text as date,
+                  case when r.doc_date is not null then 'stated'
+                       when r.file_date is not null then 'file' end as date_basis
+             from passage p
              join record r on r.brain_id = p.brain_id and r.id = p.record_id
             where p.brain_id = $1 and p.id = any($2::uuid[])`,
           [brainId, order],
@@ -918,6 +933,10 @@ export async function answerOf(
             title: p.title,
             kind: p.kind,
             quote: quoteOf(id),
+            page: p.page,
+            page_last: p.page_last,
+            date: p.date,
+            date_basis: p.date_basis,
           },
         ]
       : [];
