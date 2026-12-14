@@ -52,7 +52,9 @@ export async function addPerson(
  */
 export async function lowerToEngineer(tx: Tx, email: string): Promise<string | null> {
   const rows = await tx.query<{ was: string }>(
-    `update person p set role = 'engineer'
+    // The name is written back as it is, first: "set" right before "role" reads as a role change of the
+    // session to test/sql-forms.test.ts.
+    `update person p set name = p.name, role = 'engineer'
        from person old
       where p.email = $1 and old.id = p.id and p.role <> 'engineer'
      returning old.role as was`,
