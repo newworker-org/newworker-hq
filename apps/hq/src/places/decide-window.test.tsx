@@ -3,7 +3,7 @@
 // S, ← → and Z work, a "no" that needs a reason asks it first, and the walk ends on "Bugünlük bu kadar.".
 // fetch answers with invented replies (Örnek names), parsed through the contract's own shapes.
 
-import { decideReply, queueLine, queueReply } from "@hq/contracts";
+import { clashGroupReply, decideReply, queueLine, queueReply } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { open, type Replies, signedIn } from "../test/open.js";
@@ -181,5 +181,89 @@ describe("the decision window", () => {
     expect(within(win() as HTMLElement).getByText("2 / 2")).toBeTruthy();
     await user.keyboard("{ArrowLeft}");
     await waitFor(() => expect(shown()).toBe(guid(1002)));
+  });
+});
+
+describe("a clash group in the window: a switch Eski / Yeni on each row", () => {
+  const G = guid(900);
+  const pair = (n: number) =>
+    line(n, {
+      kind: "clash",
+      group_id: G,
+      title: `Örnek fiyat ${n}`,
+      headline: `Örnek fiyat ${n}`,
+      points_at: { type: "claim", id: guid(6000 + n) },
+      sides: [
+        { body: `${n}20 TL`, source: "Örnek Fiyat Listesi 2025", at: at(n) },
+        { body: `${n}00 TL`, source: "Örnek Fiyat Listesi 2024", at: at(n + 10) },
+      ],
+    });
+  const pairs = [pair(1), pair(2), pair(3)];
+  const view = {
+    id: G,
+    records: [
+      { id: guid(801), title: "Örnek Fiyat Listesi 2025" },
+      { id: guid(802), title: "Örnek Fiyat Listesi 2024" },
+    ],
+    state: "open",
+    decision: null,
+    open: 3,
+    created_at: at(0),
+  };
+  const GROUP = `GET /api/brains/ornek-lojistik/clash-groups/${G}`;
+  const DECIDE_G = `POST /api/brains/ornek-lojistik/clash-groups/${G}/decide`;
+  const replies = () =>
+    queue(pairs, {
+      [GROUP]: [200, clashGroupReply.parse({ group: view, items: pairs })],
+      [DECIDE_G]: [
+        200,
+        { group: { ...view, state: "decided", decision: "take_new", open: 1 }, closed: 2 },
+      ],
+      [DECIDE(2)]: decided(pairs[1] as ReturnType<typeof line>),
+    });
+  const rowOf = (n: number) =>
+    within(win() as HTMLElement).getByRole("group", { name: `Örnek fiyat ${n}` });
+
+  it("a row set by hand the other way leaves the group's answer and is decided by itself", async () => {
+    HOLD.ms = 60;
+    const { user, calls } = open("/today", replies());
+    // The group is one entry of the walk.
+    await user.click(await screen.findByRole("button", { name: "Sırayla karar ver · 1" }));
+    await waitFor(() => expect(within(win() as HTMLElement).getAllByRole("group").length).toBe(3));
+    // Each row: its subject, the old value, the new value, and the switch.
+    expect(within(rowOf(1)).getByRole("button", { name: "Eski" })).toBeTruthy();
+    await user.click(within(rowOf(2)).getByRole("button", { name: "Eski" }));
+    expect(
+      within(rowOf(2)).getByRole("button", { name: "Eski" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    // NE OLUR counts the rows the foot's answer sets, and says one goes by hand.
+    const w = win() as HTMLElement;
+    expect(w.textContent).toContain("2 satırda yenisi geçer.");
+    expect(w.textContent).toContain("Elle seçilen 1 satır kendi seçimiyle karara bağlanır.");
+    await user.click(within(w).getByRole("button", { name: "Yenisi geçsin" }));
+    await waitFor(() => expect(calls.some((c) => c.call === DECIDE(2))).toBe(true));
+    expect(calls.find((c) => c.call === DECIDE_G)?.body).toEqual({
+      decision: "take_new",
+      except: [guid(1002)],
+    });
+    expect(calls.find((c) => c.call === DECIDE(2))?.body).toEqual({ decision: "keep_old" });
+    // The group goes first, then the row alone.
+    const order = calls.map((c) => c.call).filter((c) => c === DECIDE_G || c === DECIDE(2));
+    expect(order).toEqual([DECIDE_G, DECIDE(2)]);
+  });
+
+  it("a row set by hand the same way as the answer changes nothing in the call", async () => {
+    HOLD.ms = 60;
+    const { user, calls } = open("/today", replies());
+    // The group is one entry of the walk.
+    await user.click(await screen.findByRole("button", { name: "Sırayla karar ver · 1" }));
+    await waitFor(() => expect(within(win() as HTMLElement).getAllByRole("group").length).toBe(3));
+    await user.click(within(rowOf(1)).getByRole("button", { name: "Yeni" }));
+    await user.click(within(win() as HTMLElement).getByRole("button", { name: "Yenisi geçsin" }));
+    await waitFor(() => expect(calls.some((c) => c.call === DECIDE_G)).toBe(true));
+    expect(calls.find((c) => c.call === DECIDE_G)?.body).toEqual({ decision: "take_new" });
+    expect(
+      calls.some((c) => c.call.endsWith("/decide") && c.call.startsWith("POST /api/queue")),
+    ).toBe(false);
   });
 });
