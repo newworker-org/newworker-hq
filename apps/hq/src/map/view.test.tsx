@@ -27,6 +27,7 @@ vi.mock("./BrainMap.js", () => ({
         drawn.calls.push(`select ${dot}`);
         on.select(dot);
       },
+      hover: (at: unknown) => drawn.calls.push(`hover ${JSON.stringify(at)}`),
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
       setLit: (things: number[] | null) => drawn.calls.push(`lit ${things?.join(",") ?? "-"}`),
       fit: () => drawn.calls.push("fit"),
@@ -86,6 +87,33 @@ describe("the groups panel", () => {
     expect(within(subs).getAllByRole("button")[0]?.textContent).toMatch(/^Örnek Kimya/);
   });
 
+  it("pointing at an area only lights it: no filter, no move; a press opens it, a second press closes it (14 Dec)", async () => {
+    const { groups, user } = await openMap();
+    const m = placed.areas.findIndex((a) => a.code === "M");
+    const row = within(groups).getByRole("button", { name: new RegExp(areaName("M")) });
+    drawn.calls.length = 0;
+    await user.hover(row);
+    expect(drawn.calls).toContain(`hover {"area":${m}}`);
+    expect(drawn.calls.some((c) => c.startsWith("filter "))).toBe(false);
+    await user.unhover(row);
+    expect(drawn.calls).toContain("hover null");
+    await user.click(row);
+    expect(drawn.calls).toContain(`filter ${m}`);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    await user.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(drawn.calls).toContain("filter -1");
+  });
+
+  it("Esc on the Map puts everything back: card, area, list, view", async () => {
+    const { groups, user } = await openMap();
+    await user.click(within(groups).getByRole("button", { name: new RegExp(areaName("M")) }));
+    drawn.calls.length = 0;
+    await user.keyboard("{Escape}");
+    expect(drawn.calls).toEqual(expect.arrayContaining(["select -1", "filter -1", "fit"]));
+    expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
+  });
+
   it("the list button opens the content area and shuts it again", async () => {
     const { user } = await openMap();
     const toggle = screen.getByRole("button", { name: "Alanlar" });
@@ -109,10 +137,17 @@ describe("the head: search and count (part 12.5)", () => {
     expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
     await user.click(within(found).getAllByRole("button")[0] as HTMLElement);
     expect(drawn.calls.some((c) => c.startsWith("select "))).toBe(true);
-    // Esc in the search empties it, and the groups come back.
+    // Esc in the search puts the whole Map back: the field empties, the list closes, the count comes back.
     await user.click(screen.getByRole("searchbox", { name: "Haritada ara" }));
+    drawn.calls.length = 0;
     await user.keyboard("{Escape}");
-    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(
+      (screen.getByRole("searchbox", { name: "Haritada ara" }) as HTMLInputElement).value,
+    ).toBe("");
+    expect(screen.queryByRole("list", { name: "Arama sonuçları" })).toBeNull();
+    expect(document.querySelector("[data-map-count]")).toBeTruthy();
+    expect(drawn.calls).toContain("select -1");
+    expect(drawn.calls).toContain("filter -1");
   });
   it("opens Sor on this Brain with the words when nothing is found (Beyne sor)", async () => {
     const { user } = await openMap();

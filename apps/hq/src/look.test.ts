@@ -482,9 +482,9 @@ describe("the source", () => {
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
       // the first day's next step, and İşler's marks. Alive, or needs you.
-      "shell/FrameRail.tsx:163",
-      "shell/Isler.tsx:44",
-      "shell/Isler.tsx:47",
+      "shell/FrameRail.tsx:164",
+      "shell/Isler.tsx:45",
+      "shell/Isler.tsx:48",
       // The bottom strip (S3.1d, sitting 1 A6): one name for its yellow, the live and the waiting square and the
       // open clashes' number (alive or needs you).
       "shell/Strip.tsx:89",

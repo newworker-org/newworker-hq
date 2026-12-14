@@ -7,16 +7,17 @@
 // history. A finished-jobs read across Brains (the per-team ones need a Brain and a team) is a contract gap.
 
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { List } from "lucide-react";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { meQuery } from "../api/queries.js";
+import { openJob } from "../places/JobWindow.js";
 import { Button } from "../ui/parts/Button.js";
 import { colourOf, Swatch } from "../ui/parts/Swatch.js";
 import type { Win } from "../ui/parts/Window.js";
 import { windows } from "../ui/parts/Window.js";
 import { Icon } from "./icons.js";
-import { type JobLine, tileName, tileState, useJobs } from "./jobs.js";
+import { type JobLine, tileName, tileState, useOpenJobs } from "./jobs.js";
 import {
   CHIP_WORD,
   type IslerQuery,
@@ -242,9 +243,9 @@ export function IslerView({
 
 /** The body in the app: the jobs read, the person, the route. */
 export function IslerBody({ initial }: { initial?: Partial<IslerQuery> }) {
-  const jobs = useJobs();
+  // Mine, and every open job of our teams, so Hepsi lists what the bottom strip counts.
+  const jobs = useOpenJobs();
   const me = useQuery(meQuery).data?.person.id;
-  const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [now] = useState(() => Date.now());
   if (!jobs) return <p className="p-4 text-grey-5">Yükleniyor…</p>;
@@ -256,7 +257,7 @@ export function IslerBody({ initial }: { initial?: Partial<IslerQuery> }) {
       showBrain={!/^\/brains\//.test(path)}
       nameOf={(job) => tileName(job, null)}
       initial={initial}
-      onOpen={(job) => void navigate({ to: "/jobs/$id", params: { id: job.id } })}
+      onOpen={(job) => openJob(job.id, { name: tileName(job, null) })}
     />
   );
 }

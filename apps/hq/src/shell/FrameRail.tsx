@@ -11,6 +11,7 @@ import { api } from "../api/client.js";
 import { brainsQuery, meQuery, teamsQuery } from "../api/queries.js";
 import { openSor } from "../ask/sorWindow.js";
 import { BUILT } from "../frame/built.js";
+import { openJob } from "../places/JobWindow.js";
 import { openTeam } from "../team/TeamWindow.js";
 import { LAYER } from "../ui/layers.js";
 import { MenuRow, popupBox } from "../ui/parts/Menu.js";
@@ -404,7 +405,16 @@ export function FrameRail({ children }: { children?: ReactNode }) {
   const { tiles, more } = jobs ? jobTiles(jobs, now, opened, me) : { tiles: [], more: 0 };
   const views = tiles.map((t) => tileView(t, nameOf(t.job), now));
   const count = tiles.length + more;
-  const goJob = (id: string) => void navigate({ to: "/jobs/$id", params: { id } });
+  // A job opens in its window over the page, as every other thing the strip opens (his word of 14 Dec).
+  const goJob = (id: string) => {
+    const t = tiles.find((x) => x.job.id === id);
+    const from = document.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(id)}"] button`);
+    openJob(id, {
+      name: t ? nameOf(t.job) : undefined,
+      running: t !== undefined && t.state !== "done",
+      from,
+    });
+  };
 
   const pinViews: PinView[] = pins
     .filter((p) => p.kind === "brain" || p.kind === "team")

@@ -81,6 +81,34 @@ describe("Şirket kartı", () => {
     expect(screen.queryByText(/Alan ekle|Etiket$/)).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
+  it("shows every value whole; only a long paragraph folds to three lines, with Tümü (14 Dec)", async () => {
+    const sentence =
+      "Örnek Lojistik Kocaeli'de üç depo işletir ve on dört ülkeye düzenli sefer yapar.";
+    const paragraph = `${sentence} `.repeat(5).trim();
+    const who = card.groups.find((g) => g.key === "who");
+    const long = {
+      ...card,
+      groups: card.groups.map((g) =>
+        g === who
+          ? {
+              ...g,
+              fields: [
+                { label: "Adres", value: sentence, state: "found" as const },
+                { label: "Not", value: paragraph, state: "found" as const },
+              ],
+            }
+          : g,
+      ),
+    };
+    render(<KartBody card={long} view="their" slug="x" />);
+    const short = screen.getByText(sentence);
+    expect(short.className).not.toMatch(/truncate|line-clamp/);
+    const para = screen.getByText(paragraph);
+    expect(para.className).toContain("line-clamp-3");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Tümü" }));
+    expect(screen.getByText(paragraph).className).not.toContain("line-clamp");
+    expect(screen.getByRole("button", { name: "Kısalt" })).toBeTruthy();
+  });
   it("has no Bizim için in the Onlar view", () => {
     render(
       <KartBody

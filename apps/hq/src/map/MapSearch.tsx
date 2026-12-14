@@ -5,7 +5,8 @@
 //             its konular (rows of 32). Pointing lights it on the Map. A press on a konu turns the Map to it.
 //   Results   typing: "Konular N", the top five and "Hepsi N". The Map's data holds no bilgi sentences and
 //             no file names, so "Bilgiler" and "Dosyalar" are not drawn (a gap, listed in the report).
-//   Keys      ↑ ↓ move a mark, Enter opens it, Esc empties the field, a second Esc closes the area.
+//   Keys      ↑ ↓ move a mark, Enter opens it, Esc puts the whole Map back (search, card, area, look, view).
+//   Pointing  lights a row's area or topic on the Map for as long as the pointer stays; only a press moves the view.
 // Only what the Map's data already holds in the browser is searched; no endpoint is called.
 
 import { ChevronDown, List, Search, X } from "lucide-react";
@@ -56,6 +57,10 @@ type Props = {
   onLight: (light: Light) => void;
   /** "Beyne sor": opens Sor with the words. */
   onAsk: (text: string) => void;
+  /** Grows each time Esc puts the Map back: the field empties and the list closes. */
+  cleared?: number;
+  /** Esc in the field or the list: the whole Map goes back as it opens. */
+  onEscape?: () => void;
   /** For the bench: the words and the mark a state starts with. */
   initial?: { query?: string; mark?: number };
   /** The box that holds the panel, read by the Map's frame. */
@@ -93,6 +98,16 @@ export function MapSearch(p: Props) {
     }
   }
 
+  // Esc on the Map: the field and its list start again.
+  const cleared = useRef(p.cleared);
+  useEffect(() => {
+    if (cleared.current === p.cleared) return;
+    cleared.current = p.cleared;
+    setQuery("");
+    setAll(false);
+    setMark(-1);
+  }, [p.cleared]);
+
   // A new search starts at its first row; a page's own press moves the mark away.
   const wasQuery = useRef(query);
   useEffect(() => {
@@ -127,13 +142,13 @@ export function MapSearch(p: Props) {
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
-      if (query !== "") {
-        e.stopPropagation();
-        setQuery("");
-      } else if (open) {
-        e.stopPropagation();
-        setShut(true);
-      }
+      e.stopPropagation();
+      if (p.onEscape) {
+        // One Esc puts the whole Map back (his word of 14 Dec), from the field as from anywhere on the Map.
+        e.preventDefault();
+        p.onEscape();
+      } else if (query !== "") setQuery("");
+      else if (open) setShut(true);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (rows.length === 0) return;
       e.preventDefault();

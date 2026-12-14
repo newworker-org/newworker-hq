@@ -24,6 +24,7 @@ vi.mock("./BrainMap.js", () => ({
         drawn.calls.push(`select ${dot}`);
         on.select(dot);
       },
+      hover: (at: unknown) => drawn.calls.push(`hover ${JSON.stringify(at)}`),
       setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
       setLit: (things: number[] | null) => drawn.calls.push(`lit ${things?.join(",") ?? "-"}`),
       fit: () => drawn.calls.push("fit"),

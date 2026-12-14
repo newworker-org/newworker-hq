@@ -85,10 +85,12 @@ export function button(main = false): string {
 }
 
 /** The name in the browser's tab: "Brains · HQ". Without a name it is "HQ". */
-export function useTitle(name?: string) {
+export function useTitle(name?: string, on = true) {
   useEffect(() => {
+    // A window over a page leaves the page's title alone.
+    if (!on) return;
     document.title = name ? `${name} · HQ` : "HQ";
-  }, [name]);
+  }, [name, on]);
 }
 
 /** True right after the person moved to another address, until they put the focus somewhere. */
