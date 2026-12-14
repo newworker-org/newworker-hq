@@ -276,6 +276,50 @@ describe("what a decision does", () => {
     await noDrift(b.id);
   });
 
+  it("both_true with a day: the new fact is true from it, stated; a day after its end or on another decision is refused", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const dates = (id: string) =>
+      row<{ true_from: string | null; date_basis: string | null; state: string }>(
+        "select true_from::text, date_basis, state from claim where id = $1",
+        [id],
+      );
+    const mk = async () => {
+      const old = await claim(b.id, src, { state: "live", trust: "checked" });
+      const nw = await claim(b.id, src);
+      const it = await item(b.id, {
+        kind: "clash",
+        claim: nw,
+        payload: { other_claim_ids: [old] },
+      });
+      return { old, nw, it };
+    };
+    const w = await mk();
+    ok(await decide(w.it, { decision: "both_true", true_from: "2026-03-01" }));
+    expect(await dates(w.nw)).toEqual({
+      true_from: "2026-03-01",
+      date_basis: "stated",
+      state: "live",
+    });
+    expect((await dates(w.old)).true_from).toBeNull();
+
+    const k = await mk();
+    const r1 = await decide(k.it, { decision: "keep_old", true_from: "2026-03-01" });
+    expect(r1.status).toBe(400);
+    expect(err(r1.json)).toBe("bad_request");
+    const r2 = await decide(k.it, { decision: "both_true", true_from: "1 Mart" });
+    expect(r2.status).toBe(400);
+
+    // A new fact that already ends before the day: the decision is rolled back whole.
+    const e = await mk();
+    await asOwner("update claim set true_to = '2025-12-31' where id = $1", [e.nw], true);
+    const r3 = await decide(e.it, { decision: "both_true", true_from: "2026-03-01" });
+    expect(r3.status).toBe(400);
+    expect(await itemOf(e.it)).toMatchObject({ state: "open" });
+    expect((await dates(e.nw)).true_from).toBeNull();
+    await noDrift(b.id);
+  });
+
   it("score: right and wrong; proposal; match; other kinds close only", async () => {
     const b = await brain();
     const src = await record(b.id);
@@ -1009,6 +1053,42 @@ describe("clash groups", () => {
       );
       expect(ties.n).toBe(decision === "both_true" ? 1 : 0);
     }
+  });
+
+  it("both_true by group takes a day for every new fact; another decision with a day is refused", async () => {
+    const b = await brain();
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    const g = await groupOf(b.id, a.rec, (await record(b.id)).rec);
+    const old = await claim(b.id, c, { state: "live", trust: "checked" });
+    const nw = await claim(b.id, a);
+    const it = await item(b.id, {
+      kind: "clash",
+      claim: nw,
+      group: g,
+      payload: { other_claim_ids: [old] },
+    });
+    const no = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "take_new", true_from: "2026-03-01" },
+    });
+    expect(no.status).toBe(400);
+    const r = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "both_true", true_from: "2026-03-01" },
+    });
+    expect(clashDecideReply.parse(r.json).closed).toBe(1);
+    expect(await itemOf(it)).toMatchObject({ state: "done", decision: "both_true" });
+    const d = await row<{ true_from: string; date_basis: string }>(
+      "select true_from::text, date_basis from claim where id = $1",
+      [nw],
+    );
+    expect(d).toEqual({ true_from: "2026-03-01", date_basis: "stated" });
+    const o = await row<{ true_from: string | null }>(
+      "select true_from::text from claim where id = $1",
+      [old],
+    );
+    expect(o.true_from).toBeNull();
   });
 });
 

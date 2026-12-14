@@ -29,6 +29,23 @@ import { decideMatch } from "./match.js";
 import { stopRoundQueued } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
+/**
+ * Task F11.2: "İkisi de doğru" with a day: each new fact is true from that day, as the person stated it. A fact that
+ * already ends before that day is refused (400), so the decision is rolled back whole.
+ */
+async function trueFrom(tx: Tx, brainId: string, ids: string[], day: string): Promise<void> {
+  const rows = await tx.query<{ id: string; fits: boolean }>(
+    `update claim set true_from = case when true_to is null or true_to >= $3::date then $3::date else true_from end,
+                      date_basis = case when true_to is null or true_to >= $3::date then 'stated' else date_basis end
+      where brain_id = $1 and id = any($2::uuid[])
+      returning id::text, (true_to is null or true_to >= $3::date) as fits`,
+    [brainId, ids, day],
+  );
+  if (rows.some((r) => !r.fits)) {
+    throw new QueueRefusal("bad_request", "the new fact ends before that day");
+  }
+}
+
 /** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
 export class QueueRefusal extends Error {
   constructor(
@@ -766,6 +783,7 @@ async function applyDecision(
            on conflict do nothing`,
           [brainId, claimId, older],
         );
+        if (body.true_from !== undefined) await trueFrom(tx, brainId, [claimId], body.true_from);
       }
     }
     return gone;
@@ -1204,7 +1222,7 @@ export async function decideGroup(
   slug: string,
   id: string,
   personId: string,
-  body: { decision: ClashDecision; note?: string; except?: string[] },
+  body: { decision: ClashDecision; note?: string; except?: string[]; true_from?: string },
 ): Promise<{ group: ClashGroupView; closed: number }> {
   const brain = await brainOf(tx, slug);
   if (!brain) throw new QueueRefusal("not_found");
@@ -1289,6 +1307,10 @@ export async function decideGroup(
         body.decision === "keep_old" ? r.is_new : body.decision === "take_new" && !r.is_new,
       )
       .map((r) => r.id);
+    if (body.decision === "both_true" && body.true_from !== undefined) {
+      const fresh = touched.filter((r) => r.is_new).map((r) => r.id);
+      if (fresh.length > 0) await trueFrom(tx, brainId, fresh, body.true_from);
+    }
     if (body.decision === "both_true") {
       await tx.query(
         `${ITEMS}, ${PAIRS}
