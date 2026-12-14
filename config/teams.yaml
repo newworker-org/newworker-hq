@@ -16,7 +16,9 @@
 # runner    true: the team runner moves the team's jobs by this file (next, loop, gate). Left out: its steps start
 #           each other by events, as each card's starts_on says.
 # starts_on what starts a task of the team.
-# line      one line on what the team does, in plain Turkish (contract list 6, A2-R1).
+# line      one line on what the team does, in plain Turkish (contract list 6, A2-R1). On a step: one sentence on
+#           what that step does in this team (contract line F7.3, at most 120 characters).
+# name      on a step: the agent's name on the team's road, in plain Turkish (contract line F7.3, at most 40).
 # brains    the Brains that have the team (ruling P34: each Brain owns its teams): `all`, or a list of Brain slugs.
 #           Left out: our own Brain only. GET /api/brains/:slug/teams lists a Brain's teams by it.
 #
@@ -36,21 +38,23 @@ teams:
     line: Bir şirketi açık kaynaklardan araştırır, bilgileri kaynağıyla yazar.
     starts_on: [research_round]
     steps:
-      - {id: plan, worker: research-plan}
-      - {id: fetch, worker: fetcher, service: record}
-      - {id: read, worker: reader}
-      - {id: check, worker: checker}
-      - {id: match, worker: matcher}
+      - {id: plan, worker: research-plan, name: Araştırma planı, line: Beynin bilmediklerinden soruları çıkarır ve okunacak sayfaları seçer.}
+      - {id: fetch, worker: fetcher, service: record, name: İndirici, line: Seçilen sayfaları indirir ve metne çevirir.}
+      - {id: read, worker: reader, name: Okuyucu, line: Her sayfayı okur ve bilgileri birebir alıntısıyla yazar.}
+      - {id: check, worker: checker, name: Denetçi, line: Her bilgiyi çürütmeye çalışır ve tutup tutmadığını söyler.}
+      - {id: match, worker: matcher, name: Eşleştirici, line: "İki kez yazılmış kişi, şirket ve projeleri bulur."}
       # Asks the reporter when the round asked for a report. A loop back to the plan runs for the gaps
       # left; how often depends on the depth of the round: one fewer than the depth's passes in
       # config/research.yaml (the first plan is pass 1). teams-text.test.ts holds the two together.
       - id: close
         worker: research-close
+        name: Araştırma kapanışı
+        line: Turu kapatır ve şirket kartını denetlenmiş bilgilerden doldurur.
         next: {to: report, when: report_asked}
         loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 3}}
         branch: {team: sunum, when: deck_ticked}
-      - {id: report, worker: reporter}
-      - {id: grade, worker: grader}
+      - {id: report, worker: reporter, name: Raporcu, line: Denetlenmiş bilgilerden tek sayfalık raporu her cümlesi kaynağıyla yazar.}
+      - {id: grade, worker: grader, name: Değerlendirici, line: Raporu ölçütlerine göre madde madde puanlar.}
 
   - key: toplanti
     mark: TO
@@ -60,10 +64,12 @@ teams:
     # A3.1: moved from step to step by this file (src/work/team-runner.ts), not by events.
     runner: true
     steps:
-      - {id: debrief, worker: debriefer, planned: true}
-      - {id: check, worker: checker}
+      - {id: debrief, worker: debriefer, planned: true, name: Toplantı özetçisi, line: Toplantı notunu okur ve içindeki bilgileri önerir.}
+      - {id: check, worker: checker, name: Denetçi, line: Her önerilen bilgiyi çürütmeye çalışır ve tutup tutmadığını söyler.}
       - id: grade
         worker: grader
+        name: Değerlendirici
+        line: Önerilen bilgileri puanlar; onayınızla Beyne girerler.
         gate: {item: approve, label: One approval in Bekleyen takes the proposed facts in}
 
   - key: sunum
@@ -72,10 +78,12 @@ teams:
     line: Araştırmadan ya da elden bir sunum hazırlar.
     starts_on: [arastirma_branch, hand]
     steps:
-      - {id: deck, worker: deck, planned: true}
-      - {id: critic, worker: critic, planned: true}
+      - {id: deck, worker: deck, planned: true, name: Sunum hazırlayıcı, line: Araştırmadan ya da verdiğiniz konudan sunumu hazırlar.}
+      - {id: critic, worker: critic, planned: true, name: Eleştirmen, line: Sunumu okur ve zayıf yerlerini gösterir.}
       - id: grade
         worker: grader
+        name: Değerlendirici
+        line: Sunumu ölçütlerine göre puanlar; onayınızı bekler.
         gate: {item: approve, label: The deck is approved in Bekleyen}
 
   - key: beyin
@@ -85,8 +93,8 @@ teams:
     starts_on: [upload]
     brains: all
     steps:
-      - {id: parse, worker: parser, service: record}
-      - {id: read, worker: reader}
-      - {id: check, worker: checker}
-      - {id: sort, worker: sorter}
-      - {id: match, worker: matcher}
+      - {id: parse, worker: parser, service: record, name: Dosya açıcı, line: Eklenen dosyayı açar ve sayfalarıyla metne çevirir.}
+      - {id: read, worker: reader, name: Okuyucu, line: Dosyayı okur ve bilgileri birebir alıntısıyla yazar.}
+      - {id: check, worker: checker, name: Denetçi, line: Her bilgiyi çürütmeye çalışır ve tutup tutmadığını söyler.}
+      - {id: sort, worker: sorter, name: Ayırıcı, line: Dosyanın düzeyini belirler ve bilgileri sıralar; emin olmadığını size sorar.}
+      - {id: match, worker: matcher, name: Eşleştirici, line: "İki kez yazılmış kişi, şirket ve projeleri bulur."}
