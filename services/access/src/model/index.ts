@@ -110,6 +110,7 @@ import type {
   ModelTool,
   ModelUsage,
 } from "./provider.js";
+import { spendTitle } from "./spend-title.js";
 
 /** Above this a request must stream, which the wrapper does not do yet. */
 export const MAX_TOKENS_LIMIT = 16_000;
@@ -891,9 +892,11 @@ export function createModel(deps: ModelDeps) {
           error: cut(reason),
           at: now,
         },
-        title: `${input.what ?? "A model call"} by ${task?.worker} was not made: ${reason}`.slice(
-          0,
-          200,
+        // Task F11.1: a Turkish title from fixed words; the reason stays in the step's error.
+        title: spendTitle(
+          priced === undefined ? "model" : "search",
+          why,
+          typeof payload.cap === "string" ? payload.cap : null,
         ),
         payload: {
           why,
