@@ -35,6 +35,12 @@ const READER_PATHS = [
   /^\/api\/jobs\/[^/]+\/retry$/,
 ];
 
+/**
+ * The one guest call that makes work (task F5.7, F8): a prospect's question through a share link queues the
+ * Answerer's task, so its 202 wakes the loop as a question of ours does. The rest of the guest door makes none.
+ */
+const GUEST_WORK_PATHS = [/^\/api\/p\/[^/]+\/ask$/];
+
 /** Calls that change something but make no work: the guest door, the customer's door, signing out, an invitation, an upload's single parts. */
 const NO_WORK_PATHS = [
   /^\/api\/p\//,
@@ -61,6 +67,7 @@ export function wakeFor(
   if (READS.has(method.toUpperCase())) return none;
   if (status < 200 || status >= 300) return none;
   if (!path.startsWith("/api/")) return none;
+  if (GUEST_WORK_PATHS.some((p) => p.test(path))) return { loop: true, reader: false };
   if (NO_WORK_PATHS.some((p) => p.test(path))) return none;
   return { loop: true, reader: READER_PATHS.some((p) => p.test(path)) };
 }

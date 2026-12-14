@@ -1305,6 +1305,12 @@ export const teamStepView = z.object({
     .nullable(),
   branch: z.object({ team: z.string(), when: z.string() }).nullable(),
   gate: z.object({ item: z.string(), label: z.string() }).nullable(),
+  /**
+   * Contract line F7.3, optional: the agent's name on the team's road ("Okuyucu") and one sentence on what the step
+   * does in this team, both in plain Turkish from config/teams.yaml; null when the file gives none.
+   */
+  name: z.string().nullable().optional(),
+  line: z.string().nullable().optional(),
 });
 export const brainTeamLine = z.object({
   key: z.string(),
@@ -1501,6 +1507,12 @@ export const jobView = z.object({
   started_at: moment,
   ended_at: moment.nullable(),
   cost_usd: money,
+  /**
+   * Contract line F7.2, optional: the one cap the money wrapper holds the whole job to, beside `cost_usd` ("0,77 / 2 $").
+   * Only a research round has one: its root's `budget_usd`, set from its depth when it starts. Null for any other job
+   * (each of its steps keeps its own cap) and for a role that may not see money.
+   */
+  cap_usd: money.optional(),
   steps: z.array(jobStep),
   more: z.boolean(),
   notes: z.array(jobNoteView),
@@ -2670,6 +2682,51 @@ export const mapFactsReply = z.object({
   facts: z.array(mapFact).max(MAP_FACTS_MAX),
   next: cursor.nullable(),
 });
+
+/**
+ * Task F7.4 (14 Dec 2026): GET brains/:slug/map/search?q=&limit=<1..50>, the Map's search over its three kinds.
+ * Each group sends its first `limit` (5 by default) and its `total`, for "Hepsi N". Read at the asker's level.
+ */
+export const MAP_SEARCH_MAX = 50;
+export const MAP_SEARCH_BODY = 500;
+export const mapSearchQuery = z.object({
+  q: z.string().trim().min(2).max(200),
+  limit: pageSize(MAP_SEARCH_MAX, 5),
+});
+export const mapSearchReply = z.object({
+  topics: z.object({
+    items: z
+      .array(z.object({ id, name: z.string(), section_code: z.string(), claims: count }))
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+  facts: z.object({
+    items: z
+      .array(
+        z.object({
+          id,
+          kind: z.enum(CLAIM_KINDS),
+          trust: z.enum(CLAIM_TRUST),
+          /** The sentence, cut to MAP_SEARCH_BODY characters. */
+          body: z.string().max(MAP_SEARCH_BODY),
+          section_code: z.string(),
+          /** The topic it is about, when the asker may see that topic. */
+          about: z.object({ id, name: z.string() }).nullable(),
+        }),
+      )
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+  files: z.object({
+    items: z
+      .array(
+        z.object({ id, title: z.string().nullable(), kind: z.enum(RECORD_KINDS), claims: count }),
+      )
+      .max(MAP_SEARCH_MAX),
+    total: count,
+  }),
+});
+export type MapSearchReply = z.infer<typeof mapSearchReply>;
 
 export const thingClaimsReply = z.object({
   claims: z.array(claimRef).max(THING_SHEET_CLAIMS),

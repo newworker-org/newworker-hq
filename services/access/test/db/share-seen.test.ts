@@ -119,6 +119,25 @@ const rows = (linkId: string) =>
     [linkId],
     true,
   );
+/** The moment of a link's newest row of a part, in ms. */
+const at = async (linkId: string, part: string) =>
+  Number(
+    (
+      await asOwner<{ ms: string }>(
+        "select (extract(epoch from max(at)) * 1000)::text as ms from share_open where link_id = $1 and part = $2",
+        [linkId, part],
+        true,
+      )
+    )[0]?.ms,
+  );
+/** Waits until the database's clock is clear of the last 5 s of its minute, so two quick notes fall in one minute. */
+async function clearOfMinuteEnd() {
+  for (;;) {
+    const r = await asOwner<{ s: string }>("select extract(second from now())::text as s");
+    if (Number(r[0]?.s) < 55) return;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
 const tries = async (linkId: string) =>
   (
     await asOwner<{ tries: number }>("select tries from share_link where id = $1", [linkId], true)
@@ -145,16 +164,43 @@ describe("contract line F5.6: POST /api/p/:token/seen", () => {
     ]);
   });
 
-  it("the same part of the same link a second time within the minute writes nothing more, and still answers ok", async () => {
+  it("F7.6 (0084): the same part a second time in the minute keeps one row, moved to the newest note and its seconds", async () => {
     const b = await madeBrain();
     const report = await plant(b.id, { card: false });
     const l = await link(b.id, report);
-    expect((await seen(l, l.code, { part: "map", seconds: 5 })).status).toBe(200);
+    await clearOfMinuteEnd();
+    expect((await seen(l, l.code, { part: "map" })).status).toBe(200);
+    const first = await at(l.id, "map");
     expect((await seen(l, l.code, { part: "map", seconds: 9 })).status).toBe(200);
     expect((await seen(l, l.code, { part: "report" })).status).toBe(200);
     expect(await rows(l.id)).toEqual([
-      { part: "map", seconds: 5 },
+      { part: "map", seconds: 9 },
       { part: "report", seconds: null },
+    ]);
+    expect(await at(l.id, "map")).toBeGreaterThan(first);
+    // A note with no seconds keeps the ones the minute's row has.
+    expect((await seen(l, l.code, { part: "map" })).status).toBe(200);
+    expect((await rows(l.id)).filter((r) => r.part === "map")).toEqual([
+      { part: "map", seconds: 9 },
+    ]);
+  });
+
+  it("F7.6 (0084): a note in the next minute adds a row of its own; the earlier minute keeps its newest", async () => {
+    const b = await madeBrain();
+    const report = await plant(b.id, { card: false });
+    const l = await link(b.id, report);
+    await clearOfMinuteEnd();
+    expect((await seen(l, l.code, { part: "map", seconds: 20 })).status).toBe(200);
+    // That note was in the minute before.
+    await asOwner(
+      "update share_open set at = at - interval '1 minute' where link_id = $1",
+      [l.id],
+      true,
+    );
+    expect((await seen(l, l.code, { part: "map", seconds: 4 })).status).toBe(200);
+    expect(await rows(l.id)).toEqual([
+      { part: "map", seconds: 20 },
+      { part: "map", seconds: 4 },
     ]);
   });
 

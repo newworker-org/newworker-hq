@@ -42,8 +42,6 @@ export function shareRoutes(
 ) {
   const api = new Hono();
   const limiter = createOpenLimiter(() => platform.clock.now().getTime());
-  // Contract line F5.6: one seen row per link and part per window, on its own limiter so a part never eats the open.
-  const seenLimiter = createOpenLimiter(() => platform.clock.now().getTime());
   // Task F5.7: questions on their own limiter, so an open never eats a question nor the other way round.
   const askLimiter = createOpenLimiter(() => platform.clock.now().getTime(), ASK_WINDOW_MS);
   let data = guest;
@@ -132,13 +130,7 @@ export function shareRoutes(
       const door_ = door();
       if (!door_) return fault(c, new Error("no guest pool"));
       try {
-        const answer = await door_.seen(
-          token,
-          code,
-          body.data.part,
-          body.data.seconds ?? null,
-          (key, part) => seenLimiter.allow(`${key}:${part}`),
-        );
+        const answer = await door_.seen(token, code, body.data.part, body.data.seconds ?? null);
         if (answer === "absent") return c.json({ error: "bad_request" }, 400);
         return answer === "ok" ? c.json({ ok: true as const }) : refusal(c, answer);
       } catch (cause) {

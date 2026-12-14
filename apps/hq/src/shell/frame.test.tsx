@@ -371,8 +371,7 @@ describe("the keys", () => {
   it("single letters are dead in the New Brain form too", async () => {
     const { user } = open("/brains");
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
-    await user.click(await screen.findByText("Sektör Beyni"));
-    const name = await screen.findByRole("textbox", { name: "Ad" });
+    const name = await screen.findByRole("textbox", { name: "Şirketin adı" });
     await user.type(name, "?gc/");
     expect(name).toHaveProperty("value", "?gc/");
     expect(screen.queryByRole("dialog", { name: "Tuşlar" })).toBeNull();

@@ -343,7 +343,7 @@ describe("config/teams.yaml", () => {
 
   it("refuses a planned mark on a worker that has a card", () =>
     refused(
-      (t) => t.replace("worker: reader}", "worker: reader, planned: true}"),
+      (t) => t.replace("worker: reader,", "worker: reader, planned: true,"),
       /marked planned but "reader" has a card/,
     ));
 
@@ -351,8 +351,8 @@ describe("config/teams.yaml", () => {
     refused(
       (t) =>
         t.replace(
-          "{id: fetch, worker: fetcher, service: record}",
-          "{id: fetch, worker: fetcher, service: record, next: nowhere}",
+          "{id: fetch, worker: fetcher, service: record,",
+          "{id: fetch, worker: fetcher, service: record, next: nowhere,",
         ),
       /next "nowhere"/,
     ));
@@ -361,16 +361,16 @@ describe("config/teams.yaml", () => {
     refused(
       (t) =>
         t.replace(
-          "{id: fetch, worker: fetcher, service: record}",
-          "{id: fetch, worker: fetcher, service: record, next: plan}",
+          "{id: fetch, worker: fetcher, service: record,",
+          "{id: fetch, worker: fetcher, service: record, next: plan,",
         ),
       /itself or an earlier step/,
     );
     refused(
       (t) =>
         t.replace(
-          "{id: fetch, worker: fetcher, service: record}",
-          "{id: fetch, worker: fetcher, service: record, next: fetch}",
+          "{id: fetch, worker: fetcher, service: record,",
+          "{id: fetch, worker: fetcher, service: record, next: fetch,",
         ),
       /itself or an earlier step/,
     );
@@ -382,7 +382,7 @@ describe("config/teams.yaml", () => {
 
   it("refuses service: record on any worker but parser and fetcher", () =>
     refused(
-      (t) => t.replace("{id: read, worker: reader}", "{id: read, worker: reader, service: record}"),
+      (t) => t.replace("{id: read, worker: reader,", "{id: read, worker: reader, service: record,"),
       /record service step, but "reader" is not one of parser, fetcher/,
     ));
 
@@ -390,8 +390,8 @@ describe("config/teams.yaml", () => {
     refused(
       (t) =>
         t.replace(
-          "{id: fetch, worker: fetcher, service: record}",
-          "{id: fetch, worker: fetcher, service: record, planned: true}",
+          "{id: fetch, worker: fetcher, service: record,",
+          "{id: fetch, worker: fetcher, service: record, planned: true,",
         ),
       /both planned and a record service step/,
     ));
@@ -428,7 +428,7 @@ describe("config/teams.yaml", () => {
 
   it("refuses a step id that appears twice in a team", () =>
     refused(
-      (t) => t.replace("{id: sort, worker: sorter}", "{id: parse, worker: sorter}"),
+      (t) => t.replace("{id: sort, worker: sorter,", "{id: parse, worker: sorter,"),
       /step "parse" appears twice/,
     ));
 
