@@ -6,7 +6,11 @@
 //   CF_ACCESS_CLIENT_SECRET
 //   LOOK_PATHS                comma list of pages, default /today,/brains
 //   LOOK_BRAINS               "all" (also opens /brains/<slug> of every Brain) or "none"; default all
-//   OUT                       the folder for the pictures (01.png, 02.png, ...) and report.json
+//   OUT                       the folder for the pictures (01.png, 01-2.png, 02.png, ...) and report.json
+//
+// A page taller than the window gets a picture for each window down its scrolling column (at most
+// MORE_PICTURES more), so what stands below the fold is seen too. A page is pictured once it no longer
+// says "Yükleniyor" (or after 15 s).
 //
 // This repository is public and so are its logs. So the screen gets COUNTS only: never a slug, a
 // Brain's name or any text of a page. The pictures are numbered, and report.json (which does hold
@@ -34,8 +38,29 @@ type PageReport = {
   status: number | null;
   consoleErrors: string[];
   failedApi: { method: string; path: string; status: number }[];
+  /** Every request that failed: the HQ's path (the report is sealed), or only "another origin". */
+  failedRequests: { method: string; where: string; error: string; stoppedByRobot: string | null }[];
   leftTheHq: boolean;
 };
+
+/** How many more pictures a tall page gets, one window lower each. */
+const MORE_PICTURES = 4;
+
+// Run in the page (a string: this file has no DOM types). The page's own scrolling column is the tallest element
+// that scrolls; it is moved down by nine tenths of a window. True when it moved.
+const SCROLL_A_WINDOW = `(() => {
+  let column = null;
+  for (const el of [document.scrollingElement, ...document.querySelectorAll("*")]) {
+    if (!el || el.scrollHeight - el.clientHeight < 40) continue;
+    const flow = el === document.scrollingElement ? "auto" : getComputedStyle(el).overflowY;
+    if (flow !== "auto" && flow !== "scroll") continue;
+    if (!column || el.clientHeight > column.clientHeight) column = el;
+  }
+  if (!column) return false;
+  const before = column.scrollTop;
+  column.scrollTop = before + column.clientHeight * 0.9;
+  return column.scrollTop > before;
+})()`;
 
 const hqUrl = (process.env.HQ_URL?.trim() || "https://hq.newworker.site").replace(/\/+$/, "");
 const clientId = process.env.CF_ACCESS_CLIENT_ID?.trim() ?? "";
@@ -75,6 +100,8 @@ try {
     serviceWorkers: "block",
   });
   let current: PageReport | null = null;
+  // Requests this script stopped itself, and why: they fail in the page as net::ERR_FAILED by design.
+  const stopped = new WeakMap<object, string>();
 
   await context.route("**/*", async (route) => {
     const request = route.request();
@@ -85,7 +112,9 @@ try {
       request.isNavigationRequest() && request.frame().parentFrame() === null,
     );
     if (plan === "abort") {
-      if (current && originOf(request.url()) !== hqOrigin) current.leftTheHq = true;
+      const elsewhere = originOf(request.url()) !== hqOrigin;
+      if (current && elsewhere) current.leftTheHq = true;
+      stopped.set(request, elsewhere ? "a page of another origin" : "a write");
       return route.abort();
     }
     const headers = request.headers();
@@ -101,6 +130,7 @@ try {
         return await route.fulfill({ response });
       } catch {
         // Nothing of the error is printed: Playwright's call log can hold the request's headers.
+        stopped.set(request, "the robot's fetch failed");
         return route.abort().catch(() => undefined);
       }
     }
@@ -152,7 +182,14 @@ try {
   page.on("requestfailed", (request) => {
     if (!current) return;
     const url = new URL(request.url());
-    if (url.origin === hqOrigin && url.pathname.startsWith("/api/")) {
+    current.failedRequests.push({
+      method: request.method(),
+      where: url.origin === hqOrigin ? url.pathname : "another origin",
+      error: (request.failure()?.errorText ?? "").slice(0, 100),
+      stoppedByRobot: stopped.get(request) ?? null,
+    });
+    // A write the robot stopped is listed above and is not a failure of the HQ.
+    if (url.origin === hqOrigin && url.pathname.startsWith("/api/") && !stopped.has(request)) {
       current.failedApi.push({ method: request.method(), path: url.pathname, status: 0 });
     }
   });
@@ -163,6 +200,7 @@ try {
       status: null,
       consoleErrors: [],
       failedApi: [],
+      failedRequests: [],
       leftTheHq: false,
     };
     current = report;
@@ -171,9 +209,22 @@ try {
       report.status = response?.status() ?? null;
       // A page that keeps a stream open never goes idle: after 15 s it is looked at as it is.
       await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+      // innerText, not textContent: only what is shown counts. A string: this file has no DOM types.
+      await page
+        .waitForFunction('!document.body.innerText.includes("Yükleniyor")', undefined, {
+          timeout: 15000,
+        })
+        .catch(() => {});
       await page.waitForTimeout(3000);
       if (originOf(page.url()) !== hqOrigin) report.leftTheHq = true;
       await page.screenshot({ path: join(out, pictureName(index)) });
+      // The page's own scrolling column (the tallest one that scrolls), a window lower each time.
+      for (let more = 1; more <= MORE_PICTURES; more += 1) {
+        const moved = await page.evaluate<boolean>(SCROLL_A_WINDOW);
+        if (!moved) break;
+        await page.waitForTimeout(800);
+        await page.screenshot({ path: join(out, pictureName(index, more)) });
+      }
     } catch {
       // The reason may hold the address: it goes nowhere. The count is what counts.
       report.consoleErrors.push("the page could not be opened or pictured");
@@ -188,14 +239,26 @@ try {
   console.log(`pages opened: ${reports.length}`);
   let failures = 0;
   reports.forEach((r, i) => {
+    // A request the robot stopped on purpose shows in the console as one "Failed to load resource" line:
+    // that many such lines are not counted.
+    let byRobot = r.failedRequests.filter((f) => f.stoppedByRobot !== null).length;
+    const consoleCount = r.consoleErrors.filter((line) => {
+      if (byRobot > 0 && line.startsWith("Failed to load resource: net::ERR_FAILED")) {
+        byRobot -= 1;
+        return false;
+      }
+      return true;
+    }).length;
+    const unexpected = r.failedRequests.filter((f) => f.stoppedByRobot === null).length;
     const n =
-      r.consoleErrors.length +
+      consoleCount +
+      unexpected +
       r.failedApi.length +
       (r.leftTheHq ? 1 : 0) +
       (r.status === null || r.status >= 400 ? 1 : 0);
     failures += n;
     console.log(
-      `page ${String(i + 1).padStart(2, "0")}: status ${r.status ?? "none"}, console errors ${r.consoleErrors.length}, failed api ${r.failedApi.length}, left the HQ ${r.leftTheHq ? "yes" : "no"}`,
+      `page ${String(i + 1).padStart(2, "0")}: status ${r.status ?? "none"}, console errors ${consoleCount}, failed requests ${unexpected}, stopped by the robot ${r.failedRequests.length - unexpected}, failed api ${r.failedApi.length}, left the HQ ${r.leftTheHq ? "yes" : "no"}`,
     );
   });
   process.exitCode = failures > 0 ? 1 : 0;

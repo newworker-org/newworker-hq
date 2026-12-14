@@ -114,7 +114,8 @@ export function brainSlugs(reply: unknown): string[] {
   return slugs;
 }
 
-/** The picture's file name: a number, never the page's address. 01.png, 02.png, ... */
-export function pictureName(index: number): string {
-  return `${String(index + 1).padStart(2, "0")}.png`;
+/** The picture's file name: a number, never the page's address. 01.png, 02.png, ...; a page's lower windows 01-2.png, 01-3.png, ... */
+export function pictureName(index: number, more = 0): string {
+  const page = String(index + 1).padStart(2, "0");
+  return more > 0 ? `${page}-${more + 1}.png` : `${page}.png`;
 }
