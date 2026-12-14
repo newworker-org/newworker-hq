@@ -312,6 +312,25 @@
   animation: nw-draw var(--nw-panel) var(--nw-ease) 1 both;
 }
 
+/* Bugün (F10): a held answer's 1 px paper line runs out over the hold, 10 s (waiting/hold.ts HOLD.ms), once. A
+   countdown, so it runs evenly. With less motion it stands still at full length. */
+@keyframes nw-run-out {
+  from {
+    inline-size: 100%;
+  }
+  to {
+    inline-size: 0;
+  }
+}
+@utility hold-run {
+  --hold-time: 10s;
+  inline-size: 100%;
+  animation: nw-run-out var(--hold-time) linear 1 both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* A panel, sheet, window or dialog comes in once, in 320 (closing is 180). */
 @keyframes nw-in-right {
   from {

@@ -7,9 +7,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
 import { PanelProvider } from "../shell/panel.js";
-import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
+import { answerWith, later, open as openApp, type Replies, signedIn } from "../test/open.js";
+import { ADDRESS, onUpload } from "../test/upload.js";
 import { Compare, newestOf } from "./Compare.js";
 import { HOLD, resetHolds } from "./hold.js";
+
+/** The upload review list shows the same lines, forms and holds the old Bekleyen page did. */
+const open = (address: string, replies: Replies) => openApp(address, onUpload(replies));
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
@@ -102,7 +106,7 @@ describe("a single clash with no group", () => {
   it("shows the new bilgi with its file and date, and says the old one cannot be shown", async () => {
     const one = line(1);
     const { user } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       queue([one], { [`${base}/claims/${guid(5001)}`]: [200, claim(1)] }),
     );
     await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
@@ -119,7 +123,8 @@ describe("a single clash with no group", () => {
   });
 });
 
-describe("a clash group of one is a single clash", () => {
+describe("a clash group of one", () => {
+  // Folding a group of one into a plain row was the old page's own rule; the upload list shows it as its group.
   const one = line(1, { group_id: G });
   const replies = (): Replies =>
     queue([one], {
@@ -128,11 +133,9 @@ describe("a clash group of one is a single clash", () => {
     });
 
   it("names both files with their dates, in the compare view and on the buttons", async () => {
-    const { user } = open("/today?hepsi=1", replies());
+    const { user } = open(ADDRESS, replies());
     // No group head and no "1 iş": the one clash is a row of its own.
-    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
-    expect(document.querySelector("[data-group]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Ayrı karar ver" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const { fresh, old } = sides();
     await waitFor(() =>
       expect(within(old[0] as HTMLElement).getByText(/10\.01\.2026/)).toBeTruthy(),
@@ -145,7 +148,7 @@ describe("a clash group of one is a single clash", () => {
     expect(
       screen.getByText("Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın."),
     ).toBeTruthy();
-    const choices = within(screen.getByRole("group", { name: "Karar" }));
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
       expect(
         choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
@@ -171,10 +174,7 @@ describe("a clash group of three", () => {
 
   it("shows three example pairs, and its buttons wait until the examples are read", async () => {
     const slow = later();
-    const { user } = open(
-      "/today?hepsi=1",
-      group({ [`${base}/claims/${guid(5002)}`]: slow.reply }),
-    );
+    const { user } = open(ADDRESS, group({ [`${base}/claims/${guid(5002)}`]: slow.reply }));
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = () => within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() => expect(sides().fresh.length).toBeGreaterThanOrEqual(1));
@@ -193,7 +193,7 @@ describe("a clash group of three", () => {
 
   it("keeps the plain words and says so when the new facts come from both files", async () => {
     const { user } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       group({ [`${base}/claims/${guid(5002)}`]: [200, claim(2, OLD)] }),
     );
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
@@ -207,7 +207,7 @@ describe("a clash group of three", () => {
   });
 
   it("works with the plain words when a read failed", async () => {
-    const { user } = open("/today?hepsi=1", group({ [`${base}/claims/${guid(5002)}`]: [500, {}] }));
+    const { user } = open(ADDRESS, group({ [`${base}/claims/${guid(5002)}`]: [500, {}] }));
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
@@ -275,7 +275,7 @@ describe("a clash line that carries its older facts", () => {
   it("shows the first older fact's words and how many more there are", async () => {
     const one = line(1, { other_claim_ids: [guid(6001), guid(6002), guid(6003)] });
     const { user } = open(
-      "/today?hepsi=1",
+      ADDRESS,
       queue([one], {
         [`${base}/claims/${guid(5001)}`]: [200, claim(1)],
         [`${base}/claims/${guid(6001)}`]: [
@@ -306,7 +306,7 @@ describe("one clash of two facts, whichever way round it was written", () => {
     });
 
   it("shows it once, the newer file as Yeni", async () => {
-    const { user } = open("/today?hepsi=1", replies());
+    const { user } = open(ADDRESS, replies());
     await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await waitFor(() => expect(sides().fresh.length).toBe(1));
     expect(sides().old.length).toBe(1);
@@ -332,15 +332,15 @@ describe("a lone clash written the wrong way round", () => {
     });
 
   it("puts the newer file's fact on Yeni, and Yenisi geçsin names the newer file", async () => {
-    const { user } = open("/today?hepsi=1", replies());
-    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    const { user } = open(ADDRESS, replies());
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await waitFor(() =>
       expect(within(sides().fresh[0] as HTMLElement).getByText("Örnek yeni söz 2.")).toBeTruthy(),
     );
     await waitFor(() =>
       expect(within(sides().old[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy(),
     );
-    const choices = within(screen.getByRole("group", { name: "Karar" }));
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
       expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
     );
