@@ -113,6 +113,10 @@ export const PAY = {
   openDraft: "Taslağı aç",
   noAnswer: "HQ yanıt vermedi.",
   opened: (n: number) => `${n} kez açıldı`,
+  /** F5.7: how many questions came through a link ("1 soru"). */
+  questions: (n: number) => `${n} soru`,
+  /** F5.7: a question in Kim ne gördü, its text as the service cut it (200 characters). */
+  asked: (text: string) => (text.trim() === "" ? "Sordu" : `Sordu: “${text}”`),
   and: (last: string) => `son ${last}`,
   ends: (when: string) => `Bitiş ${when}`,
   invitation: (name: string, url: string, code: string) =>
