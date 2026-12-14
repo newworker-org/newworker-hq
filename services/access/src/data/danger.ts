@@ -2,16 +2,16 @@
 //
 //   1. A founder sees the numbers of what would go (records, facts, things, links, kept files, bytes: numbers only).
 //   2. They type the Brain's name; it must be the name, in Turkish case rules (sameName).
-//   3. On a customer's Brain the request waits for a second founder (Onayla, or Reddet). Nobody confirms their own
-//      request (the database refuses it too: danger_request_not_self). Any founder may cancel while it waits.
+//   3. Nothing waits for a second founder (esad, 14 Dec 2026, migration 0088): the typed name and the window that says
+//      what will happen are the yes. Requests that waited before 0088 can still be confirmed or cancelled.
 //   4. Before the act a copy is made (data/copies.ts, plan 3 U2.1) and its key written to the request's snapshot_key.
 //      A copy that fails stops everything: "Yedek alınamadı; işlem başlamadı." and nothing changes.
 //   5. The act runs in the same piece of work as the request's end, and writes one danger_act line (numbers only),
 //      which writes its Geçmiş line (0057).
 //
 // The acts themselves are built by later tasks (S4.2 Boşalt and Yeniden kur, S4.3 Kalıcı sil) and register in
-// DANGER_RUNS. An act that is not there is not offered and is refused. Our own Brain is never emptied, rebuilt or
-// deleted. No agent, no key and no Ask command reaches this module: only routes/danger.ts imports it.
+// DANGER_RUNS. An act that is not there is not offered and is refused. Our own Brain may be emptied and rebuilt
+// (0088) but is never deleted. No agent, no key and no Ask command reaches this module: only routes/danger.ts imports it.
 
 import type { BrainLife, DangerAction, DangerNumbers } from "@hq/contracts";
 import type { DbPool, FileStore } from "../platform/types.js";
@@ -227,8 +227,8 @@ type DangerBrain = {
   name: string;
 };
 
-/** A customer's Brain waits for a second founder. */
-export const needsSecond = (b: Pick<DangerBrain, "state">) => b.state === "customer";
+/** Our own Brain is never deleted: Kalıcı sil is closed there. Boşalt and Yeniden kur are open (0088). */
+const closedOnOwn = (action: DangerAction) => action === "erase";
 
 export async function dangerBrain(tx: Tx, slug: string): Promise<DangerBrain | null> {
   const rows = await tx.query<DangerBrain>(
@@ -346,14 +346,15 @@ export async function dangerRead(pool: DbPool, brain: DangerBrain, waits: WaitDa
           price_usd: act.price ? await act.price(tx, brain.id) : null,
           wait_days: act.wait ? await act.wait(tx, brain.id, waits) : null,
           closed:
-            brain.kind === "own"
+            brain.kind === "own" && closedOnOwn(action)
               ? ("own" as const)
               : act.from.includes(brain.life)
                 ? null
                 : ("life" as const),
         });
       }
-      return { acts, second_founder: needsSecond(brain), waiting: await waitingOf(tx, brain.id) };
+      // No second founder since 0088: the field stays in the shape, always false.
+      return { acts, second_founder: false, waiting: await waitingOf(tx, brain.id) };
     }),
   );
 }
@@ -368,12 +369,12 @@ export type DangerRefusal =
   | "already_decided"
   | "not_found"
   | "copy_failed"
-  /** The Brain became a customer's while the copy was made: it now needs a second founder. */
+  /** Before 0088: the Brain became a customer's while the copy was made. No longer given; kept for old clients. */
   | "second_needed"
   /** A priced act would now cost more than the price the asker was shown (more files, or a higher budget). */
   | "price_changed";
 
-/** The act ran, or waits for a second founder. */
+/** The act ran (or, before 0088, waited for a second founder). */
 export type DangerDone = { request: RequestView; after: After | null };
 
 /**
@@ -410,13 +411,11 @@ async function runNow(
   return work(pool, (tx) =>
     inBrain(tx, brain.id, async () => {
       // The copy may have taken minutes: the Brain's life and state are read again, locked, before the act.
-      const now = await tx.query<{ life: BrainLife; state: string }>(
-        "select life, state from brain where id = $1 for update",
+      const now = await tx.query<{ life: BrainLife }>(
+        "select life from brain where id = $1 for update",
         [brain.id],
       );
       if (!now[0] || !input.act.from.includes(now[0].life)) return "life" as const;
-      if (input.confirmedBy === null && now[0].state === "customer")
-        return "second_needed" as const;
       // Read again under the lock: the price may have grown, or a Reader job started, while the copy was made.
       const shown = await ready(tx, brain.id, input.act, input.ceiling);
       if (typeof shown === "string") return shown;
@@ -476,22 +475,6 @@ const CARD_TITLE = {
   danger: "Tehlikeli adım onay bekliyor",
   danger_day: "Silme bekleyişi bitti",
 } as const;
-
-/** A request that waits for a second founder gets its card on Bugün and in the bar's count, once. */
-async function openCard(
-  tx: Tx,
-  brainId: string,
-  requestId: string,
-  action: DangerAction,
-  askedBy: string,
-) {
-  await tx.query(
-    `insert into queue_item (brain_id, kind, title, payload)
-     values ($1, 'danger', $2, jsonb_build_object('request_id', $3::text, 'action', $4::text, 'asked_by', $5::text))
-     on conflict ((payload->>'request_id')) where kind = 'danger' do nothing`,
-    [brainId, CARD_TITLE.danger, requestId, action, askedBy],
-  );
-}
 
 /** The request's card closes: done when it ran, dismissed when it was cancelled. */
 async function closeCard(
@@ -555,9 +538,9 @@ const keptCounts = (numbers: DangerNumbers, price: number | null) =>
   JSON.stringify(price === null ? numbers : { ...numbers, price_usd: price });
 
 /**
- * POST danger: a founder asks for an act. Refused before anything is written: an act that is not built, our own
- * Brain, a life the act does not start from, a name that is not the Brain's, a request that already waits. A
- * customer's Brain then waits for a second founder (one Geçmiş line); any other runs now.
+ * POST danger: a founder asks for an act. Refused before anything is written: an act that is not built, Kalıcı sil on
+ * our own Brain, a life the act does not start from, a name that is not the Brain's, a request from before 0088 that
+ * still waits. Then the copy and the act run now, on every Brain: the typed name is the yes (esad, 14 Dec 2026).
  */
 export async function askDanger(
   pool: DbPool,
@@ -567,56 +550,27 @@ export async function askDanger(
 ): Promise<DangerDone | DangerRefusal> {
   const act = DANGER_RUNS[input.action];
   if (!act) return "not_built";
-  if (brain.kind === "own") return "own";
+  if (brain.kind === "own" && closedOnOwn(input.action)) return "own";
   if (!act.from.includes(brain.life)) return "life";
   if (!sameName(input.typedName, brain.name)) return "wrong_name";
   // An act that waits needs the house's wait days, a priced act its price: refused before any copy is made.
   if (act.wait && (input.waits ?? null) === null) return "not_built";
   const shown = await readyNow(pool, brain.id, act, null);
   if (typeof shown === "string") return shown;
-  if (!needsSecond(brain)) {
-    const open = await work(pool, (tx) => inBrain(tx, brain.id, () => waitingOf(tx, brain.id)));
-    if (open.length > 0) return "waiting";
-    return runNow(pool, copies, brain, {
-      action: input.action,
-      act,
-      askedBy: input.personId,
-      confirmedBy: null,
-      requestId: null,
-      waits: input.waits ?? null,
-      ceiling: shown.price,
-    });
-  }
-  return work(pool, (tx) =>
-    inBrain(tx, brain.id, async () => {
-      // One request waits at a time: the Brain's row is the lock, so two asks at once queue here.
-      await tx.query("select 1 from brain where id = $1 for update", [brain.id]);
-      if ((await waitingOf(tx, brain.id)).length > 0) return "waiting" as const;
-      const numbers = await dangerNumbers(tx, brain.id);
-      const added = await tx.query<{ id: string }>(
-        `insert into danger_request (brain_id, action, asked_by, counts) values ($1, $2, $3, $4)
-         returning id::text`,
-        [brain.id, input.action, input.personId, keptCounts(numbers, shown.price)],
-      );
-      const id = added[0]?.id ?? "";
-      await writeHistory(tx, {
-        brainId: brain.id,
-        kind: "danger",
-        act: `ask ${input.action}`,
-        personId: input.personId,
-        source: "brain",
-        sourceId: brain.id,
-        detail: { request: id, action: input.action },
-      });
-      await openCard(tx, brain.id, id, input.action, input.personId);
-      const row = await requestOf(tx, brain.id, id);
-      if (!row) throw new Error("The danger request is gone.");
-      return { request: requestView(row), after: null };
-    }),
-  );
+  const open = await work(pool, (tx) => inBrain(tx, brain.id, () => waitingOf(tx, brain.id)));
+  if (open.length > 0) return "waiting";
+  return runNow(pool, copies, brain, {
+    action: input.action,
+    act,
+    askedBy: input.personId,
+    confirmedBy: null,
+    requestId: null,
+    waits: input.waits ?? null,
+    ceiling: shown.price,
+  });
 }
 
-/** POST danger/:id/confirm: a second founder's Onayla. Then the copy and the act, as an ask that needs none. */
+/** POST danger/:id/confirm: Onayla on a request that waited from before 0088. Then the copy and the act. */
 export async function confirmDanger(
   pool: DbPool,
   copies: FileStore | null,
@@ -637,7 +591,7 @@ export async function confirmDanger(
   if (act.price && asked === null) return "price_changed";
   const shown = await readyNow(pool, brain.id, act, asked);
   if (typeof shown === "string") return shown;
-  if (brain.kind === "own") return "own";
+  if (brain.kind === "own" && closedOnOwn(row.action)) return "own";
   if (!act.from.includes(brain.life)) return "life";
   return runNow(pool, copies, brain, {
     action: row.action,

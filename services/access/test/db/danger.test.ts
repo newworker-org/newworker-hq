@@ -1,7 +1,9 @@
 // Plan 6, task S4.1: the danger request, against the real database, with a stand-in act registered in DANGER_RUNS
-// (the real acts come with S4.2 and S4.3). Design check 5: self-confirm, engineer, guest, a customer's person,
-// "Onlar" and an outside key are all refused; a failing copy stops the act. Only the Brains this file makes are
-// touched. Örnek data only.
+// (the real acts come with S4.2 and S4.3). Since 0088 (14 Dec 2026) no act waits for a second founder: the typed name
+// is the yes, on a customer's Brain too. A request that waited from before 0088 can still be confirmed or cancelled;
+// those tests plant such a request straight in the database. Design check 5: self-confirm, engineer, guest, a
+// customer's person, "Onlar" and an outside key are all refused; a failing copy stops the act. Only the Brains this
+// file makes are touched. Örnek data only.
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -109,6 +111,24 @@ const rowsOf = (table: string, brainId: string) =>
 const ask = (h: ReturnType<typeof harness>, slug: string, name: string, action = "flush") =>
   h.call(`/api/brains/${slug}/danger`, { method: "POST", body: { action, name } });
 const errorOf = (json: unknown) => apiError.parse(json).error;
+/** A request that waited from before 0088: asked by a founder, no copy yet, so it still waits. */
+async function oldWaiting(brainId: string, askedBy: string, action = "flush") {
+  const counts = { records: 2, facts: 0, things: 0, links: 0, kept_files: 2, bytes: 0 };
+  return (
+    await asOwner<{ id: string }>(
+      `insert into danger_request (brain_id, action, asked_by, counts)
+       values ($1::uuid, $2, $3::uuid, $4::jsonb) returning id::text`,
+      [brainId, action, askedBy, JSON.stringify(counts)],
+      true,
+    )
+  )[0]?.id as string;
+}
+const dangerCards = (brainId: string) =>
+  asOwner<{ id: string }>(
+    "select id::text from queue_item where brain_id = $1::uuid and kind = 'danger'",
+    [brainId],
+    true,
+  );
 
 describe("the name typed", () => {
   it("is the Brain's name in Turkish case rules, spaces at the ends aside", () => {
@@ -123,7 +143,7 @@ describe("the name typed", () => {
 });
 
 describe("GET danger", () => {
-  it("shows the acts built, with the numbers of what would go, and whether a second founder confirms", async () => {
+  it("shows the acts built, with the numbers of what would go; there is no second founder", async () => {
     const p = await brain("prospect");
     const got = await a.call(`/api/brains/${p.slug}/danger`);
     expect(got.status).toBe(200);
@@ -150,9 +170,10 @@ describe("GET danger", () => {
       second_founder: false,
       waiting: [],
     });
+    // A customer's Brain has no second founder either.
     const c = await brain("customer", "archived");
     const closed = dangerReply.parse((await a.call(`/api/brains/${c.slug}/danger`)).json);
-    expect(closed.second_founder).toBe(true);
+    expect(closed.second_founder).toBe(false);
     expect(closed.acts.find((x) => x.action === "flush")?.closed).toBe("life");
   });
 });
@@ -230,54 +251,87 @@ describe("an act on a prospect's Brain", () => {
     expect(await rowsOf("danger_request", q.id)).toEqual([]);
   });
 
-  it("our own Brain is never emptied, rebuilt or deleted", async () => {
+  it("our own Brain may be emptied and rebuilt, but never deleted: erase is refused and writes nothing", async () => {
     const own = (
-      await asOwner<{ slug: string; name: string }>(
-        "select slug, name from brain where kind = 'own'",
+      await asOwner<{ id: string; slug: string; name: string }>(
+        "select id::text, slug, name from brain where kind = 'own'",
       )
     )[0];
     if (!own) throw new Error("no own Brain");
-    const got = await ask(a, own.slug, own.name);
-    expect(got.status).toBe(403);
-    expect(errorOf(got.json)).toBe("not_allowed");
+    const shown = dangerReply.parse((await a.call(`/api/brains/${own.slug}/danger`)).json);
+    expect(shown.second_founder).toBe(false);
+    expect(shown.acts.map((x) => [x.action, x.closed])).toEqual([
+      ["flush", null],
+      ["rebuild", null],
+      ["erase", "own"],
+    ]);
+    // Kalıcı sil: refused, and no erase request is written. (The other files of this run share our own Brain, so
+    // only the erase rows are looked at, and the real Boşalt on it is run in test/db/flush.test.ts, not here.)
+    const erased = await ask(a, own.slug, own.name, "erase");
+    expect(erased.status).toBe(403);
+    expect(errorOf(erased.json)).toBe("not_allowed");
     expect(
-      dangerReply
-        .parse((await a.call(`/api/brains/${own.slug}/danger`)).json)
-        .acts.find((x) => x.action === "flush")?.closed,
-    ).toBe("own");
+      await asOwner(
+        "select 1 from danger_request where brain_id = $1::uuid and action = 'erase'",
+        [own.id],
+        true,
+      ),
+    ).toEqual([]);
     expect(ran).toEqual([]);
   });
 });
 
 describe("an act on a customer's Brain", () => {
-  it("waits for a second founder; the asker cannot confirm; the second founder's Onayla runs it", async () => {
+  it("runs at once: the copy, the act and one line, no second founder and no card", async () => {
     const c = await brain("customer");
     const asked = await ask(a, c.slug, c.name);
-    expect(asked.status).toBe(200);
+    expect(asked.status, JSON.stringify(asked.json)).toBe(200);
     const { request } = dangerRequestReply.parse(asked.json);
-    expect(request.state).toBe("waiting");
-    expect(ran).toEqual([]);
-    expect(await rowsOf("brain_copy", c.id)).toEqual([]);
-    const waiting = dangerReply.parse((await b.call(`/api/brains/${c.slug}/danger`)).json).waiting;
-    expect(waiting.map((w) => [w.id, w.asked_by.name, w.numbers.kept_files])).toEqual([
-      [request.id, "Örnek Kurucu", 2],
-    ]);
-    // one waits at a time
-    const again = await ask(b, c.slug, c.name);
-    expect(again.status).toBe(409);
-    expect(errorOf(again.json)).toBe("in_queue");
-    // nobody confirms their own request
-    const self = await a.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
-      method: "POST",
+    expect(request).toMatchObject({
+      action: "flush",
+      state: "done",
+      asked_by: { id: aId },
+      confirmed_by: null,
     });
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toMatchObject({ askedBy: aId, confirmedBy: null });
+    expect(await rowsOf("brain_copy", c.id)).toHaveLength(1);
+    const acts = await asOwner<{ action: string; done_by: string; confirmed_by: string | null }>(
+      "select action, done_by::text, confirmed_by::text from danger_act where brain_id = $1 order by at",
+      [c.id],
+      true,
+    );
+    expect(acts).toEqual([
+      { action: "copy", done_by: aId, confirmed_by: null },
+      { action: "flush", done_by: aId, confirmed_by: null },
+    ]);
+    expect(await dangerCards(c.id)).toEqual([]);
+    const waiting = dangerReply.parse((await b.call(`/api/brains/${c.slug}/danger`)).json);
+    expect(waiting.waiting).toEqual([]);
+    expect(waiting.second_founder).toBe(false);
+    const lines = await asOwner<{ act: string }>(
+      "select act from history_line where brain_id = $1 and kind = 'danger' order by at, id",
+      [c.id],
+      true,
+    );
+    expect(lines.map((l) => l.act)).toContain("flush");
+  });
+
+  it("an old request that still waits: the asker cannot confirm; another founder's Onayla runs it", async () => {
+    const c = await brain("customer");
+    const id = await oldWaiting(c.id, aId);
+    const waiting = dangerReply.parse((await b.call(`/api/brains/${c.slug}/danger`)).json).waiting;
+    expect(waiting.map((w) => [w.id, w.state, w.asked_by.name, w.numbers.kept_files])).toEqual([
+      [id, "waiting", "Örnek Kurucu", 2],
+    ]);
+    // nobody confirms their own request
+    const self = await a.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect(self.status).toBe(403);
     expect(errorOf(self.json)).toBe("own_request");
     expect(ran).toEqual([]);
-    // the second founder
-    const yes = await b.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
-      method: "POST",
-    });
-    expect(yes.status).toBe(200);
+    // the other founder
+    const yes = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
+    expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect(dangerRequestReply.parse(yes.json).request).toMatchObject({
       state: "done",
       confirmed_by: { id: bId, name: "Örnek Ortak" },
@@ -293,85 +347,66 @@ describe("an act on a customer's Brain", () => {
       { action: "copy", done_by: bId, confirmed_by: null },
       { action: "flush", done_by: aId, confirmed_by: bId },
     ]);
-    const twice = await b.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
-      method: "POST",
-    });
+    const twice = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect(twice.status).toBe(409);
     expect(ran).toHaveLength(1);
-    const lines = await asOwner<{ act: string }>(
-      "select act from history_line where brain_id = $1 and kind = 'danger' order by at, id",
-      [c.id],
-      true,
-    );
-    expect(lines.map((l) => l.act)).toEqual(["ask flush", "copy", "flush"]);
   });
 
-  it("an ask that only waits goes in with no copy store; the confirm then says the copy failed", async () => {
+  it("a new ask while an old request waits is refused as in the queue, and nothing runs", async () => {
     const c = await brain("customer");
-    const noStore = harness(devSettings(emails.a));
-    try {
-      const asked = await ask(noStore, c.slug, c.name);
-      expect(asked.status).toBe(200);
-      const { request } = dangerRequestReply.parse(asked.json);
-      expect(request.state).toBe("waiting");
-      const self = await noStore.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
-        method: "POST",
-      });
-      expect(errorOf(self.json)).toBe("own_request");
-    } finally {
-      await noStore.end();
-    }
+    await oldWaiting(c.id, aId);
+    const again = await ask(b, c.slug, c.name);
+    expect(again.status).toBe(409);
+    expect(errorOf(again.json)).toBe("in_queue");
     expect(ran).toEqual([]);
+    expect(await rowsOf("brain_copy", c.id)).toEqual([]);
+    expect(await rowsOf("danger_request", c.id)).toHaveLength(1);
   });
 
-  it("a Brain that became a customer's while its copy was made is not acted on without a second founder", async () => {
-    const p = await brain("prospect");
+  it("a Brain that was archived while its copy was made is refused, and no request is written", async () => {
+    const c = await brain("customer");
     const turning = harness(devSettings(emails.a), {
       copies: {
         ...store,
         async put(key, body, bytes) {
           await store.put(key, body, bytes);
           if (key.endsWith("/cover.json")) {
-            await asOwner("update brain set state = 'customer' where id = $1::uuid", [p.id], true);
+            await asOwner("update brain set life = 'archived' where id = $1::uuid", [c.id], true);
           }
         },
       },
     });
     try {
-      const got = await ask(turning, p.slug, p.name);
+      const got = await ask(turning, c.slug, c.name);
       expect(got.status).toBe(409);
       expect(errorOf(got.json)).toBe("not_allowed");
     } finally {
       await turning.end();
     }
     expect(ran).toEqual([]);
-    expect(await rowsOf("danger_request", p.id)).toEqual([]);
+    expect(await rowsOf("danger_request", c.id)).toEqual([]);
   });
 
-  it("Reddet ends it; nothing runs, and a later Onayla is refused", async () => {
+  it("Reddet ends an old request; nothing runs, and a later Onayla is refused", async () => {
     const c = await brain("customer");
-    const { request } = dangerRequestReply.parse((await ask(a, c.slug, c.name)).json);
-    const no = await b.call(`/api/brains/${c.slug}/danger/${request.id}/cancel`, {
-      method: "POST",
-    });
+    const id = await oldWaiting(c.id, aId);
+    const no = await b.call(`/api/brains/${c.slug}/danger/${id}/cancel`, { method: "POST" });
     expect(no.status).toBe(200);
     expect(dangerRequestReply.parse(no.json).request).toMatchObject({
       state: "cancelled",
       cancelled_by: { id: bId },
     });
-    const late = await b.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
-      method: "POST",
-    });
+    const late = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
     expect(late.status).toBe(409);
     expect(errorOf(late.json)).toBe("already_decided");
     expect(ran).toEqual([]);
     expect(await rowsOf("brain_copy", c.id)).toEqual([]);
   });
 
-  it("a second founder's Onayla whose copy fails runs nothing, and the request still waits", async () => {
+  it("an old request's Onayla whose copy fails runs nothing, and the request still waits", async () => {
     const c = await brain("customer");
-    const { request } = dangerRequestReply.parse((await ask(a, c.slug, c.name)).json);
-    const got = await bFailing.call(`/api/brains/${c.slug}/danger/${request.id}/confirm`, {
+    const id = await oldWaiting(c.id, aId);
+    const got = await bFailing.call(`/api/brains/${c.slug}/danger/${id}/confirm`, {
       method: "POST",
     });
     expect(got.status).toBe(503);
@@ -385,12 +420,13 @@ describe("an act on a customer's Brain", () => {
 describe("who is refused (design check 5)", () => {
   it("an engineer, a guest, a customer's person and Onlar: every call, and nothing is written", async () => {
     const c = await brain("customer");
-    const { request } = dangerRequestReply.parse((await ask(a, c.slug, c.name)).json);
+    // An old request that waits, so the confirm and cancel calls have a real one to reach.
+    const id = await oldWaiting(c.id, aId);
     const calls = [
       ["GET", `/api/brains/${c.slug}/danger`],
       ["POST", `/api/brains/${c.slug}/danger`],
-      ["POST", `/api/brains/${c.slug}/danger/${request.id}/confirm`],
-      ["POST", `/api/brains/${c.slug}/danger/${request.id}/cancel`],
+      ["POST", `/api/brains/${c.slug}/danger/${id}/confirm`],
+      ["POST", `/api/brains/${c.slug}/danger/${id}/cancel`],
     ] as const;
     for (const [h, refusal] of [
       [eng, "not_allowed"],

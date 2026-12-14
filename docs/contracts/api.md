@@ -375,25 +375,26 @@ and the act does not start ("Yedek alınamadı; işlem başlamadı.").
 One way for every Yok et act (`flush`, `rebuild`, `restore`, `erase`). Founders only, checked first, and never a
 customer or "Onlar": no path is in FACE. Nothing in the worker loop, the Ask code or a job reaches these routes or
 `data/danger.ts` (test/danger-reach.test.ts), and the database takes `danger_request` and `danger_act` from founders
-only. Our own Brain is never emptied, rebuilt or deleted. An act the server does not list is not built yet; each later
-task (S4.2, S4.3) adds its own.
+only. Since 0088 (esad's ruling of 14 Dec 2026) our own Brain may be emptied and rebuilt; it is never deleted. An act
+the server does not list is not built yet; each later task (S4.2, S4.3) adds its own.
 
 The name typed must be the Brain's name: trimmed at the ends, compared in Turkish case rules ("i" and "İ", "ı" and
 "I"), nothing else forgiven. Before anything runs a copy is made (why = the act) and its key is written to the
-request's `snapshot_key`; a copy that fails stops it all: 503, no request changed, no act, no line. A prospect's or our
-research Brain runs at once. On a customer's Brain the request waits (`state = waiting`) until another founder
-confirms; nobody confirms their own; any founder may cancel while it waits. Each act writes one `danger_act` line
-(numbers only, who asked, who confirmed) and so one Geçmiş line; an ask that waits and a cancel each write a Geçmiş
-line too (`ask <act>`, `refuse <act>`). The life and the state are read again, locked, after the copy: a Brain that moved out of the act's
-lives, or became a customer's, while its copy was made is refused (`409 not_allowed`). The copy made for a request
-that is then refused (that, or two founders deciding at once) stays: it is kept 35 days like any other, with the act
-as its why. An ask that only waits needs no copy store; its confirm does.
+request's `snapshot_key`; a copy that fails stops it all: 503, no request changed, no act, no line. **No second founder
+(0088, esad's ruling of 14 Dec 2026: "skip the second founder thing ... jsut ask for typing something and approval on
+whats gonna hapen clearly").** Every ask runs at once, on every Brain: the typed name, in a window that says what will
+go, what stays and what runs first, is the yes. A request that waited for a second founder before 0088 keeps its card:
+another founder may still confirm it (nobody confirms their own) and any founder may cancel it; while one waits, a new
+ask is refused (`409 in_queue`). Each act writes one `danger_act` line (numbers only, who asked, who confirmed) and so
+one Geçmiş line; a cancel writes a Geçmiş line too (`refuse <act>`). The life is read again, locked, after the copy: a
+Brain that moved out of the act's lives while its copy was made is refused (`409 not_allowed`). The copy made for a
+request that is then refused stays: it is kept 35 days like any other, with the act as its why.
 
 | Call | Success | Refusals |
 |---|---|---|
-| `GET danger` | `200 { acts: DangerAct[], second_founder, waiting: DangerRequest[] }`. `DangerAct` is `{ action, numbers, price_usd, closed }`: `numbers` is `{ records, facts, things, links, kept_files, bytes }`, numbers only; `price_usd` what running it costs (Yeniden kur), else null; `closed` is `own` (our own Brain), `life` (not from the Brain's life now) or null. `second_founder` is true on a customer's Brain | `403 not_allowed` (not a founder). `404` |
-| `POST danger` `{ action, name }` | `200 { request: DangerRequest, brain: BrainCard }`, `state` `done` (it ran) or `waiting` (a customer's Brain). `DangerRequest` is `{ id, action, state, asked_by, asked_at, confirmed_by, cancelled_by, numbers }` | `400 wrong_name`. `403 not_allowed` (not a founder; our own Brain). `409 not_allowed` (an act not built, or not from this life). `409 in_queue` (a request already waits). `404`. `503 copy_failed` |
-| `POST danger/:id/confirm` | the same, `state = done` | `403 own_request`. `409 already_decided`. `409 not_allowed`. `404`. `503 copy_failed` (the request still waits) |
+| `GET danger` | `200 { acts: DangerAct[], second_founder, waiting: DangerRequest[] }`. `DangerAct` is `{ action, numbers, price_usd, closed }`: `numbers` is `{ records, facts, things, links, kept_files, bytes }`, numbers only; `price_usd` what running it costs (Yeniden kur), else null; `closed` is `own` (Kalıcı sil on our own Brain), `life` (not from the Brain's life now) or null. `second_founder` stays in the shape and is always false since 0088 | `403 not_allowed` (not a founder). `404` |
+| `POST danger` `{ action, name }` | `200 { request: DangerRequest, brain: BrainCard }`, `state` `done` (it ran; since 0088 never `waiting`). `DangerRequest` is `{ id, action, state, asked_by, asked_at, confirmed_by, cancelled_by, numbers }` | `400 wrong_name`. `403 not_allowed` (not a founder; Kalıcı sil on our own Brain). `409 not_allowed` (an act not built, or not from this life). `409 in_queue` (a request already waits). `404`. `503 copy_failed` |
+| `POST danger/:id/confirm` (a request from before 0088) | the same, `state = done` | `403 own_request`. `409 already_decided`. `409 not_allowed`. `404`. `503 copy_failed` (the request still waits) |
 | `POST danger/:id/cancel` | the same, `state = cancelled` | `409 already_decided`. `404` |
 | `POST delete-wait/cancel` (plan 6, S4.3: "Silmeyi durdur") | `200 { request, brain }`: the Brain is archived again, `delete_after` empty; the erase request that started the wait is cancelled when nobody confirmed it (a confirmed one keeps its one end, 0041). One `cancel_delete` line | `403 not_allowed` (not a founder). `409 not_allowed` (the Brain is not waiting). `404` |
 

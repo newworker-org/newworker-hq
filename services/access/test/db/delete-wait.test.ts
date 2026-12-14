@@ -1,5 +1,6 @@
-// Plan 6, task S4.3: Kalıcı sil. From an archived Brain only, through the danger request (copy first, a second
-// founder on a customer's Brain); the Brain waits as to_be_deleted with its erase day from config/danger.yaml, and any
+// Plan 6, task S4.3: Kalıcı sil. From an archived Brain only, through the danger request (copy first; since 0088, 14
+// Dec 2026, no second founder on any Brain, though an old request that waited for one can still be confirmed, and
+// those are planted straight in the database); the Brain waits as to_be_deleted with its erase day from config/danger.yaml, and any
 // founder may stop the wait: it goes back to archived, as it was (design check 6). The erase itself is S5.3.
 // Only the Brains this file makes are touched. Örnek data only.
 
@@ -153,15 +154,46 @@ describe("Kalıcı sil", () => {
     expect([twice.status, errorOf(twice.json)]).toEqual([409, "not_allowed"]);
   });
 
-  it("a customer's Brain waits for a second founder, then 14 days; a stop leaves the confirmed request as it is", async () => {
+  it("a customer's archived Brain runs at once, then 14 days; a stop cancels the unconfirmed request", async () => {
     const c = await brain("customer", "archived");
-    const asked = dangerRequestReply.parse((await erase(a, c.slug, c.name)).json);
-    expect(asked.request.state).toBe("waiting");
-    expect((await lifeOf(c.id))?.life).toBe("archived");
-    const yes = await b.call(`/api/brains/${c.slug}/danger/${asked.request.id}/confirm`, {
-      method: "POST",
+    const got = await erase(a, c.slug, c.name);
+    expect(got.status, JSON.stringify(got.json)).toBe(200);
+    expect(dangerRequestReply.parse(got.json).request).toMatchObject({
+      state: "done",
+      confirmed_by: null,
     });
-    expect(yes.status).toBe(200);
+    expect(await lifeOf(c.id)).toEqual({ life: "to_be_deleted", days: WAIT.customer });
+    const stopped = await stopWait(b, c.slug);
+    expect(stopped.status).toBe(200);
+    expect(dangerRequestReply.parse(stopped.json).request).toMatchObject({
+      state: "cancelled",
+      cancelled_by: { id: bId },
+    });
+    expect(await lifeOf(c.id)).toEqual({ life: "archived", days: null });
+    expect(await actsOf(c.id)).toEqual([
+      ["copy", aId, null],
+      ["to_be_deleted", aId, null],
+      ["cancel_delete", bId, null],
+    ]);
+  });
+
+  it("an old request that waited is confirmed by the other founder, then 14 days; a stop leaves the confirmed request as it is", async () => {
+    const c = await brain("customer", "archived");
+    const id = (
+      await asOwner<{ id: string }>(
+        `insert into danger_request (brain_id, action, asked_by, counts)
+         values ($1::uuid, 'erase', $2::uuid, '{"records":1,"facts":0,"things":0,"links":0,"kept_files":0,"bytes":0}'::jsonb)
+         returning id::text`,
+        [c.id, aId],
+        true,
+      )
+    )[0]?.id as string;
+    // While it waits, a new ask is refused and the Brain stays archived.
+    const again = await erase(a, c.slug, c.name);
+    expect([again.status, errorOf(again.json)]).toEqual([409, "in_queue"]);
+    expect((await lifeOf(c.id))?.life).toBe("archived");
+    const yes = await b.call(`/api/brains/${c.slug}/danger/${id}/confirm`, { method: "POST" });
+    expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect(await lifeOf(c.id)).toEqual({ life: "to_be_deleted", days: WAIT.customer });
     const stopped = await stopWait(a, c.slug);
     expect(stopped.status).toBe(200);

@@ -1,6 +1,7 @@
-// Plan 6, task S4.1b (migration 0072): the danger acts' cards. A request on a customer's Brain that waits for a second
-// founder is a card on Bugün and in the bar's count; it closes when the request runs or is cancelled, and the decide
-// call takes nothing on it. A Brain marked for deletion whose day came gets one day card; stopping the wait clears
+// Plan 6, task S4.1b (migration 0072): the danger acts' cards. Since 0088 (14 Dec 2026) a new ask runs at once and
+// opens no card. A request that waited from before 0088 still has its card, on Bugün and in the bar's count; it closes
+// when the request runs or is cancelled, and the decide call takes nothing on it. Those tests plant such a request and
+// its card straight in the database, as 0072 wrote them. A Brain marked for deletion whose day came gets one day card; stopping the wait clears
 // it. Only the Brains this file makes are touched. Örnek data only; ids and counts in every message.
 
 import { mkdtempSync } from "node:fs";
@@ -60,6 +61,26 @@ const ask = async (slug: string, name: string, action: "flush" | "erase") =>
   dangerRequestReply.parse(
     (await a.call(`/api/brains/${slug}/danger`, { method: "POST", body: { action, name } })).json,
   ).request;
+/** A request from before 0088 that still waits, asked by the first founder, with its open card as 0072 wrote it. */
+async function oldWaiting(brainId: string, action: "flush" | "erase") {
+  const id = (
+    await asOwner<{ id: string }>(
+      `insert into danger_request (brain_id, action, asked_by, counts)
+       values ($1::uuid, $2, $3::uuid, '{"records":1,"facts":0,"things":0,"links":0,"kept_files":0,"bytes":0}'::jsonb)
+       returning id::text`,
+      [brainId, action, aId],
+      true,
+    )
+  )[0]?.id as string;
+  await asOwner(
+    `insert into queue_item (brain_id, kind, title, payload)
+     values ($1::uuid, 'danger', 'Tehlikeli adım onay bekliyor',
+             jsonb_build_object('request_id', $2::text, 'action', $3::text, 'asked_by', $4::text))`,
+    [brainId, id, action, aId],
+    true,
+  );
+  return id;
+}
 const linesOf = async (slug: string) =>
   queueReply.parse((await b.call(`/api/queue?brain=${slug}`)).json).items;
 const cardsOf = async (id: string) =>
@@ -70,11 +91,11 @@ const cardsOf = async (id: string) =>
     true,
   );
 
-describe("the second founder's card", () => {
+describe("the card of an old request that waits", () => {
   it("is open while the request waits, says who asked, and takes no decide", async () => {
     const c = await brain("active");
-    const req = await ask(c.slug, c.name, "flush");
-    expect(req.state).toBe("waiting");
+    const reqId = await oldWaiting(c.id, "flush");
+    const req = { id: reqId };
     const lines = await linesOf(c.slug);
     const card = lines.find((l) => l.kind === "danger");
     expect(card?.danger).toEqual({
@@ -103,7 +124,7 @@ describe("the second founder's card", () => {
 
   it("closes as dismissed when a founder refuses the request", async () => {
     const c = await brain("active");
-    const req = await ask(c.slug, c.name, "flush");
+    const req = { id: await oldWaiting(c.id, "flush") };
     const no = await b.call(`/api/brains/${c.slug}/danger/${req.id}/cancel`, { method: "POST" });
     expect(no.status, JSON.stringify(no.json)).toBe(200);
     expect(await cardsOf(c.id)).toEqual([
@@ -114,7 +135,7 @@ describe("the second founder's card", () => {
 
   it("closes as done when a second founder confirms, and Kalıcı sil's wait starts", async () => {
     const c = await brain("archived");
-    const req = await ask(c.slug, c.name, "erase");
+    const req = { id: await oldWaiting(c.id, "erase") };
     const yes = await b.call(`/api/brains/${c.slug}/danger/${req.id}/confirm`, { method: "POST" });
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect(await cardsOf(c.id)).toEqual([
@@ -124,10 +145,18 @@ describe("the second founder's card", () => {
 
   it("goes with the Brain's other cards when the confirmed act is Boşalt", async () => {
     const c = await brain("active");
-    const req = await ask(c.slug, c.name, "flush");
+    const req = { id: await oldWaiting(c.id, "flush") };
     const yes = await b.call(`/api/brains/${c.slug}/danger/${req.id}/confirm`, { method: "POST" });
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
     expect(await cardsOf(c.id)).toEqual([]);
+  });
+
+  it("a new ask opens no card: it runs at once", async () => {
+    const c = await brain("archived");
+    const req = await ask(c.slug, c.name, "erase");
+    expect(req.state).toBe("done");
+    expect(await cardsOf(c.id)).toEqual([]);
+    expect((await linesOf(c.slug)).some((l) => l.kind === "danger")).toBe(false);
   });
 });
 
@@ -138,7 +167,7 @@ describe("who sees the cards", () => {
     await addPerson(eng.data, { email, name: "Örnek Mühendis", role: "engineer" });
     try {
       const c = await brain("active");
-      await ask(c.slug, c.name, "flush");
+      await oldWaiting(c.id, "flush");
       const got = queueReply.parse((await eng.call(`/api/queue?brain=${c.slug}`)).json);
       expect(got.items.some((l) => l.kind === "danger")).toBe(false);
       expect(got.total).toBe(0);
