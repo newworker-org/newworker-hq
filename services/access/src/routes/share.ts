@@ -9,6 +9,7 @@ import {
   shareAskBody,
   shareAskReply,
   shareCode,
+  sharedClaimReply,
   shareSeenBody,
   unlockBody,
 } from "@hq/contracts";
@@ -59,12 +60,15 @@ export function shareRoutes(
   };
 
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
-  const refusal = (c: Context, answer: "wrong" | "locked" | "none") =>
+  // F11.3 (gap 4): a link that has closed, named with its right code, is 410 link_closed, not 404.
+  const refusal = (c: Context, answer: "wrong" | "locked" | "none" | "closed") =>
     answer === "wrong"
       ? c.json({ error: "wrong_code" }, 403)
       : answer === "locked"
         ? c.json({ error: "locked" }, 423)
-        : notFound(c);
+        : answer === "closed"
+          ? c.json({ error: "link_closed" }, 410)
+          : notFound(c);
 
   /** A fault answers the bare code. The log line holds the path without its token and the error's name only. */
   const fault = (c: Context, cause: unknown) => {
@@ -163,7 +167,13 @@ export function shareRoutes(
           case "ok":
             // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
             void platform.asks?.start(asked.task);
-            return c.json(shareAskReply.parse({ id: asked.id }), 202);
+            return c.json(
+              shareAskReply.parse({
+                id: asked.id,
+                ...(asked.left === null ? {} : { left: asked.left }),
+              }),
+              202,
+            );
           case "limited":
             return c.json({ error: "too_many_requests" }, 429);
           case "link_cap":
@@ -201,6 +211,33 @@ export function shareRoutes(
       const reply = shareAnswerReply.parse({
         ...read.read,
         known: read.read.known.map((k) => ({ ...k, sentence: scrub(k.sentence ?? "") })),
+      });
+      c.header("Cache-Control", "no-store");
+      return c.json(reply);
+    } catch (cause) {
+      return fault(c, cause);
+    }
+  });
+
+  // Task F11.2 (gap 2 of the F10 card): one fact an answer names, for Beyne sor's sources (api.md, S4 need 6).
+  api.get("/p/:token/claims/:id", async (c) => {
+    const token = c.req.param("token") ?? "";
+    if (!TOKEN.test(token)) return notFound(c);
+    const code = codeOf(c);
+    const door_ = door();
+    if (!door_) return fault(c, new Error("no guest pool"));
+    try {
+      const read = await door_.claim(token, code, c.req.param("id") ?? "");
+      if (read.answer !== "ok") return refusal(c, read.answer);
+      // A checked identifier never leaves in a guest's reply (S4 rule 7), as on the page.
+      const r = read.read;
+      const reply = sharedClaimReply.parse({
+        short: scrub(r.short),
+        body: scrub(r.body),
+        record: r.record && {
+          ...r.record,
+          title: r.record.title === null ? null : scrub(r.record.title),
+        },
       });
       c.header("Cache-Control", "no-store");
       return c.json(reply);

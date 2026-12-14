@@ -389,34 +389,45 @@ describe("a cross-site unlock (T11)", () => {
 });
 
 describe("a link that should be closed reads nothing (T15)", () => {
-  it("expired: 404 on both calls, also with the right code", async () => {
+  // Task F11.3 (gap 4, migration 0087): with its right code a closed link answers 410 link_closed, so the page can say
+  // "Bu bağlantı artık açık değil."; with a wrong code it stays 404, as an unknown token. Neither reads anything.
+  const closed = (r: { status: number; json: unknown }) => {
+    expect(r.status).toBe(410);
+    expect(r.json).toEqual({ error: "link_closed" });
+  };
+  const wrongOf = (code: string) => (code === "000001" ? "000002" : "000001");
+
+  it("expired: 410 on both calls with the right code, 404 with a wrong one; no try is counted", async () => {
     const brain = await madeBrain();
     const l = await link(brain.id, null, { expires: "-1 second" });
-    expect((await unlock(l, l.code)).status).toBe(404);
-    expect((await page(l, l.code)).status).toBe(404);
+    closed(await unlock(l, l.code));
+    closed(await page(l, l.code));
+    expect((await unlock(l, wrongOf(l.code))).status).toBe(404);
+    expect((await page(l, wrongOf(l.code))).status).toBe(404);
     expect((await linkRow(l.id)).tries).toBe(0);
   });
 
-  it("revoked: 404", async () => {
+  it("revoked: 410 with the right code, 404 with a wrong one", async () => {
     const brain = await madeBrain();
     const l = await link(brain.id, null, { revoked: true });
-    expect((await unlock(l, l.code)).status).toBe(404);
-    expect((await page(l, l.code)).status).toBe(404);
+    closed(await unlock(l, l.code));
+    closed(await page(l, l.code));
+    expect((await page(l, wrongOf(l.code))).status).toBe(404);
   });
 
-  it("its Brain archived: 404", async () => {
+  it("its Brain archived: 410 with the right code", async () => {
     const s = await simple();
     expect((await page(s.l, s.l.code)).status).toBe(200);
     await asOwner("update brain set life = 'archived' where id = $1", [s.brain.id], true);
-    expect((await unlock(s.l, s.l.code)).status).toBe(404);
-    expect((await page(s.l, s.l.code)).status).toBe(404);
+    closed(await unlock(s.l, s.l.code));
+    closed(await page(s.l, s.l.code));
   });
 
-  it("revoked between the unlock and the page: the page is 404", async () => {
+  it("revoked between the unlock and the page: the page is 410", async () => {
     const s = await simple();
     expect((await unlock(s.l, s.l.code)).status).toBe(200);
     await asOwner("update share_link set revoked_at = now() where id = $1", [s.l.id], true);
-    expect((await page(s.l, s.l.code)).status).toBe(404);
+    closed(await page(s.l, s.l.code));
   });
 
   it("closed between the two pieces of work of one page call: none, and nothing is read", async () => {

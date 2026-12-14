@@ -214,7 +214,10 @@ describe("archive a Brain", () => {
     expect(apiError.parse(r.json).error).toBe("brain_archived");
   });
 
-  it("a share link of the Brain, unlocked before, answers 404 on its unlock and its page after", async () => {
+  // Task F11.3 (gap 4 of the F10 card; api.md "a closed link told apart", migration 0087): a link of an archived Brain
+  // is closed, so with the right code it answers 410 link_closed ("Bu bağlantı artık açık değil."). A wrong code still
+  // answers 404 and learns nothing.
+  it("a share link of the Brain, unlocked before, answers 410 link_closed after, and 404 to a wrong code", async () => {
     const b = await brainWithTasks("Örnek Zeytin A.Ş.");
     const l = await shareLink(b.id);
     expect((await unlock(l)).status).toBe(200);
@@ -222,9 +225,15 @@ describe("archive a Brain", () => {
 
     expect((await archive(b.slug)).status).toBe(200);
     const u = await unlock(l);
-    expect(u.status).toBe(404);
-    expect(apiError.parse(u.json).error).toBe("not_found");
-    expect((await page(l)).status).toBe(404);
+    expect(u.status).toBe(410);
+    expect(apiError.parse(u.json).error).toBe("link_closed");
+    const p = await page(l);
+    expect(p.status).toBe(410);
+    expect(apiError.parse(p.json).error).toBe("link_closed");
+    const wrong = { ...l, code: l.code === "000000" ? "111111" : "000000" };
+    const w = await unlock(wrong);
+    expect(w.status).toBe(404);
+    expect(apiError.parse(w.json).error).toBe("not_found");
   });
 
   it("our own Brain is 403 not_allowed and nothing changes", async () => {

@@ -10,9 +10,11 @@ import {
   guestCapsReply,
   linksReply,
   linksSeenReply,
+  prospectPage,
   SHARE_CODE_HEADER,
   shareAnswerReply,
   shareAskReply,
+  sharedClaimReply,
 } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -697,6 +699,70 @@ describe("POST /api/p/:token/ask and GET /api/p/:token/ask/:id", () => {
     expect((await answerCall(other, id)).status).toBe(404);
     expect((await answerCall(w.l, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await answerCall(w.l, "ornek")).status).toBe(404);
+  });
+
+  it("GET claims/:id (task F11.2): a fact the link's edition cites, with its file; any other fact is 404", async () => {
+    const w = await world();
+    const claimCall = (id: string, code = w.l.code) =>
+      h.call(`/api/p/${w.l.token}/claims/${id}`, { headers: { [SHARE_CODE_HEADER]: code } });
+    const ok = await claimCall(w.facts.cited);
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.headers.get("cache-control")).toContain("no-store");
+    const read = sharedClaimReply.parse(ok.json);
+    expect(read.body).toBe("Örnek kazan basıncı yüksek.");
+    expect(read.record).toEqual({ title: "Örnek Kazan Defteri", url: null, doc_date: null });
+    // Not cited, for us only since the freeze, level 3, about a person, ours-only area: never read.
+    for (const id of [
+      w.facts.uncited,
+      w.facts.ours,
+      w.facts.high,
+      w.facts.aboutPerson,
+      w.facts.usOnly,
+    ]) {
+      expect((await claimCall(id)).status).toBe(404);
+    }
+    expect((await claimCall("00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    expect((await claimCall("ornek")).status).toBe(404);
+    // Another Brain's link never reads this fact.
+    const other = await world();
+    const elsewhere = await h.call(`/api/p/${other.l.token}/claims/${w.facts.cited}`, {
+      headers: { [SHARE_CODE_HEADER]: other.l.code },
+    });
+    expect(elsewhere.status).toBe(404);
+    const wrong = w.l.code === "000001" ? "000002" : "000001";
+    expect((await claimCall(w.facts.cited, wrong)).status).toBe(403);
+  });
+
+  it("F11.3: the page and each question say what is left; a link off has none; a closed link is 410 with its code", async () => {
+    const w = await world();
+    const page = async (l: Link, code = l.code) =>
+      h.call(`/api/p/${l.token}/page`, { headers: { [SHARE_CODE_HEADER]: code } });
+    const first = await page(w.l);
+    expect(first.status, first.text).toBe(200);
+    expect(prospectPage.parse(first.json).ask).toEqual({ on: true, cap: 20, left: 20 });
+    const asked = await askCall(w.l, "Örnek soru?");
+    expect(shareAskReply.parse(asked.json).left).toBe(19);
+    expect(prospectPage.parse((await page(w.l)).json).ask?.left).toBe(19);
+    const off = await link(w.brain.id, w.report, { answers: false });
+    expect(prospectPage.parse((await page(off)).json).ask).toEqual({ on: false, cap: 20, left: 0 });
+
+    await asOwner("update share_link set revoked_at = now() where id = $1", [w.l.id], true);
+    const gone = await askCall(w.l, "Örnek soru?");
+    expect(gone.status).toBe(410);
+    expect(gone.json).toEqual({ error: "link_closed" });
+    expect((await page(w.l)).status).toBe(410);
+    expect((await answerCall(w.l, shareAskReply.parse(asked.json).id)).status).toBe(410);
+    // Without the right code a closed link is as unknown as any other: 404, and no try is counted on it.
+    const wrong = w.l.code === "000001" ? "000002" : "000001";
+    expect((await askCall(w.l, "Örnek soru?", wrong)).status).toBe(404);
+    expect((await page(w.l, wrong)).status).toBe(404);
+    // An expired link reads as closed too.
+    await asOwner(
+      "update share_link set expires_at = now() - interval '1 minute' where id = $1",
+      [off.id],
+      true,
+    );
+    expect((await page(off)).status).toBe(410);
   });
 
   it("a wrong code is 403 and counts one try; no question is written", async () => {

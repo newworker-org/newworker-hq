@@ -177,6 +177,9 @@ export const API_ERROR_CODES = [
   "other_section",
   "other_kind",
   "no_subgroup",
+  // Task F11.3 (gap 4 of the F10 card, migration 0087): a share link named with its right code that has closed (revoked,
+  // past its end, or of an archived or deleted Brain). 410, "Bu bağlantı artık açık değil."
+  "link_closed",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -704,6 +707,11 @@ export const sinceYesterdayReply = z.object({
       lines: count,
       kinds: z.partialRecord(z.enum(HISTORY_KINDS), count),
       newest: z.array(sinceYesterdayLine).max(3),
+      /**
+       * Task F11.3 (gap 7 of the F10 card): the Brain's share links since `from`: page opens, guest questions and the
+       * newest of either. Left out when there was neither. A Brain with only these is listed too (`lines` 0).
+       */
+      share: z.object({ opens: count, questions: count, last_at: moment }).optional(),
     }),
   ),
 });
@@ -1807,7 +1815,20 @@ export const queueLine = z.object({
    * 0060 (contract list 7, line 14): on an `allowance` item, which share of the Brain's month allowance its spend
    * passed (80 or 100, in percent) and the month (its first day). No dollars here. Left out on other kinds.
    */
-  allowance: z.object({ level: z.union([z.literal(80), z.literal(100)]), month: day }).optional(),
+  allowance: z
+    .object({
+      level: z.union([z.literal(80), z.literal(100)]),
+      month: day,
+      /**
+       * Task F11.3 (gap 8): the target of "Paket ve para'yı aç" read now, so the card and the window draw the month's bar
+       * ("9,80 / 12 $"): the Brain's spend this month and its allowance (the package in force plus this month's lifts),
+       * as GET package counts them. Only on an open line of the current month whose Brain has a package; null for a
+       * role that may not see money. Optional.
+       */
+      spent_usd: z.number().nonnegative().nullable().optional(),
+      allowance_usd: z.number().nonnegative().nullable().optional(),
+    })
+    .optional(),
   /**
    * 0072 (plan 6, S4.1b): on a `danger` item, the request that waits for a second founder: its act and who asked.
    * Left out on other kinds. Onayla and Reddet go to the danger routes with `request_id`.
@@ -1821,6 +1842,23 @@ export const queueLine = z.object({
     .optional(),
   /** 0072: on a `danger_day` item, the day the Brain's wait ended (`delete_after`). Left out on other kinds. */
   danger_day: day.optional(),
+  /**
+   * Task F11.3 (gap 5 of the F10 card): the team whose job asked (config/teams.yaml: the team whose first step is the
+   * worker of the job's first task), as `{ key, name }`; null when the item names no job or the job is no team's.
+   * Optional: old servers leave it out.
+   */
+  team: z.object({ key: z.string(), name: z.string() }).nullable().optional(),
+  /**
+   * F11.3 (gap 5): the area of the fact a line names (`points_at.type` claim), `{ code, name }`, the name the Brain gives
+   * the section now. Left out on lines that name no fact.
+   */
+  area: z.object({ code: z.string(), name: z.string() }).optional(),
+  /**
+   * F11.3 (gap 6, SPEC F 2d): which approval an `approve` item is. `team_output`: a team's output waits at its gate
+   * (payload `team_gate`; "Onay, ekip çıktısı"). `draft_brain`: a draft Brain's room edition waits before its link
+   * (payload `report_id`, `points_at` the report; "Onay, taslak Beyin"). Left out on every other line.
+   */
+  approval: z.enum(["team_output", "draft_brain"]).optional(),
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;
@@ -1910,6 +1948,12 @@ export const decideBody = z.object({
    * (RAISABLE_CAPS), above the cap that stopped them; refused anywhere else.
    */
   cap_usd: z.number().positive().finite().max(SPEND_CAP_MAX_USD).optional(),
+  /**
+   * Task F11.2 (gap 9 of the F10 card, esad's "Yes, all nine", 14 Dec 2026): on `both_true` of a clash ("İkisi de
+   * doğru"), the day the new fact is true from ("Yenisi hangi tarihten beri doğru?"). The new fact's `true_from`
+   * becomes this day, `date_basis` `stated`. Refused on any other decision.
+   */
+  true_from: day.optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
@@ -1946,6 +1990,13 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (body.cap_usd !== undefined && !(kind === "spend" && body.decision === "approve")) {
       ctx.addIssue({ code: "custom", path: ["cap_usd"], message: "a new cap is not taken here" });
+    }
+    if (body.true_from !== undefined && !(kind === "clash" && body.decision === "both_true")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["true_from"],
+        message: "a day is taken on both_true only",
+      });
     }
   });
 export const decideReply = z.object({ item: queueLine });
@@ -2081,7 +2132,18 @@ export const shareAskBody = z
   .object({ question: z.string().trim().min(1).max(SHARE_QUESTION_MAX) })
   .strict();
 /** Task F5.7: the question is written; its answer is read at GET /api/p/:token/ask/:id. */
-export const shareAskReply = z.object({ id });
+/**
+ * Task F11.3 (gap 3 of the F10 card): Beyne sor on a link, as the guest reads it. `on`: the link takes questions (a link
+ * made before 0083 does not: no bar). `cap`: how many questions a link of its Brain may ask. `left`: how many this link
+ * has left ("Kalan soru 17"); 0 once its questions or its money are spent, or when it takes none.
+ */
+export const shareAskState = z.object({
+  on: z.boolean(),
+  cap: z.number().int().min(0),
+  left: z.number().int().min(0),
+});
+/** Task F11.3: `left` after this question (optional for old screens). */
+export const shareAskReply = z.object({ id, left: z.number().int().min(0).optional() });
 /**
  * Task F5.7: GET /api/p/:token/ask/:id, a question this link asked. When done: whether it was found, the Known
  * sentences, each with the facts it names that the link reads, and those facts (`sources`). Nothing else: no passage,
@@ -2132,6 +2194,8 @@ export const prospectPage = z.object({
     .array(z.object({ code: z.string(), body: z.string() }))
     .max(50)
     .optional(),
+  /** Task F11.3 (gap 3): the link's questions when the page opens (share_ask_state(), 0087). Optional. */
+  ask: shareAskState.optional(),
 });
 /** Contract PR 4 (C13, S4 need 6): GET /api/p/:token/claims/:id, a fact of the link's report opened by its guest. */
 export const sharedClaimReply = z.object({
@@ -2347,11 +2411,18 @@ export const clashItemsQuery = z.object({ after: cursor.optional(), limit: pageS
 export const clashItemsReply = z.object({ items: z.array(queueLine), next: cursor.nullable() });
 export const CLASH_EXCEPT_MAX = 100;
 /** POST clash-groups/:id/decide. `except` are items to leave open, each decided on its own later. */
-export const clashDecideBody = z.object({
-  decision: z.enum(CLASH_DECISIONS),
-  note: z.string().trim().max(2000).optional(),
-  except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
-});
+export const clashDecideBody = z
+  .object({
+    decision: z.enum(CLASH_DECISIONS),
+    note: z.string().trim().max(2000).optional(),
+    except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
+    /** Task F11.2: on `both_true`, the day every new fact of the group is true from, as `decideBody.true_from`. */
+    true_from: day.optional(),
+  })
+  .refine((b) => b.true_from === undefined || b.decision === "both_true", {
+    path: ["true_from"],
+    message: "a day is taken on both_true only",
+  });
 export const clashDecideReply = z.object({
   group: clashGroupView,
   /** The items this call decided. */

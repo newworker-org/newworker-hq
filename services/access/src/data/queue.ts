@@ -29,6 +29,23 @@ import { decideMatch } from "./match.js";
 import { stopRoundQueued } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
+/**
+ * Task F11.2: "İkisi de doğru" with a day: each new fact is true from that day, as the person stated it. A fact that
+ * already ends before that day is refused (400), so the decision is rolled back whole.
+ */
+async function trueFrom(tx: Tx, brainId: string, ids: string[], day: string): Promise<void> {
+  const rows = await tx.query<{ id: string; fits: boolean }>(
+    `update claim set true_from = case when true_to is null or true_to >= $3::date then $3::date else true_from end,
+                      date_basis = case when true_to is null or true_to >= $3::date then 'stated' else date_basis end
+      where brain_id = $1 and id = any($2::uuid[])
+      returning id::text, (true_to is null or true_to >= $3::date) as fits`,
+    [brainId, ids, day],
+  );
+  if (rows.some((r) => !r.fits)) {
+    throw new QueueRefusal("bad_request", "the new fact ends before that day");
+  }
+}
+
 /** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
 export class QueueRefusal extends Error {
   constructor(
@@ -54,12 +71,14 @@ const ISO = `to_char(q.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.U
 const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as created_at, q.group_id::text as group_id,
        q.brain_id::text as brain_id, b.slug as brain_slug, b.name as brain_name,
        case when q.payload->>'change_set_id' is not null then 'change_set'
+            when q.kind = 'approve' and q.payload->>'report_id' is not null then 'report'
             when q.claim_id is not null then 'claim'
             when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then 'brain_type'
             when q.kind = 'match' and q.payload->>'match_id' is not null then 'thing_match'
             when q.record_id is not null then 'record'
             when q.task_id is not null then 'task' end as at_type,
        case when q.payload->>'change_set_id' is not null then q.payload->>'change_set_id'
+            when q.kind = 'approve' and q.payload->>'report_id' is not null then q.payload->>'report_id'
             when q.claim_id is not null then q.claim_id::text
             when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then q.payload->>'brain_type_key'
             when q.kind = 'match' and q.payload->>'match_id' is not null then q.payload->>'match_id'
@@ -75,7 +94,13 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
        case when q.kind = 'danger' then (select p.name from person p where p.id::text = q.payload->>'asked_by')
        end as danger_asker,
        case when q.kind = 'spend' then (select count(*)::int from task w
-                                          where w.state = 'person' and w.wait_item = q.id) end as cap_waiting
+                                          where w.state = 'person' and w.wait_item = q.id) end as cap_waiting,
+       -- F11.3 (gap 5): the worker of the first task of the item's job, which names its team (config/teams.yaml).
+       (select coalesce(rt.worker, t.worker) from task t left join task rt on rt.id = t.root_id
+         where t.id = q.task_id) as job_worker,
+       -- F11.3 (gap 6): which approval an approve item is: a team's output at its gate, or a draft Brain's room edition.
+       case when q.kind = 'approve' and q.payload ? 'team_gate' then 'team_output'
+            when q.kind = 'approve' and q.payload ? 'report_id' then 'draft_brain' end as approval
   from queue_item q left join brain b on b.id = q.brain_id`;
 
 type LineRow = {
@@ -99,6 +124,8 @@ type LineRow = {
   allowance: unknown;
   danger: unknown;
   danger_asker: string | null;
+  job_worker: string | null;
+  approval: "team_output" | "draft_brain" | null;
 };
 
 /**
@@ -278,16 +305,66 @@ async function sidesOf(
   return out;
 }
 
-async function linesOf(tx: Tx, rows: LineRow[]): Promise<QueueLine[]> {
+/**
+ * F11.3 (gap 5 of the F10 card): the area of each line that names a fact: the fact's section, by the name the Brain
+ * gives it now, its kind's until it has its own (as Dünden beri names a section). Read per Brain, in that Brain.
+ */
+async function areasOf(
+  tx: Tx,
+  rows: LineRow[],
+): Promise<Map<string, { code: string; name: string }>> {
+  const byBrain = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.brain_id === null || r.at_type !== "claim" || r.at_id === null || !UUID.test(r.at_id))
+      continue;
+    const ids = byBrain.get(r.brain_id) ?? new Set<string>();
+    ids.add(r.at_id);
+    byBrain.set(r.brain_id, ids);
+  }
+  const area = new Map<string, { code: string; name: string }>();
+  for (const [brainId, ids] of byBrain) {
+    const found = await inBrain(tx, brainId, () =>
+      tx.query<{ id: string; code: string; name: string }>(
+        `select c.id::text as id, c.section_code as code, coalesce(bs.name, s.name) as name
+           from claim c join brain b on b.id = c.brain_id
+           join section s on s.brain_kind = b.kind and s.code = c.section_code
+           left join brain_section bs on bs.brain_id = c.brain_id and bs.code = c.section_code
+          where c.brain_id = $1::uuid and c.id = any($2::uuid[])`,
+        [brainId, [...ids]],
+      ),
+    );
+    for (const f of found) area.set(f.id, { code: f.code, name: f.name });
+  }
+  const out = new Map<string, { code: string; name: string }>();
+  for (const r of rows) {
+    const a = r.at_type === "claim" && r.at_id !== null ? area.get(r.at_id) : undefined;
+    if (a) out.set(r.id, a);
+  }
+  return out;
+}
+
+/** A line as the data module gives it: `job_worker` is for the route, which names the team from it (not sent). */
+export type ListedLine = QueueLine & { job_worker?: string | null };
+
+async function linesOf(tx: Tx, rows: LineRow[]): Promise<ListedLine[]> {
   const own = await ownIds(tx, rows);
   const words = await wordsOf(tx, rows);
   const sides = await sidesOf(tx, rows, own);
+  const areas = await areasOf(tx, rows);
   return rows.map((r) => {
     const line = lineOf(r, own);
     const title = words.get(r.id);
     const two = sides.get(r.id);
+    const area = areas.get(r.id);
     // A stored title that is not packed is one part too: it never holds U+001F either.
-    return { ...line, title: title ?? part(r.title), ...(two ? { sides: two } : {}) };
+    return {
+      ...line,
+      title: title ?? part(r.title),
+      ...(two ? { sides: two } : {}),
+      ...(area ? { area } : {}),
+      ...(r.approval ? { approval: r.approval } : {}),
+      job_worker: r.job_worker,
+    };
   });
 }
 
@@ -766,6 +843,7 @@ async function applyDecision(
            on conflict do nothing`,
           [brainId, claimId, older],
         );
+        if (body.true_from !== undefined) await trueFrom(tx, brainId, [claimId], body.true_from);
       }
     }
     return gone;
@@ -1204,7 +1282,7 @@ export async function decideGroup(
   slug: string,
   id: string,
   personId: string,
-  body: { decision: ClashDecision; note?: string; except?: string[] },
+  body: { decision: ClashDecision; note?: string; except?: string[]; true_from?: string },
 ): Promise<{ group: ClashGroupView; closed: number }> {
   const brain = await brainOf(tx, slug);
   if (!brain) throw new QueueRefusal("not_found");
@@ -1289,6 +1367,10 @@ export async function decideGroup(
         body.decision === "keep_old" ? r.is_new : body.decision === "take_new" && !r.is_new,
       )
       .map((r) => r.id);
+    if (body.decision === "both_true" && body.true_from !== undefined) {
+      const fresh = touched.filter((r) => r.is_new).map((r) => r.id);
+      if (fresh.length > 0) await trueFrom(tx, brainId, fresh, body.true_from);
+    }
     if (body.decision === "both_true") {
       await tx.query(
         `${ITEMS}, ${PAIRS}
