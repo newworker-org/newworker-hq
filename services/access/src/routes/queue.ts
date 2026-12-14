@@ -18,7 +18,8 @@ import { z } from "zod";
 import { moneyOf } from "../auth/face.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
-import { readCursor } from "../data/queue.js";
+import { monthOf } from "../data/package.js";
+import { type ListedLine, readCursor } from "../data/queue.js";
 import type { Platform } from "../platform/types.js";
 
 const BODY_LIMIT_BYTES = 16 * 1024;
@@ -42,8 +43,39 @@ export function capForRole<L extends Line>(line: L, money: boolean): L {
   return { ...line, cap: { ...line.cap, cap_usd: null, spent_usd: null } };
 }
 
-export function queueRoutes(_platform: Platform, data: Data) {
+export function queueRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
+  // F11.3 (gap 5): a job is a team's when its first task's worker is the team's first step (config/teams.yaml), the
+  // rule of the team pause (0053). The first team that names a worker first keeps it.
+  const teamOf = (worker: string | null | undefined): { key: string; name: string } | null => {
+    if (!worker) return null;
+    const t = (platform.teams ?? []).find((x) => x.steps[0]?.worker === worker);
+    return t ? { key: t.key, name: t.name } : null;
+  };
+  /**
+   * F11.3 (gap 8): the month of a full-month card, read now as GET package reads it. Only on an open 100% line of the
+   * current month whose Brain has a package in force; dollars only for a role that sees money.
+   */
+  const monthMoney = async (line: ListedLine, money: boolean): Promise<ListedLine> => {
+    const a = line.allowance;
+    if (a?.level !== 100 || line.state !== "open" || line.brain === null) return line;
+    if (!money) return { ...line, allowance: { ...a, spent_usd: null, allowance_usd: null } };
+    const now = platform.clock.now();
+    if (a.month !== monthOf(now, platform.monthZone)) return line;
+    const brain = await data.brainBySlug(line.brain.slug);
+    if (brain === null) return line;
+    const read = await data.packageNow(brain.id, now, platform.monthZone);
+    if (read.package === null || read.spent_usd === null) return line;
+    const allowance = read.package.month_usd + read.lifts.reduce((n, l) => n + l.amount_usd, 0);
+    return {
+      ...line,
+      allowance: {
+        ...a,
+        spent_usd: read.spent_usd,
+        allowance_usd: Math.round(allowance * 1e6) / 1e6,
+      },
+    };
+  };
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
   const badRequest = (c: Context, message?: string) =>
     c.json({ error: "bad_request", ...(message ? { message } : {}) }, 400);
@@ -83,9 +115,13 @@ export function queueRoutes(_platform: Platform, data: Data) {
     });
     if (page === null) return badRequest(c); // an unknown Brain slug
     const money = moneyOf(c);
-    return c.json(
-      queueReply.parse({ ...page, items: page.items.map((i) => capForRole(i, money)) }),
+    const items = await Promise.all(
+      page.items.map(async (i) => {
+        const { job_worker, ...line } = await monthMoney(capForRole(i, money), money);
+        return { ...line, team: teamOf(job_worker) };
+      }),
     );
+    return c.json(queueReply.parse({ ...page, items }));
   });
 
   api.post("/queue/:id/decide", small, async (c) => {

@@ -60,12 +60,15 @@ export function shareRoutes(
   };
 
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
-  const refusal = (c: Context, answer: "wrong" | "locked" | "none") =>
+  // F11.3 (gap 4): a link that has closed, named with its right code, is 410 link_closed, not 404.
+  const refusal = (c: Context, answer: "wrong" | "locked" | "none" | "closed") =>
     answer === "wrong"
       ? c.json({ error: "wrong_code" }, 403)
       : answer === "locked"
         ? c.json({ error: "locked" }, 423)
-        : notFound(c);
+        : answer === "closed"
+          ? c.json({ error: "link_closed" }, 410)
+          : notFound(c);
 
   /** A fault answers the bare code. The log line holds the path without its token and the error's name only. */
   const fault = (c: Context, cause: unknown) => {
@@ -164,7 +167,13 @@ export function shareRoutes(
           case "ok":
             // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
             void platform.asks?.start(asked.task);
-            return c.json(shareAskReply.parse({ id: asked.id }), 202);
+            return c.json(
+              shareAskReply.parse({
+                id: asked.id,
+                ...(asked.left === null ? {} : { left: asked.left }),
+              }),
+              202,
+            );
           case "limited":
             return c.json({ error: "too_many_requests" }, 429);
           case "link_cap":

@@ -31,8 +31,18 @@ export function sendOf(
       return api.decide(e.line.id, { ...act.body, ...(reason ? { reason } : {}) } as never, {
         keepalive,
       });
-    if (act.type === "group" && e.group && slug !== null)
-      return api.decideGroup(slug, e.group.id, { decision: act.decision }, { keepalive });
+    if (act.type === "group" && e.group && slug !== null) {
+      const own = handRows(act);
+      await api.decideGroup(
+        slug,
+        e.group.id,
+        { decision: act.decision, ...(own.length > 0 ? { except: own.map(([id]) => id) } : {}) },
+        { keepalive },
+      );
+      // Each row set the other way by hand is its own decision, after the group's.
+      for (const [id, decision] of own) await api.decide(id, { decision }, { keepalive });
+      return;
+    }
     if (act.type === "danger" && e.line.danger && slug !== null)
       return api.decideDanger(slug, e.line.danger.request_id, act.step);
     throw new Error("nothing to send");
@@ -50,6 +60,12 @@ export function sendOf(
     refreshAfterDecision(queries, slug);
     clearDraft(keyOf(e));
   };
+}
+
+/** The rows of a group answer set by hand the other way from it: they leave the group's decision, each decided alone. */
+export function handRows(act: Answer["act"]): [string, "keep_old" | "take_new"][] {
+  if (act.type !== "group" || !act.rows) return [];
+  return Object.entries(act.rows).filter(([, d]) => d !== act.decision);
 }
 
 /** Start the hold of one answer on each of these entries (one for a card, several for the bulk bar). */

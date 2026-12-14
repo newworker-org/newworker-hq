@@ -96,6 +96,36 @@ describe("line 1: Dünden beri", () => {
     expect(JSON.stringify(mine)).not.toContain("0.25");
   });
 
+  it("F11.3: a Brain's share links since: page opens (not parts) and guest questions, listed with no Geçmiş line", async () => {
+    const c = await brain();
+    const [l] = await owner<{ id: string }>(
+      `insert into share_link (brain_id, token_sha256, sections, expires_at, code_sha256)
+       values ($1, $2, array['B'], now() + interval '5 days', 'x') returning id::text`,
+      [c.id, unique("tok")],
+    );
+    const link = l?.id as string;
+    await owner(
+      `insert into share_open (link_id, at, part) values ($1, '2026-11-25T20:00:00Z', null),
+         ($1, '2026-11-26T09:00:00Z', null), ($1, '2026-11-26T09:05:00Z', 'map'), ($1, '2026-11-27T06:00:00Z', null)`,
+      [link],
+    );
+    const [t] = await owner<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+       values ($1, 'answerer', 'ask', 'hand', '{}', 1, 'done') returning id::text`,
+      [c.id],
+    );
+    await owner(
+      `insert into answer (brain_id, task_id, question, found, sensitivity, link_id, created_at)
+       values ($1, $2, 'Örnek soru?', false, 2, $3, '2026-11-27T07:30:00Z')`,
+      [c.id, t?.id, link],
+    );
+    const reply = sinceYesterdayReply.parse((await h.call("/api/live/since-yesterday")).json);
+    const mine = reply.brains.find((x) => x.brain?.id === c.id);
+    expect(mine?.lines).toBe(0);
+    expect(mine?.share).toEqual({ opens: 2, questions: 1, last_at: "2026-11-27T07:30:00.000000Z" });
+    expect(JSON.stringify(mine)).not.toContain("Örnek soru");
+  });
+
   it("names a changed section by the name the Brain gives it now, its kind's until it has its own", async () => {
     const a = await brain();
     const [sec] = await owner<{ code: string; name: string }>(

@@ -9,11 +9,21 @@
 //   - It does not import tx.ts' work() or data/index.ts: a guest never touches the other pool.
 //   - SQL takes parameters only. The hashes are parameters, the token and the code never reach SQL.
 
-import { type MapReply, prospectPage, type SharePart, THING_KINDS_PERSON } from "@hq/contracts";
+import {
+  type MapReply,
+  prospectPage,
+  type SharePart,
+  shareAskState,
+  THING_KINDS_PERSON,
+} from "@hq/contracts";
 import type { Crypto, DbPool } from "../platform/types.js";
 import { scrubPage } from "../share/scrub.js";
 
-export type UnlockAnswer = "ok" | "wrong" | "locked" | "none";
+/**
+ * "closed" (task F11.3, gap 4 of the F10 card, 0087): share_unlock() found no open link, and share_closed() says the
+ * token and the right code name a link that has closed. Only with the right code, so a guess learns nothing.
+ */
+export type UnlockAnswer = "ok" | "wrong" | "locked" | "none" | "closed";
 const ANSWERS: readonly string[] = ["ok", "wrong", "locked", "none"];
 
 /** A query inside one piece of guest work. */
@@ -282,10 +292,10 @@ async function guestMap(
 
 export type PageAnswer =
   | { answer: "ok"; page: ReturnType<typeof prospectPage.parse>; masked: number }
-  | { answer: "wrong" | "locked" | "none" };
+  | { answer: "wrong" | "locked" | "none" | "closed" };
 
 /** "absent": the link does not show that part (no report on the link, no card on its Brain): 400. */
-export type SeenAnswer = "ok" | "absent" | "wrong" | "locked" | "none";
+export type SeenAnswer = "ok" | "absent" | "wrong" | "locked" | "none" | "closed";
 
 /**
  * Task F5.7: what the access service weighs before a question is written, after the unlock: the budget of the
@@ -297,12 +307,13 @@ export type AskRoom =
   | { refused: "model_down" | "brain_cap" };
 
 export type AskAnswer =
-  | { answer: "ok"; id: string; task: string }
+  | { answer: "ok"; id: string; task: string; left: number | null }
   | {
       answer:
         | "wrong"
         | "locked"
         | "none"
+        | "closed"
         | "limited"
         | "answers_off"
         | "link_cap"
@@ -321,7 +332,7 @@ export type GuestAnswerRead = {
 
 export type GuestAnswer =
   | { answer: "ok"; read: GuestAnswerRead }
-  | { answer: "wrong" | "locked" | "none" };
+  | { answer: "wrong" | "locked" | "none" | "closed" };
 
 /** Gap 2 of the F10 card (task F11.2): one fact a guest opens, as `sharedClaimReply`. */
 export type GuestClaimRead = {
@@ -332,7 +343,7 @@ export type GuestClaimRead = {
 
 export type GuestClaim =
   | { answer: "ok"; read: GuestClaimRead }
-  | { answer: "wrong" | "locked" | "none" };
+  | { answer: "wrong" | "locked" | "none" | "closed" };
 
 export interface GuestData {
   /** Counts one try of this code on this token and says what it came to. Committed also on "wrong". */
@@ -389,7 +400,11 @@ export function createGuestData(
     );
     const answer = rows[0]?.answer ?? "";
     if (!ANSWERS.includes(answer)) throw new Error("share_unlock() answered something unexpected");
-    return answer as UnlockAnswer;
+    if (answer !== "none") return answer as UnlockAnswer;
+    const closed = await guestWork(pool, tokenHash, codeHash, (tx) =>
+      tx.query<{ closed: boolean }>("select public.share_closed() as closed"),
+    );
+    return closed[0]?.closed === true ? "closed" : "none";
   }
 
   return {
@@ -412,10 +427,11 @@ export function createGuestData(
           kind: string | null;
           report: unknown;
           card: unknown;
+          ask: unknown;
         }>(
           `select public.share_link_id() as link, public.share_brain() as brain,
                   public.share_brain_kind() as kind, public.share_room_report() as report,
-                  public.share_card() as card`,
+                  public.share_card() as card, public.share_ask_state() as ask`,
         );
         if (!head || head.link === null || head.brain === null || head.kind === null) return null;
         const map = await guestMap(tx, head.brain, head.kind, perArea);
@@ -427,6 +443,7 @@ export function createGuestData(
           kind: head.kind,
           report: head.report,
           card: withoutClaims(head.card),
+          ask: head.ask,
           map,
         };
       });
@@ -445,6 +462,8 @@ export function createGuestData(
           total: read.map.total,
         },
         card: read.card,
+        // F11.3: a state that does not parse is left out, as an old page had none.
+        ...(shareAskState.safeParse(read.ask).success ? { ask: read.ask } : {}),
       };
       let parsed = prospectPage.safeParse(candidate);
       if (!parsed.success) {
@@ -503,15 +522,25 @@ export function createGuestData(
       if (!allowAsk(tokenHash)) return { answer: "limited" };
       const weighed = await room();
       if ("refused" in weighed) return { answer: weighed.refused };
-      const rows = await guestWork(pool, tokenHash, codeHash, (tx) =>
-        tx.query<{ out: { answer?: unknown; task?: unknown; refused?: unknown } | null }>(
-          "select public.share_ask($1, $2::numeric, $3, $4, $5::date) as out",
-          [question, weighed.budgetUsd, weighed.month.from, weighed.month.to, weighed.month.today],
-        ),
-      );
+      const rows = await guestWork(pool, tokenHash, codeHash, async (tx) => {
+        const asked = await tx.query<{
+          out: { answer?: unknown; task?: unknown; refused?: unknown } | null;
+        }>("select public.share_ask($1, $2::numeric, $3, $4, $5::date) as out", [
+          question,
+          weighed.budgetUsd,
+          weighed.month.from,
+          weighed.month.to,
+          weighed.month.today,
+        ]);
+        // F11.3: what the link has left after this question, in the same piece of work.
+        const state = await tx.query<{ left: number | null }>(
+          "select (public.share_ask_state() ->> 'left')::int as left",
+        );
+        return [{ out: asked[0]?.out ?? null, left: state[0]?.left ?? null }];
+      });
       const out = rows[0]?.out ?? null;
       if (out && typeof out.answer === "string" && typeof out.task === "string") {
-        return { answer: "ok", id: out.answer, task: out.task };
+        return { answer: "ok", id: out.answer, task: out.task, left: rows[0]?.left ?? null };
       }
       if (out && typeof out.refused === "string" && ASK_REFUSALS.includes(out.refused)) {
         return { answer: out.refused as "none" | "answers_off" | "link_cap" | "brain_cap" };
