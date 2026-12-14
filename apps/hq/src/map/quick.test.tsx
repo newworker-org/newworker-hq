@@ -23,6 +23,7 @@ vi.mock("./BrainMap.js", () => ({
         drawn.ready = true;
       },
       select: (dot: number) => on.select(dot),
+      hover: () => {},
       setFilter: () => {},
       fit: () => {},
       focus: () => {},

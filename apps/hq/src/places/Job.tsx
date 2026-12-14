@@ -479,11 +479,12 @@ function Steer({ job }: { job: Job }) {
   );
 }
 
-function JobOf({ job }: { job: Job }) {
+/** One job: on its own page (/jobs/<id>), or in its window over any page (`inWindow`: the window names it). */
+export function JobOf({ job, inWindow = false }: { job: Job; inWindow?: boolean }) {
   const me = useQuery(meQuery).data?.person.id;
   const now = Date.now();
   const name = jobName(job);
-  useTitle(name);
+  useTitle(name, !inWindow);
   const open = OPEN.has(job.state);
   const cost = job.cost_usd === null ? "" : dollars(job.cost_usd);
   const rows = lineOf(job.steps, job.notes);
@@ -497,7 +498,11 @@ function JobOf({ job }: { job: Job }) {
   return (
     <div className="grid w-full content-start gap-gutter p-gutter">
       <div className="grid gap-1">
-        <H1 className="text-title leading-[1.1] font-medium">{name}</H1>
+        {inWindow ? (
+          <h2 className="sr-only">{name}</h2>
+        ) : (
+          <H1 className="text-title leading-[1.1] font-medium">{name}</H1>
+        )}
         <p className="num text-grey-5">
           <span className="text-grey-6">{jobWord(job, now, me)}</span>
           {` · ${head.join(" · ")}`}

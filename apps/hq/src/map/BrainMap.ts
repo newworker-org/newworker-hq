@@ -42,7 +42,13 @@ export type MapEvents = {
 export type MapHandle = {
   load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
   select(dot: number, fly?: boolean): void;
-  setFilter(area: number): void;
+  /** Light one area and grey the rest; `fly` (the default) also brings the area into view. */
+  setFilter(area: number, fly?: boolean): void;
+  /**
+   * Pointing at a row of the search list: light that area or that topic for as long as the pointer stays, without
+   * moving the view and without touching the selection, the area or what setLit lit. Null lets go.
+   */
+  hover(at: { area: number } | { thing: number } | null): void;
   /**
    * Light only these topics (indexes of placed.things) and their facts, as setFilter lights one area: a site
    * pressed in "Okunan siteler" (design 1, part 10.3). Null lets go. A selection or setFilter ends it.
@@ -178,6 +184,8 @@ export function createBrainMap(
   overlay.append(gPlates, gLabels, marker, tip);
 
   let D: Placed | null = null;
+  /** The person moved the view (wheel, pinch, a zoom button): new data and a new size keep it. */
+  let touched = false;
   let names: (dot: number) => { name: string; sub: string } = () => ({ name: "", sub: "" });
   let pts: Points | null = null;
   let lines: LineSegments | null = null;
@@ -215,6 +223,8 @@ export function createBrainMap(
     /** The topics lit by setLit, or null. */
     lit: null as Set<number> | null,
     padL: 0,
+    /** What a pointed row of the search lights for now (hover), above everything else. */
+    hl: null as { area: number } | { thing: number } | null,
     mx: 0,
     my: 0,
     mDirty: false,
@@ -261,11 +271,13 @@ export function createBrainMap(
     else cam.clearViewOffset();
     cam.updateProjectionMatrix();
     U.uD.value = dpr;
-    if (D && V.sel < 0 && V.filt < 0) fit();
+    // A change of size (a panel, a line over the Map) refits only a view the person has not moved.
+    if (D && V.sel < 0 && V.filt < 0 && !touched) fit();
   }
   const watch = new ResizeObserver(resize);
   watch.observe(wrap);
 
+  let loadedOnce = false;
   function load(placed: Placed, nameOf: (dot: number) => { name: string; sub: string }) {
     if (pts && lines) {
       pv.remove(pts, lines);
@@ -355,10 +367,17 @@ export function createBrainMap(
     V.filt = -1;
     // The view lights its pressed site again on the new dots (BrainMapView).
     V.lit = null;
+    V.hl = null;
     applyLook();
-    fit();
-    V.dist = V.dT * 1.25;
-    V.t = [...V.tT];
+    // The first load comes in from a little further. A later one (new facts while a file is read) keeps the view
+    // where it stands: no jump back, no zoom out. An untouched view glides to the new size of the Brain.
+    const first = !loadedOnce;
+    loadedOnce = true;
+    if (first) {
+      fit();
+      V.dist = V.dT * 1.25;
+      V.t = [...V.tT];
+    } else if (!touched) fit();
   }
 
   // Katmanlar and Görünüm: which dots and lines are off, and the colour of each.
@@ -543,7 +562,15 @@ export function createBrainMap(
     const st = stOf();
     const ls = (lines.geometry.attributes.st as BufferAttribute).array as Float32Array;
     const thingOf = D.dots.thing;
-    if (V.sel >= 0) {
+    const hl = V.hl;
+    if (hl) {
+      for (let i = 0; i < D.dots.n; i++)
+        st[i] =
+          i === 0 || ("area" in hl ? D.dots.area[i] === hl.area : thingOf[i] === hl.thing) ? 1 : 0;
+      rel.forEach((r, e) => {
+        ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
+      });
+    } else if (V.sel >= 0) {
       const S = V.sel;
       // A hub or a small dot lights its whole topic (a small dot is one of the topic's facts).
       const h = (D.dots.level[S] ?? 0) >= 1 ? (thingOf[S] ?? -1) : -1;
@@ -609,12 +636,18 @@ export function createBrainMap(
     paint();
   }
 
-  function setFilter(a: number) {
+  function hover(at: { area: number } | { thing: number } | null) {
+    V.hl = at;
+    paint();
+  }
+
+  function setFilter(a: number, fly = true) {
     V.sel = -1;
     V.filt = a;
     if (V.lit) on.unlit?.();
     V.lit = null;
     paint();
+    if (!fly) return;
     if (a >= 0 && D) {
       let c: Vec = [0, 0, 0];
       let m = 0;
@@ -636,7 +669,10 @@ export function createBrainMap(
         const asp = (width() - V.padL) / height();
         V.dT = Math.max(r / TAN, r / (TAN * asp)) * 1.02 + 60;
       }
-    } else fit();
+    } else {
+      touched = false;
+      fit();
+    }
   }
 
   // Touch: drag turns, wheel and pinch come closer, a tap picks. The slow turn stops on touch.
@@ -675,7 +711,10 @@ export function createBrainMap(
       const a = q[0] as [number, number];
       const b = q[1] as [number, number];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) V.dT = clampD((V.dT * pinch) / d);
+      if (pinch) {
+        V.dT = clampD((V.dT * pinch) / d);
+        touched = true;
+      }
       pinch = d;
       return;
     }
@@ -737,6 +776,7 @@ export function createBrainMap(
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
     V.dT = clampD(V.dT * Math.exp(e.deltaY * 0.0012));
+    touched = true;
   };
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
@@ -924,8 +964,10 @@ export function createBrainMap(
     load,
     select,
     setFilter,
+    hover,
     setLit,
     fit() {
+      touched = false;
       V.gx = 0;
       V.gy = 0;
       goal = level(rot);
@@ -940,6 +982,7 @@ export function createBrainMap(
     },
     zoom(by: number) {
       V.dT = clampD(V.dT * by);
+      touched = true;
     },
     setTurn(onNow: boolean) {
       V.turn = onNow && !reduced;

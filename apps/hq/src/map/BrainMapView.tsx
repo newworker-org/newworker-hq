@@ -37,6 +37,7 @@ import {
   type Colouring,
   FRESH_BG,
   FRESH_STEPS,
+  LAYERS,
   type Layers,
   NEEDS_C2,
   paint,
@@ -314,14 +315,32 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     };
   }, []);
 
+  // What the person had chosen, by id, so new data (a file being read) keeps it: dot numbers change, ids do not.
+  const chosen = useRef<{ topic: string | null; area: string | null }>({ topic: null, area: null });
   useEffect(() => {
-    handle?.load(placed, (dot) => {
+    if (!handle) return;
+    handle.load(placed, (dot) => {
       const fact = boundNow.current.get(dot);
       return fact ? { name: fact.short, sub: TRUST_WORD[fact.trust] } : dotName(map, placed, dot);
     });
-    setSelected(-1);
+    const was = chosen.current;
+    const thing = was.topic
+      ? placed.things.find((t) => t.id === was.topic && t.rest === 0)
+      : undefined;
+    const area = was.area ? placed.areas.findIndex((a) => a.code === was.area) : -1;
     setSheet(false);
-    setFilterState(-1);
+    if (thing) {
+      setSelected(thing.dot);
+      setFilterState(-1);
+      handle.select(thing.dot);
+    } else if (area >= 0) {
+      setSelected(-1);
+      setFilterState(area);
+      handle.setFilter(area, false);
+    } else {
+      setSelected(-1);
+      setFilterState(-1);
+    }
   }, [handle, placed, map]);
 
   // Katmanlar and Görünüm reach the drawing within the frame (look.ts paint). Tazelik: from each
@@ -488,39 +507,64 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
 
   // Pointing at an area or a konu in the list lights it on the Map and greys the rest (the Map's own
   // area light and topic light); letting go puts back what the page had chosen.
-  const lightOn = useRef(false);
+  // Only a light: the view does not move, and the selection, the chosen area and the card stay. A press moves.
   const light = useCallback(
     (at: Light) => {
       if (!handle || liveOn) return;
-      if (at === null) {
-        if (lightOn.current) handle.setLit(null);
-        lightOn.current = false;
-        if (selected >= 0) handle.select(selected);
-        else handle.setFilter(alone);
-      } else if ("area" in at) handle.setFilter(at.area);
-      else {
-        lightOn.current = true;
-        handle.setLit([at.thing]);
-      }
+      handle.hover(at);
     },
-    [handle, liveOn, selected, alone],
+    [handle, liveOn],
   );
 
   // "Beyne sor": opens Sor on this Brain with the words (B4, B6).
   const askSor = (text: string) => openSor({ slug, text });
 
-  // Esc lets go of the card.
+  // Esc puts the whole Map back as it opens (his word of 14 Dec): no search, no card, no area, no light, the
+  // first look and layers, the whole Brain in view, level. What lies on top (a window, a panel, a menu, the
+  // thing sheet) takes its own Esc first.
+  const [cleared, setCleared] = useState(0);
+  const resetAll = useRef<() => void>(() => {});
+  resetAll.current = () => {
+    setSelected(-1);
+    setSheet(false);
+    setOpen(-1);
+    setFilterState(-1);
+    setShut(true);
+    setTool(null);
+    setLitHost(null);
+    setCleared((n) => n + 1);
+    if (look !== "alan") setColouring("alan");
+    if (changedCount(layers) > 0 || layers.topicsOnly !== big) {
+      setTopicsHere(null);
+      setLayersState(LAYERS);
+      saveLayers(LAYERS);
+    }
+    if (handle) {
+      handle.hover(null);
+      handle.setLit(null);
+      handle.select(-1);
+      handle.setFilter(-1);
+      handle.fit();
+    }
+    if (
+      document.activeElement instanceof HTMLElement &&
+      wrap.current?.contains(document.activeElement)
+    )
+      document.activeElement.blur();
+  };
   useEffect(() => {
-    if (selected < 0 || sheet) return;
+    if (sheet) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSelected(-1);
-        handle?.select(-1);
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // Esc in another place that takes keys (a window, a field outside the Map) is that place's.
+      const t = e.target;
+      if (t instanceof Element && t !== document.body && !wrap.current?.contains(t)) return;
+      if (document.querySelector("[role='dialog'][aria-modal='true']")) return;
+      resetAll.current();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [selected, sheet, handle]);
+  }, [sheet]);
 
   // Each thing's index, taken once.
   const indexed = placed.things.map((t, at) => ({ t, at }));
@@ -541,6 +585,12 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   const candidates = candidatesOf(map);
   const focus = alone >= 0 ? alone : selected > 0 ? (placed.dots.area[selected] ?? -1) : -1;
   const selThing = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
+  // Kept after each change, read by the next load (above).
+  const chosenTopic = selThing >= 0 ? (placed.things[selThing]?.id ?? null) : null;
+  const chosenArea = alone >= 0 ? (placed.areas[alone]?.code ?? null) : null;
+  useEffect(() => {
+    chosen.current = { topic: chosenTopic, area: chosenArea };
+  }, [chosenTopic, chosenArea]);
 
   return (
     <div ref={wrap} data-map="" className="relative h-full min-h-0 overflow-hidden bg-night">
@@ -605,9 +655,10 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
           shut={shut}
           setShut={setShut}
           onArea={(i) => {
-            if (open === i && alone === i && selected < 0) {
+            // A press on an open area closes it (its arrow too); on a closed one opens it and brings it into view.
+            if (open === i) {
               setOpen(-1);
-              setFilter(-1);
+              if (alone === i) setFilter(-1);
             } else {
               setOpen(i);
               setFilter(i);
@@ -616,6 +667,8 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
           onTopic={(dot) => select(dot, true)}
           onLight={light}
           onAsk={askSor}
+          cleared={cleared}
+          onEscape={() => resetAll.current()}
         />
       )}
 
