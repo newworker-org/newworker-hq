@@ -4267,7 +4267,8 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
     where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_app', p.oid, 'execute')),
   -- 0063 adds the two doors of the sign-in code (p679 to p690 hold them).
   -- 0067 adds danger_clear, the door of Boşalt and Yeniden kur (p704 to p709 hold it).
-  'audit, brain, person, session, share_link, share_open|danger_clear, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
+  -- 0086 adds ask_room, a customer's Ask reserve weighed under the Brain's Ask lock (p772 to p774 hold it).
+  'audit, brain, person, session, share_link, share_open|ask_room, danger_clear, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
@@ -5770,6 +5771,67 @@ select pg_temp.same('p767 a Brain''s guest month holds every link of the Brain w
   pg_temp.must_fail('x', '42501', 'hq_share', '', 'select guest_month_usd from brain', 'good-token'),
   'brain_cap brain_cap 0.50 x: ok x: ok x: ok');
 rollback to savepoint probe_guest_ask;
+
+-- ---------- 6z7. a customer's question takes the Brain's Ask lock, since 0086 (F5.10) ----------
+-- ask_room() weighs a customer's Ask reserve under the lock of share_ask(), in the caller's transaction. Probes p772
+-- to p774. Two questions at once are tested with two connections in services/access/test/db/customer-ask.test.ts.
+savepoint probe_ask_room;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into person (id, email, name, role) values
+  ('00000000-0000-0000-0000-0000000f5101', 'ornek-oda-a@ornek-a.example', 'Örnek Oda A', 'customer'),
+  ('00000000-0000-0000-0000-0000000f5102', 'ornek-oda-b@ornek-b.example', 'Örnek Oda B', 'customer');
+insert into member (brain_id, person_id, role) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000f5101', 'owner'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000f5102', 'owner');
+insert into session (id, token_sha256, person_id, expires_at) values
+  ('00000000-0000-0000-0000-0000000f5111', 'probe-f510-a', '00000000-0000-0000-0000-0000000f5101', now() + interval '1 hour'),
+  ('00000000-0000-0000-0000-0000000f5112', 'probe-f510-b', '00000000-0000-0000-0000-0000000f5102', now() + interval '1 hour');
+select set_config('hq.all_brains', 'off', true) as _;
+-- ask_room as hq_app under a session ('' for none): its answer, or the error's code.
+create function pg_temp.room_as(sess text, today date) returns text language plpgsql as $$
+declare
+  got boolean;
+begin
+  begin
+    set local role hq_app;
+    perform set_config('hq.session', sess, true);
+    got := public.ask_room(today::timestamptz, (today + 1)::timestamptz, today);
+    reset role;
+    perform set_config('hq.session', '', true);
+    return got::text;
+  exception when others then
+    reset role;
+    perform set_config('hq.session', '', true);
+    return sqlstate;
+  end;
+end $$;
+select set_config('probe.room_none', pg_temp.room_as('00000000-0000-0000-0000-0000000f5111', '1991-01-15'), true) as _;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into package (brain_id, month_usd, ask_reserve_usd, storage_bytes, starts_on, ends_on)
+  values ('00000000-0000-0000-0000-00000000000a', 10, 1, 1000, '1991-01-01', '1991-02-01');
+select set_config('hq.all_brains', 'off', true) as _;
+select set_config('probe.room_some', pg_temp.room_as('00000000-0000-0000-0000-0000000f5111', '1991-01-15'), true) as _;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
+  values ('00000000-0000-0000-0000-00000000000a', 'answerer', 'ask', 'hand', '{}', 1, 'queued');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p772 a customer''s session weighs its own Brain''s Ask reserve: no package, no room; a reserve of 1 has room; a question not started that holds its budget of 1 leaves none; with no session it is refused',
+  current_setting('probe.room_none') || ' ' || current_setting('probe.room_some') || ' ' ||
+  pg_temp.room_as('00000000-0000-0000-0000-0000000f5111', '1991-01-15') || ' ' ||
+  pg_temp.room_as('00000000-0000-0000-0000-0000000f5112', '1991-01-15') || ' ' ||
+  pg_temp.room_as('', '1991-01-15') || ' ' ||
+  pg_temp.room_as('00000000-0000-0000-0000-0000000f5111', null),
+  'false true false false 42501 22023');
+select pg_temp.same('p773 only the access service may run ask_room',
+  (select string_agg(r, ',' order by r) from unnest(array['hq_app', 'hq_ingest', 'hq_share', 'hq_maint']) r
+    where has_function_privilege(r, 'public.ask_room(timestamptz, timestamptz, date)', 'execute')),
+  'hq_app');
+select pg_temp.same('p774 ask_room holds the Brain''s Ask lock, the key share_ask takes, to the end of the transaction',
+  (select count(*)::text from pg_locks l
+    where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.objsubid = 1
+      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('ask:00000000-0000-0000-0000-00000000000b')::bigint),
+  '1');
+rollback to savepoint probe_ask_room;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
