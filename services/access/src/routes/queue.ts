@@ -93,6 +93,8 @@ export function queueRoutes(platform: Platform, data: Data) {
         return c.json({ error: "brain_archived" }, 409);
       case "not_allowed":
         return c.json({ error: "not_allowed" }, 403);
+      case "room_report_stale":
+        return c.json({ error: "room_report_stale" }, 409);
       default:
         return badRequest(c, r.message);
     }

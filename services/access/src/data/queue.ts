@@ -26,6 +26,7 @@ import { writeAudit } from "./audit.js";
 import { ChangeRefusal, decideSet } from "./changes.js";
 import { answeredItem, capNotRaised } from "./jobs.js";
 import { decideMatch } from "./match.js";
+import { systemTick } from "./phases.js";
 import { stopRoundQueued } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -54,7 +55,8 @@ export class QueueRefusal extends Error {
       | "already_decided"
       | "brain_archived"
       | "not_allowed"
-      | "bad_request",
+      | "bad_request"
+      | "room_report_stale",
     readonly detail?: string,
   ) {
     super(detail ?? code);
@@ -871,6 +873,53 @@ async function applyDecision(
   return gone;
 }
 
+/** W6 need 6: the room edition an approve item names (payload report_id, `roomReportPayload`), or null. */
+function roomReportOf(item: ItemRow): string | null {
+  const id = item.payload.report_id;
+  return item.kind === "approve" &&
+    item.claim_id === null &&
+    typeof id === "string" &&
+    UUID.test(id)
+    ? id
+    : null;
+}
+
+/**
+ * W6 need 6 (api.md C7, "New Bekleyen items"): the draft Brain's approval. approve freezes the room edition; the
+ * database refuses the freeze (23514, report_room_ok) when a fact it links is no longer room-safe, which is
+ * `409 room_report_stale` and leaves the item open (the whole piece of work rolls back). Then `p0-dis-beyin` is ticked by
+ * the system, its source the report. dismiss changes nothing: the edition stays unfrozen and no link can carry it.
+ */
+async function decideRoom(
+  tx: Tx,
+  brainId: string,
+  reportId: string,
+  decision: string,
+): Promise<void> {
+  if (decision !== "approve") return;
+  await inBrain(tx, brainId, async () => {
+    const found = await tx.query<{ room: boolean; frozen: boolean }>(
+      "select room, frozen from report where brain_id = $1 and id = $2::uuid for update",
+      [brainId, reportId],
+    );
+    const r = found[0];
+    if (!r || !r.room) throw new QueueRefusal("not_found");
+    if (r.frozen) return;
+    try {
+      await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
+        brainId,
+        reportId,
+      ]);
+    } catch (cause) {
+      if ((cause as { code?: string }).code === "23514") {
+        throw new QueueRefusal("room_report_stale");
+      }
+      throw cause;
+    }
+  });
+  await systemTick(tx, brainId, "p0-dis-beyin", { code: "report", id: reportId });
+}
+
 /** A1.1 (0049, R10): the person's choice on a step's question, one of its choices, kept as payload.chosen. */
 async function chooseAnswer(tx: Tx, item: ItemRow, choice: string | undefined): Promise<void> {
   const q = questionPayload.safeParse(item.payload);
@@ -1037,6 +1086,8 @@ export async function decideItem(
       personId,
       body.decision === "approve" ? "approve" : "dismiss",
     );
+  } else if (item.brain_id !== null && roomReportOf(item) !== null) {
+    await decideRoom(tx, item.brain_id, roomReportOf(item) as string, body.decision);
   } else if (item.brain_id !== null) {
     const brainId = item.brain_id;
     gone = await inBrain(tx, brainId, () => applyDecision(tx, brainId, item, fact, personId, body));
