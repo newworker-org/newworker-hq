@@ -320,12 +320,14 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
   it("/api/me fails later: the frame and what the person typed stay", async () => {
     const { user, replies, queries, count } = open("/brains");
     await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
-    await user.click(await screen.findByText("Sektör Beyni"));
-    await user.type(await screen.findByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
+    await user.type(await screen.findByRole("textbox", { name: "Şirketin adı" }), "Örnek Sigorta");
     replies["GET /api/me"] = [500, "no"];
     await queries.invalidateQueries({ queryKey: ["me"] });
     expect(count("GET /api/me")).toBe(2);
-    expect(screen.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "Örnek Sigorta");
+    expect(screen.getByRole("textbox", { name: "Şirketin adı" })).toHaveProperty(
+      "value",
+      "Örnek Sigorta",
+    );
     expect(screen.getByRole("banner", { hidden: true })).toBeTruthy();
   });
 
