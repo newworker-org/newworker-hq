@@ -144,9 +144,11 @@ describe("the robot", () => {
       [email],
     );
     expect(rows).toEqual([{ name: "Robot", role: "engineer", off: true }]);
-    // An address that is a founder's is left as it is, and the step fails.
+    // An address that is a founder's is left as it is. The deploy goes on (a robot that is not an
+    // engineer is refused at sign-in), and the step says so.
     const founder = await addPerson(on.data, { name: "Örnek Kurucu", role: "founder" });
-    expect(await people(["robot", founder.email], env, (l) => lines.push(l))).toBe(1);
+    expect(await people(["robot", founder.email], env, (l) => lines.push(l))).toBe(0);
+    expect(lines.at(-1)).toContain("the robot cannot sign in");
     const kept = await asOwner<{ name: string; role: string }>(
       "select name, role from person where email = $1",
       [founder.email],
