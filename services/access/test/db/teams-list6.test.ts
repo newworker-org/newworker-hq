@@ -26,7 +26,7 @@ const TEAMS: Team[] = [
     starts_on: ["hand"],
     brains: "all",
     steps: [
-      { id: "plan", worker: PLAN },
+      { id: "plan", worker: PLAN, name: "Örnek planlayıcı", line: "Örnek soruları çıkarır." },
       {
         id: "read",
         worker: READ,
@@ -144,6 +144,8 @@ describe("A2-R1: GET /api/brains/:slug/teams, the wider team line", () => {
         loop: null,
         branch: null,
         gate: null,
+        name: "Örnek planlayıcı",
+        line: "Örnek soruları çıkarır.",
       },
       {
         id: "read",
@@ -154,6 +156,8 @@ describe("A2-R1: GET /api/brains/:slug/teams, the wider team line", () => {
         loop: { to: "plan", when: "gaps_left", limit: { light: 1, standard: 2, deep: 4 } },
         branch: null,
         gate: { item: "approve", label: "Örnek onay" },
+        name: null,
+        line: null,
       },
     ]);
   });
