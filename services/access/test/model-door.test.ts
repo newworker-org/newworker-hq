@@ -230,7 +230,7 @@ describe("the real provider, against a fetch that stays in this process", () => 
     let reached: AbortSignal | null = null;
     const fake: typeof fetch = (input, init) => {
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      reached = signal;
+      reached = signal ?? null;
       // Never answers; ends only when the signal fires.
       return new Promise((_ok, fail) => {
         signal?.addEventListener("abort", () => fail(signal.reason), { once: true });
