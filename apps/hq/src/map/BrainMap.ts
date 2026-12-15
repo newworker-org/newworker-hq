@@ -22,7 +22,7 @@ import {
 } from "three";
 import { AREA_FILL, pick as colourClass } from "./colours.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
-import { drawnLines, lineAlpha } from "./links.js";
+import { drawnLines, halves, linkColours } from "./links.js";
 import { litLines } from "./lit.js";
 import { LAYERS, type Layers, type Paint } from "./look.js";
 import type { Placed, Vec } from "./place.js";
@@ -38,6 +38,15 @@ export type MapEvents = {
   /** The Map let go of what setLit lit: a dot was selected or an area lit. */
   unlit?(): void;
 };
+
+/** What YALNIZ GÖSTER and a press on the legend take away. */
+export type Show = {
+  /** Indices of placed.things that Yalnız göster removed. */
+  hide: ReadonlySet<number>;
+  /** The one legend group shown (a palette index, or an area under Alan); null shows all. */
+  group: number | null;
+};
+const SHOW_ALL: Show = { hide: new Set(), group: null };
 
 export type MapHandle = {
   load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
@@ -63,10 +72,11 @@ export type MapHandle = {
   setTurn(on: boolean): void;
   readonly turning: boolean;
   /**
-   * What is drawn (Katmanlar) and how it is coloured (Görünüm). `paint` is Güven, Tazelik or
-   * Kaynak (look.ts paint), or null for today's colours by area.
+   * What is drawn (Katmanlar) and how it is coloured (Görünüm). `paint` is Durum, Yaş or
+   * Kaynak (look.ts paint), or null for today's colours by area. `show` takes things away, never
+   * dims them: the placed things Yalnız göster removed, and the one legend group left standing.
    */
-  setLook(layers: Layers, paint: Paint | null): void;
+  setLook(layers: Layers, paint: Paint | null, show?: Show): void;
   /**
    * Where a card w by h may stand beside a dot, in the Map's own pixels: on the side with fewer
    * lit dots, clear of the tools at the top and the Ask bar at the foot, inside the Map's box. Null
@@ -108,12 +118,15 @@ else if(vL<1.5){float e=2.*uD/vPx;c=r<.36?mix(vC,uPaper,vS<.5?0.:.75):r<.36+e?uN
 else if(vH>.5){if(r<1.-min(.55,2.*uD/vPx))discard;}
 else if(vPx>5.*uD&&r>1.-1.6*uD/vPx)c=uNight;
 gl_FragColor=vec4(c,1.);}`;
-// A link line (part 13): grey-5 at rest, its strength by how many links it stands for; paper at 90%
-// when one end is selected; 8% when something else is. Past the 300 strongest, a line shows only lit.
-const VL = `attribute vec3 col;attribute float al;attribute float st;attribute float off;attribute float top;uniform vec3 uDimLine;uniform vec3 uPaper;varying vec4 vC;
+// A link line (B2): two halves, each its end's area colour, mixed with the night ground in JS (never
+// by opacity). `col` is the colour at rest (about a fifth), `cf` the full colour of a link of the
+// chosen thing, `cd` a tenth for every other link while something is chosen or pointed at. Past the
+// 300 strongest, a line shows only when lit.
+const VL = `attribute vec3 col;attribute vec3 cf;attribute vec3 cd;attribute float st;attribute float off;attribute float top;varying vec3 vC;varying float vA;
 void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-float a=off>.5?0.:st>1.5?.9:top<.5?0.:st<.5?.08:al;vC=vec4(st>1.5?uPaper:st<.5?uDimLine:col,a);}`;
-const FL = "varying vec4 vC;void main(){if(vC.a<.01)discard;gl_FragColor=vC;}";
+vA=off>.5?0.:st>1.5?1.:top<.5?0.:1.;vC=st>1.5?cf:st<.5?cd:col;}`;
+const FL =
+  "varying vec3 vC;varying float vA;void main(){if(vA<.5)discard;gl_FragColor=vec4(vC,1.);}";
 
 export function createBrainMap(
   canvas: HTMLCanvasElement,
@@ -126,9 +139,11 @@ export function createBrainMap(
   const COL = [...[1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`)), tok("--nw-grey-5")];
   const PAPER = tok("--nw-paper");
   const LINK_GREY = tok("--nw-grey-5");
+  const NIGHT = tok("--nw-night");
   let layers: Layers = { ...LAYERS };
   let painted: Paint | null = null;
   let palette: [number, number, number][] = [];
+  let show: Show = SHOW_ALL;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const ren = new WebGLRenderer({
@@ -152,14 +167,12 @@ export function createBrainMap(
     uNight: { value: new Vector3(...tok("--nw-night")) },
     uPaper: { value: new Vector3(...PAPER) },
     uDim: { value: new Vector3(...tok("--nw-grey-2")) },
-    uDimLine: { value: new Vector3(...tok("--nw-grey-3")) },
   };
   const mP = new ShaderMaterial({ uniforms: U, vertexShader: VP, fragmentShader: FP });
   const mL = new ShaderMaterial({
     uniforms: U,
     vertexShader: VL,
     fragmentShader: FL,
-    transparent: true,
     depthWrite: false,
   });
 
@@ -233,16 +246,21 @@ export function createBrainMap(
   const width = () => wrap.clientWidth || 1;
   const height = () => wrap.clientHeight || 1;
   const pxPer = () => height() / (2 * V.dist * TAN);
+  /** A dot's legend group: its palette step when painted, else its area; -1 for the company. */
+  const groupOf = (dot: number): number => {
+    const a = D?.dots.area[dot] ?? -1;
+    if (a < 0) return -1;
+    if (!painted) return a;
+    const th = D?.dots.thing[dot] ?? -1;
+    const step = painted.dot.get(dot) ?? (th >= 0 ? painted.thing[th] : undefined);
+    return step ?? palette.length - 1;
+  };
+  const areaColour = (a: number): [number, number, number] =>
+    a < 0 ? PAPER : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
   const colourOf = (dot: number): [number, number, number] => {
     const a = D?.dots.area[dot] ?? -1;
-    if (painted && a >= 0) {
-      const th = D?.dots.thing[dot] ?? -1;
-      const step = painted.dot.get(dot) ?? (th >= 0 ? painted.thing[th] : undefined);
-      return palette[step ?? palette.length - 1] ?? LINK_GREY;
-    }
-    return a < 0
-      ? PAPER
-      : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
+    if (painted && a >= 0) return palette[groupOf(dot)] ?? LINK_GREY;
+    return areaColour(a);
   };
   const at = (i: number): Vec => [
     D?.dots.p[i * 3] ?? 0,
@@ -312,26 +330,33 @@ export function createBrainMap(
     const drawn = drawnLines(placed);
     rel = drawn.lines.map((r) => [...r] as [number, number, number, number]);
     const E = rel.length;
-    const lp = new Float32Array(E * 6);
-    const lc = new Float32Array(E * 6);
-    const la = new Float32Array(E * 2);
-    const top = new Float32Array(E * 2);
+    // Each link is two segments, four vertices, so every attribute holds four entries a link.
+    const lp = new Float32Array(E * 12);
+    const lc = new Float32Array(E * 12);
+    const lf = new Float32Array(E * 12);
+    const ld = new Float32Array(E * 12);
+    const top = new Float32Array(E * 4);
     rel.forEach(([a, c], e) => {
-      for (let k = 0; k < 3; k++) {
-        lp[e * 6 + k] = placed.dots.p[a * 3 + k] ?? 0;
-        lp[e * 6 + 3 + k] = placed.dots.p[c * 3 + k] ?? 0;
-        lc[e * 6 + k] = LINK_GREY[k] ?? 0;
-        lc[e * 6 + 3 + k] = LINK_GREY[k] ?? 0;
-      }
-      la[e * 2] = la[e * 2 + 1] = lineAlpha(drawn.n[e] ?? 1);
-      top[e * 2] = top[e * 2 + 1] = drawn.atRest[e] ? 1 : 0;
+      const pa = [0, 1, 2].map((k) => placed.dots.p[a * 3 + k] ?? 0);
+      const pc = [0, 1, 2].map((k) => placed.dots.p[c * 3 + k] ?? 0);
+      lp.set(halves(pa, pc), e * 12);
+      const cols = linkColours(
+        [areaColour(placed.dots.area[a] ?? -1), areaColour(placed.dots.area[c] ?? -1)],
+        NIGHT,
+        drawn.n[e] ?? 1,
+      );
+      lc.set(cols.rest, e * 12);
+      lf.set(cols.full, e * 12);
+      ld.set(cols.faint, e * 12);
+      top.fill(drawn.atRest[e] ? 1 : 0, e * 4, e * 4 + 4);
     });
     const g2 = new BufferGeometry();
     g2.setAttribute("position", new BufferAttribute(lp, 3));
     g2.setAttribute("col", new BufferAttribute(lc, 3));
-    g2.setAttribute("al", new BufferAttribute(la, 1));
-    g2.setAttribute("st", new BufferAttribute(new Float32Array(E * 2).fill(1), 1));
-    g2.setAttribute("off", new BufferAttribute(new Float32Array(E * 2), 1));
+    g2.setAttribute("cf", new BufferAttribute(lf, 3));
+    g2.setAttribute("cd", new BufferAttribute(ld, 3));
+    g2.setAttribute("st", new BufferAttribute(new Float32Array(E * 4).fill(1), 1));
+    g2.setAttribute("off", new BufferAttribute(new Float32Array(E * 4), 1));
     g2.setAttribute("top", new BufferAttribute(top, 1));
     lines = new LineSegments(g2, mL);
     lines.frustumCulled = false;
@@ -385,7 +410,9 @@ export function createBrainMap(
     !!D &&
     i > 0 &&
     (((D.dots.hole[i] ?? -1) >= 0 && !layers.holes) ||
-      (layers.topicsOnly && D.dots.level[i] === 2));
+      (layers.topicsOnly && D.dots.level[i] === 2) ||
+      show.hide.has(D.dots.thing[i] ?? -1) ||
+      (show.group !== null && groupOf(i) !== show.group));
   function applyLook() {
     if (!D || !pts || !lines) return;
     const P = D;
@@ -399,16 +426,15 @@ export function createBrainMap(
       hollowAt[i] = (P.dots.hole[i] ?? -1) >= 0 || painted?.hollow.has(i) ? 1 : 0;
     }
     const lOff = (lines.geometry.attributes.off as BufferAttribute).array as Float32Array;
-    // A link takes no area colour (part 13), so the colouring does not touch the lines.
+    // A link keeps its areas' colours under every colouring.
     rel.forEach(([a, c], e) => {
       const off = !layers.ties || hidden(a) || hidden(c);
-      lOff[e * 2] = lOff[e * 2 + 1] = off ? 1 : 0;
+      lOff.fill(off ? 1 : 0, e * 4, e * 4 + 4);
     });
     (pts.geometry.attributes.hole as BufferAttribute).needsUpdate = true;
-    for (const name of ["off", "col"]) {
+    for (const name of ["off", "col"])
       (pts.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
-      (lines.geometry.attributes[name] as BufferAttribute).needsUpdate = true;
-    }
+    (lines.geometry.attributes.off as BufferAttribute).needsUpdate = true;
     // Under Güven, Tazelik and Kaynak colour no longer means area: the area names go grey.
     for (const L of labels)
       if (L.area !== undefined)
@@ -561,6 +587,7 @@ export function createBrainMap(
     if (!D || !pts || !lines || !adj) return;
     const st = stOf();
     const ls = (lines.geometry.attributes.st as BufferAttribute).array as Float32Array;
+    const setL = (e: number, v: number) => ls.fill(v, e * 4, e * 4 + 4);
     const thingOf = D.dots.thing;
     const hl = V.hl;
     if (hl) {
@@ -568,7 +595,7 @@ export function createBrainMap(
         st[i] =
           i === 0 || ("area" in hl ? D.dots.area[i] === hl.area : thingOf[i] === hl.thing) ? 1 : 0;
       rel.forEach((r, e) => {
-        ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
+        setL(e, st[r[0]] && st[r[1]] ? 1 : 0);
       });
     } else if (V.sel >= 0) {
       const S = V.sel;
@@ -587,7 +614,7 @@ export function createBrainMap(
       } else {
         st[0] = 0;
         const lit = litLines(rel, S, thingOf, D.dots.level);
-        for (let e = 0; e < rel.length; e++) ls[e * 2] = ls[e * 2 + 1] = lit[e] ?? 0;
+        for (let e = 0; e < rel.length; e++) setL(e, lit[e] ?? 0);
       }
       st[S] = 2;
     } else if (V.filt >= 0 || V.lit) {
@@ -595,7 +622,7 @@ export function createBrainMap(
       for (let i = 0; i < D.dots.n; i++)
         st[i] = i === 0 || (lit ? lit.has(thingOf[i] ?? -1) : D.dots.area[i] === V.filt) ? 1 : 0;
       rel.forEach((r, e) => {
-        ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
+        setL(e, st[r[0]] && st[r[1]] ? 1 : 0);
       });
     } else {
       st.fill(1);
@@ -1056,8 +1083,9 @@ export function createBrainMap(
       const x = sr < sl ? right : sl < sr ? left : r.right - o.x >= o.x - r.left ? right : left;
       return { x, y };
     },
-    setLook(next: Layers, nextPaint: Paint | null) {
+    setLook(next: Layers, nextPaint: Paint | null, nextShow: Show = SHOW_ALL) {
       layers = { ...next };
+      show = nextShow;
       painted = nextPaint;
       palette = (nextPaint?.tokens ?? []).map((name) => tok(name));
       applyLook();

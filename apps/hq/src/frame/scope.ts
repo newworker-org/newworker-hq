@@ -1,6 +1,8 @@
 // Where the person is, for the bar: two levels (work area, designs/work-area.md parts 11a and 12).
-//   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Geçmiş (/live),
-//             then Ölçüm once it has a page. The mark and the word HQ open Bugün.
+//   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Dosyalar and
+//             Raporlar once they have a page, Geçmiş (/live), Kurallar (/rules); Ekipler joins when its page ships.
+//             The mark opens Bugün. One tab order at every level (sheet 01 of 14 Dec).
+//   a public Brain  Bugün, Harita, Dosyalar (when built), Raporlar, Geçmiş, Ayarlar: no Ekipler, no Kurallar.
 //   a Brain   every Brain, ours too, at /brains/<slug>: its own Bugün, Harita, Raporlar, then Ekipler,
 //             Geçmiş, Kurallar, Ayarlar as their pages ship.
 //   Onlar     a customer's Brain seen through the customer's eyes: Bugün, Beyin (the Map), Raporlar, then
@@ -53,15 +55,20 @@ export function tabsFor(
     return [
       { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
-      { name: "Geçmiş", to: "/live" },
-      ...(built.measure ? [{ name: "Ölçüm", to: "/measure" }] : []),
+      ...(built.files ? [{ name: "Dosyalar", to: "/files" }] : []),
+      ...(built.hqReports ? [{ name: "Raporlar", to: "/reports" }] : []),
+      ...(built.hqTeams ? [{ name: "Ekipler", to: "/teams" }] : []),
+      ...(built.brainHistory ? [{ name: "Geçmiş", to: "/live" }] : []),
+      ...(built.rules ? [{ name: "Kurallar", to: "/rules" }] : []),
     ];
   }
   const at = (key: BrainPlaceKey) => `/brains/${scope.slug}/${key}`;
   const map = `/brains/${scope.slug}`;
-  const teams = built.teams ? [{ name: "Ekipler", to: at("teams") }] : [];
+  // A public Brain follows the house rules: no Ekipler and no Kurallar (sheet 07).
+  const pub = scope.kind === "public";
+  const teams = built.teams && !pub ? [{ name: "Ekipler", to: at("teams") }] : [];
   const history = built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : [];
-  const rules = built.rules ? [{ name: "Kurallar", to: at("rules") }] : [];
+  const rules = built.rules && !pub ? [{ name: "Kurallar", to: at("rules") }] : [];
   const reports: Tab = {
     name: "Raporlar",
     to: `/brains/${scope.slug}/reports`,
@@ -81,6 +88,7 @@ export function tabsFor(
   return [
     { name: "Bugün", to: at("today") },
     { name: "Harita", to: map },
+    ...(built.files ? [{ name: "Dosyalar", to: `/brains/${scope.slug}/files` }] : []),
     reports,
     ...teams,
     ...history,
@@ -120,4 +128,63 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   if (reports >= 0 && /\/reports(\/|$)/.test(clean)) return reports;
   if (clean === "/ask") return tabs.findIndex((t) => t.to === "/brains");
   return -1;
+}
+
+/** The places a level change can keep, by name. */
+type Place = "today" | "map" | "files" | "reports" | "teams" | "live" | "rules" | "settings";
+
+const HQ_PLACE: Record<string, Place> = {
+  "/today": "today",
+  "/brains": "map",
+  "/teams": "teams",
+  "/live": "live",
+  "/rules": "rules",
+};
+const BRAIN_TAB: Record<string, Place> = {
+  today: "today",
+  files: "files",
+  reports: "reports",
+  teams: "teams",
+  live: "live",
+  rules: "rules",
+  settings: "settings",
+};
+
+/** The place an address is in, at either level; null where it is no tab (Sor, a job, a review). */
+function placeOf(path: string): Place | null {
+  const clean = path.split(/[?#]/)[0] ?? "";
+  const bare = clean.length > 1 ? clean.replace(/\/+$/, "") : clean;
+  if (HQ_PLACE[bare]) return HQ_PLACE[bare] ?? null;
+  const m = /^\/brains\/[^/]+(?:\/([^/]+))?/.exec(bare);
+  if (!m) return null;
+  if (m[1] === undefined) return "map";
+  return BRAIN_TAB[m[1]] ?? null;
+}
+
+/**
+ * Where a level change lands (sheet 01): the same tab at the other level, else Bugün. Search params are
+ * dropped. A team page or a report's subpage lands on its tab's root. A level that has not the tab
+ * (a public Brain without Ekipler, a place not built) gets Bugün.
+ */
+export function keepTab(path: string, to: Scope, built: typeof BUILT = BUILT): string {
+  const place = placeOf(path) ?? "today";
+  const tabs = tabsFor(to, "our", built);
+  const want =
+    to.type === "hq"
+      ? (
+          {
+            today: "/today",
+            map: "/brains",
+            teams: "/teams",
+            live: "/live",
+            rules: "/rules",
+          } as Partial<Record<Place, string>>
+        )[place]
+      : place === "today" || place === "map"
+        ? place === "today"
+          ? `/brains/${to.slug}/today`
+          : `/brains/${to.slug}`
+        : `/brains/${to.slug}/${place}`;
+  const home = to.type === "hq" ? "/today" : `/brains/${to.slug}/today`;
+  return want && tabs.some((t) => t.to === want) ? want : home;
 }

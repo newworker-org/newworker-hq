@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import type userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, type Replies, signedIn } from "../test/open.js";
+import { headingIs, open, openCard, type Replies, signedIn } from "../test/open.js";
 import { type Fresh, PayView } from "./PayTab.js";
 import { disOf, endsAt, lastOpened, PAY } from "./payWords.js";
 
@@ -91,9 +91,7 @@ describe("the tab and the chip", () => {
     expect(
       within(screen.getByRole("banner")).queryByRole("button", { name: /^Dış Beyin/ }),
     ).toBeNull();
-    await user.click(
-      within(screen.getByRole("banner")).getByRole("button", { name: /Örnek Kimya: şirket kartı/ }),
-    );
+    await openCard(user);
     const win = await screen.findByRole("dialog", { name: "Örnek Kimya" });
     expect(within(win).queryByRole("tab", { name: "Paylaşım" })).toBeNull();
   });

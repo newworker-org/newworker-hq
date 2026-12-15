@@ -1,26 +1,16 @@
-// The rows of the HQ menu (screen book sitting 1, A2), worked out from what the frame read. Pure, so
-// the menu, the bench and the tests share it.
-//   HQ                 the HQ's pages (Bugün with what waits, Beyinler with how many, Geçmiş, Ölçüm once built)
-//   Son açılan         up to four Brains opened last; left out while typing
-//   Bütün beyinler · N our own Brain first, then the rest by phase and name; over twelve, grouped under
-//                      the phase's word with its count (the phase word then leaves the rows)
+// The rows of the scope picker (sheet 01 of 14 Dec; the bar's one switch), worked out from what the frame
+// read. Pure, so the menu, the bench and the tests share it.
+//   the Brain you are in   first, with the hint "Şirket kartı": it opens the Brain window
+//   Bütün Beyinler         the way to the HQ; the current row at the HQ
+//   Son açılan             up to four Brains opened last; left out while typing
+//   Bütün beyinler · N     our own Brain first, then the rest by phase and name; over twelve, grouped under
+//                          the phase's word with its count (the phase word then leaves the rows)
+// The HQ's pages are not here: they are the tabs of the bar.
 // Typing filters every row, folding Turkish letters. Nothing found: no row (the menu says "Bulunamadı").
 
 import { foldName } from "../fold.js";
 import type { PublicState } from "./PublicTag.js";
 import type { Colour } from "./Swatch.js";
-
-export type MenuIcon = "today" | "brains" | "history" | "measure";
-
-export type MenuPage = {
-  name: string;
-  to: string;
-  icon: MenuIcon;
-  /** Bugün: what waits, at the HQ. */
-  waiting?: number | string | null;
-  /** Beyinler: how many Brains. */
-  count?: number;
-};
 
 export type MenuBrain = {
   id: string;
@@ -42,7 +32,10 @@ export type MenuBrain = {
 export type MenuRow =
   | { type: "label"; id: string; text: string }
   | { type: "group"; id: string; text: string; n: number }
-  | { type: "page"; id: string; page: MenuPage; current: boolean }
+  /** The Brain you are in: opens its window (Şirket kartı). */
+  | { type: "card"; id: string; brain: MenuBrain }
+  /** Bütün Beyinler: the HQ. */
+  | { type: "hq"; id: string; current: boolean }
   | { type: "brain"; id: string; brain: MenuBrain; current: boolean; grouped: boolean };
 
 /** Over this many Brains the list is grouped by phase. */
@@ -53,39 +46,30 @@ export const RECENT_MAX = 4;
 export const NO_PHASE = "Ortak ve sektör";
 
 export function menuRows({
-  pages,
   brains,
   recent,
   text,
   here,
   phaseWords,
 }: {
-  pages: readonly MenuPage[];
   brains: readonly MenuBrain[];
   /** Slugs, newest first. */
   recent: readonly string[];
   text: string;
-  /** Where the person is: a page's address at the HQ, or a Brain's slug. */
-  here: { page: string } | { brain: string };
+  /** Where the person is: at the HQ, or in a Brain by its slug. */
+  here: "hq" | { brain: string };
   /** The six phase words, for the group labels. */
   phaseWords: readonly string[];
 }): MenuRow[] {
   const asked = foldName(text.trim());
   const hit = (s: string) => asked === "" || foldName(s).includes(asked);
-  const inBrain = "brain" in here ? here.brain : null;
+  const inBrain = here === "hq" ? null : here.brain;
   const rows: MenuRow[] = [];
 
-  const shownPages = pages.filter((p) => hit(p.name));
-  if (shownPages.length) {
-    rows.push({ type: "label", id: "l-hq", text: "HQ" });
-    for (const page of shownPages)
-      rows.push({
-        type: "page",
-        id: `p-${page.to}`,
-        page,
-        current: "page" in here && here.page === page.to,
-      });
-  }
+  const inCard = inBrain ? brains.find((b) => b.slug === inBrain) : undefined;
+  if (inCard && hit(inCard.ours ? `newworker ${inCard.name}` : inCard.name))
+    rows.push({ type: "card", id: `c-${inCard.slug}`, brain: inCard });
+  if (hit("Bütün Beyinler")) rows.push({ type: "hq", id: "hq", current: here === "hq" });
 
   const brainRow = (brain: MenuBrain, prefix: string, grouped = false): MenuRow => ({
     type: "brain",
@@ -143,4 +127,4 @@ export function menuRows({
 }
 
 /** The rows a key or a press can choose. */
-export const choosable = (r: MenuRow) => r.type === "page" || r.type === "brain";
+export const choosable = (r: MenuRow) => r.type === "card" || r.type === "hq" || r.type === "brain";

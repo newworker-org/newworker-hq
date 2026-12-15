@@ -117,3 +117,16 @@ export async function jump(user: ReturnType<typeof userEvent.setup>, name: strin
   await openGit(user);
   await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
 }
+
+/** The bar's one scope switch, at any level. */
+export const scopeSwitch = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>("header [data-part=scope-button]");
+  if (!el) throw new Error("no scope switch in the bar");
+  return el;
+};
+
+/** Opens the Brain window the way a person does: the switch, then its first row, Şirket kartı. */
+export async function openCard(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(scopeSwitch());
+  await user.click(await screen.findByRole("option", { name: /Şirket kartı/ }));
+}

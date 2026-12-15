@@ -1,13 +1,18 @@
-// The insides of the two panels at the top right of the Map (F2): Görünüm (what the dots are
-// coloured by) and Katmanlar (what shows). Each choice repaints the Map at once and the panel stays.
+// The inside of the one panel at the top right of the Map (F2, B2): Görünüm, in four blocks. Renk
+// (what the dots are coloured by), Yalnız göster (what is taken away), Katmanlar (what shows) and
+// Sıfırla. Each choice repaints the Map at once and the panel stays.
 
 import { Switch } from "@base-ui/react/switch";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AREA_BG } from "./colours.js";
 import {
+  BLOCK_COLOUR,
+  BLOCK_LAYERS,
+  BLOCK_ONLY,
+  FILTER_OLD,
   HOLES_SENTENCE,
   KAYNAK_NO_TOPIC,
-  LAYERS_RESET,
+  LOOK_RESET,
   NAMES_SENTENCE,
   NAMES_WORD,
   NO_TIES,
@@ -18,16 +23,18 @@ import {
   VIEW_SENTENCE,
 } from "./keys.js";
 import {
+  AGE_BG,
   COLOURING_WORD,
   COLOURINGS,
   type Colouring,
-  FRESH_BG,
+  FILTERS,
+  type Filters,
   LAYERS,
   type Layers,
   type Names,
   NEEDS_C2,
   SOURCE_BG,
-  TRUST_BG,
+  STATE_BG,
 } from "./look.js";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
@@ -47,7 +54,7 @@ function arrows(event: KeyboardEvent<HTMLElement>) {
   next?.click();
 }
 
-export function ViewPanel({
+function ColourBlock({
   value,
   onPick,
   hasC2,
@@ -63,20 +70,23 @@ export function ViewPanel({
 }) {
   const swatches: Record<Colouring, readonly string[]> = {
     alan: areaColours.slice(0, 4).map((c) => AREA_BG[Math.min(Math.max(c, 1), 7) - 1] as string),
-    güven: TRUST_BG,
-    tazelik: FRESH_BG,
+    durum: STATE_BG.slice(0, 5),
+    yas: AGE_BG,
     kaynak: SOURCE_BG,
   };
   return (
-    <div role="radiogroup" aria-label="Görünüm" onKeyDown={arrows} className="grid">
+    <div role="radiogroup" aria-label={BLOCK_COLOUR} onKeyDown={arrows} className="grid">
       {COLOURINGS.map((c) => {
         const off = NEEDS_C2.includes(c) && !hasC2;
         const chosen = value === c;
+        const noTopic = c === "kaynak" && !hasTopic;
         const sentence = off
           ? NOT_READ
-          : c === "kaynak" && !hasTopic
+          : noTopic
             ? KAYNAK_NO_TOPIC
-            : VIEW_SENTENCE[c];
+            : chosen
+              ? VIEW_SENTENCE[c]
+              : null;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a row that is one big button
           <button
@@ -87,7 +97,7 @@ export function ViewPanel({
             aria-disabled={off || undefined}
             tabIndex={chosen ? 0 : -1}
             onClick={() => !off && onPick(c)}
-            className={`relative flex h-16 w-full items-center gap-3 px-3 text-left outline-none kfoc:outline-2 kfoc:-outline-offset-2 kfoc:outline-solid kfoc:outline-paper ${off ? "cursor-default" : "cursor-pointer hov:bg-grey-2"}`}
+            className={`relative flex w-full items-center gap-3 px-3 py-1.5 text-left outline-none kfoc:outline-2 kfoc:-outline-offset-2 kfoc:outline-solid kfoc:outline-paper ${off ? "cursor-default" : "cursor-pointer hov:bg-grey-2"}`}
           >
             {chosen && (
               <i aria-hidden="true" className="absolute top-0 bottom-0 left-0 w-0.5 bg-paper" />
@@ -98,13 +108,11 @@ export function ViewPanel({
               >
                 {COLOURING_WORD[c]}
               </span>
-              <span
-                className={
-                  off ? "text-grey-4" : c === "kaynak" && !hasTopic ? "text-grey-6" : "text-grey-5"
-                }
-              >
-                {sentence}
-              </span>
+              {sentence && (
+                <span className={off ? "text-grey-4" : noTopic ? "text-grey-6" : "text-grey-5"}>
+                  {sentence}
+                </span>
+              )}
             </span>
             <span aria-hidden="true" className={`flex flex-none gap-0.5 ${off ? "opacity-0" : ""}`}>
               {swatches[c].map((bg, i) => (
@@ -130,20 +138,20 @@ function SwitchRow({
 }: {
   label: string;
   count?: string;
-  sentence: string;
+  sentence?: string;
   on: boolean;
   closed?: boolean;
   onChange: (on: boolean) => void;
   extra?: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2">
+    <div className="flex items-start justify-between gap-4 py-1.5">
       <div className="grid min-w-0">
         <span className="text-lead text-paper">
           {label}
           {count && <span className="text-num ml-2 text-grey-5">{count}</span>}
         </span>
-        <span className="text-grey-5">{sentence}</span>
+        {sentence && <span className="text-grey-5">{sentence}</span>}
         {extra}
       </div>
       <Switch.Root
@@ -159,7 +167,87 @@ function SwitchRow({
   );
 }
 
-export function LayersPanel({
+function BlockHead({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <h3 id={id} className="lbl mb-1 text-grey-5">
+      {children}
+    </h3>
+  );
+}
+
+export function LookPanel({
+  value,
+  onPick,
+  hasC2,
+  hasTopic,
+  areaColours,
+  filters,
+  onFilters,
+  oldCount,
+  layers,
+  onLayers,
+  ties,
+  holes,
+  big,
+  onReset,
+}: {
+  value: Colouring;
+  onPick: (c: Colouring) => void;
+  hasC2: boolean;
+  hasTopic: boolean;
+  areaColours: number[];
+  filters: Filters;
+  onFilters: (next: Filters) => void;
+  /** How many topics "6 aydan eski" would leave. */
+  oldCount: number;
+  layers: Layers;
+  onLayers: (next: Layers) => void;
+  /** The ties the Map read carries (0: no link in this Brain). */
+  ties: number;
+  holes: number;
+  /** Above 300 topics: this Brain opened with topics only. */
+  big: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <div className="grid gap-3">
+      <section aria-labelledby="look-colour">
+        <BlockHead id="look-colour">{BLOCK_COLOUR}</BlockHead>
+        <ColourBlock
+          value={value}
+          onPick={onPick}
+          hasC2={hasC2}
+          hasTopic={hasTopic}
+          areaColours={areaColours}
+        />
+      </section>
+      <section aria-labelledby="look-only" className="border-t border-grey-2 pt-3">
+        <BlockHead id="look-only">{BLOCK_ONLY}</BlockHead>
+        <SwitchRow
+          label={FILTER_OLD}
+          count={fmt(oldCount)}
+          on={filters.old}
+          onChange={(old) => onFilters({ ...filters, old })}
+        />
+      </section>
+      <section aria-labelledby="look-layers" className="border-t border-grey-2 pt-3">
+        <BlockHead id="look-layers">{BLOCK_LAYERS}</BlockHead>
+        <LayersBlock layers={layers} onChange={onLayers} ties={ties} holes={holes} big={big} />
+      </section>
+      <div className="border-t border-grey-2 pt-3">
+        <button
+          type="button"
+          onClick={onReset}
+          className="cursor-pointer text-paper underline outline-none kfoc:outline-2 kfoc:outline-offset-2 kfoc:outline-solid kfoc:outline-paper"
+        >
+          {LOOK_RESET}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LayersBlock({
   layers,
   onChange,
   ties,
@@ -174,7 +262,6 @@ export function LayersPanel({
   /** Above 300 topics: this Brain opened with topics only. */
   big: boolean;
 }) {
-  const changed = (Object.keys(LAYERS) as (keyof Layers)[]).some((k) => layers[k] !== LAYERS[k]);
   return (
     <div className="grid">
       <div className="pb-2">
@@ -206,7 +293,7 @@ export function LayersPanel({
       </div>
       <div className="border-t border-grey-2">
         <SwitchRow
-          label="Bağ çizgileri"
+          label="Bağlar"
           count={ties > 0 ? `${fmt(ties)} bağ` : undefined}
           sentence={ties > 0 ? TIES_SENTENCE : NO_TIES}
           on={layers.ties}
@@ -230,21 +317,12 @@ export function LayersPanel({
           }
         />
       </div>
-      {changed && (
-        <div className="border-t border-grey-2 pt-3">
-          <button
-            type="button"
-            onClick={() => onChange({ ...LAYERS })}
-            className="cursor-pointer text-paper underline outline-none kfoc:outline-2 kfoc:outline-offset-2 kfoc:outline-solid kfoc:outline-paper"
-          >
-            {LAYERS_RESET}
-          </button>
-        </div>
-      )}
     </div>
   );
 }
 
-/** How many of the four layer choices differ from the default (the small count on the button). */
-export const changedCount = (l: Layers) =>
-  (Object.keys(LAYERS) as (keyof Layers)[]).filter((k) => l[k] !== LAYERS[k]).length;
+/** How many choices differ from the default (the small count on the button): layers, filters and a colouring. */
+export const changedCount = (l: Layers, f: Filters = FILTERS, colouring: Colouring = "alan") =>
+  (Object.keys(LAYERS) as (keyof Layers)[]).filter((k) => l[k] !== LAYERS[k]).length +
+  (Object.keys(FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== FILTERS[k]).length +
+  (colouring !== "alan" ? 1 : 0);

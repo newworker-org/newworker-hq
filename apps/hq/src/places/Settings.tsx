@@ -15,6 +15,7 @@ import { brainQuery, meQuery, sectionsQuery, useAsked } from "../api/queries.js"
 import { subgroupCountsQuery } from "../api/subgroups.js";
 import { dayOf } from "../ask/format.js";
 import { frameKind, PHASE_WORD } from "../frame/kind.js";
+import { PayTab } from "../frame/PayTab.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
@@ -373,6 +374,13 @@ function SettingsOf({ brain }: { brain: BrainCard }) {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-10 px-gutter py-6">
         <H1 className="sr-only">Ayarlar</H1>
+        {/* Sheet 07: a public Brain's link lives here first, as in the Brain window's Paylaşım. */}
+        {frameKind(brain) === "public" && brain.share && (
+          <section aria-label="Paylaşım" className="grid grid-cols-1 gap-3">
+            <h2 className="lbl text-grey-5">Paylaşım</h2>
+            <PayTab brain={brain} />
+          </section>
+        )}
         <Identity brain={brain} />
         <Areas slug={brain.slug} mayEdit={mayEdit} closed={editor && closed} />
         <Block title="Paket ve para">

@@ -478,6 +478,8 @@ describe("the source", () => {
       'frame/PayTab.tsx: const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";',
       // Yol (F1.b, A3): the current phase's square when every ask is met and the move can be made (needs you).
       'frame/YolTab.tsx: {here && <i className={`block size-2.5 ${all ? "bg-yellow" : "bg-paper"}`} />}',
+      // The Map's Durum (B2): the swatch and the dots of a fact whose question waits for the person, "Size soruluyor" (needs you).
+      "map/look.ts:138",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
@@ -536,7 +538,6 @@ describe("the source", () => {
       "ui/parts/Flow.tsx:173",
       // The HQ menu (A2): a Brain's İzle square, and the number on Bugün of what waits (needs you).
       'ui/parts/HqMenu.tsx: className={`block size-2 flex-none ${word === "izle" ? "bg-yellow" : "bg-risk"}`}',
-      'ui/parts/HqMenu.tsx: <b className="font-medium text-yellow">{p.waiting}</b> bekliyor',
       // The window part (S3.1a, SPEC B1): the small square on a tab whose view waits for the person (needs you).
       // F3: the public tag's time left in its last day, as the chip's.
       'ui/parts/PublicTag.tsx: <span className={`font-medium ${tag.last ? "text-yellow" : "text-paper"}`}>',
