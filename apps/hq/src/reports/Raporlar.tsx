@@ -25,7 +25,47 @@ import { dotDay, kindName, type Made } from "./kinds.js";
 import { OneReport } from "./OneReport.js";
 import { savePdf } from "./pdf.js";
 import { refusalWord } from "./ReportPage.js";
+import { topicName } from "./topics.js";
 import { GIVE_UP_MS, POLL_MS, WORDS } from "./words.js";
+
+/** Durum: all, a draft (not frozen) or ready (frozen). "Paylaşıldı" waits for a share flag in the list line. */
+type Status = "all" | "draft" | "ready";
+const STATUSES: { key: Status; word: string }[] = [
+  { key: "all", word: "Hepsi" },
+  { key: "draft", word: "Taslak" },
+  { key: "ready", word: "Hazır" },
+];
+const NO_MATCH = "Bu süzgeçle eşleşen rapor yok.";
+const BACK_TO_ALL = "Hepsini göster";
+
+function FilterRow({
+  label,
+  name,
+  items,
+  value,
+  onPick,
+}: {
+  label: string;
+  name: string;
+  items: { key: string; word: string }[];
+  value: string;
+  onPick: (key: string) => void;
+}) {
+  return (
+    <fieldset aria-label={name} className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="lbl-plain mr-1 text-grey-5">{label}</span>
+      {items.map((f) => (
+        <Button
+          key={f.key}
+          kind="quiet"
+          label={f.word}
+          pressed={value === f.key}
+          onPress={() => onPick(f.key)}
+        />
+      ))}
+    </fieldset>
+  );
+}
 
 /** The loop prints once a minute: asking every half minute shows the file soon after. */
 const PRINT_POLL_MS = 30_000;
@@ -56,12 +96,21 @@ export function openReport(input: {
   );
 }
 
+/** A sheet's card is titled by its headline; an old line (or a hidden headline) by its lead, then its kind. */
+function cardTitle(line: ReportListLine, made: Made): string {
+  if (line.topic !== null && line.headline !== null && line.headline !== "") return line.headline;
+  return line.title === "" ? kindName(line.kind, made) : line.title;
+}
+
 export function Raporlar({ slug }: { slug: string }) {
   const brain = useAsked(brainQuery(slug));
   const [view] = useView(slug);
   const theirs = view === "their";
   const [writing, setWriting] = useState<{ after: number } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  // The chosen filters stay while the page is open.
+  const [topic, setTopic] = useState("all");
+  const [status, setStatus] = useState<Status>("all");
   const sending = useRef(false);
   const queries = useQueryClient();
   const list = useAsked({
@@ -152,32 +201,80 @@ export function Raporlar({ slug }: { slug: string }) {
     body = <PageEmpty line={WORDS.none} action={action} />;
   } else {
     const made = list.data.made;
+    const all = list.data.reports;
+    const keys = [...new Set(all.flatMap((r) => (r.topic === null ? [] : [r.topic])))];
+    // A topic that left the list (it was asked again) counts as Hepsi.
+    const topicNow = keys.includes(topic) ? topic : "all";
+    const shown = all.filter(
+      (r) =>
+        (topicNow === "all" || r.topic === topicNow) &&
+        (status === "all" || (status === "ready") === r.frozen),
+    );
+    const back = () => {
+      setTopic("all");
+      setStatus("all");
+    };
     body = (
-      <ul aria-label={WORDS.list} className={cardGrid}>
-        {list.data.reports.map((line) => (
-          <li key={line.id} className="contents">
-            <ReportCard
-              id={WORDS.number(line.number)}
-              date={dotDay(line.written_at)}
-              title={line.title === "" ? kindName(line.kind, made) : line.title}
-              kind={line.kind}
-              pdf={line.pdf}
-              printing={line.printing}
-              onPdf={
-                line.pdf === null
-                  ? undefined
-                  : () => void savePdf(line.pdf as string, WORDS.number(line.number))
-              }
-              href={`/brains/${slug}/reports/${line.id}`}
-              selected={open.some((w) => w.id === `report:${line.id}`)}
-              onOpen={(at) => {
-                openers.current.set(`report:${line.id}`, at);
-                openReport({ slug, brain: card, line, made });
-              }}
+      <>
+        <div className="grid gap-2">
+          {keys.length > 0 && (
+            <FilterRow
+              label="Konu"
+              name="Konu süzgeci"
+              items={[
+                { key: "all", word: "Hepsi" },
+                ...keys.map((k) => ({ key: k, word: topicName(k) })),
+              ]}
+              value={topicNow}
+              onPick={setTopic}
             />
-          </li>
-        ))}
-      </ul>
+          )}
+          <FilterRow
+            label="Durum"
+            name="Durum süzgeci"
+            items={STATUSES}
+            value={status}
+            onPick={(k) => setStatus(k as Status)}
+          />
+        </div>
+        {shown.length === 0 ? (
+          <PageEmpty
+            line={NO_MATCH}
+            action={<Button kind="quiet" label={BACK_TO_ALL} onPress={back} />}
+          />
+        ) : (
+          <ul aria-label={WORDS.list} className={cardGrid}>
+            {shown.map((line) => (
+              <li key={line.id} className="contents">
+                <ReportCard
+                  id={WORDS.number(line.number)}
+                  // A sheet's topic name stands small over its headline, on the card's number line.
+                  date={
+                    line.topic === null
+                      ? dotDay(line.written_at)
+                      : `${dotDay(line.written_at)} · ${topicName(line.topic)}`
+                  }
+                  title={cardTitle(line, made)}
+                  kind={line.kind}
+                  pdf={line.pdf}
+                  printing={line.printing}
+                  onPdf={
+                    line.pdf === null
+                      ? undefined
+                      : () => void savePdf(line.pdf as string, WORDS.number(line.number))
+                  }
+                  href={`/brains/${slug}/reports/${line.id}`}
+                  selected={open.some((w) => w.id === `report:${line.id}`)}
+                  onOpen={(at) => {
+                    openers.current.set(`report:${line.id}`, at);
+                    openReport({ slug, brain: card, line, made });
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
     );
   }
 
