@@ -83,7 +83,8 @@ export function sourceWord(kind: string | null | undefined): string | undefined 
 /** The chips of a quick card, only those that have a value: "Dikkat: 3 bekliyor · Yaş: 3 ay · Kaynak: Şirket belgesi". */
 export function chipLine(c: { waiting?: number; days?: number; source?: string }): string {
   const out: string[] = [];
-  if (c.waiting !== undefined) out.push(`Dikkat: ${c.waiting.toLocaleString("tr-TR")} bekliyor`);
+  if (c.waiting !== undefined && c.waiting > 0)
+    out.push(`Dikkat: ${c.waiting.toLocaleString("tr-TR")} bekliyor`);
   if (c.days !== undefined) out.push(`Yaş: ${ageText(c.days)}`);
   if (c.source) out.push(`Kaynak: ${c.source}`);
   return out.join(" · ");
