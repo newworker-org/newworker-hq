@@ -1,7 +1,8 @@
 // The routes' components: whole Brain, a group, a thing, and our own Brain's report.
 
+import { isReportSheet } from "@hq/contracts";
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
-import { brainsQuery, reportListQuery, useAsked } from "../api/queries.js";
+import { brainsQuery, reportListQuery, reportQuery, useAsked } from "../api/queries.js";
 import { useView } from "../frame/View.js";
 import { NotFound } from "../places/Brain.js";
 import { Waiting } from "../sheets/parts.js";
@@ -30,8 +31,13 @@ export function OneReportPage() {
   const list = useAsked(reportListQuery(slug, view));
   const line = list.data?.reports.find((r) => r.id === id);
   useTitle(line ? WORDS.number(line.number) : WORDS.list);
+  // A sheet needs its own width (its container tunes itself up to 2,200); the old form keeps its 720 column.
+  const body = useAsked(reportQuery(slug, id, view)).data?.report.body;
+  const wide = body !== undefined && isReportSheet(body);
   return (
-    <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 content-start gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
+    <div
+      className={`mx-auto grid w-full ${wide ? "max-w-[2200px]" : "max-w-[720px]"} grid-cols-1 content-start gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}
+    >
       {list.data === undefined ? (
         <Waiting asked={list} />
       ) : (

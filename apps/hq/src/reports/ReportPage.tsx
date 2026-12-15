@@ -1,6 +1,7 @@
 // One report, for the whole Brain, a group or a thing: the lead, what stands out, Bilmediklerimiz, the editions.
 // The page calls only the client's report functions. It reads no fact until a source square is pressed.
 
+import { isReportSheet } from "@hq/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +10,7 @@ import {
   brainQuery,
   groupsQuery,
   mapQuery,
+  reportListQuery,
   reportQuery,
   reportsQuery,
   thingQuery,
@@ -24,7 +26,7 @@ import { workerWord } from "../ui/words.js";
 import { Alive } from "../upload/Alive.js";
 import { Editions } from "./Editions.js";
 import { Lines } from "./Lines.js";
-import { oldForm } from "./old-form";
+import { SheetView } from "./SheetView.js";
 import { Unknowns } from "./Unknowns.js";
 import { GIVE_UP_MS, GROUPS_FIRST, POLL_MS, WORDS } from "./words.js";
 
@@ -62,6 +64,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   const map = useAsked({ ...mapQuery(slug), enabled: aim.scope !== "thing" });
   const thing = useAsked({ ...thingQuery(slug, key), enabled: aim.scope === "thing" }).data;
 
+  const made = useAsked(reportListQuery(slug, "our")).data?.made ?? "research";
   const latest = reports.data?.latest ?? null;
   const editions = reports.data?.editions ?? [];
 
@@ -146,7 +149,8 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
     );
   }
   const shown = baski !== undefined ? (older.data?.report ?? null) : latest;
-  const body = shown ? oldForm(shown.body) : undefined;
+  const sheet = shown && isReportSheet(shown.body) ? shown.body : null;
+  const body = shown && !isReportSheet(shown.body) ? shown.body : undefined;
   const mapHoles = map.data?.holes;
   const holes =
     aim.scope === "thing"
@@ -229,6 +233,8 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
             )}
           {olderComing ? (
             <Waiting asked={older} />
+          ) : shown !== null && sheet !== null ? (
+            <SheetView slug={slug} report={shown} body={sheet} made={made} />
           ) : body === undefined ? (
             <Note>{WORDS.empty}</Note>
           ) : (

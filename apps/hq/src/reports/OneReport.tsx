@@ -3,6 +3,7 @@
 // day; then the lead, the sections, Bilmediklerimiz, and
 // for us the groups, whose older pages open from here. Every line opens its source (Lines).
 
+import { isReportSheet } from "@hq/contracts";
 import { groupsQuery, mapQuery, reportListQuery, reportQuery, useAsked } from "../api/queries.js";
 import { useView } from "../frame/View.js";
 import { Cut, Waiting } from "../sheets/parts.js";
@@ -10,9 +11,9 @@ import { Button } from "../ui/parts/Button.js";
 import type { ReportKind } from "../ui/parts/Card.js";
 import { dotDay, HIDDEN_LEAD, kindName, type Made } from "./kinds.js";
 import { Lines } from "./Lines.js";
-import { oldForm } from "./old-form";
 import { savePdf } from "./pdf.js";
 import { GroupList } from "./ReportPage.js";
+import { SheetView } from "./SheetView.js";
 import { Unknowns } from "./Unknowns.js";
 import { WORDS } from "./words.js";
 
@@ -40,7 +41,8 @@ export function OneReport({
   if (report === undefined) return <Waiting asked={asked} />;
   const kind = (report.kind ?? "our_view") as ReportKind;
   const number = report.number ?? null;
-  const body = oldForm(report.body);
+  const body = isReportSheet(report.body) ? null : report.body;
+  const sheet = isReportSheet(report.body) ? report.body : null;
   const section = (title: string, lines: readonly { text: string; claims: readonly string[] }[]) =>
     lines.length === 0 ? null : (
       <section aria-label={title} className="grid gap-1 border-t border-grey-2 pt-4">
@@ -82,15 +84,16 @@ export function OneReport({
           mine?.printing && <span className="lbl-plain">{WORDS.pdfPrinting}</span>
         )}
       </p>
-      {body.lead.text !== HIDDEN_LEAD && (
+      {sheet !== null && <SheetView slug={slug} report={report} body={sheet} made={made} />}
+      {body !== null && body.lead.text !== HIDDEN_LEAD && (
         <Cut text={body.lead.text} className="max-w-[62ch] text-[18px] leading-[1.62]" />
       )}
-      {section(WORDS.sections.notable, body.notable)}
+      {body !== null && section(WORDS.sections.notable, body.notable)}
       {/* A guest edition goes outside the company: no person's name, on screen as in its PDF. */}
-      {kind !== "guest" && section(WORDS.sections.people, body.people)}
-      {section(WORDS.sections.changed, body.changed)}
-      {section(WORDS.sections.next, body.next)}
-      <Unknowns slug={slug} gaps={body.gaps} holes={map.data?.holes ?? null} />
+      {body !== null && kind !== "guest" && section(WORDS.sections.people, body.people)}
+      {body !== null && section(WORDS.sections.changed, body.changed)}
+      {body !== null && section(WORDS.sections.next, body.next)}
+      <Unknowns slug={slug} gaps={body?.gaps ?? []} holes={map.data?.holes ?? null} />
       {!theirs && groups !== undefined && groups.length > 0 && (
         <GroupList slug={slug} groups={groups} />
       )}

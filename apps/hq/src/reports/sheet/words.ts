@@ -1,8 +1,8 @@
 // The words of the sheet (design/README.md 1: plain Turkish; fixed words only).
 
-import type { SheetStyle, TopicKey } from "./types.js";
+import type { ReportStyle } from "./types.js";
 
-export const TOPIC_NAMES: Record<TopicKey, string> = {
+export const TOPIC_NAMES: Record<string, string> = {
   "sirket-ozeti": "Şirket özeti",
   kimlik: "Kimlik",
   pazar: "Pazar",
@@ -15,7 +15,7 @@ export const TOPIC_NAMES: Record<TopicKey, string> = {
   "grup-ya-da-sey": "Grup ya da şey",
 };
 
-export const STYLE_NAMES: Record<SheetStyle, string> = {
+export const STYLE_NAMES: Record<ReportStyle, string> = {
   profil: "Profil",
   is: "İş",
   gorus: "Görüş",
