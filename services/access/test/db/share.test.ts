@@ -10,6 +10,7 @@ import { createGuestData, guestWork, MAP_SQL } from "../../src/data/guest.js";
 import { findIdentifiers } from "../../src/model/finders.js";
 import { GUEST_POOL, guestPool, nodeCrypto } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
+import { riskyAreasOf } from "../../src/work/sorter-config.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
@@ -17,7 +18,8 @@ const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
 
 beforeAll(async () => {
-  h = harness(devSettings(email));
+  // The money and people areas are loaded, so the HQ side's Map carries `attention` (B-S5) and the share map must not.
+  h = harness(devSettings(email), { riskyAreas: riskyAreasOf() });
   await addPerson(h.data, { email, name: "Örnek Kurucu" });
 });
 afterAll(() => h.end());
@@ -490,6 +492,21 @@ describe("the page, and what is in it", () => {
     expect(body.map.sections.map((x) => x.code)).toEqual(["I", "B", "D", "N", "Y"]);
     expect(body.card).toBeNull(); // no card was written
     expectGuestHeaders(r.headers, "page");
+  });
+
+  it("never carries the Map's attention (B-S5), even with items open on its facts", async () => {
+    const s = await simple();
+    await asOwner(
+      "insert into queue_item (brain_id, kind, title, claim_id) values ($1, 'approve', 'Örnek iş', $2), ($1, 'clash', 'Örnek çelişki', $2)",
+      [s.brain.id, s.f],
+      true,
+    );
+    const r = await page(s.l, s.l.code);
+    expect(r.status).toBe(200);
+    const things = (r.json as { map: { things: Record<string, unknown>[] } }).map.things;
+    expect(things.map((t) => t.name)).toEqual(["Örnek Birim"]);
+    for (const t of things) expect(t).not.toHaveProperty("attention");
+    expect(JSON.stringify(r.json)).not.toContain("attention");
   });
 
   it("carries the headers on 200, 403, 404 and 423 of both calls", async () => {

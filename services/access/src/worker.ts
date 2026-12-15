@@ -13,6 +13,7 @@ import identityYaml from "../../../config/identity.yaml";
 import packagesYaml from "../../../config/packages.yaml";
 import researchYaml from "../../../config/research.yaml";
 import rulesYaml from "../../../config/rules.yaml";
+import sorterYaml from "../../../config/sorter.yaml";
 import teamsYaml from "../../../config/teams.yaml";
 import thingsYaml from "../../../config/things.yaml";
 import webSearchYaml from "../../../config/web-search.yaml";
@@ -22,6 +23,7 @@ import { houseRulesFromText } from "./rules/house.js";
 import { parseWebSearchConfig } from "./search/config-text.js";
 import { stuckMinutesFromText, teamsFromText } from "./teams.js";
 import { parseResearchConfig } from "./work/research-config-text.js";
+import { riskyAreasFromText } from "./work/risky-areas-text.js";
 import { parseThingsConfig } from "./work/things-config-text.js";
 import { accessWorker } from "./worker-start.js";
 
@@ -41,4 +43,5 @@ export default accessWorker({
     danger: dangerYaml,
   }),
   things: parseThingsConfig(thingsYaml),
+  riskyAreas: riskyAreasFromText(sorterYaml),
 });

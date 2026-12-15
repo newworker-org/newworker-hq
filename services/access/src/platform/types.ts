@@ -12,6 +12,7 @@ import type { WebSearchConfig } from "../search/config-text.js";
 import type { Settings } from "../settings.js";
 import type { Team } from "../teams.js";
 import type { ResearchConfig } from "../work/research-config-text.js";
+import type { RiskyAreas } from "../work/risky-areas-text.js";
 import type { ThingsConfig } from "../work/things-config-text.js";
 import type { Wake } from "./wake.js";
 
@@ -239,6 +240,12 @@ export interface Platform {
    * Node; bundled into the Worker as text. Missing (a test that gives none): the Map shows every thing.
    */
   things?: ThingsConfig;
+  /**
+   * The money and people areas of each kind of Brain (risky_areas of config/sorter.yaml), for the Map's `attention`
+   * (contract line B-S5). Read from disk on Node; bundled into the Worker as text. Missing (a test that gives none):
+   * GET map sends no `attention`.
+   */
+  riskyAreas?: RiskyAreas;
   /**
    * "Bu mu?" (task R3.1): config/identity.yaml, and the one search's engine when a serper key is set here
    * (config/web-search.yaml, HQ_SERPER_KEY). Missing: POST /api/identity answers 503 identity_down. With no key it reads

@@ -22,6 +22,7 @@ import { type BrainLife, isClosedLife, SHARE_LINK_MAX_SENSITIVITY } from "@hq/co
 import type { DbPool, FileStore } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
+import type { RiskyAreas } from "../work/risky-areas-text.js";
 import type { AskerView } from "./answer.js";
 import {
   answerOfTask,
@@ -757,7 +758,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       perArea: number,
       hide: readonly string[] = [],
       subgroupAt?: (slug: string) => number,
-    ) => work(pool, (tx) => brainMapOf(tx, slug, perArea, hide, subgroupAt)),
+      riskyAreas?: RiskyAreas,
+    ) => work(pool, (tx) => brainMapOf(tx, slug, perArea, hide, subgroupAt, riskyAreas)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
     /** R4.2: the scope and day of the facts a card's numbers rest on. */
     cardFacts: (slug: string, ids: readonly string[]) =>

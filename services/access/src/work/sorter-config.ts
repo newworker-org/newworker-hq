@@ -8,6 +8,7 @@ import { CHECK_VERDICTS, CLAIM_DATE_BASES } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import { plainQuestion } from "../data/ask.js";
+import type { RiskyAreas } from "./risky-areas-text.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const SORTER_CONFIG = join(REPO_ROOT, "config", "sorter.yaml");
@@ -171,4 +172,14 @@ export function readSorterConfig(file = SORTER_CONFIG, sectionsFile = SECTIONS_F
     load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }),
     readSectionCodes(sectionsFile),
   );
+}
+
+/** The money and people areas of config/sorter.yaml, checked as the Sorter checks them, for the Map (B-S5). */
+export function riskyAreasOf(config: SorterConfig = readSorterConfig()): RiskyAreas {
+  const out = {} as Record<BrainKind, { people: string[]; money: string[] }>;
+  for (const kind of BRAIN_KINDS) {
+    const a = config.riskyAreas[kind];
+    out[kind] = { people: [...a.people], money: [...a.money] };
+  }
+  return out;
 }

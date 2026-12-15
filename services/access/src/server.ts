@@ -19,6 +19,7 @@ import { readMailSettings, readModelSettings, readSettings, SettingsError } from
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 import { readResearchConfig } from "./work/research-config.js";
+import { riskyAreasOf } from "./work/sorter-config.js";
 import { readThingsConfig } from "./work/things-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -68,6 +69,9 @@ platform.research = readResearchConfig();
 
 // Which things get a ball on the Map (page 8 part 3, T8-4), from config/things.yaml.
 platform.things = readThingsConfig();
+
+// The money and people areas (contract line B-S5, the Map's attention), from config/sorter.yaml.
+platform.riskyAreas = riskyAreasOf();
 
 // Kurallar (plan 4, K.1): the house values of config/, given as plain rules.
 platform.houseRules = readHouseRules();

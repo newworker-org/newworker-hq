@@ -777,7 +777,13 @@ export function apiRoutes(
     const map =
       slug === null
         ? null
-        : await data.brainMap(slug, query.data.per_area, hideOf(c), platform.things?.subgroupAt);
+        : await data.brainMap(
+            slug,
+            query.data.per_area,
+            hideOf(c),
+            platform.things?.subgroupAt,
+            platform.riskyAreas,
+          );
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });

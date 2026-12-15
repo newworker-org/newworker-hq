@@ -18,8 +18,8 @@ import {
   SHARE_STATES,
   sectionCount,
 } from "@hq/contracts";
+import { type RiskyAreas, riskyCodes } from "../work/risky-areas-text.js";
 import { writeAudit } from "./audit.js";
-
 import { ownLine } from "./rules.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -523,6 +523,8 @@ export async function brainMap(
   perArea: number,
   hide: readonly string[] = [],
   subgroupAt = 0,
+  /** B-S5: the codes of the Brain's money and people areas. Left out: no `attention` is sent. */
+  risky?: readonly string[],
 ): Promise<Omit<MapReply, "brain">> {
   // C1.2: "hide" names areas left out (a customer's answer): their things, holes and facts, and ties through them.
   const holes = (
@@ -644,6 +646,16 @@ export async function brainMap(
     [brainId, codes, perArea, hide, subgroupAt],
   );
   await tx.query("select set_config('enable_nestloop', $1, true)", [was]);
+  const attention =
+    risky === undefined
+      ? null
+      : await mapAttention(
+          tx,
+          brainId,
+          things.map((t) => t.id),
+          hide,
+          risky,
+        );
   const bySection = new Map(totals.map((r) => [r.section_code, r]));
   const sections = counted.map((s) => {
     const r = bySection.get(s.code);
@@ -667,7 +679,13 @@ export async function brainMap(
   }
   return {
     sections,
-    things: things.map(({ latest, ...t }) => ({ ...t, latest_at: latest?.toISOString() ?? null })),
+    things: things.map(({ latest, ...t }) => ({
+      ...t,
+      latest_at: latest?.toISOString() ?? null,
+      ...(attention
+        ? { attention: attention.get(t.id) ?? { open: 0, clash: 0, unconfirmed: 0 } }
+        : {}),
+    })),
     ties,
     rest_ties: restTies,
     holes,
@@ -679,6 +697,46 @@ export async function brainMap(
   };
 }
 
+type Attention = NonNullable<MapReply["things"][number]["attention"]>;
+
+/**
+ * Contract line B-S5: what waits on each listed thing, in ONE statement over the listed ids. A thing's facts are the
+ * ones its `claims` counts (live, outside the hidden areas, its own and those of things merged into it, through any
+ * chain of merges). `open` and `clash` read queue_item by claim_id as the flags `waiting` and `clash` of mapFacts do
+ * (queue_open_claim); `unconfirmed` is a fact in a money or people area whose trust is not confirmed. A thing with no
+ * row has nothing waiting.
+ */
+export async function mapAttention(
+  tx: Tx,
+  brainId: string,
+  ids: readonly string[],
+  hide: readonly string[],
+  risky: readonly string[],
+): Promise<Map<string, Attention>> {
+  if (ids.length === 0) return new Map();
+  const rows = await tx.query<{ id: string } & Attention>(
+    `with recursive tree (id, root) as (
+       select t.id, t.id from thing t where t.brain_id = $1 and t.id = any($2::uuid[])
+       union all
+       select t.id, tr.root from thing t join tree tr on t.merged_into = tr.id where t.brain_id = $1
+     ), facts as (
+       select tr.root, c.id, c.section_code, c.trust
+         from claim c join tree tr on c.about_id = tr.id
+        where c.brain_id = $1 and c.state = 'live' and c.section_code <> all($3::text[])
+     )
+     select f.root::text as id,
+            (count(distinct q.id) filter (where q.kind <> 'clash'))::int as open,
+            (count(distinct f.id) filter (where q.kind = 'clash'))::int as clash,
+            (count(distinct f.id) filter (where f.section_code = any($4::text[])
+                                             and f.trust <> 'confirmed'))::int as unconfirmed
+       from facts f
+       left join queue_item q on q.brain_id = $1 and q.claim_id = f.id and q.state = 'open'
+      group by f.root`,
+    [brainId, ids, hide, risky],
+  );
+  return new Map(rows.map(({ id, ...a }) => [id, a]));
+}
+
 /** The Map of the Brain with this slug, or null when there is none. */
 export async function brainMapOf(
   tx: Tx,
@@ -687,6 +745,8 @@ export async function brainMapOf(
   hide: readonly string[] = [],
   /** The subgroup line of a Brain by its slug (config/things.yaml). 0, or none given: every thing is shown. */
   subgroupAt: (slug: string) => number = () => 0,
+  /** B-S5: config/sorter.yaml's money and people areas. Left out: no `attention`. */
+  riskyAreas?: RiskyAreas,
 ): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
@@ -702,6 +762,7 @@ export async function brainMapOf(
       perArea,
       hide,
       (await ownLine(tx, row.id)) ?? subgroupAt(row.slug),
+      riskyAreas ? riskyCodes(riskyAreas, row.kind) : undefined,
     ),
   );
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };

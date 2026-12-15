@@ -166,7 +166,11 @@ const brainPage: Scrub = (body, h) => {
 /** GET /brains/:slug/map: as the screen's forView ("their") draws it, worked out here, with no phase. */
 const map: Scrub = (body, h) => {
   const sections = (body.sections as Obj[]).filter((s) => !h.codes.has(s.code as string));
-  const things = (body.things as Obj[]).filter((t) => !isHidden(t, h));
+  // Contract line B-S5: `attention` counts our Bekleyen and clash items, which a customer's face never shows (the
+  // facts' `waiting` and `clash` flags, the card's `waiting` and `clashes`), so it is left out whole.
+  const things = (body.things as Obj[])
+    .filter((t) => !isHidden(t, h))
+    .map(({ attention: _attention, ...t }) => t);
   const kept = new Set(things.map((t) => t.id as string));
   const ties = (body.ties as Obj[]).filter(
     (t) => kept.has(t.a as string) && kept.has(t.b as string),

@@ -33,6 +33,7 @@ import { readSerperKey, type WebSearchConfig } from "./search/config-text.js";
 import { readMailSettings, readSettings, SettingsError } from "./settings.js";
 import type { Team } from "./teams.js";
 import type { ResearchConfig } from "./work/research-config-text.js";
+import type { RiskyAreas } from "./work/risky-areas-text.js";
 import type { ThingsConfig } from "./work/things-config-text.js";
 
 export type WorkerEnv = {
@@ -94,6 +95,7 @@ async function start(
   research?: ResearchConfig,
   houseRules?: HouseRules,
   things?: ThingsConfig,
+  riskyAreas?: RiskyAreas,
 ): Promise<Started> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -147,6 +149,7 @@ async function start(
   platform.mail = mailFromSettings(readMailSettings(textValues(env)), log);
   if (houseRules) platform.houseRules = houseRules;
   if (things) platform.things = things;
+  if (riskyAreas) platform.riskyAreas = riskyAreas;
   const data = createData(platform.db);
   try {
     const login = await data.checkLogin();
@@ -211,6 +214,8 @@ export function accessWorker(
     houseRules?: HouseRules;
     /** config/things.yaml, read by src/worker.ts as text (which things get a ball, T8-4). */
     things?: ThingsConfig;
+    /** risky_areas of config/sorter.yaml, read by src/worker.ts as text (the Map's attention, B-S5). */
+    riskyAreas?: RiskyAreas;
   } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -232,6 +237,7 @@ export function accessWorker(
       options.research,
       options.houseRules,
       options.things,
+      options.riskyAreas,
     );
     try {
       return await starting;

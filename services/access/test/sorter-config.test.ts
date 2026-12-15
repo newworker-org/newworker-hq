@@ -3,10 +3,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { riskyAreasFromText, riskyCodes } from "../src/work/risky-areas-text.js";
 import {
   parseSorterConfig,
   readSectionCodes,
   readSorterConfig,
+  riskyAreasOf,
 } from "../src/work/sorter-config.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -111,5 +113,18 @@ describe("config/sorter.yaml", () => {
     expect(s.company).toContain("P");
     expect(s.company).toContain("Y");
     expect(s.own).toContain("R");
+  });
+});
+
+describe("the money and people areas for the Map (B-S5)", () => {
+  it("the Worker's reading of the text is the Node reading of the file", () => {
+    expect(riskyAreasFromText(FILE)).toEqual(riskyAreasOf());
+    expect(riskyCodes(riskyAreasOf(), "company")).toEqual(["P", "Y"]);
+    expect(riskyCodes(riskyAreasOf(), "sector")).toEqual([]);
+    expect(riskyCodes(riskyAreasOf(), "nothing")).toEqual([]);
+  });
+
+  it("refuses a file without them", () => {
+    expect(() => riskyAreasFromText("page: 10\n")).toThrow(/sorter.yaml is not valid/);
   });
 });

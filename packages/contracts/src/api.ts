@@ -763,8 +763,9 @@ export const mapReply = z.object({
       latest_at: moment.nullable(),
       // Contract line C2 (10 Dec 2026), optional: its live facts whose trust is checked or confirmed (the Güven view).
       checked: count.optional(),
-      // Contract line B-S5, optional: what waits on this topic, for the Map's Dikkat colouring (open questions, clashes,
-      // facts not yet confirmed). An older server leaves it out and the Map does not offer Dikkat.
+      // Contract line B-S5 (15 Dec 2026), optional: what waits on it, for the Dikkat view. `open`: open Bekleyen items
+      // that name one of its live facts, clash items left out; `clash`: its live facts an open clash item names;
+      // `unconfirmed`: its live facts in a money or people area whose trust is not confirmed. Never on a share link.
       attention: z.object({ open: count, clash: count, unconfirmed: count }).optional(),
     }),
   ),
