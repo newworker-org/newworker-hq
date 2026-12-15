@@ -9,32 +9,35 @@
 // statement runs inside `inBrain`; SQL takes parameters only. The runner runs each file through `workAgain`.
 
 import { CHANGE_SET_UNDO_DAYS } from "@hq/contracts";
+import { lockSorterWrites } from "./sorting.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** What the rule needs of the config: the Checker verdicts that count as low confidence (config/sorter.yaml). */
-export type ReleaseConfig = { lowConfidence: { verdicts: ReadonlySet<string> } };
+export type ReleaseConfig = {
+  lowConfidence: { verdicts: ReadonlySet<string> };
+};
 
-/** The reasons that always hold a fact. */
-const HOLDING = new Set(["clash", "touches_confirmed", "not_compared"]);
+/** The only old reasons that may let a fact go. Any other reason, or one this code does not know, holds it. */
+const RELEASING = new Set(["area_money", "area_people", "low_confidence"]);
 
 export type OpenItem = { kind: string; reasons: readonly string[] | null };
 
 /**
- * The rule, by code. A fact is held when any of its open Sorter items holds it:
- * - the item is a clash, or its reasons hold `clash`, `touches_confirmed` or `not_compared`;
- * - or its reasons hold `low_confidence` and the fact's Checker verdict is one the config counts as low confidence.
- * Otherwise (the old reasons were `area_money`, `area_people`, or `low_confidence` from a date taken from the file)
- * the fact is released. An item with no list of reasons is not the Sorter's: it holds the fact and is never closed.
+ * The rule, by code, as an allow list. A fact is released only when every reason of every open Sorter item it has is
+ * `area_money`, `area_people` or `low_confidence`, and `low_confidence` only when the fact's Checker verdict is not one
+ * the config counts as low confidence. Everything else holds it: a clash, `touches_confirmed`, `not_compared`, a
+ * reason this code does not know, an item with no list of reasons (not the Sorter's) or with an empty one.
  */
 export function holds(
   items: readonly OpenItem[],
   checkVerdict: string | null,
   config: ReleaseConfig,
 ): boolean {
+  if (items.length === 0) return true;
   return items.some((i) => {
-    if (i.reasons === null) return true;
-    if (i.kind === "clash") return true;
-    if (i.reasons.some((r) => HOLDING.has(r))) return true;
+    if (i.reasons === null || i.reasons.length === 0) return true;
+    if (i.kind !== "approve") return true;
+    if (!i.reasons.every((r) => RELEASING.has(r))) return true;
     return (
       i.reasons.includes("low_confidence") &&
       checkVerdict !== null &&
@@ -122,7 +125,11 @@ export async function releasePlan(tx: Tx, brainId: string, config: ReleaseConfig
       openCards: 0,
     };
     for (const f of judge(rows, config)) {
-      const file = files.get(f.recordId) ?? { recordId: f.recordId, release: [], hold: [] };
+      const file = files.get(f.recordId) ?? {
+        recordId: f.recordId,
+        release: [],
+        hold: [],
+      };
       const why = oldReason(f.items);
       if (f.held) {
         file.hold.push(f.id);
@@ -158,7 +165,11 @@ export async function openCards(tx: Tx, brainId: string): Promise<number> {
   });
 }
 
-export type Released = { setId: string | null; released: number; skipped: number };
+export type Released = {
+  setId: string | null;
+  released: number;
+  skipped: number;
+};
 
 /**
  * Releases the given facts of one file in one piece of work. Each fact is read again under the lock and the rule is
@@ -173,9 +184,14 @@ export async function releaseFile(
   config: ReleaseConfig,
 ): Promise<Released> {
   if (claimIds.length === 0) return { setId: null, released: 0, skipped: 0 };
+  // The Sorter's own locks first, as writeSort takes them: one Sorter write of a Brain at a time, then the record's.
+  await lockSorterWrites(tx, brainId);
   return inBrain(tx, brainId, async () => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `sorter:record:${recordId}`,
+    ]);
     // 1. The open items of these facts (every kind: a fact that has another open item stays out), by id.
-    const locked = await tx.query<{ id: string; claim_id: string }>(
+    await tx.query<{ id: string; claim_id: string }>(
       `select id::text, claim_id::text from queue_item
         where brain_id = $1 and state = 'open' and claim_id = any($2::uuid[])
         order by id for update`,
@@ -199,23 +215,7 @@ export async function releaseFile(
     ).filter((f) => !f.held && !other.has(f.id));
     const ids = mine.map((f) => f.id).sort();
     if (ids.length === 0) return { setId: null, released: 0, skipped: claimIds.length };
-    // 3. The set and its lines.
-    const set = await tx.query<{ id: string }>(
-      `insert into change_set (brain_id, kind, state, record_id, made_by, applied_at, undo_until, lines)
-       values ($1, 'release_rule', 'applied', $2::uuid, null, now(),
-               now() + make_interval(days => $3::int), $4::int)
-       returning id::text`,
-      [brainId, recordId, CHANGE_SET_UNDO_DAYS, ids.length],
-    );
-    const setId = set[0]?.id;
-    if (!setId) throw new Error("the change set was not written");
-    await tx.query(
-      `insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state, state)
-       select $1, $2::uuid, x.n, x.id, 'release', 'proposed', 'applied'
-         from unnest($3::uuid[]) with ordinality as x(id, n)`,
-      [brainId, setId, ids],
-    );
-    // 4. The facts, by id, and only those still waiting: a fact that moved under the lock stops the file.
+    // 3. The facts, by id, and only those still waiting: a fact that moved under the lock is dropped, the rest go on.
     const moved = await tx.query<{ id: string }>(
       `with locked as (
          select c.id from claim c
@@ -226,16 +226,37 @@ export async function releaseFile(
        returning c.id::text`,
       [brainId, ids],
     );
-    if (moved.length !== ids.length) throw new Error("a fact of the file moved under its lock");
-    // 5. Its Sorter items are closed by rule. The set's id stays on them, so the undo finds them.
-    const itemIds = locked.filter((l) => ids.includes(l.claim_id)).map((l) => l.id);
+    const done = moved.map((m) => m.id).sort();
+    if (done.length === 0) return { setId: null, released: 0, skipped: claimIds.length };
+    // 4. The set and its lines (only the facts that moved).
+    const set = await tx.query<{ id: string }>(
+      `insert into change_set (brain_id, kind, state, record_id, made_by, applied_at, undo_until, lines)
+       values ($1, 'release_rule', 'applied', $2::uuid, null, now(),
+               now() + make_interval(days => $3::int), $4::int)
+       returning id::text`,
+      [brainId, recordId, CHANGE_SET_UNDO_DAYS, done.length],
+    );
+    const setId = set[0]?.id;
+    if (!setId) throw new Error("the change set was not written");
+    await tx.query(
+      `insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state, state)
+       select $1, $2::uuid, x.n, x.id, 'release', 'proposed', 'applied'
+         from unnest($3::uuid[]) with ordinality as x(id, n)`,
+      [brainId, setId, done],
+    );
+    // 5. Every open Sorter item of the released facts is closed by rule, by claim_id, under the item locks taken above
+    // (a fact that gained an open item of another kind was skipped in step 2). The set's id stays on them for the undo.
     await tx.query(
       `update queue_item
           set state = 'dismissed', decision = 'released_by_rule', decided_by = null, decided_at = now(),
               payload = payload || jsonb_build_object('closed_by_set', $3::text)
-        where brain_id = $1 and id = any($2::uuid[]) and state = 'open' and kind in ('approve', 'clash')`,
-      [brainId, itemIds, setId],
+        where brain_id = $1 and claim_id = any($2::uuid[]) and state = 'open' and kind in ('approve', 'clash')`,
+      [brainId, done, setId],
     );
-    return { setId, released: ids.length, skipped: claimIds.length - ids.length };
+    return {
+      setId,
+      released: done.length,
+      skipped: claimIds.length - done.length,
+    };
   });
 }

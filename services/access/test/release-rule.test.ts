@@ -4,7 +4,10 @@ import { readReleaseArgs } from "../src/cli/engine-release.js";
 import { holds, type OpenItem, oldReason } from "../src/data/release.js";
 
 const config = { lowConfidence: { verdicts: new Set(["not_sure"]) } };
-const approve = (...reasons: string[]): OpenItem => ({ kind: "approve", reasons });
+const approve = (...reasons: string[]): OpenItem => ({
+  kind: "approve",
+  reasons,
+});
 
 describe("the release rule", () => {
   it.each([
@@ -31,6 +34,13 @@ describe("the release rule", () => {
     expect(holds([{ kind: "approve", reasons: null }], "holds", config)).toBe(true);
   });
 
+  it("an unknown reason, or none at all, holds: the rule is an allow list", () => {
+    expect(holds([approve("something_new")], "holds", config)).toBe(true);
+    expect(holds([approve("area_money", "something_new")], "holds", config)).toBe(true);
+    expect(holds([approve()], "holds", config)).toBe(true);
+    expect(holds([], "holds", config)).toBe(true);
+  });
+
   it("with two items, one that holds is enough", () => {
     expect(holds([approve("area_money"), approve("clash")], "holds", config)).toBe(true);
     expect(holds([approve("area_money"), approve("area_people")], "holds", config)).toBe(false);
@@ -42,7 +52,11 @@ describe("the release rule", () => {
   });
 
   it("reads the runner's arguments", () => {
-    expect(readReleaseArgs(["--all"])).toEqual({ ok: true, brain: null, apply: false });
+    expect(readReleaseArgs(["--all"])).toEqual({
+      ok: true,
+      brain: null,
+      apply: false,
+    });
     expect(readReleaseArgs(["--brain", "x", "--apply"])).toEqual({
       ok: true,
       brain: "x",

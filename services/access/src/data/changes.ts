@@ -1075,12 +1075,12 @@ async function undoReleasePage(
           set state = 'open', decision = null, decided_by = null, decided_at = null,
               payload = q.payload - 'closed_by_set'
         where q.id in (
-                select distinct on (i.claim_id) i.id from queue_item i
+                select i.id from queue_item i
                  where i.brain_id = $1 and i.state = 'dismissed' and i.decision = 'released_by_rule'
                    and i.payload->>'closed_by_set' = $2 and i.claim_id = any($3::uuid[])
                    and not exists (select 1 from queue_item o where o.brain_id = $1 and o.claim_id = i.claim_id
                                       and o.state = 'open' and o.kind <> 'score')
-                 order by i.claim_id, i.id)`,
+                )`,
       [brainId, setId, restored],
     );
   }

@@ -5,12 +5,12 @@
 #              last days (pnpm proof read).
 #   mode run:  paid. Works only in the Brain olcum-testi: empties it, puts in the three invented files of
 #              eval/proof/files/, waits for the live loop and file reader, and matches the facts against
-#              eval/proof/key.yaml (pnpm proof run).
+#              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first, at most 0.50 USD.
 #   mode release_dry: free, no model key. Counts, for every Brain, the waiting facts the new Sorter rule no longer
 #              holds (pnpm engine:release --all --dry). Writes nothing.
 #   mode release: free, no model key. Releases them, one change set a file, undoable from Geçmiş
 #              (pnpm engine:release --all --apply). Needs the input confirm = release. It writes as hq_access, the same
-#              login as the other modes (the access service's own login writes change sets). It opens a run with cap_usd as its money line first, at most 0.50 USD.
+#              login as the other modes (the access service's own login writes change sets).
 #
 # It shares the deploy's concurrency group, so a deploy and a proof never run at once. Each step gets only the
 # secrets it needs. Every action is pinned to a commit, as in deploy.yml.

@@ -133,6 +133,7 @@ export function changeRoutes(_platform: Platform, data: Data) {
   });
 
   api.post("/brains/:slug/changes/:id/undo", async (c) => {
+    if (!mayMake(c.get("person").role, "removeFile")) return c.json({ error: "not_allowed" }, 403);
     const at = pathOf(c);
     if (at === null) return notFound(c);
     const done = await data.changes.undo(at.slug, at.id, c.get("person").id);

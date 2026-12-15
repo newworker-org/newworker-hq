@@ -169,7 +169,11 @@ describe("the re-sort pass", () => {
     const w = await world();
     const p = await plan(w);
     expect(p.releaseCount).toBe(3);
-    expect(p.releaseBy).toEqual({ area_money: 1, area_people: 1, low_confidence: 1 });
+    expect(p.releaseBy).toEqual({
+      area_money: 1,
+      area_people: 1,
+      low_confidence: 1,
+    });
     expect(p.holdCount).toBe(4); // clash, not_sure, not_compared, two items (confirmed is out of the query)
     expect(p.files).toHaveLength(1);
     expect(p.files[0]?.release.sort()).toEqual([w.f.money, w.f.people, w.f.dateFile].sort());
@@ -189,7 +193,10 @@ describe("the re-sort pass", () => {
     const r = await release(w, ids);
     expect(r.released).toBe(3);
     for (const id of ids)
-      expect(await claimState(id)).toMatchObject({ state: "live", trust: "checked" });
+      expect(await claimState(id)).toMatchObject({
+        state: "live",
+        trust: "checked",
+      });
     for (const k of ["money", "people", "dateFile"] as const) {
       expect(await itemState(w.i[k])).toMatchObject({
         state: "dismissed",
@@ -225,7 +232,12 @@ describe("the re-sort pass", () => {
     }>("select kind, state, lines, made_by::text, undo_until::text from change_set where id = $1", [
       r.setId,
     ]);
-    expect(set).toMatchObject({ kind: "release_rule", state: "applied", lines: 3, made_by: null });
+    expect(set).toMatchObject({
+      kind: "release_rule",
+      state: "applied",
+      lines: 3,
+      made_by: null,
+    });
     expect(set.undo_until).not.toBeNull();
     expect(
       await rows<{ action: string; before_state: string; state: string }>(
@@ -281,6 +293,113 @@ describe("the re-sort pass", () => {
     expect(set.state).toBe("undone");
     // and the pass can run again on what came back
     expect((await plan(w)).releaseCount).toBe(2);
+  });
+
+  const undoAll = async (w: Awaited<ReturnType<typeof world>>, setId: string) => {
+    const started = await h.call(`/api/brains/${w.b.slug}/changes/${setId}/undo`, {
+      method: "POST",
+    });
+    expect(started.status).toBe(202);
+    for (;;) {
+      const page = await h.data.changes.page(w.b.id, setId, "undo");
+      if (page.done) break;
+    }
+  };
+
+  it("undo refuses to pull back a fact with a claim_act after the set", async () => {
+    const w = await world();
+    const r = await release(w, [w.f.money, w.f.dateFile]);
+    await asOwner(
+      `insert into claim_act (brain_id, claim_id, act, before_trust, by_person) values ($1, $2, 'confirm', 'checked', $3)`,
+      [w.b.id, w.f.money, me],
+      true,
+    );
+    await undoAll(w, r.setId as string);
+    expect((await claimState(w.f.money)).state).toBe("live");
+    expect((await itemState(w.i.money)).state).toBe("dismissed");
+    expect((await claimState(w.f.dateFile)).state).toBe("proposed");
+    expect((await itemState(w.i.dateFile)).state).toBe("open");
+  });
+
+  it("undo leaves a fact when another open item already holds it", async () => {
+    const w = await world();
+    const r = await release(w, [w.f.money]);
+    await item(w.b.id, w.f.money, w.a.rec, "approve", ["clash"]);
+    await undoAll(w, r.setId as string);
+    expect((await itemState(w.i.money)).state).toBe("dismissed");
+    const open = await rows(
+      "select 1 from queue_item where claim_id = $1 and state = 'open' and kind <> 'score'",
+      [w.f.money],
+    );
+    expect(open).toHaveLength(1);
+  });
+
+  it("a fact with two Sorter cards gets both back on undo", async () => {
+    const w = await world();
+    const f = await claim(w.b.id, w.a, "proposed");
+    const c1 = await item(w.b.id, f, w.a.rec, "approve", ["area_money"]);
+    const c2 = await item(w.b.id, f, w.a.rec, "approve", ["area_people"]);
+    const r = await release(w, [f]);
+    expect(r.released).toBe(1);
+    expect((await itemState(c1)).state).toBe("dismissed");
+    expect((await itemState(c2)).state).toBe("dismissed");
+    await undoAll(w, r.setId as string);
+    expect(await itemState(c1)).toMatchObject({
+      state: "open",
+      decision: null,
+    });
+    expect(await itemState(c2)).toMatchObject({
+      state: "open",
+      decision: null,
+    });
+    expect((await claimState(f)).state).toBe("proposed");
+  });
+
+  it("the dry path writes no set, no card state and no fact state", async () => {
+    const w = await world();
+    const snap = async () => ({
+      sets: await rows("select 1 from change_set where brain_id = $1", [w.b.id]),
+      items: await rows<{ id: string; state: string; decision: string | null }>(
+        "select id::text, state, decision from queue_item where brain_id = $1 order by id",
+        [w.b.id],
+      ),
+      claims: await rows<{ id: string; state: string }>(
+        "select id::text, state from claim where brain_id = $1 order by id",
+        [w.b.id],
+      ),
+    });
+    const before = await snap();
+    const p = await plan(w);
+    expect(p.releaseCount).toBe(3);
+    expect(await snap()).toEqual(before);
+  });
+
+  it("an unknown reason holds the fact", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src, "proposed");
+    await item(b.id, f, src.rec, "approve", ["area_money", "brand_new_reason"]);
+    const w = { b, a: src } as unknown as Awaited<ReturnType<typeof world>>;
+    expect((await plan(w)).releaseCount).toBe(0);
+    expect((await release(w, [f])).released).toBe(0);
+    expect((await claimState(f)).state).toBe("proposed");
+  });
+
+  it("a fact that changed since the plan is skipped and the rest of the file is released", async () => {
+    const w = await world();
+    const ids = (await plan(w)).files[0]?.release ?? [];
+    await asOwner("update claim set state = 'closed' where id = $1", [w.f.money], true);
+    const r = await release(w, ids);
+    expect(r.released).toBe(2);
+    expect(r.skipped).toBe(1);
+    expect((await claimState(w.f.money)).state).toBe("closed");
+    expect((await claimState(w.f.people)).state).toBe("live");
+    expect((await claimState(w.f.dateFile)).state).toBe("live");
+    const lines = await rows("select 1 from change_set_line where set_id = $1", [r.setId]);
+    expect(lines).toHaveLength(2);
+    // nothing left: no set
+    const none = await release(w, [w.f.money]);
+    expect(none.setId).toBeNull();
   });
 
   it("the room rule never marks a released fact in a guarded area unless a person confirmed it", async () => {
