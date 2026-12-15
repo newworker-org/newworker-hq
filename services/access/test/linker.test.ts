@@ -14,7 +14,7 @@ import {
   passageOfQuote,
   plainWord,
 } from "../src/work/linker.js";
-import { readLinksConfig } from "../src/work/links-config.js";
+import { LINKS_OFF, linksOn, readLinksConfig } from "../src/work/links-config.js";
 
 const passage = (id: string, body: string, context: string | null = null) => ({
   id,
@@ -30,12 +30,41 @@ const LIST = [
 ];
 
 describe("the link step (T8-3)", () => {
-  it("is on for our own Brain only", () => {
+  it("is on for our own Brain by slug", () => {
     expect([...readLinksConfig().brains]).toEqual(["newworker"]);
     // the effort T8-1 met the gate with: without it the step wrote about three times the tokens
     expect(readLinksConfig().effort).toBe("low");
     // S1.5: run 6 of T8-3, linker 0.5918 plus Checker 0.0753 USD on 88 pieces
     expect(readLinksConfig().pieceUsd).toBe(0.0076);
+  });
+
+  it("is on for research Brains by kind (E5, esad 14 Dec)", () => {
+    expect([...readLinksConfig().kinds].sort()).toEqual(["company", "sector"]);
+  });
+
+  it("reads kinds, defaults them to none, refuses a kind that does not exist; linksOn by slug or kind (E5)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "links-kinds-"));
+    const file = (kinds: string) => {
+      const at = join(dir, `links-${Math.random().toString(36).slice(2)}.yaml`);
+      writeFileSync(
+        at,
+        `brains: [ornek]\n${kinds}words: 400\nat_once: 4\neffort: low\npiece_usd: 0.01\n`,
+      );
+      return at;
+    };
+    expect([...readLinksConfig(file("")).kinds]).toEqual([]);
+    const c = readLinksConfig(file("kinds: [company, sector]\n"));
+    expect([...c.kinds]).toEqual(["company", "sector"]);
+    expect(() => readLinksConfig(file("kinds: [planet]\n"))).toThrow(
+      /config\/links.yaml is not valid/,
+    );
+    expect(linksOn(c, { slug: "ornek", kind: "own" })).toBe(true);
+    expect(linksOn(c, { slug: "ornek-x", kind: "company" })).toBe(true);
+    expect(linksOn(c, { slug: "ornek-y", kind: "sector" })).toBe(true);
+    // an own Brain that is not named stays off
+    expect(linksOn(c, { slug: "ornek-z", kind: "own" })).toBe(false);
+    expect(linksOn(c, { slug: null, kind: null })).toBe(false);
+    expect(linksOn(LINKS_OFF, { slug: "ornek", kind: "company" })).toBe(false);
   });
 
   it("refuses a piece cost that is missing, not a number, or not above 0 (S1.5)", () => {

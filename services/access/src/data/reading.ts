@@ -21,6 +21,8 @@ export type RecordInfo = {
   brain_slug?: string | null;
   /** T8-3: the name of the record's Brain: the Reader is told it always means the Brain itself. */
   brain_name?: string | null;
+  /** E5: the kind of the record's Brain (own, company, sector). The link step is on by kind for research Brains. */
+  brain_kind?: string | null;
 };
 
 /** A record of this Brain: its title and its own date. Null when the Brain has no such record. */
@@ -36,7 +38,8 @@ export async function recordInfo(
                        (select t.n::int from tally_sum t
                          where t.brain_id = r.brain_id and t.batch_id = r.batch_id and t.key = 'files')) as drop_files,
               (select x.slug from brain x where x.id = r.brain_id) as brain_slug,
-              (select x.name from brain x where x.id = r.brain_id) as brain_name
+              (select x.name from brain x where x.id = r.brain_id) as brain_name,
+              (select x.kind from brain x where x.id = r.brain_id) as brain_kind
          from record r where r.brain_id = $1 and r.id = $2`,
       [brainId, recordId],
     );
