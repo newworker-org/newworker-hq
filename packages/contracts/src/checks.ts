@@ -91,7 +91,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((after IS NULL) OR (jsonb_typeof(after) = 'object'::text)))",
     "CHECK (((before IS NOT NULL) OR (after IS NOT NULL)))",
   ],
-  // 0090 (contract lines D-F1, D-F11). mirrored by fileTotal in tables.ts: no count below zero, the four levels add up
+  // 0089 (contract lines D-F1, D-F11). mirrored by fileTotal in tables.ts: no count below zero, the four levels add up
   // to files, faults at most files, a path '' or one with no slash at either end, no double slash, no control character
   file_total: [
     "CHECK (((faults >= 0) AND (faults <= files)))",

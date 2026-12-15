@@ -932,7 +932,7 @@ export const tally = z.object({
 });
 
 /**
- * 0090 (contract lines D-F1, D-F11). Running totals of a Brain's files per folder path: the folder and everything under
+ * 0089 (contract lines D-F1, D-F11). Running totals of a Brain's files per folder path: the folder and everything under
  * it, '' being the whole Brain. Only files of origin upload, import or share_link that are not removed count. The four
  * levels add up to `files`; `faults` is at most `files`. `parent` is the database's: the path one folder up, '' for a top
  * folder, null for the Brain's own row. Sealed; written by both services in the file's own piece of work.

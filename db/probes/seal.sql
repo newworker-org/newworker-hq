@@ -5921,7 +5921,7 @@ select pg_temp.must_work('p778 a founder may ask Boşalt and Yeniden kur on our 
      select id, a, '00000000-0000-0000-0000-000000000091' from brain, unnest(array['flush', 'rebuild']) a where kind = 'own'$q$, 2);
 select set_config('hq.all_brains', 'off', true) as _;
 
--- 0090 (Dosyalar, D-F11): the running totals of files per folder are sealed like every Brain table. Probe p780.
+-- 0089 (Dosyalar, D-F11): the running totals of files per folder are sealed like every Brain table. Probe p779.
 savepoint probe_file_total;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into file_total (brain_id, path, files, bytes, listed) values
@@ -5938,7 +5938,7 @@ begin
   perform set_config('hq.session', '', true);
   return r;
 end $$;
-select pg_temp.same('p780 file totals: each service reads and writes only the Brain it named, and with no Brain named none; a customer''s session, a share link and the owner without hq.all_brains see none; only the erase right deletes',
+select pg_temp.same('p779 file totals: each service reads and writes only the Brain it named, and with no Brain named none; a customer''s session, a share link and the owner without hq.all_brains see none; only the erase right deletes',
   pg_temp.own_rows('file_total') || ' ' ||
   pg_temp.peek('hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from file_total') || ' ' ||
   pg_temp.peek('hq_ingest', '', 'select count(*)::text from file_total') || ' ' ||

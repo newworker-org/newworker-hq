@@ -737,7 +737,7 @@ Anything not listed above gets its calls when its task starts. They are added to
 
 "son gün" is not a state: the screen shows it when `state` is `open` and `expires_at` is under 24 hours away.
 
-## Dosyalar: the files page (contract lines D-F1 to D-F12; migration 0090)
+## Dosyalar: the files page (contract lines D-F1 to D-F12; migration 0089)
 
 Sheet 13 of the HQ v1 plan, parts 1 and 2 (esad's words of 15 Dec 2026, 11:32 and 11:38 AM and 2:23 PM). The shapes are in `packages/contracts/src/api.ts`, block "Dosyalar". The data rules are in `data.md` ("Running totals of files", "Keys in `record.meta`") and the hold before the Reader in `worker.md`.
 

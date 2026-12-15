@@ -3558,7 +3558,7 @@ export const resectionsReply = z.object({
   ),
 });
 
-// ---------- Dosyalar (contract lines D-F1 to D-F9; api.md, "Dosyalar"; migration 0090) ----------
+// ---------- Dosyalar (contract lines D-F1 to D-F9; api.md, "Dosyalar"; migration 0089) ----------
 /** D-F1. The sorts of the tree: Ad, Boyut, Eklenme tarihi, Bilgi sayısı. Name A to Z; the others largest or newest first. */
 export const FILE_TREE_SORTS = ["name", "bytes", "added", "facts"] as const;
 /** D-F1. Hepsi, Sorunlu (a fault), Okunuyor (a read level of `reading`), Bilgi çıkmadı (the mark `no_facts`). */
@@ -3583,7 +3583,7 @@ export const filesTreeQuery = z.object({
   after: cursor.optional(),
   limit: pageSize(FILE_TREE_PAGE),
 });
-/** A folder's running totals (file_total, 0090): the folder and everything under it, removed files left out. */
+/** A folder's running totals (file_total, 0089): the folder and everything under it, removed files left out. */
 export const folderLine = z.object({
   path: folderPath,
   /** The last part of the path; '' for the Brain's own row. */

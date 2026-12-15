@@ -1,5 +1,5 @@
 set local hq.all_brains = 'on';
--- 0090 (contract lines D-F1 and D-F11, Dosyalar; sheet 13, parts 1 and 2): running totals of a Brain's files per
+-- 0089 (contract lines D-F1 and D-F11, Dosyalar; sheet 13, parts 1 and 2): running totals of a Brain's files per
 -- folder, and the index the explorer's tree reads a folder's files by.
 --
 -- file_total  one row per Brain and folder path. A row counts every file at or under its path: the path '' is the
@@ -46,7 +46,7 @@ create table file_total (
 );
 create index file_total_parent on file_total (brain_id, parent, path) where parent is not null;
 comment on table file_total is
-  'Running totals of a Brain''s files per folder path, the folder and everything under it (0090, D-F11).';
+  'Running totals of a Brain''s files per folder path, the folder and everything under it (0089, D-F11).';
 
 alter table file_total enable row level security;
 alter table file_total force row level security;
