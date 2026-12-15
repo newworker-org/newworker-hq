@@ -126,6 +126,52 @@ describe("line 1: Dünden beri", () => {
     expect(JSON.stringify(mine)).not.toContain("Örnek soru");
   });
 
+  it("E4: a file read since with live facts and no open question is a line; one with a question is not", async () => {
+    const c = await brain();
+    const file = async (title: string, state = "read") =>
+      (
+        await owner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, state, sensitivity)
+           values ($1, 'file', 'upload', $2, $3, 3) returning id::text`,
+          [c.id, title, state],
+        )
+      )[0]?.id as string;
+    const fact = async (record: string, at: string, state = "live") =>
+      (
+        await owner<{ id: string }>(
+          `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state, created_at)
+           values ($1, 'fact', 'B', 'Örnek', 'Örnek bilgi', 'hand', $2, $3, $4) returning id::text`,
+          [c.id, record, state, at],
+        )
+      )[0]?.id as string;
+    const quiet = await file("Örnek protokol 2.pdf");
+    for (const n of [1, 2, 3]) await fact(quiet, `2026-11-27T0${n}:00:00Z`);
+    await fact(quiet, "2026-11-27T04:00:00Z", "proposed"); // not live: not counted
+    const asked = await file("Örnek protokol 3.pdf");
+    const askedFact = await fact(asked, "2026-11-27T05:00:00Z", "proposed");
+    await fact(asked, "2026-11-27T05:01:00Z");
+    await owner(
+      `insert into queue_item (brain_id, kind, title, claim_id, record_id, payload)
+       values ($1, 'approve', 'Örnek', $2, $3, $4::jsonb)`,
+      [c.id, askedFact, asked, JSON.stringify({ reasons: ["low_confidence"] })],
+    );
+    const old = await file("Örnek eski.pdf");
+    await fact(old, "2026-11-20T05:00:00Z"); // read before yesterday
+    await file("Örnek boş.pdf"); // no facts
+
+    const reply = sinceYesterdayReply.parse((await h.call("/api/live/since-yesterday")).json);
+    const mine = reply.brains.find((x) => x.brain?.id === c.id);
+    expect(mine?.lines).toBe(0);
+    expect(mine?.files).toEqual([
+      {
+        record_id: quiet,
+        title: "Örnek protokol 2.pdf",
+        live: 3,
+        at: "2026-11-27T01:00:00.000000Z",
+      },
+    ]);
+  });
+
   it("names a changed section by the name the Brain gives it now, its kind's until it has its own", async () => {
     const a = await brain();
     const [sec] = await owner<{ code: string; name: string }>(

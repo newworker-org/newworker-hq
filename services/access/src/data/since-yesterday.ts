@@ -6,6 +6,7 @@
 
 import type { HistoryKind } from "@hq/contracts";
 import { DAY_ZONE } from "./ask.js";
+import { IS_SORTER } from "./queue-files.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type SinceLine = {
@@ -26,16 +27,25 @@ export type SinceLine = {
  */
 export type SinceShare = { opens: number; questions: number; last_at: string };
 
+/**
+ * Task E4 (sheet 09): a file read since `from` with no open question left shows as one line ("<file> okundu · N bilgi
+ * canlı"): its name and how many facts of it are live. `at` is when its first fact was written.
+ */
+export type SinceFile = { record_id: string; title: string; live: number; at: string };
+
 export type SinceBrain = {
   brain: { id: string; slug: string; name: string } | null;
   lines: number;
   kinds: Partial<Record<HistoryKind, number>>;
   newest: SinceLine[];
   share?: SinceShare;
+  files?: SinceFile[];
 };
 
 /** How many newest lines each Brain shows. */
 const NEWEST = 3;
+/** How many read files each Brain names. */
+const FILES = 5;
 
 // $1 the Brain (null: the house), $2 the start. The seal already keeps a named Brain's work to its own lines.
 const SCOPE = `(case when $1::uuid is null then h.brain_id is null else h.brain_id = $1::uuid end) and h.at >= $2`;
@@ -101,6 +111,25 @@ async function shareOf(tx: Tx, brainId: string, from: Date): Promise<SinceShare 
   return { opens: r.opens, questions: r.questions, last_at: r.last_at };
 }
 
+/**
+ * E4: the files of one Brain whose facts were first written since `from`, that have a live fact and no open Sorter
+ * question (those are a card in Bugün, not a line here). The Brain is named by the caller (record and claim are sealed).
+ */
+async function filesOf(tx: Tx, brainId: string, from: Date): Promise<SinceFile[]> {
+  return tx.query<SinceFile>(
+    `select r.id::text as record_id, r.title, f.live,
+            to_char(f.first_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+       from record r
+       join lateral (select count(*) filter (where c.state = 'live')::int as live, min(c.created_at) as first_at
+                       from claim c where c.brain_id = $1::uuid and c.record_id = r.id) f on true
+      where r.brain_id = $1::uuid and r.kind = 'file' and r.state = 'read' and r.removed_at is null
+        and f.live > 0 and f.first_at >= $2
+        and not exists (select 1 from queue_item q where q.record_id = r.id and q.state = 'open' and ${IS_SORTER})
+      order by f.first_at desc, r.id desc limit $3`,
+    [brainId, from, FILES],
+  );
+}
+
 /** Yesterday 00:00 Istanbul, and every Brain (then the house) with a line since, newest activity first. */
 export async function sinceYesterday(
   tx: Tx,
@@ -117,15 +146,27 @@ export async function sinceYesterday(
   );
   const out: (SinceBrain & { last: string })[] = [];
   for (const b of brains) {
-    const [read, share] = await inBrain(
+    const [read, share, files] = await inBrain(
       tx,
       b.id,
-      async () => [await scopeOf(tx, b.id, from), await shareOf(tx, b.id, from)] as const,
+      async () =>
+        [
+          await scopeOf(tx, b.id, from),
+          await shareOf(tx, b.id, from),
+          await filesOf(tx, b.id, from),
+        ] as const,
     );
-    if (read.lines > 0 || share) {
-      const newest = read.newest[0]?.at ?? "";
-      const last = share && share.last_at > newest ? share.last_at : newest;
-      out.push({ brain: b, ...read, ...(share ? { share } : {}), last });
+    if (read.lines > 0 || share || files.length > 0) {
+      let last = read.newest[0]?.at ?? "";
+      if (share && share.last_at > last) last = share.last_at;
+      if (files[0] && files[0].at > last) last = files[0].at;
+      out.push({
+        brain: b,
+        ...read,
+        ...(share ? { share } : {}),
+        ...(files.length > 0 ? { files } : {}),
+        last,
+      });
     }
   }
   const house = await scopeOf(tx, null, from);

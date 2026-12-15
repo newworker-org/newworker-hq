@@ -712,6 +712,15 @@ export const sinceYesterdayReply = z.object({
        * newest of either. Left out when there was neither. A Brain with only these is listed too (`lines` 0).
        */
       share: z.object({ opens: count, questions: count, last_at: moment }).optional(),
+      /**
+       * Task E4 (sheet 09), optional: files read since `from` that have live facts and no open question, newest
+       * first, at most five: the Dünden beri line "<title> okundu · <live> bilgi canlı". A Brain with only these is
+       * listed too (`lines` 0). `at` is when the file's first fact was written.
+       */
+      files: z
+        .array(z.object({ record_id: z.guid(), title: z.string(), live: count, at: moment }))
+        .max(5)
+        .optional(),
     }),
   ),
 });

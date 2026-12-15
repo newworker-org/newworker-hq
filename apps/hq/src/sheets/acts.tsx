@@ -11,7 +11,7 @@ import {
   claimActsReply,
   claimRestsReply,
 } from "@hq/contracts";
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ApiFailure, ask } from "../api/client.js";
 import { claimQuery, mapQuery, queueQuery } from "../api/queries.js";
@@ -41,10 +41,22 @@ export const restsQuery = (slug: string, id: string) =>
     queryFn: async () => (await ask(claimRestsReply, `${at(slug, id)}/rests`)).rests,
   });
 
-/** The open Bekleyen item that names this fact, from the Brain's first 50 open items, or null. */
+/**
+ * The kinds of open item that name one fact. The unfiltered queue (E4) is one card a file for the Sorter's items, so
+ * it cannot say which fact a line is about; with a kind the queue gives the items themselves, one a fact.
+ */
+const FACT_ITEM_KINDS = ["clash", "approve", "score"] as const;
+
+/** The open Bekleyen item that names this fact, from the Brain's first 50 open items of each kind, or null. */
 export function useOpenItem(slug: string, id: string, enabled: boolean): QueueLine | null {
-  const read = useQuery({ ...queueQuery({ brain: slug, limit: 50 }), enabled });
-  for (const line of read.data?.items ?? []) if (clashOf(line, id) !== null) return line;
+  const reads = useQueries({
+    queries: FACT_ITEM_KINDS.map((kind) => ({
+      ...queueQuery({ brain: slug, kind, limit: 50 }),
+      enabled,
+    })),
+  });
+  for (const read of reads)
+    for (const line of read.data?.items ?? []) if (clashOf(line, id) !== null) return line;
   return null;
 }
 
