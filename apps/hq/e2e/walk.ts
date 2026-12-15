@@ -268,7 +268,8 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
   const q = url.searchParams;
   const ok = (body: unknown) => ({ status: 200, body });
-  if (p === "/api/me") return ok(sample.me);
+  if (p === "/api/me")
+    return ok(b4Own ? { ...sample.me, own_brain: { slug: SLUG, name: cust.name } } : sample.me);
   if (p === "/api/month") return ok(sample.month);
   if (p === "/api/brains")
     return ok({
@@ -535,6 +536,96 @@ async function b2Topic(page: Page) {
     .click({ timeout: 5000 });
   await wait(page, 2500);
 }
+/** B4: the walk's Brain read as the person's own, so the store's recordings are not swapped for another Brain's. */
+let b4Own = false;
+/** B4 (sheet 02 of 14 Dec): the chat page, its list of chats, Sohbeti aç on the Sor window and the Map's Harita button. */
+const B4_HOME = SLUG;
+const b4Chat = (name: string, recording: string, after?: (page: Page) => Promise<void>): State => ({
+  name,
+  run: async ({ page, shot }) => {
+    b4Own = true;
+    try {
+      await page.goto(`${base}/brains/${B4_HOME}/sor?ask=${recording}`);
+      await wait(page, 2500);
+      if (after) await after(page);
+      await shot(name);
+    } finally {
+      b4Own = false;
+    }
+  },
+});
+const B4_STATES: State[] = [
+  b4Chat("b4-chat-empty", "empty"),
+  b4Chat("b4-chat-one", "turns-1"),
+  b4Chat("b4-chat-long", "turns-30"),
+  b4Chat("b4-chat-working", "working"),
+  b4Chat("b4-chat-noanswer", "unknown"),
+  b4Chat("b4-chat-failed", "failed"),
+  b4Chat("b4-history-0", "chats-0"),
+  b4Chat("b4-history-5", "chats-5"),
+  b4Chat("b4-history-60", "chats-60"),
+  {
+    name: "b4-sor-window",
+    run: async ({ page, shot }) => {
+      b4Own = true;
+      try {
+        await page.goto(`${base}/brains/${B4_HOME}?ask=turns-1`);
+        await wait(page, 3000);
+        await page.keyboard.press(",");
+        await wait(page, 1200);
+        await shot("b4-sor-window");
+      } finally {
+        b4Own = false;
+      }
+    },
+  },
+  {
+    name: "b4-harita-button",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot("b4-harita-button");
+    },
+  },
+];
+
+const B5_STATES: State[] = [
+  // B5: the chat page has a tab, Sohbetler, on the one bar.
+  {
+    name: "b5-tab-hq",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-hq");
+    },
+  },
+  {
+    name: "b5-tab-brain",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-brain");
+    },
+  },
+  {
+    name: "b5-tab-kept",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 600);
+      await page
+        .getByRole("option", { name: new RegExp(`^${cust.name}`) })
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 2500);
+      if (!new URL(page.url()).pathname.endsWith(`/brains/${SLUG}/sor`))
+        throw new Error(`landed on ${page.url()}`);
+      await shot("b5-tab-kept");
+    },
+  },
+];
+
 const B2_STATES: State[] = [
   {
     name: "b2-rest",
@@ -1291,6 +1382,8 @@ const STATES: State[] = [
     },
   },
   ...B2_STATES,
+  ...B4_STATES,
+  ...B5_STATES,
   ...LIVE_STATES,
   ...POP_STATES,
   ...SF1_STATES,

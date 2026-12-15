@@ -27,13 +27,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, failureCode } from "../api/client.js";
+import { ApiFailure, api, failureCode } from "../api/client.js";
 import { meQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { copyText } from "./format.js";
 // Type only: the recordings are loaded by import() in development and tests, and in no other
 // build (src/ask/production.test.ts holds that).
 import type * as Recorded from "./recordings.js";
+import { isSorPage } from "./sorWindow.js";
 import type {
   Answer,
   Asking,
@@ -294,12 +295,19 @@ export function AskProvider({
     queryFn: () => api.conversations(slug as string),
     enabled: live && slug !== undefined,
   }).data;
-  const turned = useQuery({
+  const turnsQuery = useQuery({
     queryKey: ["ask", "turns", slug, conversationId],
     queryFn: () => api.turns(slug as string, conversationId as string),
     enabled: live && slug !== undefined && conversationId !== null,
-  }).data;
-  const conversations = live ? (listed?.conversations ?? []) : recordedConversations;
+    retry: false,
+  });
+  const turned = turnsQuery.data;
+  // A person sees only their own chats, nobody else's, not even as a count. Live: only what the
+  // server marks as mine. Recorded (dev) samples: a line without `mine` counts as mine, so the
+  // samples keep showing; this never applies to the live list.
+  const conversations = (live ? (listed?.conversations ?? []) : recordedConversations).filter(
+    (c) => (live ? c.mine === true : c.mine !== false),
+  );
   const liveStarters = useQuery({
     queryKey: ["ask", "starters", slug],
     queryFn: () => api.starters(slug as string),
@@ -376,7 +384,7 @@ export function AskProvider({
           }
           changeTurn(conversation, answerId, (t) => ({ ...done, unsaved: t.unsaved }));
           // A finished answer never opens the panel by itself. It only marks "Sor".
-          if (!latest.current.panelOpen && latest.current.path !== "/ask")
+          if (!latest.current.panelOpen && !isSorPage(latest.current.path))
             latest.current.markReady();
         });
       step(0);
@@ -417,7 +425,7 @@ export function AskProvider({
           const { answer } = await api.answer(brain, answerId);
           changeTurn(conversation, answerId, (t) => ({ ...t, answer, steps }));
           if (answer.state !== "working") {
-            if (!latest.current.panelOpen && latest.current.path !== "/ask")
+            if (!latest.current.panelOpen && !isSorPage(latest.current.path))
               latest.current.markReady();
             void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
             return;
@@ -988,6 +996,15 @@ export function AskProvider({
     }));
   };
 
+  // An address that names a chat of someone else (or none): the server answers 403 or 404 for its
+  // turns, and the page shows the empty chat, never an error.
+  const refused = turnsQuery.error;
+  useEffect(() => {
+    if (refused === null || conversationId === null) return;
+    const code = refused instanceof ApiFailure ? refused.status : null;
+    if (code === 403 || code === 404) setConversationId(null);
+  }, [refused, conversationId]);
+
   const openConversation = (id: string) => {
     setConversationId(id);
     setSelected(null);
@@ -1010,7 +1027,7 @@ export function AskProvider({
   useEffect(() => {
     if (opened.current || !first.current.open) return;
     opened.current = true;
-    if (path !== "/ask") panel.open("conversation", { text: "" });
+    if (!isSorPage(path)) panel.open("conversation", { text: "" });
   }, [panel, path]);
 
   const saved = useMemo<Saved[]>(
