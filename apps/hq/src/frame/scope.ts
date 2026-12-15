@@ -1,6 +1,6 @@
 // Where the person is, for the bar: two levels (work area, designs/work-area.md parts 11a and 12).
 //   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Dosyalar and
-//             Raporlar once they have a page, Ekipler (/teams), Geçmiş (/live), Kurallar (/rules).
+//             Raporlar once they have a page, Geçmiş (/live), Kurallar (/rules); Ekipler joins when its page ships.
 //             The mark opens Bugün. One tab order at every level (sheet 01 of 14 Dec).
 //   a Brain   every Brain, ours too, at /brains/<slug>: its own Bugün, Harita, Raporlar, then Ekipler,
 //             Geçmiş, Kurallar, Ayarlar as their pages ship.
@@ -56,7 +56,7 @@ export function tabsFor(
       { name: "Beyinler", to: "/brains" },
       ...(built.files ? [{ name: "Dosyalar", to: "/files" }] : []),
       ...(built.hqReports ? [{ name: "Raporlar", to: "/reports" }] : []),
-      ...(built.teams ? [{ name: "Ekipler", to: "/teams" }] : []),
+      ...(built.hqTeams ? [{ name: "Ekipler", to: "/teams" }] : []),
       ...(built.brainHistory ? [{ name: "Geçmiş", to: "/live" }] : []),
       ...(built.rules ? [{ name: "Kurallar", to: "/rules" }] : []),
     ];

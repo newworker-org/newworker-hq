@@ -76,10 +76,10 @@ describe("the kind of frame", () => {
 /** The one scope switch of the bar opens the picker at every level. */
 
 describe("the tabs follow the scope", () => {
-  it("the HQ: the mark, Bütün Beyinler ⌄, then Bugün, Beyinler, Ekipler, Geçmiş, Kurallar; no Brain name, no line, no phase", async () => {
+  it("the HQ: the mark, Bütün Beyinler ⌄, then Bugün, Beyinler, Geçmiş, Kurallar; no Brain name, no line, no phase", async () => {
     open("/today", replies);
     await headingIs("Bugün");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Ekipler", "Geçmiş", "Kurallar"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     // The mark goes to the HQ's Bugün; HQ ⌄ is the one menu of pages and Brains (A1, A2).
     const mark = banner().getByRole("link", { name: "HQ · Bugün" });
@@ -145,7 +145,7 @@ describe("the tabs follow the scope", () => {
     await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Ekipler", "Geçmiş", "Kurallar"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
     await user.click(banner().getByRole("link", { name: "Geçmiş" }));
     await headingIs("Geçmiş");
     await user.click(banner().getByRole("link", { name: "HQ · Bugün" }));
