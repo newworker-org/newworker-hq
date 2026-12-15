@@ -69,6 +69,11 @@
   // a missed press, a task one side made for the other, and a task whose time has come.
   "triggers": { "crons": ["*/5 * * * *"] },
 
+  // Run the Worker next to the database (Neon in Frankfurt, aws eu-central-1). Each API call makes
+  // 12 to 25 statements one after another; near the person each took 35-100 ms, here 1-3 ms.
+  // esad's yes of 15 Dec 2026 (proposal-speed.md, option A). The cf-placement header shows it took.
+  "placement": { "region": "aws:eu-central-1" },
+
   // Production, always. The deploy fills in CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD.
   // DEV_SIGN_IN_EMAIL is never set here: the Worker refuses to start with it in production.
   "vars": {

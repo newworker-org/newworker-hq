@@ -6,7 +6,9 @@ whenever you like. 11b is the way back.
 
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
 Frankfurt, reached through Cloudflare Hyperdrive: the config `hq-access` for the HQ, and
-`hq-guest` for share links only, both made by the workflow. Cloudflare Access stands in front:
+`hq-guest` for share links only, both made by the workflow. The Worker itself runs in Frankfurt too
+(`"placement"` in `services/access/wrangler.jsonc`, since 15 Dec 2026): each API call makes many
+small statements one after another, and next to the database each takes a few milliseconds. Cloudflare Access stands in front:
 only the two listed e-mail addresses get in, with a code sent by e-mail. The two ways past it are a
 share link's page and a customer's sign-in, each on a few paths only (steps 7a and 7b). Kept files go into one R2 bucket in
 the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
