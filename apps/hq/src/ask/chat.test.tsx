@@ -2,14 +2,17 @@
 // time, the empty page, and the two doors to Sor from the Map and from the window. One store, no second chat.
 
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, OWN, open, signedIn } from "../test/open.js";
 import { windows } from "../ui/parts/Window.js";
 import { groupChats } from "./format.js";
 import { NO_ANSWER } from "./Turn.js";
 
-afterEach(() => windows.reset());
+afterEach(() => {
+  windows.reset();
+  vi.unstubAllEnvs();
+});
 
 const replies = {
   ...signedIn,
@@ -166,5 +169,64 @@ describe("the Beynine sor button of the Map", () => {
     open("/today", replies);
     await headingIs("Bugün");
     expect(screen.queryByRole("button", { name: /Beynine sor$/ })).toBeNull();
+  });
+});
+
+describe("only one's own chats", () => {
+  const BRAIN = "/api/brains/ornek-sirket";
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const line = (n: number, title: string | null, mine: boolean) => ({
+    id: id(n),
+    day: "2026-12-03",
+    started_at: "2026-12-03T09:00:00.000Z",
+    last_at: "2026-12-03T09:30:00.000Z",
+    turns: 7,
+    title,
+    mine,
+  });
+  const live = {
+    ...replies,
+    [`GET ${BRAIN}/starters`]: [200, { starters: [], empty: false }],
+  } as typeof signedIn;
+
+  it("lists the two of mine and nothing of the one that is not, not even a count line", async () => {
+    vi.stubEnv("DEV", false);
+    open("/sor", {
+      ...live,
+      [`GET ${BRAIN}/conversations`]: [
+        200,
+        {
+          conversations: [
+            line(1, "Örnek sözleşme sorusu", true),
+            line(2, "Örnek başka kişinin sohbeti", false),
+            line(3, null, true),
+          ],
+          next: null,
+          total: 3,
+        },
+      ],
+    } as typeof signedIn);
+    const list = await screen.findByRole("complementary", { name: "Sorular" });
+    await within(list).findByText("Örnek sözleşme sorusu");
+    expect(within(list).getByText("7 soru soruldu")).toBeTruthy();
+    expect(within(list).queryByText("Örnek başka kişinin sohbeti")).toBeNull();
+    expect(within(list).getAllByText(/soru soruldu/)).toHaveLength(1);
+  });
+
+  it("an address naming a chat of someone else shows the empty chat", async () => {
+    vi.stubEnv("DEV", false);
+    open(`/sor?c=${id(2)}`, {
+      ...live,
+      [`GET ${BRAIN}/conversations`]: [
+        200,
+        { conversations: [line(1, "Örnek sözleşme sorusu", true)], next: null, total: 1 },
+      ],
+      [`GET ${BRAIN}/conversations/${id(2)}/turns`]: [403, { error: "not_allowed" }],
+    } as typeof signedIn);
+    const page = await screen.findByRole("region", { name: "Konuşma" });
+    await waitFor(() => expect(page.querySelector("[data-empty]")).not.toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    const list = await screen.findByRole("complementary", { name: "Sorular" });
+    expect(within(list).getByRole("button", { name: "Yeni sohbet" })).toBeTruthy();
   });
 });

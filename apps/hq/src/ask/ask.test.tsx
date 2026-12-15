@@ -543,7 +543,8 @@ describe("one conversation in two sizes", () => {
     const heads = Array.from(rail.querySelectorAll("h2")).map((h) => h.textContent);
     expect(heads).toEqual(["Kaydedilenler", "Bugün", "Dün", "Son 7 gün"]);
     expect(within(rail).getAllByText("Yıllık ciro hedefi", { selector: "button" })).toHaveLength(2);
-    expect(within(rail).getByText("4 soru soruldu")).toBeTruthy();
+    // A chat of someone else is not listed, not even as a count line.
+    expect(within(rail).queryByText(/soru soruldu/)).toBeNull();
     // The Brain asked, at the rail's foot.
     expect(rail.querySelector("[data-rail-brain]")?.textContent).toContain("Örnek HQ");
     // No header strip: no title bar, no +, no Küçült. The heading is there for the screen reader.
