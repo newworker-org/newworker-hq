@@ -1,5 +1,6 @@
 // pnpm proof read [--days <n>] [--brain <slug>] [--out <file>]
-// pnpm proof run --cap <usd> [--wait <minutes>] [--ask] [--out <file>]
+// pnpm proof run --cap <usd> [--wait <minutes>] [--ask] [--keep] [--out <file>]
+// pnpm proof empty
 //
 // Engine line, step 1: the numbers of the reading of files on the live HQ, and the same numbers after every deploy.
 // It prints numbers only (the repository is public, so the run logs are too): Brains are "Beyin 1, 2, ..." by age,
@@ -11,6 +12,9 @@
 //         eval/proof/files/ in as the upload route does, waits for the worker loop and the file reader to read them
 //         (those two are the paid part, and run in the live containers), and matches the facts against
 //         eval/proof/key.yaml. The model calls of the loop go through the money wrapper, under a run opened with the cap.
+//         When the numbers are taken it empties the Brain again, so the test's cards never wait in a person's Bugün;
+//         --keep leaves the files and facts in, to be looked at on the screen.
+//   empty is free: it empties that one Brain through the same door and does nothing else.
 
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -25,6 +29,7 @@ import type { FileStore, ModelProvider } from "../platform/types.js";
 import { clashFound, matches, matchKey, type ProofKey, parseKey } from "../proof/fold.js";
 import {
   askLines,
+  code,
   type FileNumbers,
   fileLine,
   fileNumbers,
@@ -48,7 +53,8 @@ export const PROOF_NAME = "Örnek Lojistik A.Ş.";
 export const PROOF_EMAIL = "proof@invalid.example";
 const USE = [
   "Use: pnpm proof read [--days <n>] [--brain <slug>] [--out <file>]",
-  "     pnpm proof run --cap <usd> [--wait <minutes>] [--ask] [--out <file>]",
+  "     pnpm proof run --cap <usd> [--wait <minutes>] [--ask] [--keep] [--out <file>]",
+  "     pnpm proof empty",
 ].join("\n");
 const CAP = /^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$/;
 
@@ -61,16 +67,19 @@ export function guardSlug(slug: string): void {
 
 export type ProofArgs =
   | { mode: "read"; days: number; brain: string | null; out: string | null }
-  | { mode: "run"; cap: string; wait: number; ask: boolean; out: string | null };
+  | { mode: "run"; cap: string; wait: number; ask: boolean; keep: boolean; out: string | null }
+  | { mode: "empty" };
 
 /** The arguments, or the reason they are refused. A run without a cap is refused here, before anything else. */
 export function parseProofArgs(args: string[]): ProofArgs | { refused: string } {
   const [mode, ...rest] = args;
   const flags = new Map<string, string>();
   let ask = false;
+  let keep = false;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     if (a === "--ask") ask = true;
+    else if (a === "--keep") keep = true;
     else if (["--days", "--brain", "--out", "--cap", "--wait"].includes(a)) {
       const v = rest[i + 1];
       if (v === undefined || v.startsWith("--")) return { refused: USE };
@@ -79,8 +88,12 @@ export function parseProofArgs(args: string[]): ProofArgs | { refused: string } 
     } else return { refused: USE };
   }
   const out = flags.get("--out") ?? null;
+  if (mode === "empty") {
+    if (ask || keep || flags.size > 0) return { refused: USE };
+    return { mode };
+  }
   if (mode === "read") {
-    if (ask || flags.has("--cap") || flags.has("--wait")) return { refused: USE };
+    if (ask || keep || flags.has("--cap") || flags.has("--wait")) return { refused: USE };
     const days = Number(flags.get("--days") ?? 2);
     if (!Number.isInteger(days) || days < 1 || days > 365)
       return { refused: "--days is 1 to 365." };
@@ -102,7 +115,7 @@ export function parseProofArgs(args: string[]): ProofArgs | { refused: string } 
     const wait = Number(flags.get("--wait") ?? 40);
     if (!Number.isFinite(wait) || wait < 0 || wait > 240)
       return { refused: "--wait is 0 to 240 minutes." };
-    return { mode, cap, wait, ask, out };
+    return { mode, cap, wait, ask, keep, out };
   }
   return { refused: USE };
 }
@@ -174,6 +187,88 @@ function fileStoreOf(env: NodeJS.ProcessEnv): FileStore | null {
 
 const stream = (bytes: Uint8Array) => new Blob([bytes]).stream();
 
+/**
+ * The proof person. Made as a founder when missing: the database lets only a founder sign Boşalt (migration 0041).
+ * The address cannot receive mail or sign in, so the row opens no door (esad's yes to line E6, 14 Dec 2026). One that
+ * exists keeps its role.
+ */
+async function proofPerson(data: Data) {
+  return (
+    (await data.personByEmail(PROOF_EMAIL)) ??
+    (await data.addPerson({ email: PROOF_EMAIL, name: "Proof runner", role: "founder" })).person
+  );
+}
+
+/**
+ * Empties the proof Brain through the Boşalt door, signed as the proof person: its files, facts, things and cards
+ * go, and its kept files leave the store. "empty": it held nothing. "emptied": it holds nothing now. "refused": the
+ * door refused or something was left, and a line says so.
+ */
+async function emptyProof(
+  data: Data,
+  stores: { files: FileStore; copies: FileStore },
+  person: { id: string; role: string },
+  brainId: string,
+  say: (line: string) => void,
+): Promise<"empty" | "emptied" | "refused"> {
+  guardSlug(PROOF_SLUG);
+  if ((await data.proofHolds(brainId)) === 0) return "empty";
+  const danger = await data.danger.brain(PROOF_SLUG);
+  if (danger === null || danger.id !== brainId) {
+    say("The proof Brain was not found at the Boşalt door. Nothing was changed.");
+    return "refused";
+  }
+  const done = await data.danger.ask(stores.copies, danger, {
+    action: "flush",
+    typedName: danger.name,
+    personId: person.id,
+  });
+  if (typeof done === "string") {
+    say(
+      `Boşalt was refused (${code(done)}). Nothing was changed.${done === "copy_failed" && person.role !== "founder" ? " (The database lets only a founder sign this act, and the proof person is not one.)" : ""}`,
+    );
+    return "refused";
+  }
+  if (done.after) await done.after({ files: stores.files });
+  if ((await data.proofHolds(brainId)) > 0) {
+    say("The proof Brain was not empty after Boşalt.");
+    return "refused";
+  }
+  say("The proof Brain was emptied through Boşalt.");
+  return "emptied";
+}
+
+const NO_STORE =
+  "No file store: set R2_ENDPOINT (or CLOUDFLARE_ACCOUNT_ID), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. Nothing was done.";
+
+/** pnpm proof empty: the proof Brain is emptied through the Boşalt door, and nothing else is done. Free. */
+export async function proofEmpty(
+  env: NodeJS.ProcessEnv,
+  data: Data,
+  say: (line: string) => void,
+  deps: ProofDeps = {},
+): Promise<number> {
+  const files = deps.files ?? fileStoreOf(env);
+  if (files === null) {
+    say(NO_STORE);
+    return 2;
+  }
+  guardSlug(PROOF_SLUG);
+  const brain = await data.brainBySlug(PROOF_SLUG);
+  if (brain === null) {
+    say("There is no proof Brain. Nothing was changed.");
+    return 0;
+  }
+  if ((await data.openRun()) !== null) {
+    say("A run is open. Wait for it to end and try again. Nothing was changed.");
+    return 1;
+  }
+  const copies = deps.copies ?? folderStore(mkdtempSync(join(tmpdir(), "proof-copies-")));
+  const got = await emptyProof(data, { files, copies }, await proofPerson(data), brain.id, say);
+  if (got === "empty") say("The proof Brain holds nothing already.");
+  return got === "refused" ? 1 : 0;
+}
+
 export async function proofRun(
   env: NodeJS.ProcessEnv,
   data: Data,
@@ -196,9 +291,7 @@ export async function proofRun(
   }
   const files = deps.files ?? fileStoreOf(env);
   if (files === null) {
-    say(
-      "No file store: set R2_ENDPOINT (or CLOUDFLARE_ACCOUNT_ID), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. Nothing was done.",
-    );
+    say(NO_STORE);
     return 2;
   }
   const copies = deps.copies ?? folderStore(mkdtempSync(join(tmpdir(), "proof-copies-")));
@@ -210,12 +303,7 @@ export async function proofRun(
   const pollMs = deps.pollMs ?? 20_000;
 
   // 1. the person, the Brain
-  // Made as a founder when missing: the database lets only a founder sign Boşalt (migration 0041). The address
-  // cannot receive mail or sign in, so the row opens no door (esad's yes to line E6, 14 Dec 2026). One that exists
-  // keeps its role.
-  const person =
-    (await data.personByEmail(PROOF_EMAIL)) ??
-    (await data.addPerson({ email: PROOF_EMAIL, name: "Proof runner", role: "founder" })).person;
+  const person = await proofPerson(data);
   guardSlug(PROOF_SLUG);
   let brain = await data.brainBySlug(PROOF_SLUG);
   if (brain === null) {
@@ -241,27 +329,7 @@ export async function proofRun(
   const brainId = brain.id;
 
   // 2. empty it through the Boşalt door
-  if ((await data.proofHolds(brainId)) > 0) {
-    const danger = await data.danger.brain(PROOF_SLUG);
-    if (danger === null) return 1;
-    const done = await data.danger.ask(copies, danger, {
-      action: "flush",
-      typedName: danger.name,
-      personId: person.id,
-    });
-    if (typeof done === "string") {
-      say(
-        `Boşalt was refused (${done}). Nothing was changed.${done === "copy_failed" && person.role !== "founder" ? " (The database lets only a founder sign this act, and the proof person is not one.)" : ""}`,
-      );
-      return 1;
-    }
-    if (done.after) await done.after({ files });
-    if ((await data.proofHolds(brainId)) > 0) {
-      say("The proof Brain was not empty after Boşalt.");
-      return 1;
-    }
-    say("The proof Brain was emptied through Boşalt.");
-  }
+  if ((await emptyProof(data, { files, copies }, person, brainId, say)) === "refused") return 1;
 
   // 3. the run and its cap
   if ((await data.openRun()) !== null) {
@@ -281,6 +349,9 @@ export async function proofRun(
     return 1;
   }
   say(`Run opened with a cap of $${args.cap}.`);
+  // True once every task of the three files has ended: only then is the Brain emptied at the end.
+  let chainEnded = false;
+  let status = 1;
   try {
     // 4. the three files in, as the upload route does
     const batchId = randomUUID();
@@ -337,7 +408,10 @@ export async function proofRun(
             !["received", "parsed"].includes(f.state),
         );
       stable = finished ? stable + 1 : 0;
-      if (stable >= 2) break;
+      if (stable >= 2) {
+        chainEnded = true;
+        break;
+      }
       const report = await data.runReport(runName);
       if (report && Number(report.spentUsd) + Number(report.heldUsd) > Number(args.cap)) {
         capPassed = true;
@@ -401,16 +475,6 @@ export async function proofRun(
       for (const [k, v] of Object.entries(r.cards)) cards[k] = (cards[k] ?? 0) + v;
     say(
       `  held for a person ${held} of ${facts.length}; cards made ${Object.values(cards).reduce((a, b) => a + b, 0)}`,
-    );
-    const reasons: Record<string, number> = {};
-    for (const r of numbered)
-      for (const [k, v] of Object.entries(r.reasons)) reasons[k] = (reasons[k] ?? 0) + v;
-    say(
-      `  held by reason: ${
-        Object.entries(reasons)
-          .map(([k, v]) => `${k.replace(/[^a-z_]/g, "") || "other"} ${v}`)
-          .join(", ") || "none"
-      }`,
     );
     for (const c of clashIds) say(`  clash ${c.id}: ${c.found ? "found" : "not found"}`);
     say(
@@ -488,11 +552,22 @@ export async function proofRun(
       },
       say,
     );
-    return 0;
+    status = 0;
   } finally {
     const closed = await data.stopRun({ personId: person.id, lockWaitMs: 15_000 });
     if (closed.kind === "closed") say(`Run closed. Spent $${closed.run.spentUsd}.`);
   }
+  // 8. the numbers are taken: empty the Brain, so the test's cards do not wait in a person's Bugün.
+  if (args.keep) {
+    say("--keep: the proof Brain is left as it is. pnpm proof empty empties it.");
+  } else if (!chainEnded) {
+    say(
+      "The reading had not ended, so the proof Brain is left as it is: emptying it under a running task would fail that task. pnpm proof empty empties it later.",
+    );
+  } else if ((await emptyProof(data, { files, copies }, person, brainId, say)) === "refused") {
+    return 1;
+  }
+  return status;
 }
 
 export async function proofCommand(
@@ -515,9 +590,9 @@ export async function proofCommand(
   try {
     const data = createData(pool);
     await data.checkLogin();
-    return parsed.mode === "read"
-      ? await proofRead(data, parsed, say)
-      : await proofRun(env, data, parsed, say, deps);
+    if (parsed.mode === "read") return await proofRead(data, parsed, say);
+    if (parsed.mode === "empty") return await proofEmpty(env, data, say, deps);
+    return await proofRun(env, data, parsed, say, deps);
   } catch (cause) {
     const short = (cause as { code?: unknown } | null)?.code;
     say(

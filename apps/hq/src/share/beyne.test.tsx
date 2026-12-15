@@ -79,10 +79,16 @@ function stub(plan: Plan = {}) {
 
 const mount = () => render(<Beyne token={TOKEN} code={CODE} name="Örnek Market" />);
 const field = () => screen.getByLabelText("Örnek Market hakkında bir soru yazın");
+const button = () => screen.getByRole("button", { name: B.button("Örnek Market") });
+/** The button at the page's corner opens the chat; the field is there only then. */
+async function openChat(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(button());
+  return field();
+}
 const chat = () => document.querySelector("[data-chat]") as HTMLElement;
 
 async function ask(user: ReturnType<typeof userEvent.setup>, q = Q) {
-  await user.click(field());
+  await openChat(user);
   await user.type(field(), `${q}{Enter}`);
 }
 
@@ -94,34 +100,47 @@ describe("Beyne sor", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws the bar with the speech icon, the label and a field; the chat is not shown yet", () => {
+  it("at rest: one button, bottom right, 48 high, with the company's name; no field and the chat not shown", () => {
     stub();
     mount();
-    expect(screen.getByText(B.label, { selector: "label" })).toBeTruthy();
-    expect(field()).toBeTruthy();
+    const b = button();
+    expect(b.textContent).toBe("Örnek Market Beynine sor");
+    expect(b.className).toContain("h-12");
+    expect(b.className).toContain("max-[639px]:w-full");
+    const place = b.parentElement as HTMLElement;
+    expect(place.className).toContain("fixed");
+    expect(place.className).toContain("right-gutter");
+    expect(place.className).toContain("bottom-gutter");
+    expect(place.className).toContain("max-[639px]:left-gutter");
+    expect(screen.queryByLabelText("Örnek Market hakkında bir soru yazın")).toBeNull();
     expect(chat().hidden).toBe(true);
-    expect(screen.getByRole("button", { name: B.send })).toHaveProperty("disabled", true);
   });
 
-  it("opens on focus with three sample questions and the one line, and goes back with Sayfaya dön or Esc", async () => {
+  it("opens on a press with the cursor in the field, three sample questions and the one line, and goes back with Sayfaya dön or Esc", async () => {
     stub();
     const user = userEvent.setup();
     mount();
-    await user.click(field());
+    await openChat(user);
     expect(chat().hidden).toBe(false);
+    expect(document.activeElement).toBe(field());
+    expect(screen.getByText(B.label, { selector: "label" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: B.send })).toHaveProperty("disabled", true);
     for (const s of B.starters) expect(screen.getByRole("button", { name: s })).toBeTruthy();
     expect(screen.getByText(B.line)).toBeTruthy();
     expect(screen.queryByText(B.left)).toBeNull();
+    // The button gives way to the chat while it is open.
+    expect(screen.queryByRole("button", { name: B.button("Örnek Market") })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: B.back }));
     await waitFor(() => expect(chat().hidden).toBe(true));
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement).toBe(button());
+    expect(screen.queryByLabelText("Örnek Market hakkında bir soru yazın")).toBeNull();
 
-    await user.click(field());
+    await openChat(user);
     expect(chat().hidden).toBe(false);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(chat().hidden).toBe(true));
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement).toBe(button());
   });
 
   it("asks, shows the working sign, then the answer with its numbers and the Kaynaklar line", async () => {
@@ -172,10 +191,10 @@ describe("Beyne sor", () => {
     expect(chat().hidden).toBe(false);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(chat().hidden).toBe(true));
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement).toBe(button());
 
-    // The talk is kept: the bar brings it back.
-    await user.click(field());
+    // The talk is kept: the button brings it back.
+    await openChat(user);
     expect(screen.getByText(/Örnek Market 12 mağaza işletiyor\./)).toBeTruthy();
   });
 
@@ -230,7 +249,7 @@ describe("Beyne sor", () => {
     stub();
     const user = userEvent.setup();
     mount();
-    await user.click(field());
+    await openChat(user);
     await user.paste("a".repeat(400));
     expect(screen.queryByText(/\/ 500/)).toBeNull();
     await user.paste("a".repeat(37));
@@ -358,15 +377,16 @@ describe("Beyne sor", () => {
           state={{ on: true, cap: 20, left: 17 }}
         />,
       );
-      await user.click(field());
+      await openChat(user);
       expect(left()).toBe("Kalan soru 17");
       await user.type(field(), `${Q}{Enter}`);
       await screen.findByText(/Örnek Market 12 mağaza/);
       expect(left()).toBe("Kalan soru 16");
     });
 
-    it("a link with no question left opens on the spent sentence, with its number", () => {
+    it("a link with no question left: the button reads Soru hakkı bitti and is closed; the chat does not open", async () => {
       stub();
+      const user = userEvent.setup();
       render(
         <Beyne
           token={TOKEN}
@@ -375,8 +395,23 @@ describe("Beyne sor", () => {
           state={{ on: true, cap: 20, left: 0 }}
         />,
       );
-      expect(screen.getByText(B.spentOf(20))).toBeTruthy();
+      const b = screen.getByRole("button", { name: B.spentButton });
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.queryByRole("button", { name: B.button("Örnek Market") })).toBeNull();
+      await user.click(b);
+      expect(chat().hidden).toBe(true);
       expect(screen.queryByLabelText("Örnek Market hakkında bir soru yazın")).toBeNull();
+    });
+
+    it("the last question spent in the chat: the button reads Soru hakkı bitti once the chat is closed", async () => {
+      stub({ ask: { status: 429, body: { error: "link_cap" } } });
+      const user = userEvent.setup();
+      mount();
+      await ask(user);
+      expect(await screen.findByText(B.spent)).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: B.back }));
+      const b = await screen.findByRole("button", { name: B.spentButton });
+      expect(b.getAttribute("aria-disabled")).toBe("true");
     });
 
     it("410 link_closed: the link closed while the page was open", async () => {

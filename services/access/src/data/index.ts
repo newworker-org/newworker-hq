@@ -2628,10 +2628,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       edition: (brainId: string, edition: number, tries: number, room = false) =>
         work(pool, (tx) => closeEdition(tx, brainId, edition, tries, room)),
       /** W6 need 6: marks the room-safe facts for the room, held to the task's lease. Null: no longer this runner's. */
-      markRoom: (brainId: string, by: { taskId: string; attempts: number }, step: NewStep) =>
+      markRoom: (
+        brainId: string,
+        by: { taskId: string; attempts: number },
+        step: NewStep,
+        guarded: readonly string[],
+      ) =>
         work(pool, async (tx) => {
           if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
-          return markRoom(tx, brainId, step);
+          return markRoom(tx, brainId, step, guarded);
         }),
       /** W6 need 6: the draft Brain's approval item, held to the task's lease. Null: no longer this runner's. */
       writeRoomItem: (

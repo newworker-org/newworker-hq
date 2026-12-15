@@ -14,7 +14,10 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { factDots } from "../src/map/bind.js";
+import { place } from "../src/map/place.js";
 import { sampleMap } from "../src/map/sample.js";
+import { summarise } from "../src/map/summarise.js";
 import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
 import * as w from "../src/test/fixtures-work.js";
@@ -72,6 +75,38 @@ const emptyMap = {
     { section_code: "R", question_code: "R2", label: "Son görüşme" },
   ],
   total: { claims: 0, ties: 0, holes: 7 },
+};
+
+/** B3: the walk's Brain read as a public one (phase P0, an open link), for the tabs and the link in Ayarlar. */
+let asPublic = false;
+const publicCard = () => ({
+  ...cust,
+  phase: "P0",
+  state: "prospect",
+  share: {
+    state: "open",
+    link_id: "00000000-0000-4000-8000-000000000501",
+    expires_at: new Date(now + 3 * 86_400_000).toISOString(),
+    opens: 4,
+    last_opened_at: new Date(now - 3_600_000).toISOString(),
+  },
+});
+const links = {
+  links: [
+    {
+      id: "00000000-0000-4000-8000-000000000501",
+      report_id: "00000000-0000-4000-8000-000000000601",
+      sections: [],
+      expires_at: new Date(now + 3 * 86_400_000).toISOString(),
+      revoked_at: null,
+      locked: false,
+      tries: 0,
+      opens: 4,
+      last_opened_at: new Date(now - 3_600_000).toISOString(),
+      made_for: "Örnek Kişi",
+      questions: 2,
+    },
+  ],
 };
 
 /** The research round the Map shows as it runs (R2.2), or null for none. */
@@ -233,12 +268,21 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   const p = url.pathname;
   const q = url.searchParams;
   const ok = (body: unknown) => ({ status: 200, body });
-  if (p === "/api/me") return ok(sample.me);
+  if (p === "/api/me")
+    return ok(b4Own ? { ...sample.me, own_brain: { slug: SLUG, name: cust.name } } : sample.me);
   if (p === "/api/month") return ok(sample.month);
   if (p === "/api/brains")
     return ok({
-      brains: [...sample.brains.slice(0, 3), energy, cust, ...sample.brains.slice(5)],
+      brains: [
+        ...sample.brains.slice(0, 3),
+        energy,
+        asPublic ? publicCard() : cust,
+        ...sample.brains.slice(5),
+      ],
     });
+  if (asPublic && p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: publicCard() });
+  if (asPublic && p === `/api/brains/${SLUG}/links`) return ok(links);
+  if (asPublic && p === `/api/brains/${SLUG}/links/seen`) return ok({ seen: [] });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
   if (p.startsWith("/api/live"))
     return ok({
@@ -347,10 +391,17 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
+  const mapFacts = p.match(/^\/api\/brains\/[^/]+\/map\/things\/([^/]+)\/facts$/);
+  if (mapFacts) return ok({ facts: b2Facts(), next: null });
   const sheet = p.match(/^\/api\/brains\/[^/]+\/(things|claims|records)\/([^/]+)$/);
   if (sheet && method === "GET") {
     const [, kind, id] = sheet as unknown as [string, string, string];
-    if (kind === "things") return ok({ ...w.thing, thing: { ...w.thing.thing, id } });
+    if (kind === "things")
+      return ok(
+        b2Wanted
+          ? { ...w.thing, thing: { ...w.thing.thing, id }, claims: b2Claims() }
+          : { ...w.thing, thing: { ...w.thing.thing, id } },
+      );
     if (kind === "claims") return ok(w.facts[id] ?? w.facts[w.IDS.fact]);
     return ok(w.records[id] ?? w.records[w.IDS.fileNew]);
   }
@@ -398,6 +449,272 @@ async function toFact(page: Page) {
 }
 
 let base = "";
+
+// B2: the Map's links and Görünüm. The sample's topics get dates of every age, and the topic Örnek Kimya
+// a fact for each of its dots, with a state, a date and a source of its own, so Durum, Yaş and Kaynak
+// show their colours. The Map module is swapped for this page only.
+let b2Wanted = false;
+const b2Uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const b2Dots = () => {
+  const placed = place(summarise(sampleMap));
+  const at = placed.things.findIndex((t) => t.name === "Örnek Kimya");
+  return at < 0 ? 12 : factDots(placed, at).length;
+};
+const b2Claims = () =>
+  Array.from({ length: Math.min(b2Dots(), 200) }, (_, n) => ({
+    id: b2Uuid(7000 + n),
+    kind: "fact" as const,
+    short: `Örnek bilgi ${n + 1}`,
+    trust: (["confirmed", "checked", "draft"] as const)[n % 3] as "draft",
+  }));
+const AGES = [3, 12, 70, 140, 300, 520];
+const b2Facts = () => {
+  const day = 86_400_000;
+  const sources = [
+    { kind: "file" },
+    { kind: "web" },
+    { kind: "meeting" },
+    { kind: "note" },
+    null,
+    { kind: "registry" },
+  ];
+  return b2Claims().map((c, n) => ({
+    id: c.id,
+    kind: "fact",
+    trust: c.trust,
+    source: sources[n % sources.length]
+      ? { ...sources[n % sources.length], origin: "örnek" }
+      : null,
+    learned_at: new Date(now - (AGES[n % AGES.length] ?? 3) * day).toISOString(),
+    flags: n % 7 === 2 ? ["waiting"] : n % 11 === 3 ? ["clash"] : n % 13 === 5 ? ["hand"] : [],
+  }));
+};
+/** The sample Map with dates of every age (so Yaş has its three steps and Tarihsiz). */
+function b2Map() {
+  const days = [3, 80, 300, 600, null, 20, 150, 400];
+  const things = sampleMap.things.map((t, i) => {
+    const d = days[i % days.length] ?? null;
+    return { ...t, latest_at: d === null ? null : new Date(now - d * 86_400_000).toISOString() };
+  });
+  return { ...sampleMap, things };
+}
+async function b2Open(page: Page, url: string) {
+  b2Wanted = true;
+  await page.route(
+    (u) => u.pathname === "/src/map/sample.ts",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/javascript",
+        body: `export const sampleMap = ${JSON.stringify(b2Map())};`,
+      }),
+  );
+  await page.goto(url);
+  await wait(page, 3500);
+}
+async function b2Panel(page: Page) {
+  await page.getByRole("button", { name: /^Görünüm/ }).click({ timeout: 5000 });
+  await wait(page, 500);
+}
+async function b2Pick(page: Page, name: string) {
+  await page.getByRole("radio", { name: new RegExp(`^${name}`) }).click({ timeout: 5000 });
+  await wait(page, 600);
+}
+/** Pick a topic from Gruplar's first area, as toThing does, and wait for its card. */
+async function b2Topic(page: Page) {
+  await page.getByRole("button", { name: "Alanlar" }).click({ timeout: 5000 });
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByRole("button")
+    .first()
+    .click({ timeout: 5000 });
+  await wait(page, 800);
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByText("Örnek Kimya")
+    .first()
+    .click({ timeout: 5000 });
+  await wait(page, 2500);
+}
+/** B4: the walk's Brain read as the person's own, so the store's recordings are not swapped for another Brain's. */
+let b4Own = false;
+/** B4 (sheet 02 of 14 Dec): the chat page, its list of chats, Sohbeti aç on the Sor window and the Map's Harita button. */
+const B4_HOME = SLUG;
+const b4Chat = (name: string, recording: string, after?: (page: Page) => Promise<void>): State => ({
+  name,
+  run: async ({ page, shot }) => {
+    b4Own = true;
+    try {
+      await page.goto(`${base}/brains/${B4_HOME}/sor?ask=${recording}`);
+      await wait(page, 2500);
+      if (after) await after(page);
+      await shot(name);
+    } finally {
+      b4Own = false;
+    }
+  },
+});
+const B4_STATES: State[] = [
+  b4Chat("b4-chat-empty", "empty"),
+  b4Chat("b4-chat-one", "turns-1"),
+  b4Chat("b4-chat-long", "turns-30"),
+  b4Chat("b4-chat-working", "working"),
+  b4Chat("b4-chat-noanswer", "unknown"),
+  b4Chat("b4-chat-failed", "failed"),
+  b4Chat("b4-history-0", "chats-0"),
+  b4Chat("b4-history-5", "chats-5"),
+  b4Chat("b4-history-60", "chats-60"),
+  {
+    name: "b4-sor-window",
+    run: async ({ page, shot }) => {
+      b4Own = true;
+      try {
+        await page.goto(`${base}/brains/${B4_HOME}?ask=turns-1`);
+        await wait(page, 3000);
+        await page.keyboard.press(",");
+        await wait(page, 1200);
+        await shot("b4-sor-window");
+      } finally {
+        b4Own = false;
+      }
+    },
+  },
+  {
+    name: "b4-harita-button",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}`);
+      await wait(page, 3500);
+      await shot("b4-harita-button");
+    },
+  },
+];
+
+const B5_STATES: State[] = [
+  // B5: the chat page has a tab, Sohbetler, on the one bar.
+  {
+    name: "b5-tab-hq",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-hq");
+    },
+  },
+  {
+    name: "b5-tab-brain",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-brain");
+    },
+  },
+  {
+    name: "b5-tab-kept",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 600);
+      await page
+        .getByRole("option", { name: new RegExp(`^${cust.name}`) })
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 2500);
+      if (!new URL(page.url()).pathname.endsWith(`/brains/${SLUG}/sor`))
+        throw new Error(`landed on ${page.url()}`);
+      await shot("b5-tab-kept");
+    },
+  },
+];
+
+const B2_STATES: State[] = [
+  {
+    name: "b2-rest",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await shot("b2-rest");
+    },
+  },
+  {
+    name: "b2-chosen",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Topic(page);
+      await shot("b2-chosen");
+    },
+  },
+  {
+    name: "b2-durum",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Durum");
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-durum");
+    },
+  },
+  {
+    name: "b2-yas",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-yas");
+    },
+  },
+  {
+    name: "b2-kaynak-chosen",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Kaynak");
+      await page.keyboard.press("Escape");
+      await b2Topic(page);
+      await shot("b2-kaynak-chosen");
+    },
+  },
+  {
+    name: "b2-filter-old",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await page.getByRole("switch", { name: "6 aydan eski" }).click({ timeout: 5000 });
+      await wait(page, 600);
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-filter-old");
+    },
+  },
+  {
+    name: "b2-legend-one",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Durum");
+      await page.keyboard.press("Escape");
+      await wait(page, 400);
+      await page
+        .getByRole("list", { name: "Renk" })
+        .getByRole("button")
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 700);
+      await shot("b2-legend-one");
+    },
+  },
+  {
+    name: "b2-panel",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await shot("b2-panel");
+    },
+  },
+];
 /** One picture of the Map while a round runs, in each state plan 1 (R2.2) asks for. */
 const LIVE_STATES: State[] = (
   [
@@ -650,6 +967,163 @@ const SF1_STATES: State[] = [
 ];
 
 const STATES: State[] = [
+  // B3 (sheet 07): a public Brain's six tabs, its Ayarlar with the link first, and the prospect's page with its
+  // one button at the bottom right: at rest, the chat open, the questions spent, and 390 wide.
+  {
+    name: "b3-public-tabs",
+    run: async ({ page, shot }) => {
+      asPublic = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}/today`);
+        await wait(page, 2500);
+        await shot("b3-public-tabs");
+      } finally {
+        asPublic = false;
+      }
+    },
+  },
+  {
+    name: "b3-public-ayarlar",
+    run: async ({ page, shot }) => {
+      asPublic = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}/settings`);
+        await wait(page, 2500);
+        await shot("b3-public-ayarlar");
+      } finally {
+        asPublic = false;
+      }
+    },
+  },
+  ...(
+    [
+      ["b3-share-rest", { on: true, cap: 20, left: 17 }, false, null],
+      ["b3-share-chat", { on: true, cap: 20, left: 17 }, true, null],
+      ["b3-share-spent", { on: true, cap: 20, left: 0 }, false, null],
+      ["b3-share-phone", { on: true, cap: 20, left: 17 }, false, 390],
+    ] as const
+  ).map(
+    ([name, ask, chat, narrow]): State => ({
+      name,
+      run: async ({ page, shot }) => {
+        const was = page.viewportSize();
+        const line = (text: string) => ({ text, claims: [] as string[] });
+        const body = {
+          report: {
+            id: "00000000-0000-4000-8000-000000000900",
+            edition: 2,
+            written_at: "2026-12-03T10:00:00.000Z",
+            body: {
+              lead: line("Örnek Şirket küçük ve hızlı büyüyen bir üreticidir."),
+              notable: [line("Örnek öne çıkan bir şey."), line("Başka bir örnek şey.")],
+              people: [],
+              changed: [line("Örnek değişiklik.")],
+              gaps: [line("Örnek bulunamayan bilgi.")],
+              next: [line("Örnek sıradaki adım.")],
+            },
+          },
+          map: { ...emptyMap, brain: { ...emptyMap.brain, phase: null, name: "Örnek Market" } },
+          card: {
+            title: "Örnek Market",
+            tags: ["perakende"],
+            groups: [
+              { key: "shape", fields: [{ label: "Çalışan", value: "120", state: "found" }] },
+            ],
+          },
+          ask,
+        };
+        const handler = async (route: import("playwright-core").Route) => {
+          const url = new URL(route.request().url());
+          const json = (status: number, b: unknown) =>
+            route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+          if (url.pathname.endsWith("/unlock")) return json(200, { ok: true });
+          return json(200, body);
+        };
+        const mine = (url: URL) => url.pathname.startsWith("/api/p/");
+        await page.route(mine, handler);
+        try {
+          if (narrow) await page.setViewportSize({ width: narrow, height: 844 });
+          await page.goto(`${base}/share.html`);
+          await page.getByLabel("Kod").fill("042917");
+          await page.getByRole("button", { name: "Aç", exact: true }).click({ timeout: 5000 });
+          await wait(page, 1500);
+          if (chat) {
+            await page.getByRole("button", { name: /Beynine sor$/ }).click({ timeout: 5000 });
+            await wait(page, 800);
+          }
+          await shot(name);
+        } finally {
+          await page.unroute(mine, handler);
+          if (was) await page.setViewportSize(was);
+        }
+      },
+    }),
+  ),
+  // B1 (sheet 01 of 14 Dec): one bar. The switch at the HQ and in a Brain, the picker from each, the tab kept
+  // across a level change, and Onlar's name only.
+  {
+    name: "b1-hq-bar",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await shot("b1-hq-bar");
+    },
+  },
+  {
+    name: "b1-brain-bar",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await shot("b1-brain-bar");
+    },
+  },
+  {
+    name: "b1-picker-hq",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("b1-picker-hq");
+    },
+  },
+  {
+    name: "b1-picker-brain",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("b1-picker-brain");
+    },
+  },
+  {
+    // HQ Geçmiş, then a Brain through the picker: it lands on the Brain's Geçmiş.
+    name: "b1-kept-tab",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/live`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 600);
+      await page
+        .getByRole("option", { name: new RegExp(`^${cust.name}`) })
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 2500);
+      if (!page.url().endsWith(`/brains/${SLUG}/live`)) throw new Error(`landed on ${page.url()}`);
+      await shot("b1-kept-tab");
+    },
+  },
+  {
+    name: "b1-their",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await press(page, "Onlar");
+      await wait(page, 1200);
+      await shot("b1-their");
+    },
+  },
   {
     name: "01-bugun",
     run: async ({ page, shot }) => {
@@ -907,6 +1381,9 @@ const STATES: State[] = [
       await shot("16-yol");
     },
   },
+  ...B2_STATES,
+  ...B4_STATES,
+  ...B5_STATES,
   ...LIVE_STATES,
   ...POP_STATES,
   ...SF1_STATES,

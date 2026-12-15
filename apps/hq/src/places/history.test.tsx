@@ -61,6 +61,28 @@ const page = (entries: HistoryEntry[], total = entries.length) => ({
 const lines = () => Array.from(document.querySelectorAll("[data-history-line] [data-row]"));
 const count = () => document.querySelector("[data-count]")?.textContent;
 
+describe("a failed step's line says no engine text", () => {
+  it("names the thing as a person reads it, never the engine's ids or English", async () => {
+    const { historySentence } = await import("./historyWords.js");
+    const failed = (act: string, target: string) =>
+      historySentence(
+        entry({ kind: "step", act, target, result: "failed", person: null, job: true, steps: 19 }),
+      );
+    expect(
+      failed(
+        "sorted",
+        "record:9f92880c-9b4d-440e-be35-71586ca69faa to:bba8489a-0b92-4592-827d-e5b97ce7e580",
+      ),
+    ).toBe("Dosya sıralanamadı · 19 adım");
+    expect(failed("checked", "round pass 3")).toBe("Araştırma turu 3 kontrol edilemedi · 19 adım");
+    expect(failed("read", "Örnek fatura.xlsx")).toBe("Örnek fatura.xlsx okunamadı · 19 adım");
+    expect(failed("read", "cap reached")).toBe("Okuma olmadı · 19 adım");
+    expect(failed("guessed", "00000000-0000-0000-0000-0000000000aa")).toBe(
+      "Tahmin olmadı · 19 adım",
+    );
+  });
+});
+
 describe("Geçmiş", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });

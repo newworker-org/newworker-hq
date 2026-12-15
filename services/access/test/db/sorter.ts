@@ -84,6 +84,7 @@ export function sorterTests() {
     let data: Data;
     let fake: FakeModel;
     let config: SorterConfig;
+    let shipped: SorterConfig;
     let person: string;
     const clock = new TestClock();
 
@@ -295,7 +296,16 @@ export function sorterTests() {
     beforeAll(async () => {
       pool = nodePool(ACCESS_URL, () => {});
       data = createData(pool);
-      config = readSorterConfig();
+      // These tests drive the machinery with the rules as they were before lines E1 to E3 (15 Dec 2026): the money and
+      // people areas hold a fact, a file date holds a fact, and the spot check makes cards. The machinery stays in
+      // code; the rules as shipped are tested in "lines E1 to E3" below, with the file's own config.
+      shipped = readSorterConfig();
+      config = {
+        ...shipped,
+        riskyAreas: shipped.guardedAreas,
+        lowConfidence: { ...shipped.lowConfidence, dateBases: new Set(["file"]) },
+        spotCheck: { ...shipped.spotCheck, perBatch: 10 },
+      };
       person = (await addPerson(data)).id;
       await asOwner(
         "insert into model_route (job, model) values ('sort', $1) on conflict (job) do update set model = excluded.model",
@@ -423,7 +433,7 @@ export function sorterTests() {
       const done = await tick(deps(name, handler), task);
       expect(done).toMatchObject({ kind: "ran", state: "done" });
       expect(done.kind === "ran" && done.why).toMatch(
-        /^Sorted 12 facts in 1 pages: live 4, waiting 8/,
+        /^Sorted 12 facts in 1 pages: live 6, waiting 6/,
       );
       // One call, for the four facts that have older facts to be judged against.
       expect(fake.sent).toHaveLength(1);
@@ -436,8 +446,6 @@ export function sorterTests() {
         ["confirmed", "approve", "Onaylı bilgiye dokunuyor", ["touches_confirmed"]],
         ["money", "approve", "Riskli alan: Para ve kurallar", ["area_money"]],
         ["peopleArea", "approve", "Riskli alan: İnsanlar", ["area_people"]],
-        ["role", "approve", "Riskli alan: İnsanlar", ["area_people"]],
-        ["mergedRole", "approve", "Riskli alan: İnsanlar", ["area_people"]],
         ["file", "approve", "Düşük güven", ["low_confidence"]],
       ];
       for (const [key, kind, title, reasons] of waiting) {
@@ -495,7 +503,8 @@ export function sorterTests() {
       });
 
       // The live ones are untouched: no state change, no item, no tie, trust as it was.
-      for (const key of ["plain", "same", "newer", "noVerdict"] as const) {
+      // A fact about a person (role, mergedRole) is live too since line E2.
+      for (const key of ["plain", "same", "newer", "noVerdict", "role", "mergedRole"] as const) {
         const id = s.facts[key];
         expect(await claim(id), key).toMatchObject({ state: "live", retired: false });
         expect(await itemsOf(id), key).toEqual([]);
@@ -515,10 +524,85 @@ export function sorterTests() {
       expect(sorted[0]?.state).toBe("ok");
       expect(sorted[0]?.target).toMatch(/^record:[0-9a-f-]{36} to:[0-9a-f-]{36}$/);
       expect(sorted[0]?.error).toMatch(
-        /^page 1: live 4, waiting 8 \(clash 1, touches_confirmed 1, area_money 1, area_people 3, low_confidence 2\)/,
+        /^page 1: live 6, waiting 6 \(clash 1, touches_confirmed 1, area_money 1, area_people 1, low_confidence 2\)/,
       );
       expect(sorted[0]?.error).toMatch(/kinds: .*updated 1, confirms 1/);
     }, 10_000);
+
+    it("lines E1 and E2, the rules as shipped: only a clash, a touch of a confirmed fact and a doubt wait", async () => {
+      const s = await scenario();
+      const { name, handler } = await newSorter(() => sorterHandler(data, shipped));
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      // A fact with only a file date, a money fact, a people fact and a fact about a person go live, unconfirmed.
+      for (const key of ["file", "money", "peopleArea", "role", "mergedRole"] as const) {
+        const id = s.facts[key];
+        expect(await claim(id), key).toMatchObject({
+          state: "live",
+          trust: "checked",
+          retired: false,
+        });
+        expect(await itemsOf(id), key).toEqual([]);
+      }
+      // A clash, a touch of a confirmed fact and a Checker not_sure still wait.
+      for (const [key, reasons] of [
+        ["clash", ["clash"]],
+        ["confirmed", ["touches_confirmed"]],
+      ] as const) {
+        const id = s.facts[key];
+        expect(await claim(id), key).toMatchObject({ state: "proposed" });
+        expect((await itemsOf(id))[0]?.payload.reasons, key).toEqual(reasons);
+      }
+      expect(await claim(s.facts.notSure)).toMatchObject({ state: "proposed" });
+      // No spot check card is made, with the file's own per_batch.
+      const spots = await asOwner<{ n: string }>(
+        "select count(*)::text as n from queue_item where brain_id = $1 and kind = 'score'",
+        [s.brain],
+        true,
+      );
+      expect(Number(spots[0]?.n)).toBe(0);
+    }, 10_000);
+
+    it("line E2: a call that cannot be judged is asked once more, and only once, before its facts wait as not compared", async () => {
+      const t = await threePages();
+      // Page 2's call fails, and so does its one retry: the facts wait as not compared, and nobody asks a third time.
+      fake.during = async () => {
+        fake.fail =
+          fake.sent.length === 2 || fake.sent.length === 3
+            ? Object.assign(new Error("Örnek: the request is not valid"), {
+                status: 400,
+                errorType: "invalid_request_error",
+              })
+            : null;
+      };
+      await middlePageToAPerson(t, "provider_refused");
+      expect(fake.sent).toHaveLength(4);
+    });
+
+    it("line E2: a retry that answers keeps the facts live", async () => {
+      const t = await threePages();
+      // Only page 2's first try fails; the retry is answered.
+      fake.during = async () => {
+        fake.fail =
+          fake.sent.length === 2
+            ? Object.assign(new Error("Örnek: the request is not valid"), {
+                status: 400,
+                errorType: "invalid_request_error",
+              })
+            : null;
+      };
+      const ran = await tick(deps(t.name, t.handler), t.task);
+      expect(ran).toMatchObject({ kind: "ran", state: "done" });
+      expect(fake.sent).toHaveLength(4);
+      for (const id of t.pages.flat()) expect(await claim(id)).toMatchObject({ state: "live" });
+      expect(
+        await asOwner(
+          "select 1 from run_step where task_id = $1 and verb = 'not_judged'",
+          [t.task],
+          true,
+        ),
+      ).toHaveLength(0);
+    });
 
     it("every fact the run decides carries its change_kind, one of each of the nine, and the batch counts them", async () => {
       const batch = randomUUID();
@@ -553,8 +637,8 @@ export function sorterTests() {
         [s.facts.confirmed]: "touches_confirmed",
         [s.facts.money]: "risky_area",
         [s.facts.peopleArea]: "risky_area",
-        [s.facts.role]: "risky_area",
-        [s.facts.mergedRole]: "risky_area",
+        [s.facts.role]: "new_thing",
+        [s.facts.mergedRole]: "new_thing",
         [s.facts.notSure]: "low_confidence",
         [s.facts.file]: "low_confidence",
         [s.facts.same]: "confirms",
@@ -798,7 +882,7 @@ export function sorterTests() {
       }
     });
 
-    it("a fact about a company thing that a person was merged into waits as area_people", async () => {
+    it("a fact about a company thing that a person was merged into goes live (line E2)", async () => {
       const brain = await newBrain();
       const src = await newRecord(brain);
       const parent = await newParent(brain);
@@ -815,10 +899,8 @@ export function sorterTests() {
       expect(
         await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
       ).toMatchObject({ state: "done" });
-      expect(await claim(fact)).toMatchObject({ state: "proposed" });
-      const items = await itemsOf(fact);
-      expect(items[0]?.payload.reasons).toEqual(["area_people"]);
-      expect(await kindOf(fact)).toBe("risky_area");
+      expect(await claim(fact)).toMatchObject({ state: "live" });
+      expect(await itemsOf(fact)).toEqual([]);
     });
 
     it("run twice writes nothing twice: the same task again, and a hand task after an event task", async () => {
@@ -827,7 +909,7 @@ export function sorterTests() {
       const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
       expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
       const once = await snapshot(s.brain);
-      expect(Number(once?.items)).toBe(8); // eight waiting facts: the not sure one already had its item, the rest one each
+      expect(Number(once?.items)).toBe(6); // six waiting facts: the not sure one already had its item, the rest one each
       // The same task, taken again.
       await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
       expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
@@ -844,7 +926,7 @@ export function sorterTests() {
         page: 500,
         readPerFact: 20,
       });
-      expect(page.facts).toHaveLength(4);
+      expect(page.facts).toHaveLength(6);
       // The step of the run that found nothing new to move counts no waiting fact and no reason.
       const handSorted = (await stepsOf(hand)).find((x) => x.verb === "sorted");
       expect(handSorted?.error).toMatch(
@@ -1071,7 +1153,7 @@ export function sorterTests() {
       const t = await threePages();
       fake.during = async () => {
         fake.fail =
-          fake.sent.length === 2
+          fake.sent.length === 2 || fake.sent.length === 3
             ? Object.assign(new Error("Örnek: the request is not valid"), {
                 status: 400,
                 errorType: "invalid_request_error",
@@ -1079,7 +1161,8 @@ export function sorterTests() {
             : null;
       };
       await middlePageToAPerson(t, "provider_refused");
-      expect(fake.sent).toHaveLength(3);
+      // Page 1's call, page 2's call and its one retry, page 3's call.
+      expect(fake.sent).toHaveLength(4);
     });
 
     it("third review R2, 4: three calls in a row that the provider refuses with a 400 end the task failed", async () => {
@@ -1092,7 +1175,8 @@ export function sorterTests() {
       };
       const ran = await tick(deps(t.name, t.handler), t.task);
       expect(ran).toMatchObject({ kind: "ran", state: "failed" });
-      expect(fake.sent).toHaveLength(3);
+      // Each of the three calls was asked twice (line E2: one retry, and only one).
+      expect(fake.sent).toHaveLength(6);
       const notJudged = await asOwner<{ state: string }>(
         "select state from run_step where task_id = $1 and verb = 'not_judged'",
         [t.task],
@@ -1135,7 +1219,7 @@ export function sorterTests() {
       }));
       fake.during = async () => {
         fake.fail =
-          fake.sent.length === 2
+          fake.sent.length === 2 || fake.sent.length === 3
             ? Object.assign(new Error("Örnek: the request is not valid"), {
                 status: 400,
                 errorType: "invalid_request_error",
@@ -1144,19 +1228,20 @@ export function sorterTests() {
       };
       const first = await tick(deps(t.name, t.handler), t.task);
       expect(first).toMatchObject({ kind: "ran", state: "failed" });
-      expect(fake.sent).toHaveLength(2);
+      expect(fake.sent).toHaveLength(3);
       for (const id of t.pages[1] ?? []) expect(await itemsOf(id)).toHaveLength(0);
       await asOwner("update task set state = 'queued', wake_at = now() where id = $1", [t.task]);
       // Taken again: page 2's call is not asked again; only page 3's is.
       await middlePageToAPerson(t, "provider_refused");
-      expect(fake.sent).toHaveLength(3);
+      // Page 1's call, page 2's call and its one retry, page 3's call.
+      expect(fake.sent).toHaveLength(4);
     });
 
     it("second review R2, 1: a 413 about one page sends that page to a person and sorts the pages after it", async () => {
       const t = await threePages();
       fake.during = async () => {
         fake.fail =
-          fake.sent.length === 2
+          fake.sent.length === 2 || fake.sent.length === 3
             ? Object.assign(new Error("Örnek: too large"), {
                 status: 413,
                 errorType: "request_too_large",
@@ -1164,16 +1249,17 @@ export function sorterTests() {
             : null;
       };
       await middlePageToAPerson(t, "provider_refused");
-      expect(fake.sent).toHaveLength(3);
+      // Page 1's call, page 2's call and its one retry, page 3's call.
+      expect(fake.sent).toHaveLength(4);
     });
 
     it("second review R2, 1: a reply cut at max_tokens twice sends that page to a person and sorts the pages after it", async () => {
       const t = await threePages();
-      // Page 2's call and its one try with the cap doubled are both cut.
+      // Page 2's call and its one try with the cap doubled are both cut, and so are the retry's two (line E2).
       fake.intercept = (req) =>
-        fake.sent.length === 2 || fake.sent.length === 3 ? cutReply(MODEL, req.max_tokens) : null;
+        fake.sent.length >= 2 && fake.sent.length <= 5 ? cutReply(MODEL, req.max_tokens) : null;
       await middlePageToAPerson(t, "bad_reply");
-      expect(fake.sent).toHaveLength(4);
+      expect(fake.sent).toHaveLength(6);
     });
 
     it("second review R2, 1: a call with too many personal values sends that page to a person and sorts the pages after it", async () => {
@@ -1183,7 +1269,7 @@ export function sorterTests() {
         ...tools,
         ask: async (input) => {
           asked += 1;
-          if (asked !== 2) {
+          if (asked !== 2 && asked !== 3) {
             held = null;
             return tools.ask(input);
           }
@@ -1568,7 +1654,7 @@ export function sorterTests() {
       expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "failed" });
       const written = await snapshot(s.brain);
       expect(fake.sent).toHaveLength(1);
-      expect(Number(written?.items)).toBe(8);
+      expect(Number(written?.items)).toBe(6);
       crash.on = false;
       await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
       expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "done" });

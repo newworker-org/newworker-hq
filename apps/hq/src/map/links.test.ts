@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { drawnLines, lineAlpha, REST_LINKS } from "./links.js";
+import {
+  drawnLines,
+  halves,
+  LINK_FAINT,
+  linkColours,
+  linkShare,
+  mixLink,
+  REST_LINKS,
+} from "./links.js";
 import { areaOrder, place } from "./place.js";
 import { sampleMap } from "./sample.js";
 import { summarise } from "./summarise.js";
@@ -56,10 +64,76 @@ describe("the 300 strongest at rest (part 13)", () => {
     });
   });
 
-  it("gives a line more strength from 2 links and from 4", () => {
-    expect([lineAlpha(1), lineAlpha(2), lineAlpha(3), lineAlpha(4)]).toEqual([
-      0.35, 0.5, 0.5, 0.65,
-    ]);
+  it("gives a line a little more of its colour from 2 links and from 4", () => {
+    expect([1, 2, 3, 4].map(linkShare)).toEqual([0.16, 0.2, 0.2, 0.26]);
+  });
+});
+
+describe("the colour of a link (B2)", () => {
+  const night = [0.1, 0.1, 0.1] as const;
+  const blue = [0.2, 0.6, 1] as const;
+  const green = [0, 1, 0.5] as const;
+
+  it("mixes the area colour with the ground in JS, a fifth at rest", () => {
+    const [r, g, b] = mixLink(blue, night, 0.2);
+    expect(r).toBeCloseTo(0.12);
+    expect(g).toBeCloseTo(0.2);
+    expect(b).toBeCloseTo(0.28);
+    expect(mixLink(blue, night, 1)).toEqual([0.2, 0.6, 1]);
+    expect(mixLink(blue, night, 0)).toEqual([0.1, 0.1, 0.1]);
+  });
+
+  it("splits a link at its middle into two halves", () => {
+    expect(halves([0, 0, 0], [2, 4, 6])).toEqual([0, 0, 0, 1, 2, 3, 1, 2, 3, 2, 4, 6]);
+  });
+
+  it("gives each half its own end's colour: rest at a fifth, lit in full, faint at a tenth", () => {
+    const c = linkColours([blue, green], night, 2);
+    expect(c.rest).toHaveLength(12);
+    expect(c.rest.slice(0, 3)).toEqual(mixLink(blue, night, 0.2));
+    expect(c.rest.slice(3, 6)).toEqual(c.rest.slice(0, 3));
+    expect(c.rest.slice(6, 9)).toEqual(mixLink(green, night, 0.2));
+    expect(c.rest.slice(9, 12)).toEqual(c.rest.slice(6, 9));
+    expect(c.full.slice(0, 3)).toEqual([0.2, 0.6, 1]);
+    expect(c.full.slice(6, 9)).toEqual([0, 1, 0.5]);
+    expect(c.faint.slice(0, 3)).toEqual(mixLink(blue, night, LINK_FAINT));
+    // A link of one area is one colour on both halves.
+    const same = linkColours([blue, blue], night, 1);
+    expect(same.rest.slice(0, 6)).toEqual(same.rest.slice(6, 12));
+  });
+});
+
+describe("a research Brain with facts and no links (B2 point 5)", () => {
+  it("places its topics by area, not piled in the middle", () => {
+    const placed = place(summarise({ ...sampleMap, ties: [], rest_ties: [] }));
+    const radius = (i: number) => {
+      const t = placed.things[i];
+      const p = placed.dots.p;
+      const d = t?.dot ?? 0;
+      return Math.hypot(p[d * 3] ?? 0, p[d * 3 + 1] ?? 0, p[d * 3 + 2] ?? 0);
+    };
+    const centre = (area: number) => {
+      const c = [0, 0, 0];
+      let n = 0;
+      placed.things.forEach((t) => {
+        if (t.area !== area) return;
+        for (let k = 0; k < 3; k++) c[k] = (c[k] ?? 0) + (placed.dots.p[t.dot * 3 + k] ?? 0);
+        n++;
+      });
+      return { c, n };
+    };
+    let apart = 0;
+    for (let a = 0; a < placed.areas.length; a++) {
+      const { c, n } = centre(a);
+      if (n === 0) continue;
+      const len = Math.hypot(...(c as [number, number, number])) / n;
+      // Each area's topics lean one way from the middle: their mean sits well away from it.
+      if (len > 20) apart++;
+    }
+    expect(apart).toBeGreaterThanOrEqual(2);
+    const r = placed.things.map((_, i) => radius(i));
+    expect(Math.min(...r)).toBeGreaterThan(0);
+    expect(r.filter((x) => x < 10).length).toBeLessThan(placed.things.length / 2);
   });
 });
 

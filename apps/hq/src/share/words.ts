@@ -40,6 +40,8 @@ export const claimsOf = (n: number) => `${n} bilgi`;
 // Beyne sor (screen book sitting 2, part D).
 export const B = {
   label: "Beyne sor",
+  button: (name: string) => `${name} Beynine sor`,
+  spentButton: "Soru hakkı bitti",
   send: "Gönder",
   back: "Sayfaya dön",
   left: "Kalan soru",

@@ -19,7 +19,7 @@ import { place } from "./map/place.js";
 import { sampleMap } from "./map/sample.js";
 import { englishIn } from "./test/english.js";
 import * as sample from "./test/fixtures.js";
-import { open, type Replies, signedIn } from "./test/open.js";
+import { open, openCard, type Replies, scopeSwitch, signedIn } from "./test/open.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, ready: false }));
 vi.mock("./map/BrainMap.js", () => ({
@@ -166,8 +166,8 @@ describe("the screens", () => {
     await screen.findByRole("button", { name: /Dış Beyin/ });
     noEnglish("a public Brain");
     // The HQ menu open: its labels and the phase words.
-    await page.user.click(screen.getByRole("button", { name: "HQ" }));
-    await screen.findByRole("listbox", { name: "HQ" });
+    await page.user.click(scopeSwitch());
+    await screen.findByRole("listbox", { name: "Beyin seç" });
     noEnglish("a public Brain, HQ menu open");
   });
 
@@ -191,7 +191,8 @@ describe("the screens", () => {
         },
       ],
     });
-    await page.user.click(await screen.findByRole("button", { name: /şirket kartı/ }));
+    await screen.findByRole("button", { name: "Örnek Kimya" });
+    await openCard(page.user);
     const win = await screen.findByRole("dialog");
     await page.user.click(await within(win).findByRole("tab", { name: "Yol" }));
     await within(win).findByRole("list", { name: "Geçiş listesi" });

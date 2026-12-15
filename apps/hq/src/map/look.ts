@@ -1,5 +1,5 @@
 // What the Map draws (Katmanlar) and how it colours it (Görünüm), tasks W4.2 and W4.4. Pure, so it
-// is tested without a browser; the choice is kept in this browser. Güven and Kaynak read contract
+// is tested without a browser; the choice is kept in this browser. Durum and Kaynak read contract
 // line C2 (`checked` per topic, and a topic's facts with trust and source). Bakım is not here: it
 // waits for the health rules (page 7).
 
@@ -23,19 +23,19 @@ export type Layers = {
 };
 
 /**
- * Alan: today's colours, one per area. Güven: by how much of each topic is checked. Tazelik: by
- * each topic's newest fact. Kaynak: by where each fact of the selected topic came from.
+ * Alan: today's colours, one per area. Durum: how far each topic's facts are checked. Yaş: how old
+ * each topic's newest fact is. Kaynak: where each fact of the selected topic came from.
  */
-export type Colouring = "alan" | "güven" | "tazelik" | "kaynak";
-export const COLOURINGS: readonly Colouring[] = ["alan", "güven", "tazelik", "kaynak"];
+export type Colouring = "alan" | "durum" | "yas" | "kaynak";
+export const COLOURINGS: readonly Colouring[] = ["alan", "durum", "yas", "kaynak"];
 export const COLOURING_WORD: Record<Colouring, string> = {
   alan: "Alan",
-  güven: "Güven",
-  tazelik: "Tazelik",
+  durum: "Durum",
+  yas: "Yaş",
   kaynak: "Kaynak",
 };
-/** Güven and Kaynak need contract line C2; a server without it does not get their menu rows. */
-export const NEEDS_C2: readonly Colouring[] = ["güven", "kaynak"];
+/** Durum and Kaynak need contract line C2; a server without it does not get their menu rows. */
+export const NEEDS_C2: readonly Colouring[] = ["durum", "kaynak"];
 
 export const LAYERS: Layers = { names: "büyükler", ties: true, holes: true, topicsOnly: false };
 export const COLOURING: Colouring = "alan";
@@ -74,36 +74,36 @@ export function savedLayers(): Layers {
 }
 export const saveLayers = (l: Layers) => write(LAYERS_KEY, l);
 
+/** An old saved "güven" reads as Durum and "tazelik" as Yaş. */
+const OLD_COLOURING: Record<string, Colouring> = { güven: "durum", tazelik: "yas" };
 export function savedColouring(): Colouring {
   const v = read(COLOURING_KEY);
-  return COLOURINGS.find((c) => c === v) ?? COLOURING;
+  const old = typeof v === "string" ? OLD_COLOURING[v] : undefined;
+  return COLOURINGS.find((c) => c === v) ?? old ?? COLOURING;
 }
 export const saveColouring = (c: Colouring) => write(COLOURING_KEY, c);
 
-/** Tazelik's four steps, newest first, and a fifth for a topic with no dated fact. */
-export const FRESH_STEPS = ["Bu hafta", "Bu ay", "Son 6 ay", "Daha eski", "Tarih yok"] as const;
-/** The token of each step: paper for this week, then lighter to darker greys; no date is the darkest, its own shade. */
-export const FRESH_TOKENS = [
-  "--nw-paper",
-  "--nw-grey-6",
-  "--nw-grey-5",
-  "--nw-grey-4",
-  "--nw-grey-3",
-] as const;
-export const FRESH_BG = ["bg-paper", "bg-grey-6", "bg-grey-5", "bg-grey-4", "bg-grey-3"] as const;
-
 const DAY = 86_400_000;
 
-/** Which step a topic's newest fact falls in: 0 this week … 3 older, 4 for no date. */
-export function freshness(latest: string | null | undefined, now: number): number {
-  if (!latest) return 4;
-  const t = Date.parse(latest);
-  if (Number.isNaN(t)) return 4;
+/**
+ * Yaş: the steps, newest first, with the token and class of each. The last is for a date that is
+ * not there. A topic is dated by its newest fact (`latest_at`), a dot by its own (`learned_at`).
+ */
+export const AGE_STEPS = ["Son 30 gün", "6 aya kadar", "6 aydan eski", "Tarihsiz"] as const;
+export const AGE_TOKENS = ["--nw-data-5", "--nw-data-1", "--nw-data-2", "--nw-grey-5"] as const;
+export const AGE_BG = ["bg-data-5", "bg-data-1", "bg-data-2", "bg-grey-5"] as const;
+export const AGE_OLD = 2;
+export const AGE_NONE = 3;
+
+/** Which Yaş step a date falls in: 0 up to 30 days, 1 up to 182, 2 older, 3 no date. */
+export function ageStep(date: string | null | undefined, now: number): number {
+  if (!date) return AGE_NONE;
+  const t = Date.parse(date);
+  if (Number.isNaN(t)) return AGE_NONE;
   const age = now - t;
-  if (age <= 7 * DAY) return 0;
-  if (age <= 30 * DAY) return 1;
-  if (age <= 182 * DAY) return 2;
-  return 3;
+  if (age <= 30 * DAY) return 0;
+  if (age <= 182 * DAY) return 1;
+  return AGE_OLD;
 }
 
 /**
@@ -121,62 +121,80 @@ export type Paint = {
   hollow: Set<number>;
 };
 
-/** Güven's three steps, most checked first, and a fourth for a topic with no count. One grey scale to paper. */
-export const TRUST_TOKENS = ["--nw-paper", "--nw-grey-5", "--nw-grey-3", "--nw-grey-4"] as const;
-export const TRUST_BG = ["bg-paper", "bg-grey-5", "bg-grey-3", "bg-grey-4"] as const;
-/** At rest: the share of a topic's facts that are checked or confirmed. */
-export const TRUST_STEPS = [
-  "Çoğu denetlendi",
-  "Bir kısmı denetlendi",
-  "Azı denetlendi",
-  "Sayı yok",
+/** Durum's palette: Onaylı, Denetlendi, AI yazdı, Size soruluyor, Çelişkide, Sayı yok, and a dot not read. */
+export const STATE_TOKENS = [
+  "--nw-data-5",
+  "--nw-data-1",
+  "--nw-data-3",
+  "--nw-yellow",
+  "--nw-risk",
+  "--nw-grey-5",
+  "--nw-grey-4",
 ] as const;
-/**
- * A selected topic's dots: each fact's own trust, in the same steps (keys.ts names them). Checked
- * and confirmed both take the top step, as `checked` counts both at rest, so a fully checked topic
- * keeps its paper when it is selected; a draft takes the lowest.
- */
-/** A selected topic's dot whose fact is not read: grey-4, never a trust step. */
-export const MISSING_TRUST = 3;
-export const FACT_TRUST: Record<MapFact["trust"], number> = { confirmed: 0, checked: 0, draft: 2 };
+export const STATE_BG = [
+  "bg-data-5",
+  "bg-data-1",
+  "bg-data-3",
+  "bg-yellow",
+  "bg-risk",
+  "bg-grey-5",
+] as const;
+export const STATE_CONFIRMED = 0;
+export const STATE_CHECKED = 1;
+export const STATE_DRAFT = 2;
+export const STATE_WAITING = 3;
+export const STATE_CLASH = 4;
+export const STATE_NONE = 5;
+/** A selected topic's dot whose fact is not read: grey-4, never a Durum step. */
+export const MISSING_STATE = 6;
 
-/** Which Güven step a topic falls in: 0 most (two thirds or more), 1 some (a third or more), 2 few; 3 no count. */
-export function trustStep(checked: number | undefined, claims: number): number {
-  if (checked === undefined || claims <= 0) return 3;
-  const share = checked / claims;
-  if (share >= 2 / 3) return 0;
-  if (share >= 1 / 3) return 1;
-  return 2;
+/** Which Durum step a topic falls in: Denetlendi from half checked, else AI yazdı; no count, Sayı yok. */
+export function stateStep(checked: number | undefined, claims: number): number {
+  if (checked === undefined || claims <= 0) return STATE_NONE;
+  return checked / claims >= 1 / 2 ? STATE_CHECKED : STATE_DRAFT;
 }
 
-/** Kaynak: five record kinds take a data colour; every other kind is Diğer. */
-export const SOURCE_KINDS = ["web", "file", "note", "meeting", "registry"] as const;
+/** Which Durum step a fact's dot takes: a clash wins over a question waiting, which wins over its trust. */
+export function factState(f: Pick<MapFact, "trust" | "flags">): number {
+  if (f.flags.includes("clash")) return STATE_CLASH;
+  if (f.flags.includes("waiting")) return STATE_WAITING;
+  return f.trust === "confirmed"
+    ? STATE_CONFIRMED
+    : f.trust === "checked"
+      ? STATE_CHECKED
+      : STATE_DRAFT;
+}
+
+/**
+ * Kaynak's palette: Şirket belgesi (a file), Açık web, Toplantı notu (a meeting or a note), Elle
+ * (a hand-written fact), Diğer, and the quiet grey of a topic at rest or a dot not read.
+ */
 export const SOURCE_TOKENS = [
   "--nw-data-1",
-  "--nw-data-2",
   "--nw-data-3",
   "--nw-data-5",
-  "--nw-data-6",
+  "--nw-paper",
   "--nw-grey-6",
   "--nw-grey-4",
 ] as const;
-export const SOURCE_BG = [
-  "bg-data-1",
-  "bg-data-2",
-  "bg-data-3",
-  "bg-data-5",
-  "bg-data-6",
-  "bg-grey-6",
-] as const;
+export const SOURCE_BG = ["bg-data-1", "bg-data-3", "bg-data-5", "bg-paper", "bg-grey-6"] as const;
+export const SOURCE_HAND = 3;
+export const OTHER_SOURCE = 4;
 /** The quiet grey of Kaynak at rest: per-topic source data does not exist. */
-export const SOURCE_REST = 6;
-export const OTHER_SOURCE = 5;
+export const SOURCE_REST = 5;
 
-/** Which Kaynak colour a fact takes: its record kind's, or Diğer (a fact with no source is Diğer and hollow). */
-export function sourceStep(source: MapFact["source"]): number {
-  if (!source) return OTHER_SOURCE;
-  const at = (SOURCE_KINDS as readonly string[]).indexOf(source.kind);
-  return at >= 0 ? at : OTHER_SOURCE;
+/** Which Kaynak colour a fact takes: its record kind's, else Elle for a hand-written fact, else Diğer. */
+export function sourceStep(f: Pick<MapFact, "source" | "flags">): number {
+  switch (f.source?.kind) {
+    case "file":
+      return 0;
+    case "web":
+      return 1;
+    case "meeting":
+    case "note":
+      return 2;
+  }
+  return f.flags.includes("hand") ? SOURCE_HAND : OTHER_SOURCE;
 }
 
 type PaintThing = { id: string; claims: number; latest_at: string | null; checked?: number };
@@ -198,31 +216,34 @@ export function paint(
   const of = (id: string) => things.get(id);
   const dot = new Map<number, number>();
   const hollow = new Set<number>();
-  if (view === "tazelik")
+  if (view === "yas") {
+    for (const [d, f] of facts) dot.set(d, ageStep(f.learned_at, now));
+    for (const d of missing) dot.set(d, AGE_NONE);
     return {
       view,
-      tokens: FRESH_TOKENS,
-      thing: placed.things.map((t) => freshness(of(t.id)?.latest_at, now)),
+      tokens: AGE_TOKENS,
+      thing: placed.things.map((t) => ageStep(of(t.id)?.latest_at, now)),
       dot,
       hollow,
     };
-  if (view === "güven") {
-    for (const [d, f] of facts) dot.set(d, FACT_TRUST[f.trust]);
-    for (const d of missing) dot.set(d, MISSING_TRUST);
+  }
+  if (view === "durum") {
+    for (const [d, f] of facts) dot.set(d, factState(f));
+    for (const d of missing) dot.set(d, MISSING_STATE);
     return {
       view,
-      tokens: TRUST_TOKENS,
+      tokens: STATE_TOKENS,
       thing: placed.things.map((t) => {
         const x = of(t.id);
-        return trustStep(x?.checked, x?.claims ?? 0);
+        return stateStep(x?.checked, x?.claims ?? 0);
       }),
       dot,
       hollow,
     };
   }
   for (const [d, f] of facts) {
-    dot.set(d, sourceStep(f.source));
-    if (!f.source) hollow.add(d);
+    dot.set(d, sourceStep(f));
+    if (!f.source && !f.flags.includes("hand")) hollow.add(d);
   }
   for (const d of missing) dot.set(d, SOURCE_REST);
   return {
@@ -232,4 +253,54 @@ export function paint(
     dot,
     hollow,
   };
+}
+
+/** YALNIZ GÖSTER: what can be served at rest. Each takes things away; none dims. */
+export type Filters = {
+  /** 6 aydan eski: only the topics whose newest fact is older than 182 days. */
+  old: boolean;
+};
+export const FILTERS: Filters = { old: false };
+
+/** The placed things Yalnız göster takes away (their indices). */
+export function hiddenThings(
+  filters: Filters,
+  placed: Pick<Placed, "things">,
+  things: ReadonlyMap<string, { latest_at: string | null }>,
+  now: number,
+): Set<number> {
+  const out = new Set<number>();
+  if (!filters.old) return out;
+  placed.things.forEach((t, i) => {
+    if (ageStep(things.get(t.id)?.latest_at, now) !== AGE_OLD) out.add(i);
+  });
+  return out;
+}
+
+/** One entry of the foot's legend: its palette index, how many it stands for. */
+export type LegendCount = { step: number; n: number };
+
+/**
+ * The legend's counts for a paint: a topic each at rest (a rest ball counts the topics it holds);
+ * with a topic chosen and its facts read, its dots each. Entries with none are left out.
+ */
+export function legendCounts(
+  p: Paint,
+  placed: Pick<Placed, "things" | "dots">,
+  /** Index of the chosen topic whose dots are counted, or -1. */
+  topic: number,
+  /** The topic's small dots. */
+  dots: readonly number[],
+  /** Things Yalnız göster took away. */
+  hidden: ReadonlySet<number> = new Set(),
+): LegendCount[] {
+  const n = new Map<number, number>();
+  const bump = (step: number, by: number) => n.set(step, (n.get(step) ?? 0) + by);
+  const byDot = topic >= 0 && p.dot.size > 0;
+  if (byDot) for (const d of dots) bump(p.dot.get(d) ?? p.thing[topic] ?? 0, 1);
+  else
+    placed.things.forEach((t, i) => {
+      if (!hidden.has(i)) bump(p.thing[i] ?? 0, t.rest > 0 ? t.rest : 1);
+    });
+  return [...n.entries()].sort((a, b) => a[0] - b[0]).map(([step, count]) => ({ step, n: count }));
 }

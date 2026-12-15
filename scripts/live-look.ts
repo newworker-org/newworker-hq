@@ -10,7 +10,7 @@
 //
 // A page taller than the window gets a picture for each window down its scrolling column (at most
 // MORE_PICTURES more), so what stands below the fold is seen too. A page is pictured once it no longer
-// says "Yükleniyor" (or after 15 s).
+// says "Yükleniyor" (or after 45 s). report.json lists the HQ's API calls that took a second or more.
 //
 // This repository is public and so are its logs. So the screen gets COUNTS only: never a slug, a
 // Brain's name or any text of a page. The pictures are numbered, and report.json (which does hold
@@ -38,6 +38,8 @@ type PageReport = {
   status: number | null;
   consoleErrors: string[];
   failedApi: { method: string; path: string; status: number }[];
+  /** The HQ's API calls that took a second or more: path and milliseconds, slowest first. */
+  slowApi: { path: string; ms: number }[];
   /** Every request that failed: the HQ's path (the report is sealed), or only "another origin". */
   failedRequests: { method: string; where: string; error: string; stoppedByRobot: string | null }[];
   leftTheHq: boolean;
@@ -179,6 +181,13 @@ try {
       });
     }
   });
+  page.on("requestfinished", (request) => {
+    if (!current) return;
+    const url = new URL(request.url());
+    if (url.origin !== hqOrigin || !url.pathname.startsWith("/api/")) return;
+    const ms = Math.round(request.timing().responseEnd);
+    if (ms >= 1000) current.slowApi.push({ path: url.pathname, ms });
+  });
   page.on("requestfailed", (request) => {
     if (!current) return;
     const url = new URL(request.url());
@@ -201,6 +210,7 @@ try {
       consoleErrors: [],
       failedApi: [],
       failedRequests: [],
+      slowApi: [],
       leftTheHq: false,
     };
     current = report;
@@ -212,7 +222,7 @@ try {
       // innerText, not textContent: only what is shown counts. A string: this file has no DOM types.
       await page
         .waitForFunction('!document.body.innerText.includes("Yükleniyor")', undefined, {
-          timeout: 15000,
+          timeout: 45000,
         })
         .catch(() => {});
       await page.waitForTimeout(3000);
@@ -233,6 +243,7 @@ try {
     reports.push(report);
   }
 
+  for (const r of reports) r.slowApi.sort((a, b) => b.ms - a.ms);
   writeFileSync(join(out, "report.json"), JSON.stringify({ pages: reports }, null, 2));
 
   // Counts only.

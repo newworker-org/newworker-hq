@@ -901,15 +901,13 @@ describe("HQ menu public tag (F3)", () => {
       <HqMenu
         rows={() =>
           menuRows({
-            pages: [],
             brains,
             recent: [],
             text: "",
-            here: { page: "/today" },
+            here: "hq",
             phaseWords: [],
           })
         }
-        current
         onGo={() => {}}
         defaultOpen
       />,

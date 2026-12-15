@@ -1,0 +1,16 @@
+# Report topic: Kimlik. Read by services/access/src/work/report-topics.ts (strict; an unknown key is refused).
+# The words come from the reports proposal of 13 Dec 2026 (the topics table). No runtime use yet.
+key: kimlik
+name: Kimlik
+question: "Hangi şirket, ne zamandan beri, kimin, nerede?"
+style: profil
+scope: area
+area: Kimlik
+blocks:
+  - {kind: figures, min: 0}
+  - {kind: timeline, min: 3}
+  - {kind: ranked, min: 3}
+figures: []
+sees: everyone
+shareable: true
+written: [on_ask, new_facts_20]

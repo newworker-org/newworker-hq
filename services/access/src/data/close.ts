@@ -4,7 +4,7 @@
 // on the brain row by id, under the lock startRound takes (data/research.ts), so a start and a close never lose
 // each other's fields.
 
-import type { CompanyCard } from "@hq/contracts";
+import { type CompanyCard, THING_KINDS_PERSON } from "@hq/contracts";
 import { queueGrade } from "./grades.js";
 import { type NewStep, writeStep } from "./money.js";
 import {
@@ -464,7 +464,12 @@ export async function queueCloseGrade(
  * `checked` or `confirmed`, level 2 or lower, not a guess, an idea or an objection, in an area that is not ours only and
  * whose floor is 2 or lower, and resting on a record the fetcher kept from a public page (origin `crawl` or `lookup`)
  * that is not removed. A fact from a file a person dropped is never marked by code. Prices are kept out by the areas:
- * the price question (F3) is in F, which is ours only. $1 the Brain. Answers the ids it marked.
+ * the price question (F3) is in F, which is ours only. Line E3 (15 Dec 2026): a fact in a money or people area, or about
+ * a person, is marked only when a person confirmed it (trust `confirmed`, which the table lets only a person's
+ * confirmed_by give). Money and people areas: $2, a list of "kind:code" (config/sorter.yaml guarded_areas). About a
+ * person: the thing it is about, the thing that one is merged into, or a thing merged into either, has a kind in $3
+ * (THING_KINDS_PERSON), the same family the Sorter reads (data/sorting.ts, family_person). $1 the Brain. Answers the
+ * ids it marked.
  */
 export const MARK_ROOM_SQL = `update claim c set seen_by = 'room'
          from record r, brain b, section s
@@ -475,6 +480,17 @@ export const MARK_ROOM_SQL = `update claim c set seen_by = 'room'
           and r.removed_at is null
           and b.id = c.brain_id and s.brain_kind = b.kind and s.code = c.section_code
           and not s.us_only and s.sensitivity_floor <= 2
+          and (c.trust = 'confirmed' or (
+            b.kind || ':' || c.section_code <> all ($2::text[])
+            and not exists (
+              select 1 from thing t
+               where t.brain_id = c.brain_id and t.id = c.about_id
+                 and exists (
+                   select 1 from thing x
+                    where x.brain_id = c.brain_id and x.kind = any ($3::text[])
+                      and (x.id = t.id or x.id = t.merged_into
+                           or x.merged_into = t.id or x.merged_into = t.merged_into))
+            )))
        returning c.id`;
 
 /**
@@ -485,9 +501,12 @@ export async function markRoom(
   tx: Tx,
   brainId: string,
   step: NewStep,
+  /** The money and people areas, each as "kind:code" (the research close builds them from config/sorter.yaml). */
+  guarded: readonly string[],
 ): Promise<{ marked: number; room: number }> {
   return inBrain(tx, brainId, async () => {
-    const marked = (await tx.query(MARK_ROOM_SQL, [brainId])).length;
+    const marked = (await tx.query(MARK_ROOM_SQL, [brainId, [...guarded], [...THING_KINDS_PERSON]]))
+      .length;
     const room = await tx.query<{ n: number }>(
       `select count(*)::int as n from claim c
          join brain b on b.id = c.brain_id

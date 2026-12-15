@@ -219,24 +219,27 @@ describe("the page", () => {
     expect(screen.getByText("2. baskı · 3 Ara")).toBeTruthy();
   });
 
-  it("a link that takes no questions has no Beyne sor bar (F11.3)", () => {
+  it("a link that takes no questions has no Beyne sor button (F11.3)", () => {
     render(
       <Read
         data={makePage({ ask: { on: false, cap: 20, left: 0 } })}
         ask={{ token: TOKEN, code: "042917" }}
       />,
     );
-    expect(screen.queryByText("Beyne sor", { selector: "label" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Beynine sor|Soru hakkı bitti/ })).toBeNull();
   });
 
-  it("a link that takes questions has the bar", () => {
+  it("a link that takes questions has the button, and the page keeps room under its end", () => {
     render(
       <Read
         data={makePage({ ask: { on: true, cap: 20, left: 17 } })}
         ask={{ token: TOKEN, code: "042917" }}
       />,
     );
-    expect(screen.getByText("Beyne sor", { selector: "label" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Beynine sor$/ })).toBeTruthy();
+    expect(document.querySelector("main")?.className).toContain(
+      "pb-[calc(var(--spacing-gutter)+3rem)]",
+    );
   });
 
   it("a null card draws no company section", () => {

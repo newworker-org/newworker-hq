@@ -66,6 +66,7 @@ describe("proof read", () => {
       )[0]?.id as string;
     const reader = await child("reader", "done");
     const sorter = await child("sorter", "running");
+    const checker = await child("checker", "failed");
     const step = (task: string, worker: string, ago: string, cost: string) =>
       asOwner(
         `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd, at)
@@ -75,33 +76,88 @@ describe("proof read", () => {
     await step(root, "parser", "55 minutes", "0");
     await step(reader, "reader", "40 minutes", "0.25");
     await step(sorter, "sorter", "30 minutes", "0.05");
-    const claim = async (state: string, body: string) =>
+    // Two steps that ended failed: one with a reason, one without. Their words never reach a line.
+    await asOwner(
+      `insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason, error, at)
+       values ($1::uuid, 2, $2::uuid, 'sorter', 'note', 'not_judged', 'failed', 'bad_reply', 'Örnek gizli hata', now() - interval '29 minutes'),
+              ($3::uuid, 1, $2::uuid, 'checker', 'note', 'checked', 'failed', null, 'Örnek gizli hata', now() - interval '35 minutes')`,
+      [sorter, brain, checker],
+    );
+    const claim = async (
+      state: string,
+      body: string,
+      verdict: string | null,
+      basis: string | null,
+    ) =>
       (
         await asOwner<{ id: string }>(
-          `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, state, quote)
-           values ($1::uuid, 'fact', 'B', 'Örnek', $2, 'worker', $3::uuid, $4::uuid, $5, 'Örnek alıntı') returning id::text`,
-          [brain, body, record, passage, state],
+          `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, state, quote,
+                              date_basis, check_verdict, checked_by_worker, checked_at)
+           values ($1::uuid, 'fact', 'B', 'Örnek', $2, 'worker', $3::uuid, $4::uuid, $5, 'Örnek alıntı',
+                   $7, $6, case when $6::text is null then null else 'checker' end,
+                   case when $6::text is null then null else now() end) returning id::text`,
+          [brain, body, record, passage, state, verdict, basis],
           true,
         )
       )[0]?.id as string;
-    await claim("live", "Örnek bir");
-    const held = await claim("proposed", "Örnek iki");
-    await asOwner(
-      `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id)
-       values ($1::uuid, 'approve', 'Düşük güven', jsonb_build_object('reasons', jsonb_build_array('low_confidence')), $2::uuid, $3::uuid)`,
-      [brain, held, record],
-      true,
-    );
+    await claim("live", "Örnek bir", "holds", "stated");
+    // Four held facts, one of each cause of low confidence, and one held for money only.
+    const card = (claimId: string, reasons: string[]) =>
+      asOwner(
+        `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id)
+         values ($1::uuid, 'approve', 'Düşük güven', jsonb_build_object('reasons', $4::jsonb), $2::uuid, $3::uuid)`,
+        [brain, claimId, record, JSON.stringify(reasons)],
+        true,
+      );
+    await card(await claim("proposed", "Örnek iki", "not_sure", "stated"), ["low_confidence"]);
+    await card(await claim("proposed", "Örnek üç", "holds", "file"), [
+      "area_money",
+      "low_confidence",
+    ]);
+    await card(await claim("proposed", "Örnek dört", "not_sure", "file"), ["low_confidence"]);
+    await card(await claim("proposed", "Örnek beş", null, null), [
+      "low_confidence",
+      "not_compared",
+    ]);
+    await card(await claim("proposed", "Örnek altı", "not_sure", "file"), ["area_money"]);
+
+    // A research round: two pages of the web read, one that failed, and one file. Pages are 3.
+    const round = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, state)
+         values ($1::uuid, 'research-plan', 'research', 'ask', 'done') returning id::text`,
+        [brain],
+      )
+    )[0]?.id as string;
+    const under = (worker: string, state: string) =>
+      asOwner(
+        `insert into task (brain_id, worker, kind, trigger, parent_id, state)
+         values ($1::uuid, $2, 'intake', 'ask', $3::uuid, $4)`,
+        [brain, worker, round, state],
+      );
+    await under("fetcher", "done");
+    await under("fetcher", "done");
+    await under("fetcher", "failed");
+    await under("parser", "done");
+    expect((await data.proofRounds(5))[0]?.pages).toBe(3);
 
     const [file] = await data.proofFiles(brain, { days: 2 });
     expect(file?.pages).toBe(3);
     expect(file?.passages).toBe(2);
-    expect(file?.facts).toEqual({ total: 2, live: 1, proposed: 1, rejected: 0 });
-    expect(file?.cards).toEqual({ approve: 1 });
-    expect(file?.reasons).toEqual({ low_confidence: 1 });
+    expect(file?.facts).toEqual({ total: 6, live: 1, proposed: 5, rejected: 0 });
+    expect(file?.cards).toEqual({ approve: 5 });
+    expect(file?.reasons).toEqual({ low_confidence: 4, area_money: 2, not_compared: 1 });
+    // The four causes add up to the facts that carry low_confidence; the money-only fact is in none.
+    expect(file?.low).toEqual({ not_sure: 1, file_date: 1, both: 1, other: 1 });
+    expect(file?.fails).toEqual([
+      { worker: "checker", verb: "checked", reason: "none", n: 1 },
+      { worker: "sorter", verb: "not_judged", reason: "bad_reply", n: 1 },
+    ]);
     expect(file?.usd).toBeCloseTo(0.3, 6);
     expect(file?.stages.reader.open).toBe(0);
     expect(file?.stages.sorter.open).toBe(1);
+    expect(file?.stages.checker.failed).toBe(1);
+    expect(file?.stages.sorter.failed).toBe(0);
     // minutes after kept: the parser's first step 5, the reader's last 20
     const mins = (a: number | null | undefined) => Math.round(((a ?? 0) - (file?.kept ?? 0)) / 60);
     expect(mins(file?.stages.parser.first)).toBe(5);
@@ -117,11 +173,17 @@ describe("proof read", () => {
     expect(status).toBe(0);
     const text = lines.join("\n");
     expect(text).toContain("pages 3, passages 2");
-    expect(text).toContain("low_confidence 1");
+    expect(text).toContain("low_confidence 4");
+    expect(text).toContain(
+      "low confidence by cause: Checker not sure 1, date from the file 1, both 1, neither 1",
+    );
+    expect(text).toContain(
+      "checker checked none 1; sorter not_judged bad_reply 1; failed tasks: checker 1",
+    );
     // The output file is kept by the workflow as a public artifact: numbers and codes only, like the lines.
     const kept = readFileSync(out, "utf8");
     expect(JSON.parse(kept).files).toHaveLength(1);
-    for (const secret of ["Örnek", "Gizli", name, brain, record, "ornek-proof"]) {
+    for (const secret of ["Örnek", "Gizli", "gizli", name, brain, record, "ornek-proof"]) {
       expect(text).not.toContain(secret);
       expect(kept).not.toContain(secret);
     }
@@ -144,6 +206,8 @@ describe("proof run, up to the model calls", () => {
         },
       );
     expect(await go()).toBe(0);
+    // Nothing read the files (no loop runs here), so the reading had not ended: the Brain is left as it is.
+    expect(lines.join("\n")).toContain("the proof Brain is left as it is");
     const brain = (await data.brainBySlug(PROOF_SLUG))?.id as string;
     expect(brain).toBeTruthy();
     const count = async () =>
@@ -175,6 +239,81 @@ describe("proof run, up to the model calls", () => {
     const text = lines.join("\n");
     expect(text).toContain("Files kept: 3");
     expect(text).not.toContain("Örnek Lojistik");
+
+    // pnpm proof empty: the Brain is emptied through the same door, its cards too, and nothing else is done.
+    await asOwner(
+      "insert into queue_item (brain_id, kind, title, payload) values ($1::uuid, 'approve', 'Örnek kart', '{}'::jsonb)",
+      [brain],
+      true,
+    );
+    const emptied: string[] = [];
+    const empty = () =>
+      proofCommand({ ACCESS_DATABASE_URL: ACCESS_URL }, ["empty"], (l) => emptied.push(l), {
+        files,
+        copies,
+      });
+    expect(await empty(), emptied.join("\n")).toBe(0);
+    expect(emptied.join("\n")).toContain("emptied through Boşalt");
+    expect(await count()).toEqual({ records: 0, tasks: 0, uploads: 0 });
+    const cards = await asOwner<{ n: number }>(
+      "select count(*)::int as n from queue_item where brain_id = $1::uuid",
+      [brain],
+      true,
+    );
+    expect(cards[0]?.n).toBe(0);
+    // A second empty finds nothing to do and signs no second act.
+    expect(await empty()).toBe(0);
+    expect(emptied.join("\n")).toContain("holds nothing already");
+    const flushes = await asOwner<{ n: number }>(
+      "select count(*)::int as n from danger_act where brain_id = $1::uuid and action = 'flush'",
+      [brain],
+      true,
+    );
+    expect(flushes[0]?.n).toBe(2);
+    expect(emptied.join("\n")).not.toContain("Örnek");
+  });
+
+  it("empties the Brain when the reading has ended, and leaves it with --keep", async () => {
+    const files = folderStore(mkdtempSync(join(tmpdir(), "hq-proof-files-")));
+    const copies = folderStore(mkdtempSync(join(tmpdir(), "hq-proof-copies-")));
+    // No loop runs here: the test ends the three files' reading by hand, as the loop and the file reader would.
+    const endReading = async () => {
+      const brain = (await data.brainBySlug(PROOF_SLUG))?.id as string;
+      await asOwner(
+        "update task set state = 'done' where brain_id = $1::uuid and worker = 'parser' and state <> 'done'",
+        [brain],
+      );
+      await asOwner(
+        "update record set state = 'read' where brain_id = $1::uuid and state in ('received', 'parsed')",
+        [brain],
+        true,
+      );
+    };
+    const run = async (extra: string[]) => {
+      const lines: string[] = [];
+      const status = await proofCommand(
+        { ACCESS_DATABASE_URL: ACCESS_URL },
+        ["run", "--cap", "1", "--wait", "1", ...extra],
+        (l) => lines.push(l),
+        { files, copies, pollMs: 1, sleep: endReading },
+      );
+      return { status, text: lines.join("\n") };
+    };
+    const kept = await run(["--keep"]);
+    expect(kept.status, kept.text).toBe(0);
+    expect(kept.text).toContain("--keep: the proof Brain is left as it is");
+    const brain = (await data.brainBySlug(PROOF_SLUG))?.id as string;
+    expect(await data.proofHolds(brain)).toBeGreaterThan(0);
+
+    const gone = await run([]);
+    expect(gone.status, gone.text).toBe(0);
+    // Once before the files went in (the kept ones), once after the numbers were taken.
+    expect(gone.text.match(/emptied through Boşalt/g)).toHaveLength(2);
+    expect(gone.text.indexOf("Against the key")).toBeLessThan(
+      gone.text.lastIndexOf("emptied through"),
+    );
+    expect(await data.proofHolds(brain)).toBe(0);
+    expect(await data.openRun()).toBeNull();
   });
 
   it("refuses to run without a cap, and above the house's line", async () => {

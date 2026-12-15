@@ -108,23 +108,27 @@ describe("the five reasons, each alone", () => {
     expect(d.reasons).toEqual([]);
     expect(d.changeKind).toBe("confirms");
   });
-  it("money area", () => {
+  // Lines E1 and E2 (15 Dec 2026): a money fact, a people fact and a fact with a file date go live by themselves.
+  it("money area: goes live, unconfirmed", () => {
     const d = decideFact(fact({ section: "Y" }), [], config, company);
-    expect(d.reasons).toEqual(["area_money"]);
-    expect(d.title).toBe("Riskli alan: Para ve kurallar");
-    expect(d.kind).toBe("approve");
-    expect(d.changeKind).toBe("risky_area");
+    expect(d.reasons).toEqual([]);
+    expect(d.kind).toBeNull();
+    expect(d.title).toBeNull();
   });
-  it("people area", () => {
+  it("people area: goes live, unconfirmed", () => {
     const d = decideFact(fact({ section: "P" }), [], config, company);
-    expect(d.reasons).toEqual(["area_people"]);
-    expect(d.title).toBe("Riskli alan: İnsanlar");
+    expect(d.reasons).toEqual([]);
+    expect(d.kind).toBeNull();
   });
-  it("low confidence: a not_sure verdict, or a date taken from the file", () => {
-    expect(decideFact(fact({ checkVerdict: "not_sure" }), [], config, company).reasons).toEqual([
-      "low_confidence",
-    ]);
-    const d = decideFact(fact({ dateBasis: "file" }), [], config, company);
+  it("a fact about a person goes live", () => {
+    expect(decideFact(fact({ thingKind: "role" }), [], config, company).reasons).toEqual([]);
+    expect(decideFact(fact({ familyPerson: true }), [], config, company).reasons).toEqual([]);
+  });
+  it("a date taken from the file holds nothing", () => {
+    expect(decideFact(fact({ dateBasis: "file" }), [], config, company).reasons).toEqual([]);
+  });
+  it("low confidence: a not_sure verdict", () => {
+    const d = decideFact(fact({ checkVerdict: "not_sure" }), [], config, company);
     expect(d.reasons).toEqual(["low_confidence"]);
     expect(d.title).toBe("Düşük güven");
     expect(d.changeKind).toBe("low_confidence");
@@ -144,59 +148,47 @@ describe("no verdict is not low confidence", () => {
 });
 
 describe("two reasons at once", () => {
-  it("keeps all, names the item by the first: clash, touches_confirmed, money, people, low confidence", () => {
+  it("keeps all, names the item by the first: clash, touches_confirmed, low confidence", () => {
     const d = decideFact(
       fact({ section: "Y", checkVerdict: "not_sure", thingKind: "role" }),
       [judge("clash", { trust: "confirmed" })],
       config,
       company,
     );
-    expect(d.reasons).toEqual([
-      "clash",
-      "touches_confirmed",
-      "area_money",
-      "area_people",
-      "low_confidence",
-    ]);
+    expect(d.reasons).toEqual(["clash", "touches_confirmed", "low_confidence"]);
     expect(d.title).toBe(TITLES.clash);
     expect(d.kind).toBe("clash");
   });
-  it("money before people, people before low confidence", () => {
-    const d = decideFact(
-      fact({ section: "Y", dateBasis: "file", thingKind: "role" }),
-      [],
-      config,
-      company,
-    );
-    expect(d.reasons).toEqual(["area_money", "area_people", "low_confidence"]);
-    expect(d.title).toBe(TITLES.area_money);
-    expect(d.kind).toBe("approve");
-  });
-  it("touches_confirmed names the item before an area", () => {
+  it("a money fact that touches a confirmed fact waits only for the touch", () => {
     const d = decideFact(
       fact({ section: "Y" }),
       [judge("newer", { trust: "confirmed" })],
       config,
       company,
     );
-    expect(d.reasons).toEqual(["touches_confirmed", "area_money"]);
+    expect(d.reasons).toEqual(["touches_confirmed"]);
     expect(d.title).toBe(TITLES.touches_confirmed);
+  });
+  it("the areas named in an explicit set still hold (the mechanism stays for old rows and tests)", () => {
+    const named = { people: new Set(["P"]), money: new Set(["Y"]) };
+    expect(decideFact(fact({ section: "Y" }), [], config, named).reasons).toEqual(["area_money"]);
+    expect(decideFact(fact({ section: "P" }), [], config, named).reasons).toEqual(["area_people"]);
   });
 });
 
 describe("people: by area and by the kind of the thing", () => {
-  it("a fact in area B about a thing of kind role waits as area_people", () => {
+  it("a fact in area B about a thing of kind role goes live", () => {
     const d = decideFact(fact({ section: "B", thingKind: "role" }), [], config, company);
-    expect(d.reasons).toEqual(["area_people"]);
+    expect(d.reasons).toEqual([]);
   });
-  it("a thing merged into a role counts too (a person could become a company)", () => {
+  it("a thing merged into a role goes live too", () => {
     const d = decideFact(
       fact({ section: "B", thingKind: "company", mergedKind: "role" }),
       [],
       config,
       company,
     );
-    expect(d.reasons).toEqual(["area_people"]);
+    expect(d.reasons).toEqual([]);
   });
   it("a company thing in area B stays live", () => {
     expect(decideFact(fact({ section: "B" }), [], config, company).reasons).toEqual([]);
@@ -207,24 +199,14 @@ describe("people: by area and by the kind of the thing", () => {
 });
 
 describe("the areas of each kind of Brain", () => {
-  it("company: P and Y", () => {
-    expect(decideFact(fact({ section: "P" }), [], config, company).reasons).toEqual([
-      "area_people",
-    ]);
-    expect(decideFact(fact({ section: "Y" }), [], config, company).reasons).toEqual(["area_money"]);
-    expect(decideFact(fact({ section: "R" }), [], config, company).reasons).toEqual([]);
-  });
-  it("our own Brain: R and Y", () => {
-    expect(decideFact(fact({ section: "R" }), [], config, own).reasons).toEqual(["area_people"]);
-    expect(decideFact(fact({ section: "Y" }), [], config, own).reasons).toEqual(["area_money"]);
-    expect(decideFact(fact({ section: "P" }), [], config, own).reasons).toEqual([]);
-  });
-  it("a sector Brain has none by area, only by the kind of thing", () => {
-    expect(decideFact(fact({ section: "Y" }), [], config, sector).reasons).toEqual([]);
-    expect(decideFact(fact({ section: "P" }), [], config, sector).reasons).toEqual([]);
-    expect(decideFact(fact({ thingKind: "role" }), [], config, sector).reasons).toEqual([
-      "area_people",
-    ]);
+  it("no kind of Brain holds a fact by area any more; the guarded areas are kept for the room rule", () => {
+    for (const a of [company, own, sector]) {
+      expect(decideFact(fact({ section: "P" }), [], config, a).reasons).toEqual([]);
+      expect(decideFact(fact({ section: "Y" }), [], config, a).reasons).toEqual([]);
+      expect(decideFact(fact({ section: "R" }), [], config, a).reasons).toEqual([]);
+    }
+    expect([...config.guardedAreas.company.people]).toEqual(["P"]);
+    expect([...config.guardedAreas.own.money]).toEqual(["Y"]);
   });
 });
 
@@ -459,6 +441,17 @@ describe("the spot-check pick", () => {
   const pos = { B: 1, D: 2, N: 3, I: 0 };
   const live = (area: string, count: number) =>
     Array.from({ length: count }, () => ({ id: id(), area }));
+  it("per_batch 0 (off since 15 Dec 2026) picks none", () => {
+    expect(
+      pickSpots({
+        live: live("B", 100),
+        existing: [],
+        recordId: "rec-1",
+        spot: { oneIn: 10, perBatch: 0, perRecord: 2 },
+        areaPos: pos,
+      }),
+    ).toEqual([]);
+  });
   const args = (over: Record<string, unknown> = {}) => ({
     live: [...live("B", 30), ...live("D", 30)],
     existing: [] as { claimId: string; recordId: string | null; area: string | null }[],

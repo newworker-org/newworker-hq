@@ -3,8 +3,10 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { THING_KINDS_PERSON } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MARK_ROOM_SQL } from "../../src/data/close.js";
 import { createData, type Data } from "../../src/data/index.js";
 import type { NewStep } from "../../src/data/money.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -18,6 +20,7 @@ import { researchClose } from "../../src/work/research-close.js";
 import { readReviewConfig } from "../../src/work/review-config.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
+import { readSorterConfig } from "../../src/work/sorter-config.js";
 import { FakeModel } from "../support/model.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
@@ -154,14 +157,22 @@ const closeCalls = () => fake.sent.filter((r) => dataOf(r).text.startsWith("STEP
 // ---------- the world of a test ----------
 
 let n = 0;
-async function newBrain(o: { card?: unknown; pack?: string | null; name?: string } = {}) {
+async function newBrain(
+  o: { card?: unknown; pack?: string | null; name?: string; kind?: "company" | "own" } = {},
+) {
+  if (o.kind === "own") {
+    // The seed made our own Brain, and there is only one: use it.
+    const own = await owner<{ id: string }>("select id::text from brain where kind = 'own'");
+    if (own[0]) return own[0].id;
+  }
   const rows = await owner<{ id: string }>(
-    `insert into brain (kind, slug, name, card, pack) values ('company', $1, $2, $3::jsonb, $4) returning id::text`,
+    `insert into brain (kind, slug, name, card, pack) values ($5, $1, $2, $3::jsonb, $4) returning id::text`,
     [
       unique("ornek-kap"),
       o.name ?? "Örnek Şirket",
       o.card === undefined ? null : JSON.stringify(o.card),
       o.pack ?? null,
+      o.kind ?? "company",
     ],
   );
   return rows[0]?.id ?? "";
@@ -1481,6 +1492,100 @@ describe("the close's room edition and the draft Brain's approval (W6 need 6)", 
     const marked2 = (await stepsOf(id2)).find((s) => s.target === "close room");
     expect(marked2?.message).toEqual({ marked: 0, room: 14 });
   }, 60_000);
+
+  it("line E3: never marks an unconfirmed money fact, people fact or fact about a person; marks a confirmed money fact", async () => {
+    const brain = await newBrain();
+    const clean: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      clean.push(await pageFact(brain, `Örnek Mobilya sayfada yazan bilgi ${lettersOnly(i)}.`));
+    }
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    const confirm = (id: string) =>
+      owner(
+        "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where id = $1",
+        [id, who[0]?.id],
+      );
+    const thing = async (name: string, kind: string, mergedInto: string | null = null) =>
+      (
+        await owner<{ id: string }>(
+          `insert into thing (brain_id, name, section_code, kind, merged_into) values ($1, $2, 'B', $3, $4) returning id::text`,
+          [brain, name, kind, mergedInto],
+        )
+      )[0]?.id ?? "";
+    // A fact about a person's thing is level 3 by the database's own rules (0002), so even a confirmed one stays out of
+    // the room by its level. The room rule's own test of "about a person" is a second wall, shown here by the
+    // unconfirmed ones staying out.
+    const about = (id: string, thingId: string) =>
+      owner("update claim set about_id = $2 where id = $1", [id, thingId]);
+    const kisi = await thing("Örnek Kişi Bir", "role");
+    const sirket = await thing("Örnek Şirket Bir", "company");
+    const bagli = await thing("Örnek Şirket İki", "company", kisi); // a company merged into a person
+    const money = await pageFact(brain, "Örnek Mobilya kira bedelini aylık öder.", {
+      section: "Y",
+    });
+    const moneyOk = await pageFact(brain, "Örnek Mobilya yıllık sözleşme bedelini öder.", {
+      section: "Y",
+    });
+    await confirm(moneyOk);
+    const person = await pageFact(brain, "Örnek Mobilya satış müdürü ofiste çalışır.", {
+      section: "B",
+    });
+    await about(person, kisi);
+    const merged = await pageFact(brain, "Örnek Mobilya ikinci şirket bayi açtı.", {
+      section: "B",
+    });
+    await about(merged, bagli);
+    const company = await pageFact(brain, "Örnek Mobilya ikinci şirket depo açtı.", {
+      section: "B",
+    });
+    await about(company, sirket);
+    const id = await queueClose(brain, await newRoot(brain));
+    expect(await closeToItem(brain, id)).toMatchObject({ state: "done" });
+    const marked = await owner<{ id: string; seen_by: string }>(
+      "select id::text, seen_by from claim where brain_id = $1",
+      [brain],
+    );
+    const room = new Set(marked.filter((m) => m.seen_by === "room").map((m) => m.id));
+    expect([...room].sort()).toEqual([...clean, moneyOk, company].sort());
+    for (const left of [money, person, merged]) expect(room.has(left)).toBe(false);
+  });
+
+  it("line E3: in our own Brain an unconfirmed money fact (area Y) stays out of the room; a confirmed one is marked", async () => {
+    // The close itself runs for company Brains only, so this runs the room rule's statement on our own Brain.
+    const brain = await newBrain({ kind: "own" });
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    const money = await pageFact(brain, "Örnek Mobilya kira bedelini aylık öder.", {
+      section: "Y",
+    });
+    const moneyOk = await pageFact(brain, "Örnek Mobilya yıllık sözleşme bedelini öder.", {
+      section: "Y",
+    });
+    const plain = await pageFact(brain, "Örnek Mobilya sayfada yazan bilgi.", { section: "D" });
+    await owner(
+      "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where id = $1",
+      [moneyOk, who[0]?.id],
+    );
+    const guarded = Object.entries(readSorterConfig().guardedAreas).flatMap(([kind, a]) =>
+      [...a.money, ...a.people].map((code) => `${kind}:${code}`),
+    );
+    const done = await owner<{ id: string }>(MARK_ROOM_SQL, [
+      brain,
+      guarded,
+      [...THING_KINDS_PERSON],
+    ]);
+    const marked = new Set(done.map((r) => r.id));
+    expect(marked.has(money)).toBe(false);
+    expect(marked.has(moneyOk)).toBe(true);
+    expect(marked.has(plain)).toBe(true);
+    const seen = await owner<{ seen_by: string }>("select seen_by from claim where id = $1", [
+      money,
+    ]);
+    expect(seen[0]?.seen_by).not.toBe("room");
+  });
 
   it("fewer room facts than report_min_facts: no room edition, no item, the close ends done", async () => {
     const brain = await newBrain();

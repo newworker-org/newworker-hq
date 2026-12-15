@@ -131,19 +131,25 @@ async function askCall(
     }
     return { judged: out, failed: false, asked: false };
   }
-  const got = await askForText(
-    tools,
-    {
-      target: `record:${recordId}`,
-      // No cache mark (the lead's ruling on review SW6, 3): the instructions are about 2,000 characters, near the
-      // model's cacheable minimum (cache_min_tokens in config/models.yaml), and nothing else stable comes before the data.
-      system: instructions,
-      messages: [{ role: "user", content: call.text }],
-      maxTokens: maxTokensFor(call.pairs.length),
-      effort: "low",
-    },
-    { target: `record:${recordId}` },
-  );
+  const request = {
+    target: `record:${recordId}`,
+    // No cache mark (the lead's ruling on review SW6, 3): the instructions are about 2,000 characters, near the
+    // model's cacheable minimum (cache_min_tokens in config/models.yaml), and nothing else stable comes before the data.
+    system: instructions,
+    messages: [{ role: "user" as const, content: call.text }],
+    maxTokens: maxTokensFor(call.pairs.length),
+    effort: "low" as const,
+  };
+  let got = await askForText(tools, request, { target: `record:${recordId}` });
+  // Line E2: a call that cannot be judged (a failure that can never pass, a cut or empty reply) is asked once more,
+  // with the same request, before its facts wait as not compared. A failure that can pass (the model is down), or that
+  // stops the whole run, is never asked again here: the caller waits or ends the task. One retry at most.
+  if (
+    !got.ok &&
+    (got.why !== "refused" || (!got.failure.passing && got.failure.code !== "other"))
+  ) {
+    got = await askForText(tools, request, { target: `record:${recordId}` });
+  }
   if (!got.ok) return { judged: judgedOf(call, null), failed: true, asked: true }; // the wrapper wrote its step
   const answers = readRelations(got.text, call);
   if (answers === null) {
