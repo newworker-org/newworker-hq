@@ -1,0 +1,18 @@
+# Report topic: Şirket özeti. Read by services/access/src/work/report-topics.ts (strict; an unknown key is refused).
+# The words come from the reports proposal of 13 Dec 2026 (the topics table). No runtime use yet.
+key: sirket-ozeti
+name: Şirket özeti
+question: "Bu şirket kim ve biz ne biliyoruz?"
+style: profil
+scope: brain
+blocks:
+  - {kind: figures, min: 0}
+  - {kind: areas, min: 0}
+  - {kind: timeline, min: 3}
+  - {kind: ranked, min: 3}
+  - {kind: links, min: 3}
+  - {kind: quote, min: 1}
+figures: []
+sees: everyone
+shareable: true
+written: [first_round, on_ask]
