@@ -196,7 +196,7 @@ export const sampleMap: MapReply = build();
 export const heatMap: MapReply = {
   ...sampleMap,
   things: sampleMap.things.map((t, i) => {
-    const w = [0, 1, 2, 0, 7, 1, 0, 3, 14, 0, 2, 5, 0, 1, 24, 0, 4, 0, 9, 2][i % 20] as number;
+    const w = [3, 1, 2, 0, 7, 1, 0, 3, 14, 0, 2, 5, 0, 1, 24, 0, 4, 0, 9, 2][i % 20] as number;
     const open = Math.ceil(w / 2);
     const clash = Math.floor(w / 4);
     return { ...t, attention: { open, clash, unconfirmed: w - open - clash } };
