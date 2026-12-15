@@ -14,6 +14,7 @@ export function BareButton({
   title,
   label,
   data,
+  closed,
 }: {
   className?: string;
   children: ReactNode;
@@ -27,6 +28,8 @@ export function BareButton({
   label?: string;
   /** One data-* name and value, for a test or a style to find it. */
   data?: [name: string, value: string];
+  /** Cannot be pressed now: read out as unavailable (aria-disabled), a press does nothing, the focus can still come. */
+  closed?: boolean;
 }) {
   return (
     <button
@@ -35,10 +38,11 @@ export function BareButton({
       aria-label={label}
       aria-pressed={pressed}
       aria-current={current}
+      aria-disabled={closed || undefined}
       {...(data ? { [`data-${data[0]}`]: data[1] } : {})}
-      onPointerDown={press.onPointerDown}
-      onClick={onPress}
-      className={`cursor-pointer ${look.motion} ${look.focus} ${className}`}
+      onPointerDown={closed ? undefined : press.onPointerDown}
+      onClick={closed ? undefined : onPress}
+      className={`${closed ? "cursor-default" : "cursor-pointer"} ${look.motion} ${look.focus} ${className}`}
     >
       {children}
     </button>

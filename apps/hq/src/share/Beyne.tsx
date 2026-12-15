@@ -1,7 +1,9 @@
-// Beyne sor on the prospect's page (screen book sitting 2, part D): the bar at the foot, and the chat screen it grows
-// into. The talk lives in this component's state only: nothing is stored, and a closed page forgets it. Every word is
+// Beyne sor on the prospect's page (screen book sitting 2, part D; sheet 07 of 14 Dec): a button fixed at the bottom
+// right ("‹Şirket› Beynine sor", 48 high; the foot's full width under 640), and the chat screen it opens, where the
+// one bar of the composer stands. The talk lives in this component's state only: nothing is stored, and a closed page forgets it. Every word is
 // in words.ts (B). The link's questions (F11.3) come with the page as `state`: "Kalan soru 17" in the top row, the
-// spent sentence with its number, and no bar at all on a link that takes no questions (SharePage decides that).
+// spent sentence with its number, and no button at all on a link that takes no questions (SharePage decides that). With none left the button reads
+// "Soru hakkı bitti" and is closed.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { monthName } from "../ui/dates.js";
@@ -96,7 +98,6 @@ export function Beyne({
   const [copied, setCopied] = useState<number | null>(null);
   const seq = useRef(0);
   const alive = useRef(true);
-  const quiet = useRef(false);
   const folding = useRef<ReturnType<typeof setTimeout> | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const talk = useRef<HTMLDivElement>(null);
@@ -104,6 +105,7 @@ export function Beyne({
   const dock = useRef<HTMLDivElement>(null);
   const noteBox = useRef<HTMLDivElement>(null);
   const pressed = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -134,18 +136,14 @@ export function Beyne({
       folding.current = null;
       setPhase("closed");
     }, FOLD_MS);
-    // Focus goes back to the field without opening the chat again.
-    quiet.current = true;
-    field.current?.focus({ preventScroll: true });
-    quiet.current = false;
   }, []);
 
-  const onOpen = useCallback(() => {
-    if (quiet.current) return;
-    // A link with no question left and nothing said yet has nothing to show.
-    if (bad && turns.length === 0) return;
-    open();
-  }, [bad, turns.length, open]);
+  // The chat opens with the cursor in its field; it closes with the focus back on the button.
+  useEffect(() => {
+    if (phase === "open") field.current?.focus({ preventScroll: true });
+    if (phase === "closing")
+      opener.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [phase]);
 
   const ask = useCallback(
     async (given?: string) => {
@@ -294,6 +292,7 @@ export function Beyne({
           ? B.spentOf(state.cap)
           : B.spent
         : undefined;
+  const spentWord = bad === "spent";
   const noted = note ? turns.find((t) => t.key === note.key)?.sources?.[note.n - 1] : undefined;
 
   return (
@@ -366,26 +365,46 @@ export function Beyne({
         </p>
       </section>
 
+      {/* The button: bottom right at the page's margin; under 640 it spans the foot. The chat has its own bar. */}
       <div
-        ref={dock}
-        className={`pointer-events-none fixed inset-x-0 bottom-10 ${LAYER.strip} flex justify-center`}
+        ref={opener}
+        hidden={phase === "open"}
+        className={`fixed right-gutter bottom-gutter ${LAYER.strip} max-[639px]:left-gutter`}
       >
-        <div className="pointer-events-auto flex w-full justify-center">
-          <Composer
-            label={B.label}
-            example={example(name)}
-            value={text}
-            onChange={setText}
-            onSend={() => ask()}
-            sendLabel={B.send}
-            max={MAX}
-            count={countOf}
-            off={off}
-            onOpen={onOpen}
-            inputRef={field}
-          />
-        </div>
+        <BareButton
+          onPress={open}
+          closed={spentWord}
+          className={`flex h-12 items-center justify-center gap-2 border px-5 text-lead whitespace-nowrap max-[639px]:w-full ${
+            spentWord
+              ? "border-grey-2 bg-night text-grey-4"
+              : "border-paper bg-paper text-night hov:border-grey-7 hov:bg-grey-7 prs:border-grey-6 prs:bg-grey-6"
+          }`}
+        >
+          {spentWord ? B.spentButton : B.button(name)}
+        </BareButton>
       </div>
+
+      {shown && (
+        <div
+          ref={dock}
+          className={`pointer-events-none fixed inset-x-0 bottom-10 ${LAYER.strip} flex justify-center`}
+        >
+          <div className="pointer-events-auto flex w-full justify-center">
+            <Composer
+              label={B.label}
+              example={example(name)}
+              value={text}
+              onChange={setText}
+              onSend={() => ask()}
+              sendLabel={B.send}
+              max={MAX}
+              count={countOf}
+              off={off}
+              inputRef={field}
+            />
+          </div>
+        </div>
+      )}
 
       {note && noted && (
         <div
