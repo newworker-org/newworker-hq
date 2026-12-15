@@ -22,7 +22,7 @@ import type { CallFailure } from "./fail.js";
 import { BAD_REPLY } from "./fail.js";
 import { newFence } from "./grader-rules.js";
 import { checkLink, fold, type Link, parseLinks } from "./link-step.js";
-import type { LinksConfig } from "./links-config.js";
+import { type LinksConfig, linksOn } from "./links-config.js";
 import { cutWord, lookupKinds, NOT_A_PERSON, THING_KINDS } from "./reader.js";
 import { askForText } from "./reply.js";
 import type { Handler, HandlerResult, LoopTask, Tools } from "./run.js";
@@ -137,7 +137,7 @@ export function linkerHandler(config: LinksConfig): Handler {
     const { brain } = tools;
     const rec = await brain.reading.record(recordId);
     if (!rec) return { handover: "No such source in this Brain. No link was read." };
-    if (!rec.brain_slug || !config.brains.has(rec.brain_slug)) {
+    if (!linksOn(config, { slug: rec.brain_slug, kind: rec.brain_kind })) {
       return {
         handover: "The link step is off for this Brain (config/links.yaml). Nothing was read.",
       };

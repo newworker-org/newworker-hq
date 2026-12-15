@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { BrainKind } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
@@ -1418,7 +1419,7 @@ export function readerTests() {
             ?.slug ?? "";
       });
 
-      async function link(recordId: string, said: unknown, on: boolean) {
+      async function link(recordId: string, said: unknown, on: boolean | "kind") {
         fake.answer = reply(MODEL, { input_tokens: 20, output_tokens: 10 }, JSON.stringify(said));
         const t = await asOwner<{ id: string }>(
           `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
@@ -1426,9 +1427,16 @@ export function readerTests() {
           [brain, recordId],
         );
         const id = t[0]?.id ?? "";
-        const handlers = {
-          linker: linkerHandler(on ? { ...LINKS_OFF, brains: new Set([slug]) } : LINKS_OFF),
-        };
+        const kind = (
+          await asOwner<{ kind: BrainKind }>("select kind from brain where id = $1", [brain])
+        )[0]?.kind;
+        const cfg =
+          on === "kind" && kind
+            ? { ...LINKS_OFF, kinds: new Set([kind]) }
+            : on === true
+              ? { ...LINKS_OFF, brains: new Set([slug]) }
+              : LINKS_OFF;
+        const handlers = { linker: linkerHandler(cfg) };
         const done = await tick(
           {
             data,
@@ -1481,6 +1489,14 @@ export function readerTests() {
         expect(done).toMatchObject({ state: "done" });
         expect(fake.sent.length).toBe(before);
         expect(await links(rec)).toEqual([]);
+      });
+
+      it("is on by the Brain's kind (E5), though its slug is not named", async () => {
+        const rec = await newRecord([{ body }]);
+        const before = fake.sent.length;
+        const { done } = await link(rec, { things: [], links: [] }, "kind");
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent.length).toBeGreaterThan(before);
       });
 
       it("on: writes each checked link as a draft relation with its quote, maps plain words, keeps an unknown word as the Brain's own", async () => {

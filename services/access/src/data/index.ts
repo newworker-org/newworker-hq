@@ -2464,6 +2464,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return rows[0]?.id ?? null;
       }),
 
+    /** E5: a Brain's slug and kind, by slug or id (the brain table is not sealed). Null when there is none. */
+    brainSlugKindOf: (slugOrId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ slug: string; kind: string }>(
+          "select slug, kind from brain where slug = $1 or id::text = $1",
+          [slugOrId],
+        );
+        return rows[0] ?? null;
+      }),
+
     // ---------- tasks and beats ----------
     ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),
     startTask: (task: NewTask) => work(pool, (tx) => startTask(tx, task)),
