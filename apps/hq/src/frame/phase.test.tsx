@@ -6,7 +6,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, OWN, open, signedIn } from "../test/open.js";
+import { headingIs, OWN, open, openCard, signedIn } from "../test/open.js";
 import { GATES, missingFor, type Ticks } from "./phases.js";
 import { YolView } from "./YolTab.js";
 
@@ -79,7 +79,8 @@ describe("in the app: the Brain button by scope", () => {
     "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
   } as const;
   const bar = () => within(screen.getByRole("banner"));
-  const button = () => screen.getByRole("banner").querySelector("[data-part=brain-button]");
+  const button = () =>
+    screen.getByRole("banner").querySelector("[data-part=scope-button], [data-part=brain-button]");
 
   it("in Biz a customer's Brain has the Brain button: colour, name, the six-phase track and the phase word; no band", async () => {
     open("/brains/ornek-tekstil", replies);
@@ -87,6 +88,7 @@ describe("in the app: the Brain button by scope", () => {
     expect(document.querySelector("[data-band]")).toBeNull();
     const b = button() as HTMLElement;
     expect(b.tagName).toBe("BUTTON");
+    expect(b.textContent).toContain("Örnek Tekstil");
     expect(b.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     const steps = [...b.querySelectorAll("[data-track] i")].map((i) => i.getAttribute("data-step"));
     expect(steps).toEqual(["passed", "passed", "passed", "now", "coming", "coming"]);
@@ -107,10 +109,11 @@ describe("in the app: the Brain button by scope", () => {
     expect(screen.getByRole("banner").textContent).not.toMatch(/P[0-5]|Sıradaki/);
   });
 
-  it("at the HQ there is no Brain button", async () => {
+  it("at the HQ the switch names no Brain", async () => {
     open("/brains", replies);
     await headingIs("Beyinler");
-    expect(button()).toBeNull();
+    expect(button()?.textContent).toBe("Bütün Beyinler");
+    expect(document.querySelector("[data-track]")).toBeNull();
   });
 
   it("a Brain at the start (P1) shows its phase to newworker too", async () => {
@@ -124,9 +127,10 @@ describe("in the app: the Brain button by scope", () => {
     const { user } = open(OWN, replies);
     await headingIs("Örnek Şirket");
     expect(button()?.textContent).toBe("newworkerBizim Beyin");
+    expect(button()?.querySelector("i")?.className).toContain("bg-paper");
     expect(document.querySelector("[data-track]")).toBeNull();
     expect(document.querySelector("[data-phase]")?.textContent).toBe("Bizim Beyin");
-    await user.click(bar().getByRole("button", { name: /şirket kartı/ }));
+    await openCard(user);
     const win = await screen.findByRole("dialog");
     expect(within(win).queryByRole("tab", { name: "Yol" })).toBeNull();
   });

@@ -1,24 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { BUILT } from "./built.js";
-import { activeTab, type Scope, scopeSlug, tabsFor } from "./scope.js";
+import { activeTab, keepTab, type Scope, scopeSlug, tabsFor } from "./scope.js";
 
 const names = (scope: Scope, view: "our" | "their", built = BUILT) =>
   tabsFor(scope, view, built).map((t) => t.name);
 const off = {
   teams: false,
+  hqTeams: false,
   railTeams: false,
   rules: false,
   brainHistory: false,
   settings: false,
-  measure: false,
+  files: false,
+  hqReports: false,
 };
 const all = {
   teams: true,
+  hqTeams: true,
   railTeams: true,
   rules: true,
   brainHistory: true,
   settings: true,
-  measure: true,
+  files: true,
+  hqReports: true,
 };
 const brain = (kind: "customer" | "public" | "own"): Scope => ({
   type: "brain",
@@ -28,10 +32,16 @@ const brain = (kind: "customer" | "public" | "own"): Scope => ({
 const HQ: Scope = { type: "hq" };
 
 describe("the two levels: the tabs of the HQ and of a Brain", () => {
-  it("built today: the HQ has Bugün, Beyinler, Geçmiş; a Brain Bugün, Harita, Raporlar, Ekipler, Geçmiş, Kurallar, Ayarlar", () => {
-    expect(BUILT).toEqual({ ...off, teams: true, rules: true, settings: true, brainHistory: true });
-    expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
-    expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live"]);
+  it("built today: the HQ has Bugün, Beyinler, Geçmiş, Kurallar; a Brain Bugün, Harita, Raporlar, Ekipler, Geçmiş, Kurallar, Ayarlar", () => {
+    expect(BUILT).toEqual({
+      ...off,
+      teams: true,
+      rules: true,
+      settings: true,
+      brainHistory: true,
+    });
+    expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
+    expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live", "/rules"]);
     for (const kind of ["own", "customer", "public"] as const) {
       expect(names(brain(kind), "our")).toEqual([
         "Bugün",
@@ -54,11 +64,20 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(names(brain("customer"), "their", off)).toEqual(["Bugün", "Beyin", "Raporlar"]);
   });
 
-  it("with every place built: Ölçüm at the HQ; Ekipler, Geçmiş, Kurallar, Ayarlar in a Brain", () => {
-    expect(names(HQ, "our", all)).toEqual(["Bugün", "Beyinler", "Geçmiş", "Ölçüm"]);
+  it("with every place built: one order, Dosyalar and Raporlar slot in at both levels", () => {
+    expect(names(HQ, "our", all)).toEqual([
+      "Bugün",
+      "Beyinler",
+      "Dosyalar",
+      "Raporlar",
+      "Ekipler",
+      "Geçmiş",
+      "Kurallar",
+    ]);
     expect(names(brain("own"), "our", all)).toEqual([
       "Bugün",
       "Harita",
+      "Dosyalar",
       "Raporlar",
       "Ekipler",
       "Geçmiş",
@@ -77,15 +96,17 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
   });
 
   it("each place comes back with its own line", () => {
-    expect(names(HQ, "our", { ...off, measure: true })).toContain("Ölçüm");
+    expect(names(HQ, "our", { ...off, files: true })).toContain("Dosyalar");
+    expect(names(HQ, "our", { ...off, hqReports: true })).toContain("Raporlar");
     expect(names(brain("customer"), "our", { ...off, brainHistory: true })).toContain("Geçmiş");
     expect(names(brain("public"), "our", { ...off, teams: true })).toContain("Ekipler");
     expect(names(brain("public"), "our", { ...off, rules: true })).toContain("Kurallar");
     expect(names(brain("own"), "our", { ...off, settings: true })).toContain("Ayarlar");
-    expect(names(HQ, "our", { ...off, teams: true, rules: true })).toEqual([
+    expect(names(HQ, "our", { ...off, hqTeams: true, rules: true })).toEqual([
       "Bugün",
       "Beyinler",
-      "Geçmiş",
+      "Ekipler",
+      "Kurallar",
     ]);
   });
 
@@ -124,5 +145,57 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(scopeSlug("/brains")).toBeNull();
     expect(scopeSlug("/today")).toBeNull();
     expect(scopeSlug("/live")).toBeNull();
+  });
+});
+
+describe("a level change keeps the tab (keepTab)", () => {
+  const to = (slug: string, kind: "own" | "customer" | "public" = "customer"): Scope => ({
+    type: "brain",
+    slug,
+    kind,
+  });
+  it("HQ to a Brain", () => {
+    expect(keepTab("/today", to("ornek-x"))).toBe("/brains/ornek-x/today");
+    expect(keepTab("/brains", to("ornek-x"))).toBe("/brains/ornek-x");
+    expect(keepTab("/teams", to("ornek-x"))).toBe("/brains/ornek-x/teams");
+    expect(keepTab("/live", to("ornek-x"))).toBe("/brains/ornek-x/live");
+    expect(keepTab("/rules", to("ornek-x"))).toBe("/brains/ornek-x/rules");
+    expect(keepTab("/ask", to("ornek-x"))).toBe("/brains/ornek-x/today");
+    expect(keepTab("/jobs/abc", to("ornek-x"))).toBe("/brains/ornek-x/today");
+  });
+  it("a Brain to another Brain", () => {
+    const from = (tab: string) => `/brains/ornek-a${tab}`;
+    expect(keepTab(from("/today"), to("ornek-b"))).toBe("/brains/ornek-b/today");
+    expect(keepTab(from(""), to("ornek-b"))).toBe("/brains/ornek-b");
+    expect(keepTab(from("/reports"), to("ornek-b"))).toBe("/brains/ornek-b/reports");
+    expect(keepTab(from("/teams"), to("ornek-b"))).toBe("/brains/ornek-b/teams");
+    expect(keepTab(from("/live"), to("ornek-b"))).toBe("/brains/ornek-b/live");
+    expect(keepTab(from("/rules"), to("ornek-b"))).toBe("/brains/ornek-b/rules");
+    expect(keepTab(from("/settings"), to("ornek-b"))).toBe("/brains/ornek-b/settings");
+    // A team page and a report's subpages land on their tab's root.
+    expect(keepTab(from("/teams/satis"), to("ornek-b"))).toBe("/brains/ornek-b/teams");
+    expect(keepTab(from("/reports/group/kisi"), to("ornek-b"))).toBe("/brains/ornek-b/reports");
+    // Search params are dropped.
+    expect(keepTab(from("/live?gorus=hepsi"), to("ornek-b"))).toBe("/brains/ornek-b/live");
+  });
+  it("a Brain to another Brain whose kind lacks the tab: Bugün", () => {
+    const noTeams = { ...BUILT, teams: false };
+    expect(keepTab("/brains/ornek-a/teams", to("ornek-b", "public"), noTeams)).toBe(
+      "/brains/ornek-b/today",
+    );
+  });
+  it("a Brain to the HQ", () => {
+    expect(keepTab("/brains/ornek-a/today", { type: "hq" })).toBe("/today");
+    expect(keepTab("/brains/ornek-a", { type: "hq" })).toBe("/brains");
+    // The HQ has no Ekipler tab until its page ships: the teams tab lands on Bugün.
+    expect(keepTab("/brains/ornek-a/teams", { type: "hq" })).toBe("/today");
+    expect(keepTab("/brains/ornek-a/teams/satis", { type: "hq" })).toBe("/today");
+    expect(keepTab("/brains/ornek-a/live", { type: "hq" })).toBe("/live");
+    expect(keepTab("/brains/ornek-a/rules", { type: "hq" })).toBe("/rules");
+    expect(keepTab("/brains/ornek-a/reports", { type: "hq" })).toBe("/today");
+    expect(keepTab("/brains/ornek-a/settings", { type: "hq" })).toBe("/today");
+  });
+  it("HQ to HQ keeps its place", () => {
+    expect(keepTab("/live", { type: "hq" })).toBe("/live");
   });
 });

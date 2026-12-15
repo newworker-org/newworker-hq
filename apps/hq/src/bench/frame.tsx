@@ -4,7 +4,7 @@
 
 import type { Phase } from "@hq/contracts";
 import { useState } from "react";
-import { BarZones, MarkBox, menuPages, Slash, Waiting } from "../frame/Bar.js";
+import { BarZones, MarkBox, Waiting } from "../frame/Bar.js";
 import { PHASE_LIST, PHASE_WORD } from "../frame/kind.js";
 import { type Tab, tabsFor } from "../frame/scope.js";
 import { Tabs } from "../frame/Tabs.js";
@@ -26,7 +26,7 @@ import {
   type DisState,
   ShareButton,
 } from "../ui/parts/BrainButton.js";
-import { HqButton, HqMenu } from "../ui/parts/HqMenu.js";
+import { HqMenu, ScopeButton } from "../ui/parts/HqMenu.js";
 import { type MenuBrain, menuRows } from "../ui/parts/hqMenuRows.js";
 import { Swatch } from "../ui/parts/Swatch.js";
 import { NeedsMark } from "../waiting/Item.js";
@@ -124,14 +124,8 @@ export function BarSample({
           left={
             <>
               <MarkBox link={!their} />
-              {!their && <HqButton current={house} open={false} />}
-              {!house && !their && <Slash />}
-              {!house &&
-                (their ? (
-                  <BrainButton brain={brain} nameOnly />
-                ) : (
-                  <BrainButton brain={brain} onPress={noop} />
-                ))}
+              {!their && <ScopeButton open={false} brain={house ? null : brain} />}
+              {their && <BrainButton brain={brain} nameOnly />}
               {lock && (
                 <span className="ml-2 text-grey-5">
                   <Icon name="lock" />
@@ -244,18 +238,16 @@ export type MenuState = "4" | "100" | "typing" | "none" | "keys";
 /** The HQ menu open, from the HQ or from a Brain, drawn from the real part. */
 export function MenuSample({ from, state }: { from: "hq" | "brain"; state: MenuState }) {
   const brains = menuSample(state === "100" ? 100 : 4);
-  const pages = menuPages(state === "100" ? 15 : 3, brains.length);
   const recent =
     state === "100"
       ? ["ornek-lojistik", "ornek-x1", "ornek-market", "ornek-x9"]
       : ["ornek-lojistik", "ornek-market"];
   const rows = (text: string) =>
     menuRows({
-      pages,
       brains,
       recent,
       text,
-      here: from === "hq" ? { page: "/today" } : { brain: "ornek-lojistik" },
+      here: from === "hq" ? "hq" : { brain: "ornek-lojistik" },
       phaseWords: PHASE_LIST.map((p) => PHASE_WORD[p]),
     });
   const text = state === "typing" ? "örnek l" : state === "none" ? "örnek zz" : "";
@@ -265,7 +257,7 @@ export function MenuSample({ from, state }: { from: "hq" | "brain"; state: MenuS
         <MarkBox link />
         <HqMenu
           rows={rows}
-          current={from === "hq"}
+          brain={from === "hq" ? null : { name: "Örnek Lojistik", colour: 2, ours: false }}
           onGo={noop}
           defaultOpen
           defaultText={text}

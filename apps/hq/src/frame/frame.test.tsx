@@ -5,7 +5,7 @@ import type { BrainCard } from "@hq/contracts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, later, OWN, open, signedIn } from "../test/open.js";
+import { headingIs, later, OWN, open, openCard, scopeSwitch, signedIn } from "../test/open.js";
 import { DisChip, type DisState } from "../ui/parts/BrainButton.js";
 import { windows } from "../ui/parts/Window.js";
 import { BUILT } from "./built.js";
@@ -73,22 +73,24 @@ describe("the kind of frame", () => {
   });
 });
 
-/** The Brain's own picker (its name or its arrow), not the word HQ, which opens the same list. */
+/** The one scope switch of the bar opens the picker at every level. */
 
 describe("the tabs follow the scope", () => {
-  it("the HQ: the mark, HQ ⌄, then Bugün, Beyinler, Geçmiş; no Brain button, no line, no phase", async () => {
+  it("the HQ: the mark, Bütün Beyinler ⌄, then Bugün, Beyinler, Geçmiş, Kurallar; no Brain name, no line, no phase", async () => {
     open("/today", replies);
     await headingIs("Bugün");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     // The mark goes to the HQ's Bugün; HQ ⌄ is the one menu of pages and Brains (A1, A2).
     const mark = banner().getByRole("link", { name: "HQ · Bugün" });
     expect(mark.getAttribute("href")).toBe("/today");
     expect(mark.getAttribute("title")).toBe("HQ · Bugün");
-    const hq = banner().getByRole("button", { name: "HQ" });
-    expect(hq.textContent).toBe("HQ");
-    // At the HQ the word is paper.
-    expect(hq.className).toContain("text-paper");
+    const hq = scopeSwitch();
+    expect(hq.textContent).toBe("Bütün Beyinler");
+    expect(hq.querySelector("[data-track]")).toBeNull();
+    // One switch: no slash, no second dropdown.
+    expect(banner().queryByText("/")).toBeNull();
+    expect(bar().querySelectorAll("[data-part=scope-button]")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /şirket kartı/ })).toBeNull();
     expect(document.querySelector("[data-brain-line]")).toBeNull();
     expect(document.querySelector("[data-band]")).toBeNull();
@@ -98,7 +100,7 @@ describe("the tabs follow the scope", () => {
     expect(document.body.textContent).not.toMatch(/durdur|\$/i);
   });
 
-  it("our own Brain is a Brain like any other: HQ / newworker · Bizim Beyin, its own tabs, no track and no line", async () => {
+  it("our own Brain is a Brain like any other: newworker ⌄ as the one switch, its own tabs, no track and no line", async () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
     expect(tabs()).toEqual([
@@ -119,34 +121,31 @@ describe("the tabs follow the scope", () => {
       `${OWN}/reports`,
     );
     expect(document.title).toBe("newworker · HQ");
-    // Inside a Brain the word HQ is grey-5, paper on hover.
-    expect(banner().getByRole("button", { name: "HQ" }).className).toContain("text-grey-5");
-    // Our own Brain has no phase: its button opens the Brain window (card only), paper square, no track.
-    const button = bar().querySelector("[data-part=brain-button]") as HTMLElement;
+    // Our own Brain has no phase: the switch is its paper square and its name, no track.
+    const button = bar().querySelector("[data-part=scope-button]") as HTMLElement;
     expect(button.tagName).toBe("BUTTON");
     expect(button.textContent).toBe("newworkerBizim Beyin");
     expect(button.querySelector("i")?.className).toContain("bg-paper");
     expect(button.querySelector("[data-track]")).toBeNull();
     expect(document.querySelector("[data-brain-line]")).toBeNull();
-    await user.click(banner().getByRole("button", { name: "HQ" }));
-    await user.click(screen.getByRole("option", { name: "Bugün" }));
-    await headingIs("Bugün");
-    expect(router.state.location.pathname).toBe("/today");
+    await user.click(scopeSwitch());
+    await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
+    await headingIs("Beyinler");
+    // The Map is Beyinler at the HQ: the tab is kept.
+    expect(router.state.location.pathname).toBe("/brains");
   });
 
-  it("our own Brain's Bugün is its own; one press of the mark or of the menu's Bugün lands on the HQ's Bugün", async () => {
+  it("our own Brain's Bugün is its own; the switch's Bütün Beyinler keeps Bugün; the mark lands on the HQ's Bugün", async () => {
     const { user, router } = open(OWN, replies);
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "Bugün" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe(`${OWN}/today`);
-    await user.click(banner().getByRole("link", { name: "Harita" }));
-    await headingIs("Örnek Şirket");
-    await user.click(banner().getByRole("button", { name: "HQ" }));
-    await user.click(screen.getByRole("option", { name: "Bugün" }));
+    await user.click(scopeSwitch());
+    await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
     await user.click(banner().getByRole("link", { name: "Geçmiş" }));
     await headingIs("Geçmiş");
     await user.click(banner().getByRole("link", { name: "HQ · Bugün" }));
@@ -154,17 +153,30 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/today");
   });
 
-  it("from deep inside a Brain (a report) the HQ menu's Bugün lands on the HQ's Bugün", async () => {
+  it("from deep inside a Brain (a report) Bütün Beyinler lands on the HQ's Bugün, a tab the HQ has not", async () => {
     const { user, router } = open("/brains/ornek-tekstil/reports", replies);
     await waitFor(() =>
       expect(banner().getByRole("link", { name: "Raporlar" }).getAttribute("aria-current")).toBe(
         "page",
       ),
     );
-    await user.click(banner().getByRole("button", { name: "HQ" }));
-    await user.click(screen.getByRole("option", { name: "Bugün" }));
+    await user.click(scopeSwitch());
+    await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
+  });
+
+  it("the HQ's Geçmiş into a Brain through the switch lands on that Brain's Geçmiş, and back", async () => {
+    const { user, router } = open("/live", replies);
+    await headingIs("Geçmiş");
+    await user.click(scopeSwitch());
+    await user.click(
+      (await screen.findAllByRole("option", { name: /^Örnek Tekstil/ }))[0] as HTMLElement,
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/live"));
+    await user.click(scopeSwitch());
+    await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/live"));
   });
 
   it.each([
@@ -216,7 +228,7 @@ describe("the tabs follow the scope", () => {
     ]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
-    expect(screen.getByRole("button", { name: /Örnek Tekstil: şirket kartı/ })).toBeTruthy();
+    expect(scopeSwitch().textContent).toContain("Örnek Tekstil");
     // The Brain line, in the Brain's colour, drawn once on entering.
     const line = document.querySelector("[data-brain-line]") as HTMLElement;
     expect(line.className).toMatch(/\bbg-data-[1-6]\b/);
@@ -229,7 +241,7 @@ describe("the tabs follow the scope", () => {
       /P[0-5]|Veri yükleniyor|Görüşüldü|Aday|bekliyor/,
     );
     expect(banner().queryByRole("link", { name: "HQ · Bugün" })).toBeNull();
-    expect(banner().queryByRole("button", { name: "HQ" })).toBeNull();
+    expect(document.querySelector("header [data-part=scope-button]")).toBeNull();
     expect(document.querySelector("[data-brain-line]")).toBeNull();
     // The name only, and it opens nothing.
     expect(screen.queryByRole("button", { name: /şirket kartı/ })).toBeNull();
@@ -310,12 +322,13 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil");
   });
 
-  it("a company Brain's button opens the Brain window on Şirket kartı", async () => {
+  it("a company Brain's switch opens the Brain window from its first row, Şirket kartı", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const button = banner().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ });
-    expect(button.getAttribute("title")).toBe("Şirket kartı ve yol");
-    await user.click(button);
+    await user.click(scopeSwitch());
+    const first = (await screen.findAllByRole("option"))[0] as HTMLElement;
+    expect(first.textContent).toBe("Örnek TekstilŞirket kartı");
+    await user.click(first);
     expect(await screen.findByRole("dialog", { name: /Örnek Tekstil/ })).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -345,11 +358,11 @@ describe("the tabs follow the scope", () => {
 });
 
 describe("the HQ menu", () => {
-  const hq = () => screen.getByRole("button", { name: "HQ" });
+  const hq = () => scopeSwitch();
   const field = () => screen.getByRole("combobox", { name: "Beyin ya da sayfa ara" });
   const names = () => screen.getAllByRole("option").map((o) => o.textContent ?? "");
 
-  it("opens on a press with the focus in its field: HQ's pages, Son açılan, every Brain with ours first, the foot", async () => {
+  it("opens on a press with the focus in its field: the Brain's card, Bütün Beyinler, Son açılan, every Brain with ours first, the foot", async () => {
     const { user } = open(OWN, replies);
     await headingIs("Örnek Şirket");
     await user.click(hq());
@@ -358,7 +371,8 @@ describe("the HQ menu", () => {
     expect(document.activeElement).toBe(box);
     await waitFor(() => expect(screen.getByText(/^Bütün beyinler · \d+$/)).toBeTruthy());
     const list = names();
-    expect(list.slice(0, 3)).toEqual(["Bugün", "Beyinler6", "Geçmiş"]);
+    expect(list.slice(0, 2)).toEqual(["newworkerŞirket kartı", "Bütün Beyinler"]);
+    expect(list).not.toContain("Geçmiş");
     expect(screen.getByText("Son açılan")).toBeTruthy();
     // Son açılan: the Brain I am in, marked.
     const recent = screen.getAllByRole("option").filter((o) => o.getAttribute("aria-current"));
@@ -367,7 +381,7 @@ describe("the HQ menu", () => {
       "newworkerBizim Beyin",
     ]);
     // Bütün beyinler: ours first, then by phase (the archived one is left out).
-    const all = list.slice(list.indexOf("newworkerBizim Beyin", 4));
+    const all = list.slice(list.indexOf("newworkerBizim Beyin", 3));
     expect(all[0]).toBe("newworkerBizim Beyin");
     expect(all.some((n) => n.startsWith("Örnek Arşiv"))).toBe(false);
     expect(all.findIndex((n) => n.startsWith("Örnek Kimya"))).toBeLessThan(
@@ -383,8 +397,8 @@ describe("the HQ menu", () => {
     await user.type(field(), "kimya");
     await waitFor(() => expect(names()).toEqual(["Örnek KimyaGörüşüldü", "Yeni Beyin"]));
     await user.clear(field());
-    await user.type(field(), "gecmis");
-    expect(names()).toEqual(["Geçmiş", "Yeni Beyin"]);
+    await user.type(field(), "butun");
+    expect(names()).toEqual(["Bütün Beyinler", "Yeni Beyin"]);
     await user.clear(field());
     await user.type(field(), "zzz");
     expect(screen.getByText("Bulunamadı")).toBeTruthy();
@@ -397,9 +411,9 @@ describe("the HQ menu", () => {
     const at = () => screen.queryByRole("option", { selected: true })?.textContent;
     expect(at()).toBeUndefined();
     await user.keyboard("{ArrowDown}");
-    expect(at()).toBe("Bugün");
+    expect(at()).toBe("newworkerŞirket kartı");
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}");
-    expect(at()).toMatch(/^Beyinler/);
+    expect(at()).toBe("Bütün Beyinler");
     expect(field().getAttribute("aria-activedescendant")).toBe(
       screen.getByRole("option", { selected: true }).id,
     );
@@ -440,7 +454,7 @@ describe("the HQ menu", () => {
 
 describe("Yeni Beyin", () => {
   const yeni = async (user: ReturnType<typeof open>["user"]) => {
-    await user.click(screen.getByRole("button", { name: "HQ" }));
+    await user.click(scopeSwitch());
     await user.click(await screen.findByRole("option", { name: "Yeni Beyin" }));
   };
 
@@ -474,7 +488,7 @@ describe("Yeni Beyin", () => {
 });
 
 describe("HQ ⌄: focus after a choice, and the Brains still being read", () => {
-  const hq = () => screen.getByRole("button", { name: "HQ" });
+  const hq = () => scopeSwitch();
   const field = () => screen.getByRole("combobox", { name: "Beyin ya da sayfa ara" });
 
   it("Enter on a row, a press on a row, and a press on the same page leave the focus on the page's heading", async () => {
@@ -487,11 +501,11 @@ describe("HQ ⌄: focus after a choice, and the Brains still being read", () => 
       expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
     );
     await user.click(hq());
-    await user.click(await screen.findByRole("option", { name: /^Geçmiş/ }));
+    await user.click(await screen.findByRole("option", { name: /^Bütün Beyinler/ }));
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
     // The same page again: no change of address, the heading still takes it.
     await user.click(hq());
-    await user.click(await screen.findByRole("option", { name: /^Geçmiş/ }));
+    await user.click(await screen.findByRole("option", { name: /^Bütün Beyinler/ }));
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
   });
 
@@ -605,7 +619,7 @@ describe("a customer's Brain: the card from the Brain button", () => {
   it("the Brain button opens the company window: groups, states, their words, Bizim için", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    await user.click(banner().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+    await openCard(user);
     const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
     await within(win).findByRole("region", { name: "Kim" });
     for (const g of ["Kim", "Biçim", "Ne yapar", "Nasıl çalışır"]) {

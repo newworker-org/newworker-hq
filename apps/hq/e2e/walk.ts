@@ -650,6 +650,71 @@ const SF1_STATES: State[] = [
 ];
 
 const STATES: State[] = [
+  // B1 (sheet 01 of 14 Dec): one bar. The switch at the HQ and in a Brain, the picker from each, the tab kept
+  // across a level change, and Onlar's name only.
+  {
+    name: "b1-hq-bar",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await shot("b1-hq-bar");
+    },
+  },
+  {
+    name: "b1-brain-bar",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await shot("b1-brain-bar");
+    },
+  },
+  {
+    name: "b1-picker-hq",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/today`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("b1-picker-hq");
+    },
+  },
+  {
+    name: "b1-picker-brain",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 900);
+      await shot("b1-picker-brain");
+    },
+  },
+  {
+    // HQ Geçmiş, then a Brain through the picker: it lands on the Brain's Geçmiş.
+    name: "b1-kept-tab",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/live`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 600);
+      await page
+        .getByRole("option", { name: new RegExp(`^${cust.name}`) })
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 2500);
+      if (!page.url().endsWith(`/brains/${SLUG}/live`)) throw new Error(`landed on ${page.url()}`);
+      await shot("b1-kept-tab");
+    },
+  },
+  {
+    name: "b1-their",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/today`);
+      await wait(page, 2500);
+      await press(page, "Onlar");
+      await wait(page, 1200);
+      await shot("b1-their");
+    },
+  },
   {
     name: "01-bugun",
     run: async ({ page, shot }) => {
