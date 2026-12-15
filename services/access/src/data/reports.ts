@@ -547,15 +547,15 @@ export async function groupsOf(tx: Tx, brainId: string): Promise<GroupLine[]> {
 // =====================================================================================================
 
 /** The kinds of fact that are not facts: our own thinking (guess, idea) and the gaps, which have their own list. */
-const NOT_FACTS = "('gap', 'guess', 'idea')";
+export const NOT_FACTS = "('gap', 'guess', 'idea')";
 /**
  * The level a fact may have to be read for a report: 4, or 2 when the Brain holds level 3 back. `level` is the row's
  * level as the scope sends it (scopeSql): in a group, also the level of the thing whose name is its label.
  */
-const levelOk = (level: string): string =>
+export const levelOk = (level: string): string =>
   `${level} <= (select case when hb.hold_level3 then 2 else 4 end from brain hb where hb.id = $1)`;
 
-type ScopeSql = {
+export type ScopeSql = {
   /** Extra parameters after $1 (the Brain): the scope's key, when it has one. */
   args: unknown[];
   /** The facts of the scope: joins and where, for `claim c`. */
@@ -571,11 +571,11 @@ type ScopeSql = {
 };
 
 const RECORD_JOIN = "left join record rr on rr.id = c.record_id and rr.brain_id = c.brain_id";
-const SECTION_JOIN =
+export const SECTION_JOIN =
   "join section sc on sc.brain_kind = (select kind from brain where id = $1) and sc.code = c.section_code";
 
 /** The SQL pieces of a scope. Only text of ours and parameter numbers go in. */
-function scopeSql(at: ScopeKey): ScopeSql {
+export function scopeSql(at: ScopeKey): ScopeSql {
   if (at.scope === "brain") {
     return {
       args: [],
@@ -618,7 +618,7 @@ function scopeSql(at: ScopeKey): ScopeSql {
     level: "c.sensitivity",
   };
 }
-const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
+export const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
 
 /**
  * W6 need 6: what a fact of the room edition must be, the rule of claim_room_ok (0017) said inline for the sample (the
@@ -683,6 +683,7 @@ export async function scopeState(
   brainId: string,
   at: ScopeKey,
   taskId: string | null = null,
+  topic: string | null = null,
 ): Promise<ScopeState> {
   const found = await scopeOf(tx, brainId, at.scope, at.key, TOP_VIEW);
   const rows = await inBrain(tx, brainId, () =>
@@ -697,12 +698,13 @@ export async function scopeState(
                          where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5), 0)::int as newest,
               (select r.written_at from report r
                 where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5
+                  and ($6::text is null or r.topic = $6::text)
                 order by r.edition desc limit 1) as previous_at,
               b.hold_level3 as hold, (b.life in ('archived', 'to_be_deleted')) as archived,
               (select t.handover from task t
                 where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
          from brain b where b.id = $1`,
-      [brainId, at.scope, at.key, taskId, isRoom(at)],
+      [brainId, at.scope, at.key, taskId, isRoom(at), topic],
     ),
   );
   const row = rows[0];
@@ -729,7 +731,7 @@ export type SampleRow = {
  * R4.1 (0069): a worker's page fact still unchecked ("denetlenmedi": trust draft, no verdict) never reaches a report,
  * a card or a deck. The database refuses the link; every read a report or a card is made from leaves the fact out.
  */
-const SHOWN_OK = shownOk("c");
+export const SHOWN_OK = shownOk("c");
 
 /**
  * The scope's facts as a sample, in one statement: the facts of the scope grouped (the area, the thing, the kind), the
@@ -828,7 +830,7 @@ export function wordCut(chars: string[], n: number): string {
   return kept === "" ? room.trimEnd() : kept;
 }
 
-const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
+export const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
 
 /**
  * What changed: the scope's facts written after `since` (the previous edition's `written_at`), at most `perRecord` from
@@ -913,6 +915,8 @@ export type ScopeEdition = {
   edition: number;
   taskId: string;
   body: unknown;
+  /** R4: the topic key of a sheet (report.topic). A sheet is written unfrozen: the freeze is a later step (R5). */
+  topic?: string;
   links: { id: string; used: boolean }[];
   /** Called under the lock with the ids still live in a record not removed; the body and links without the others, or null. */
   rebuild: (
@@ -963,9 +967,9 @@ export async function writeScopeEdition(
     const kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
     if (kept === null) return { kind: "skipped", why: "changed" };
     const made = await tx.query<{ id: string }>(
-      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
-       values ($1, $2, $3, $4, $6, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
-      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body), room],
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by, topic)
+       values ($1, $2, $3, $4, $6, $5::jsonb, 1, false, 'reporter', $7::text) returning id::text as id`,
+      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body), room, w.topic ?? null],
     );
     const reportId = made[0]?.id;
     if (!reportId) throw new Error("the report was not written");
@@ -978,7 +982,7 @@ export async function writeScopeEdition(
     // no Brain is named and the seal would hide the links from it. Run it now, with the Brain named.
     await tx.query("set constraints report_cites_linked immediate");
     // W6 need 6: a room edition is never frozen by its writer: a person approves it in Bekleyen first.
-    if (!room) {
+    if (!room && w.topic === undefined) {
       await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
         brainId,
         reportId,

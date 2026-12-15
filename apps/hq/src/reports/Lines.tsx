@@ -10,7 +10,7 @@ import { LINES_FIRST, MORE_STEP, SQUARES, WORDS } from "./words.js";
 type Line = { text: string; claims: readonly string[] };
 
 /** One fact of the open list: it is read only once it has come into view. */
-function Source({ slug, id }: { slug: string; id: string }) {
+export function Source({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
   const box = useRef<HTMLLIElement>(null);
   const [seen, setSeen] = useState(typeof IntersectionObserver !== "function");

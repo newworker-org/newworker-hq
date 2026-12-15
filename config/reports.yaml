@@ -13,6 +13,8 @@ line_chars: 240        # a code line's text is cut here
 fact_chars: 400        # a fact longer than this is cut when it is sent
 map_tokens: 3000       # the cap of a map reply (thinking counts against it)
 reduce_tokens: 4000    # the cap of the reduce reply
+pick_tokens: 3000      # a topic's sheet, call 1 (pick): tiles, one share, one ranked table of at most 7 rows, a ref: about 1,200 tokens of JSON, the rest is room for thinking
+write_tokens: 4000     # a topic's sheet, call 2 (write): a headline, 2 lines, up to 6 titles, 3 readings with their chains, a view of about 8 lines: about 2,000 tokens of JSON, the rest is room for thinking
 rewrite_after: 20      # new live bilgi in a scope since its newest edition (api.md)
 first_at: 20           # live bilgi a Brain needs before its first whole-Brain edition is written by itself
 rest_hours: 6          # no edition of a scope by itself sooner than this after the last one

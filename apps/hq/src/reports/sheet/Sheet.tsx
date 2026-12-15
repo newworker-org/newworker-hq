@@ -157,19 +157,24 @@ export function Sheet({
     <CitedContext.Provider value={cited}>
       <div className="@container w-full">
         <article
-          aria-label={`Rapor ${meta.number}`}
+          aria-label={meta.number === "" ? "Rapor" : `Rapor ${meta.number}`}
           className="mx-auto w-full max-w-[1080px] border border-grey-3 bg-grey-1 @min-[2000px]:max-w-[1560px]"
         >
           <header className="grid gap-1 px-6 py-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="num font-medium">{meta.number}</span>
-              <span className="font-medium">{meta.kindName}</span>
+              {meta.number !== "" && <span className="num font-medium">{meta.number}</span>}
+              {meta.kindName !== "" && <span className="font-medium">{meta.kindName}</span>}
               <span className="lbl-plain inline-flex h-5 items-center border border-grey-3 px-1.5 text-grey-5">
                 {STYLE_NAMES[styleOf(body)]}
               </span>
               <span className="text-grey-5">
-                {meta.brain} <span aria-hidden="true">›</span>
-                <span className="sr-only">,</span> {TOPIC_NAMES[body.topic]}
+                {meta.brain !== "" && (
+                  <>
+                    {meta.brain} <span aria-hidden="true">›</span>
+                    <span className="sr-only">,</span>{" "}
+                  </>
+                )}
+                {TOPIC_NAMES[body.topic] ?? body.topic}
               </span>
             </div>
             <p className="num text-grey-5">
@@ -224,7 +229,7 @@ export function Sheet({
           {blocks.length > 0 && (
             <div className="overflow-hidden">
               <div
-                className={`-me-px grid grid-cols-2 ${blocks.length > 2 ? "@min-[2000px]:grid-cols-3" : ""}`}
+                className={`-me-px grid grid-cols-1 @min-[900px]:grid-cols-2 ${blocks.length > 2 ? "@min-[2000px]:grid-cols-3" : ""}`}
               >
                 {blocks.map((block) => (
                   <BlockView key={`${block.kind}:${block.title.text}`} block={block} />

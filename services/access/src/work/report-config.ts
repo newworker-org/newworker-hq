@@ -25,6 +25,8 @@ const shape = z
     fact_chars: count(5000),
     map_tokens: count(32000),
     reduce_tokens: count(32000),
+    pick_tokens: count(32000),
+    write_tokens: count(32000),
     rewrite_after: count(100000),
     first_at: count(100000),
     rest_hours: count(24 * 90),
@@ -47,6 +49,8 @@ export type ReportConfig = {
   factChars: number;
   mapTokens: number;
   reduceTokens: number;
+  pickTokens: number;
+  writeTokens: number;
   rewriteAfter: number;
   firstAt: number;
   restHours: number;
@@ -73,6 +77,8 @@ export function parseReportConfig(text: string, name = "config/reports.yaml"): R
     factChars: c.fact_chars,
     mapTokens: c.map_tokens,
     reduceTokens: c.reduce_tokens,
+    pickTokens: c.pick_tokens,
+    writeTokens: c.write_tokens,
     rewriteAfter: c.rewrite_after,
     firstAt: c.first_at,
     restHours: c.rest_hours,
