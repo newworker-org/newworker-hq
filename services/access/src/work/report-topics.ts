@@ -17,7 +17,7 @@ export const REPORT_TOPICS_DIR = join(REPO_ROOT, "config", "report-topics");
 const BLOCK_MIN = { figures: 0, ...REPORT_BLOCK_MIN } as const;
 
 // A Profil sheet shrinks with its scope (proposal, "Three report styles"). Batch has no cap.
-const SCOPE_CAP = { brain: 6, area: 4, group: 3, thing: 2 } as const;
+export const SCOPE_CAP = { brain: 6, area: 4, group: 3, thing: 2 } as const;
 
 const blockKinds = Object.keys(BLOCK_MIN) as [
   keyof typeof BLOCK_MIN,

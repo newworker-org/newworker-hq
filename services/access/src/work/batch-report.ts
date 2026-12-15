@@ -35,6 +35,7 @@ import {
 } from "./review-rules.js";
 import type { Handler, Tools } from "./run.js";
 import { scopeReport } from "./scope-report.js";
+import { sheetReport } from "./sheet-report.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -85,9 +86,12 @@ export function reporterHandler(
   reports: ReportConfig = readReportConfig(),
 ): Handler {
   const scoped = scopeReport(data, reports);
+  const sheet = sheetReport(data, reports);
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a reporter task needs a Brain");
     const brainId = task.brainId;
+    // R4: a task with a topic writes a sheet of that topic (work/sheet-report.ts); one without runs as before.
+    if (task.input.topic !== undefined) return sheet(task, card, tools);
     if (task.input.scope !== "batch") return scoped(task, card, tools);
     const batchId = task.input.batch_id;
     if (typeof batchId !== "string" || !UUID.test(batchId)) {

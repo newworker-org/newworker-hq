@@ -683,6 +683,7 @@ export async function scopeState(
   brainId: string,
   at: ScopeKey,
   taskId: string | null = null,
+  topic: string | null = null,
 ): Promise<ScopeState> {
   const found = await scopeOf(tx, brainId, at.scope, at.key, TOP_VIEW);
   const rows = await inBrain(tx, brainId, () =>
@@ -697,12 +698,13 @@ export async function scopeState(
                          where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5), 0)::int as newest,
               (select r.written_at from report r
                 where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and r.room = $5
+                  and ($6::text is null or r.topic = $6::text)
                 order by r.edition desc limit 1) as previous_at,
               b.hold_level3 as hold, (b.life in ('archived', 'to_be_deleted')) as archived,
               (select t.handover from task t
                 where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
          from brain b where b.id = $1`,
-      [brainId, at.scope, at.key, taskId, isRoom(at)],
+      [brainId, at.scope, at.key, taskId, isRoom(at), topic],
     ),
   );
   const row = rows[0];
@@ -913,6 +915,8 @@ export type ScopeEdition = {
   edition: number;
   taskId: string;
   body: unknown;
+  /** R4: the topic key of a sheet (report.topic). A sheet is written unfrozen: the freeze is a later step (R5). */
+  topic?: string;
   links: { id: string; used: boolean }[];
   /** Called under the lock with the ids still live in a record not removed; the body and links without the others, or null. */
   rebuild: (
@@ -963,9 +967,9 @@ export async function writeScopeEdition(
     const kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
     if (kept === null) return { kind: "skipped", why: "changed" };
     const made = await tx.query<{ id: string }>(
-      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
-       values ($1, $2, $3, $4, $6, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
-      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body), room],
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by, topic)
+       values ($1, $2, $3, $4, $6, $5::jsonb, 1, false, 'reporter', $7::text) returning id::text as id`,
+      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body), room, w.topic ?? null],
     );
     const reportId = made[0]?.id;
     if (!reportId) throw new Error("the report was not written");
@@ -978,7 +982,7 @@ export async function writeScopeEdition(
     // no Brain is named and the seal would hide the links from it. Run it now, with the Brain named.
     await tx.query("set constraints report_cites_linked immediate");
     // W6 need 6: a room edition is never frozen by its writer: a person approves it in Bekleyen first.
-    if (!room) {
+    if (!room && w.topic === undefined) {
       await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
         brainId,
         reportId,

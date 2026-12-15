@@ -105,6 +105,9 @@ export type PeopleMaterial = {
 export type BatchMaterial = {
   files: number;
   read: number;
+  /** R4: the steps after Okundu (uploadSteps): past the Sorter's split, and at rest as read. */
+  sorted: number;
+  understood: number;
   added: number;
   changed: number;
   clashing: number;
@@ -490,6 +493,8 @@ async function readBatch(tx: Tx, brainId: string, batchId: string): Promise<Batc
   return {
     files: steps.arrived,
     read: steps.read,
+    sorted: steps.sorted,
+    understood: steps.understood,
     added: view.facts_added,
     changed: view.changed,
     clashing: counts["change:clash"] ?? 0,
@@ -551,4 +556,25 @@ export async function gather(tx: Tx, brainId: string, at: GatherAt): Promise<Rep
   });
   if (parts.includes("batch")) material.batch = await readBatch(tx, brainId, at.key);
   return material;
+}
+
+/**
+ * R4: the kind of source (site, haber, kayıt, dosya) each of these facts stands on, for the readings that join two kinds.
+ * A fact with no record (or one removed) has none and is not in the answer. Names the Brain; ids as parameters.
+ */
+export async function sourceKindsOf(
+  tx: Tx,
+  brainId: string,
+  claimIds: string[],
+): Promise<Record<string, SourceKind>> {
+  if (claimIds.length === 0) return {};
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ id: string; kind: string }>(
+      `select c.id::text as id, r.kind from claim c
+         join record r on r.id = c.record_id and r.brain_id = c.brain_id
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and r.removed_at is null`,
+      [brainId, claimIds],
+    ),
+  );
+  return Object.fromEntries(rows.map((r) => [r.id, sourceKind(r.kind)] as const));
 }

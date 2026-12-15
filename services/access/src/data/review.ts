@@ -339,6 +339,8 @@ export type Edition = {
   taskId: string;
   /** The last edition: frozen in the same piece of work, when the drop is still at rest. */
   final: boolean;
+  /** R4: the topic key of a sheet (report.topic). A sheet is written unfrozen: the freeze is a later step (R5). */
+  topic?: string;
   body: unknown;
   /** Every fact the writer saw, the ten updates among them, with `used` for the ones the body cites. */
   links: { id: string; used: boolean }[];
@@ -396,15 +398,16 @@ export async function writeEdition(tx: Tx, brainId: string, w: Edition): Promise
     if (kept === null) return { kind: "skipped", why: "changed" };
     // The last edition freezes only if the drop is still at rest and its pipeline tasks are done.
     const freeze =
+      w.topic === undefined &&
       w.final &&
       atRest(await countsIn(tx, brainId, w.batchId)) &&
       !(await openIn(tx, brainId, w.batchId));
     const edition = s.last + 1;
     const made = await tx.query<{ id: string }>(
-      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
-       values ($1, 'batch', $2::text, $3, false, $4::jsonb, 1, false, 'reporter')
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by, topic)
+       values ($1, 'batch', $2::text, $3, false, $4::jsonb, 1, false, 'reporter', $5::text)
        returning id::text as id`,
-      [brainId, w.batchId, edition, JSON.stringify(kept.body)],
+      [brainId, w.batchId, edition, JSON.stringify(kept.body), w.topic ?? null],
     );
     const reportId = made[0]?.id;
     if (!reportId) throw new Error("the report was not written");

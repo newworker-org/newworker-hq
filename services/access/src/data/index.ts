@@ -310,7 +310,7 @@ import {
   undoReplace,
   writeReplaceMarks,
 } from "./replace.js";
-import { type GatherAt, gather } from "./report-gather.js";
+import { type GatherAt, gather, sourceKindsOf } from "./report-gather.js";
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import {
@@ -897,8 +897,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return brain ? reports.groupsOf(tx, brain.id) : null;
         }),
       // ---- B6B: what the reporter reads and writes for the scopes brain, group and thing ----
-      scopeState: (brainId: string, at: reports.ScopeKey, taskId: string | null = null) =>
-        work(pool, (tx) => reports.scopeState(tx, brainId, at, taskId)),
+      scopeState: (
+        brainId: string,
+        at: reports.ScopeKey,
+        taskId: string | null = null,
+        topic: string | null = null,
+      ) => work(pool, (tx) => reports.scopeState(tx, brainId, at, taskId, topic)),
       sample: (
         brainId: string,
         at: reports.ScopeKey,
@@ -914,6 +918,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => reports.scopeGaps(tx, brainId, at, limits)),
       /** R3: what a topic's sheet is built from, for a scope (data/report-gather.ts). */
       gather: (brainId: string, at: GatherAt) => work(pool, (tx) => gather(tx, brainId, at)),
+      /** R4: the source kind of each fact (for the readings that join two kinds). */
+      sourceKinds: (brainId: string, claimIds: string[]) =>
+        work(pool, (tx) => sourceKindsOf(tx, brainId, claimIds)),
       write: (brainId: string, edition: reports.ScopeEdition) =>
         workAgain(pool, (tx) => reports.writeScopeEdition(tx, brainId, edition)),
       round: (brainId: string, limit: number, autoLimit: number) =>
