@@ -1153,15 +1153,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ownBrain: () => work(pool, (tx) => ownBrain(tx)),
 
     // ---------- Ask (src/data/ask.ts, migration 0013). Null: no Brain with this slug ----------
-    conversations: (
-      slug: string,
-      viewer: Viewer,
-      page: Parameters<typeof conversations>[3],
-      mineOnly = false,
-    ) =>
-      work(pool, (tx) =>
-        inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page, mineOnly)),
-      ),
+    /** B-S4: the viewer's own conversations only, whoever the viewer is. */
+    conversations: (slug: string, viewer: Viewer, page: Parameters<typeof conversations>[3]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page))),
     conversationTurns: (
       slug: string,
       viewer: Viewer,
@@ -1191,9 +1185,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET answers/:answer_id: one turn's answer with its sources. */
     answerOf: (slug: string, viewer: Viewer, answerId: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => answerOf(tx, id, viewer, answerId))),
-    /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
-    askSteps: (slug: string, taskId: string, after: number, askedBy: string | null = null) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, askedBy))),
+    /** GET tasks/:task_id/steps. Null inside: not the task of a turn of the viewer's own in this Brain. */
+    askSteps: (slug: string, taskId: string, after: number, viewer: Viewer) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, viewer))),
     /** The tap round (work/tap-round.ts): conversations whose newest turn is a tapped question back. */
     tappedConversations: (brainId: string, answerId: string | null) =>
       work(pool, (tx) => tappedConversations(tx, brainId, answerId)),

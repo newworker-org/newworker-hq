@@ -8,6 +8,7 @@ import {
   person,
   piiSpan,
   reportBody,
+  reportSheet,
   resection,
   runStep,
   SECTION_LETTER,
@@ -79,6 +80,7 @@ import {
   REPORT_LIST_MAX,
   REPORT_SCOPES,
   REPORT_TITLE_MAX,
+  REPORT_TOPIC_PATTERN,
   ROUND_EVENT_KINDS,
   RUBRIC_ITEMS_MAX,
   RUBRIC_ITEMS_MIN,
@@ -623,7 +625,7 @@ export const conversationLine = z.object({
   started_at: moment,
   last_at: moment,
   turns: turnNumber,
-  /** Null: not your conversation, and you are not a Yönetici. */
+  /** Never null since B-S4: only your own conversations are listed. Nullable so old clients do not break. */
   title: z.string().nullable(),
   mine: z.boolean(),
 });
@@ -638,7 +640,7 @@ export const turnLine = z.object({
   answer_id: id,
   conversation_id: id,
   turn: turnNumber,
-  /** Null: not your question, and you are not a Yönetici. */
+  /** Never null since B-S4: only turns of your own conversations are read. Nullable so old clients do not break. */
   question: z.string().nullable(),
   asked_at: moment,
   state: z.enum(ANSWER_STATES),
@@ -990,11 +992,14 @@ export const reportView = z.object({
   frozen: z.boolean(),
   written_at: moment,
   written_by: z.string(),
-  body: reportBody,
+  /** The old form, or since D-R1 (0090) the sheet (`form: "sheet"`): tell them apart with isReportSheet. */
+  body: z.union([reportBody, reportSheet]),
   /** P.1 (0062): the Brain's number of a whole-Brain report (R-0001), else null. Optional: older readers omit it. */
   number: z.number().int().min(1).nullable().optional(),
   /** P.1 (0062): REPORT_KINDS of a whole-Brain report, else null. */
   kind: z.enum(REPORT_KINDS).nullable().optional(),
+  /** D-R2 (0090): the topic key of a sheet, null for the old form. Optional: older readers omit it. */
+  topic: z.string().regex(REPORT_TOPIC_PATTERN).nullable().optional(),
 });
 export type ReportView = z.infer<typeof reportView>;
 export const reportEdition = z.object({
@@ -1024,6 +1029,13 @@ export const reportListLine = z.object({
   frozen: z.boolean(),
   pdf: z.string().nullable(),
   printing: z.boolean(),
+  /** D-R2 (0090): the topic key of a sheet, null for the old form. */
+  topic: z.string().regex(REPORT_TOPIC_PATTERN).nullable(),
+  /**
+   * D-R2 (0090): a sheet's headline on one line, cut as `title` is (REPORT_TITLE_MAX, "…"); null for the old form. A
+   * customer's is empty when it rests on a fact only we see, as `title` is.
+   */
+  headline: z.string().max(REPORT_TITLE_MAX).nullable(),
 });
 export type ReportListLine = z.infer<typeof reportListLine>;
 /** How a Brain was made, which names its first report: by a research round, or from a customer's files. */

@@ -10,6 +10,7 @@ import { Button } from "../ui/parts/Button.js";
 import type { ReportKind } from "../ui/parts/Card.js";
 import { dotDay, HIDDEN_LEAD, kindName, type Made } from "./kinds.js";
 import { Lines } from "./Lines.js";
+import { oldForm } from "./old-form";
 import { savePdf } from "./pdf.js";
 import { GroupList } from "./ReportPage.js";
 import { Unknowns } from "./Unknowns.js";
@@ -39,7 +40,7 @@ export function OneReport({
   if (report === undefined) return <Waiting asked={asked} />;
   const kind = (report.kind ?? "our_view") as ReportKind;
   const number = report.number ?? null;
-  const body = report.body;
+  const body = oldForm(report.body);
   const section = (title: string, lines: readonly { text: string; claims: readonly string[] }[]) =>
     lines.length === 0 ? null : (
       <section aria-label={title} className="grid gap-1 border-t border-grey-2 pt-4">

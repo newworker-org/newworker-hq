@@ -1,10 +1,11 @@
 // "Ne anladı": the sentences of the batch summary (the lead, then the rest). At rest three lines at most,
 // "Devamı" opens the rest. A sentence's facts open on a click: one fact in the side panel, several as a short list.
 
-import type { ReportView } from "@hq/contracts";
+import type { ReportBody, ReportView } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { claimQuery } from "../api/queries.js";
+import { oldForm } from "../reports/old-form";
 import { overflows } from "../sheets/parts.js";
 import { usePanel } from "../shell/panel.js";
 import { readDates } from "../ui/read-dates.js";
@@ -12,7 +13,7 @@ import { W } from "./words.js";
 
 const LIST_MAX = 5;
 
-type Line = ReportView["body"]["lead"];
+type Line = ReportBody["lead"];
 
 function FactButton({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
@@ -33,7 +34,8 @@ function FactButton({ slug, id }: { slug: string; id: string }) {
 
 export function Understood({ slug, summary }: { slug: string; summary: ReportView }) {
   const panel = usePanel();
-  const lines: Line[] = [summary.body.lead, ...summary.body.notable];
+  const body = oldForm(summary.body);
+  const lines: Line[] = [body.lead, ...body.notable];
   const [all, setAll] = useState(false);
   const [over, setOver] = useState(false);
   const [opened, setOpened] = useState<number | null>(null);
