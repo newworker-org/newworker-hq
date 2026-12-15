@@ -33,8 +33,16 @@ vi.mock("./BrainMap.js", () => ({
       fit: () => drawn.calls.push("fit"),
       focus: () => drawn.calls.push("focus"),
       zoom: (by: number) => drawn.calls.push(`zoom ${by}`),
-      setLook: (layers: unknown, paint: { view: string } | null) =>
-        drawn.calls.push(`look ${JSON.stringify(layers)} ${paint ? paint.view : "alan"}`),
+      setLook: (
+        layers: unknown,
+        paint: { view: string } | null,
+        show?: { hide: Set<number>; group: number | null },
+      ) => {
+        drawn.calls.push(`look ${JSON.stringify(layers)} ${paint ? paint.view : "alan"}`);
+        drawn.calls.push(
+          `show ${JSON.stringify({ hide: [...(show?.hide ?? [])], group: show?.group ?? null })}`,
+        );
+      },
       setTurn: (now: boolean) => {
         turning = now;
         on.turn(now);
@@ -278,14 +286,7 @@ describe("the Map's tools, top right", () => {
     await openMap();
     const row = await screen.findByRole("group", { name: "Harita araçları" });
     await waitFor(() =>
-      expect(names(row)).toEqual([
-        "Durdur",
-        "Sığdır",
-        "Yakınlaş",
-        "Uzaklaş",
-        "Görünüm: Alan",
-        "Katmanlar",
-      ]),
+      expect(names(row)).toEqual(["Durdur", "Sığdır", "Yakınlaş", "Uzaklaş", "Görünüm: Alan"]),
     );
     expect(screen.getByRole("button", { name: "Ekle" })).toBeTruthy();
   });
@@ -346,16 +347,23 @@ describe("without WebGL", () => {
 describe("Görünüm and Katmanlar", () => {
   beforeEach(() => localStorage.clear());
   const lastLook = () => [...drawn.calls].reverse().find((c) => c.startsWith("look ")) ?? "";
+  const lastShow = () =>
+    [...drawn.calls]
+      .reverse()
+      .find((c) => c.startsWith("show "))
+      ?.slice(5) ?? "";
+  const look = () => screen.getByRole("button", { name: /^Görünüm/ });
 
-  it("offer only what has data today: Alan, Güven, Tazelik, Kaynak; adlar, bağ çizgileri, bilinmeyenler, yalnız konular", async () => {
+  it("is one panel with four blocks: Renk, Yalnız göster, Katmanlar, Sıfırla", async () => {
     const { user } = await openMap();
+    expect(screen.queryByRole("button", { name: /^Katmanlar/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    const colours = await screen.findByRole("radiogroup", { name: "Renk" });
     expect(
-      (await screen.findAllByRole("radio")).map(
-        (m) => m.textContent?.match(/^[^A-ZÖÇŞĞÜİ]*[A-ZÖÇŞĞÜİ][a-zçşğüıöi]+/)?.[0],
-      ),
-    ).toEqual(["Alan", "Güven", "Tazelik", "Kaynak"]);
-    await user.click(screen.getByRole("button", { name: /^Katmanlar/ }));
+      within(colours)
+        .getAllByRole("radio")
+        .map((m) => m.textContent?.match(/^(Alan|Durum|Yaş|Kaynak)/)?.[0]),
+    ).toEqual(["Alan", "Durum", "Yaş", "Kaynak"]);
     expect(
       (await screen.findAllByRole("radio", { name: /^(Yok|Büyükler|Hepsi)$/ })).map(
         (m) => m.textContent,
@@ -366,31 +374,82 @@ describe("Görünüm and Katmanlar", () => {
         .getAllByRole("switch")
         .map((m) => [m.getAttribute("aria-label"), m.getAttribute("aria-checked")]),
     ).toEqual([
-      ["Bağ çizgileri", "true"],
+      ["6 aydan eski", "false"],
+      ["Bağlar", "true"],
       ["Bilinmeyenler", "true"],
       ["Yalnız konular", "false"],
     ]);
+    expect(screen.getByRole("button", { name: "Sıfırla" })).toBeTruthy();
+    // The four that need a server read that does not exist yet are not drawn, not even shut.
+    for (const word of ["Size sorulan", "Çelişkide", "Tek kaynaklı"])
+      expect(screen.queryByText(word)).toBeNull();
   });
 
   it("change the drawing at once and survive a reload", async () => {
     const { user } = await openMap();
     await waitFor(() => expect(lastLook()).toContain("alan"));
-    await user.click(screen.getByRole("button", { name: /^Katmanlar/ }));
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
     await user.click(await screen.findByRole("switch", { name: "Yalnız konular" }));
     await waitFor(() => expect(lastLook()).toContain('"topicsOnly":true'));
     expect(
       screen.getByRole("switch", { name: "Yalnız konular" }).getAttribute("aria-checked"),
     ).toBe("true");
+    await user.click(await screen.findByRole("radio", { name: /^Yaş/ }));
+    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*yas$/));
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
-    await user.click(await screen.findByRole("radio", { name: /^Tazelik/ }));
-    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
-    expect(screen.getByRole("list", { name: "Tazelik" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Renk" })).toBeTruthy();
 
     cleanup();
     drawn.calls = [];
     await openMap();
-    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*tazelik$/));
+    await waitFor(() => expect(lastLook()).toMatch(/"topicsOnly":true.*yas$/));
+  });
+
+  it("6 aydan eski takes things away, and Sıfırla puts everything back", async () => {
+    const { user } = await openMap();
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    await user.click(await screen.findByRole("switch", { name: "6 aydan eski" }));
+    await waitFor(() => expect(lastShow()).toMatch(/"hide":\[\d/));
+    expect(look().textContent).toBe("Görünüm: Alan · 1");
+    await user.click(await screen.findByRole("radio", { name: /^Durum/ }));
+    await user.click(screen.getByRole("button", { name: "Sıfırla" }));
+    await waitFor(() => expect(lastShow()).toBe('{"hide":[],"group":null}'));
+    expect(look().textContent).toBe("Görünüm: Alan");
+    expect(lastLook()).toContain('"topicsOnly":false');
+  });
+});
+
+describe("Esc, in order (B2)", () => {
+  beforeEach(() => localStorage.clear());
+  const look = () => screen.getByRole("button", { name: /^Görünüm/ });
+  const lastLook = () => [...drawn.calls].reverse().find((c) => c.startsWith("look ")) ?? "";
+
+  it("closes the panel first, then lets go of a chosen thing, then puts the whole look back", async () => {
+    const { user } = await openMap();
+    const hub = placed.things.find((t) => t.rest === 0) as (typeof placed.things)[number];
+    drawn.events?.select(hub.dot);
+    await screen.findByRole("region", { name: hub.name });
+    await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
+    await user.click(await screen.findByRole("radio", { name: /^Yaş/ }));
+    await user.click(await screen.findByRole("switch", { name: "Bilinmeyenler" }));
+    await waitFor(() => expect(lastLook()).toMatch(/"holes":false.*yas$/));
+    drawn.calls.length = 0;
+    // 1: the panel shuts; the card and the look stay.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Renk" })).toBeNull());
+    expect(screen.getByRole("region", { name: hub.name })).toBeTruthy();
+    expect(drawn.calls).not.toContain("fit");
+    // 2: the chosen thing lets go; the look stays.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("region", { name: hub.name })).toBeNull());
+    expect(drawn.calls).toContain("select -1");
+    expect(drawn.calls).not.toContain("fit");
+    expect(look().textContent).toBe("Görünüm: Yaş · 1");
+    // 3: nothing open: Renk back to Alan, no filter, the default layers, the camera home.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(look().textContent).toBe("Görünüm: Alan"));
+    expect(drawn.calls).toContain("fit");
+    await waitFor(() => expect(lastLook()).toMatch(/"holes":true.*alan$/));
   });
 });
 
