@@ -65,6 +65,11 @@ describe("config/report-topics", () => {
     expect(() => parse(`${GOOD}surprise: 1\n`)).toThrow(/not valid/);
   });
 
+  it("refuses the kinds next and list, which the contract does not have", () => {
+    expect(() => parse(bad("kind: timeline", "kind: next"))).toThrow(/not valid/);
+    expect(() => parse(bad("kind: timeline", "kind: list"))).toThrow(/not valid/);
+  });
+
   it("refuses an unknown block kind", () => {
     expect(() => parse(bad("kind: timeline", "kind: pie"))).toThrow(/not valid/);
   });

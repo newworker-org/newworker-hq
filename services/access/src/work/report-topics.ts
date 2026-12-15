@@ -21,8 +21,6 @@ const BLOCK_MIN = {
   links: 3,
   quote: 1,
   areas: 0,
-  next: 0, // the next steps list of "Bizim görüşümüz"; added by R1
-  list: 0, // the list of unreadable files of the upload report; added by R1
 } as const;
 
 // A Profil sheet shrinks with its scope (proposal, "Three report styles"). Batch has no cap.

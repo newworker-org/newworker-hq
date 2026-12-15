@@ -8,7 +8,7 @@ scope: brain
 blocks:
   - {kind: quote, min: 1}
   - {kind: ranked, min: 3}
-  - {kind: next, min: 0}
+  # The next steps are the sheet's own "Bizim görüşümüz" part (view.next), not a block.
 sees: ours
 shareable: false
 written: [first_round, on_ask]

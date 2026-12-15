@@ -8,7 +8,8 @@ scope: batch
 blocks:
   - {kind: figures, min: 0}
   - {kind: share, min: 2}
-  - {kind: list, min: 0}
+  # The unreadable files as a ranked table (Dosya, Neden); with fewer than 3 the Okunamayan tile carries the count.
+  - {kind: ranked, min: 3}
 figures:
   - {key: read, label: Okunan}
   - {key: added, label: Eklenen}
