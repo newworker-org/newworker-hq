@@ -1482,6 +1482,65 @@ describe("the close's room edition and the draft Brain's approval (W6 need 6)", 
     expect(marked2?.message).toEqual({ marked: 0, room: 14 });
   }, 60_000);
 
+  it("line E3: never marks an unconfirmed money fact, people fact or fact about a person; marks a confirmed money fact", async () => {
+    const brain = await newBrain();
+    const clean: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      clean.push(await pageFact(brain, `Örnek Mobilya sayfada yazan bilgi ${lettersOnly(i)}.`));
+    }
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    const confirm = (id: string) =>
+      owner(
+        "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where id = $1",
+        [id, who[0]?.id],
+      );
+    const thing = async (name: string, kind: string, mergedInto: string | null = null) =>
+      (
+        await owner<{ id: string }>(
+          `insert into thing (brain_id, name, section_code, kind, merged_into) values ($1, $2, 'B', $3, $4) returning id::text`,
+          [brain, name, kind, mergedInto],
+        )
+      )[0]?.id ?? "";
+    // A fact about a person's thing is level 3 by the database's own rules (0002), so even a confirmed one stays out of
+    // the room by its level. The room rule's own test of "about a person" is a second wall, shown here by the
+    // unconfirmed ones staying out.
+    const about = (id: string, thingId: string) =>
+      owner("update claim set about_id = $2 where id = $1", [id, thingId]);
+    const kisi = await thing("Örnek Kişi Bir", "role");
+    const sirket = await thing("Örnek Şirket Bir", "company");
+    const bagli = await thing("Örnek Şirket İki", "company", kisi); // a company merged into a person
+    const money = await pageFact(brain, "Örnek Mobilya kira bedelini aylık öder.", {
+      section: "Y",
+    });
+    const moneyOk = await pageFact(brain, "Örnek Mobilya yıllık sözleşme bedelini öder.", {
+      section: "Y",
+    });
+    await confirm(moneyOk);
+    const person = await pageFact(brain, "Örnek Mobilya satış müdürü ofiste çalışır.", {
+      section: "B",
+    });
+    await about(person, kisi);
+    const merged = await pageFact(brain, "Örnek Mobilya ikinci şirket bayi açtı.", {
+      section: "B",
+    });
+    await about(merged, bagli);
+    const company = await pageFact(brain, "Örnek Mobilya ikinci şirket depo açtı.", {
+      section: "B",
+    });
+    await about(company, sirket);
+    const id = await queueClose(brain, await newRoot(brain));
+    expect(await closeToItem(brain, id)).toMatchObject({ state: "done" });
+    const marked = await owner<{ id: string; seen_by: string }>(
+      "select id::text, seen_by from claim where brain_id = $1",
+      [brain],
+    );
+    const room = new Set(marked.filter((m) => m.seen_by === "room").map((m) => m.id));
+    expect([...room].sort()).toEqual([...clean, moneyOk, company].sort());
+    for (const left of [money, person, merged]) expect(room.has(left)).toBe(false);
+  });
+
   it("fewer room facts than report_min_facts: no room edition, no item, the close ends done", async () => {
     const brain = await newBrain();
     for (let i = 0; i < 12; i++) {

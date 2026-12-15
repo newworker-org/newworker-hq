@@ -2,7 +2,9 @@
 // model, no clock. The handler (sorter.ts) reads and writes; every decision is made here, so most
 // of the Sorter's tests hit this file.
 //
-// Five reasons make a new fact wait for a person. All that apply are worked out and kept; the
+// Since 15 Dec 2026 (lines E1 to E3) the areas money and people hold a fact only where config/sorter.yaml names
+// them in risky_areas (none as shipped), and a date from the file holds nothing. Five reasons still exist in the
+// codes, because old rows carry them. Five reasons make a new fact wait for a person. All that apply are worked out and kept; the
 // first of them names the Queue item. Code decides everything it can; the model only says how a
 // new fact stands to a few older facts (same, clash, newer, different), and a pair it did not
 // answer never goes live by silence: that fact waits as low confidence.
@@ -119,7 +121,8 @@ export function decideFact(
     }
   }
   if (areas.money.has(fact.section)) has.add("area_money");
-  if (areas.people.has(fact.section) || aboutAPerson(fact)) has.add("area_people");
+  // A fact about a person no longer waits by that alone (line E2, 15 Dec 2026): aboutAPerson stays for the room rule's report.
+  if (areas.people.has(fact.section)) has.add("area_people");
   // "Not checked" is not "could not hold it": only a verdict in the list, or a date taken from the file.
   if (
     (fact.checkVerdict !== null && config.lowConfidence.verdicts.has(fact.checkVerdict)) ||
