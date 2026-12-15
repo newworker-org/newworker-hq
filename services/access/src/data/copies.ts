@@ -85,7 +85,13 @@ export const COPY_TABLES = [
 ] as const;
 
 /** Tables with a Brain that the database builds from others: left out, and named on the cover. */
-export const DERIVED_TABLES = ["passage_word", "record_seen", "tally", "tally_delta"] as const;
+export const DERIVED_TABLES = [
+  "file_total",
+  "passage_word",
+  "record_seen",
+  "tally",
+  "tally_delta",
+] as const;
 
 /**
  * Tables with a Brain that are about copies, not the Brain's own work, or a re-sort's draft and its preview (0073),

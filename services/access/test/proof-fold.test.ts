@@ -4,7 +4,15 @@ import { describe, expect, it } from "vitest";
 import { guardSlug, PROOF_SLUG, parseProofArgs } from "../src/cli/proof.js";
 import type { FileRaw } from "../src/data/proof.js";
 import { clashFound, fold, holdsPhrase, matches, matchKey, parseKey } from "../src/proof/fold.js";
-import { byCode, fileLine, fileNumbers, median, num, totals } from "../src/proof/numbers.js";
+import {
+  byCode,
+  fileLine,
+  fileNumbers,
+  median,
+  num,
+  totalLines,
+  totals,
+} from "../src/proof/numbers.js";
 
 const KEY = join(import.meta.dirname, "..", "..", "..", "eval", "proof", "key.yaml");
 
@@ -74,7 +82,15 @@ describe("the guards of pnpm proof", () => {
       cap: "2.5",
       wait: 40,
       ask: true,
+      keep: false,
     });
+    expect(parseProofArgs(["run", "--cap", "0.5", "--keep"])).toMatchObject({ keep: true });
+  });
+  it("empty takes nothing with it", () => {
+    expect(parseProofArgs(["empty"])).toEqual({ mode: "empty" });
+    expect(parseProofArgs(["empty", "--keep"])).toHaveProperty("refused");
+    expect(parseProofArgs(["empty", "--brain", "baska-beyin"])).toHaveProperty("refused");
+    expect(parseProofArgs(["read", "--keep"])).toHaveProperty("refused");
   });
   it("read takes days and a Brain, and nothing paid", () => {
     expect(parseProofArgs(["read"])).toMatchObject({ mode: "read", days: 2, brain: null });
@@ -102,14 +118,19 @@ describe("the numbers-only printer", () => {
     passages: 12,
     facts: { total: 10, live: 7, proposed: 3, rejected: 0 },
     stages: {
-      parser: { first: 1240, last: 1300, tasks: 1, open: 0 },
-      reader: { first: 1300, last: 1900, tasks: 1, open: 0 },
-      checker: { first: null, last: null, tasks: 0, open: 0 },
-      sorter: { first: 1900, last: 2200, tasks: 1, open: 1 },
-      link: { first: null, last: null, tasks: 0, open: 0 },
+      parser: { first: 1240, last: 1300, tasks: 1, open: 0, failed: 0 },
+      reader: { first: 1300, last: 1900, tasks: 1, open: 0, failed: 0 },
+      checker: { first: null, last: null, tasks: 0, open: 0, failed: 0 },
+      sorter: { first: 1900, last: 2200, tasks: 2, open: 1, failed: 1 },
+      link: { first: null, last: null, tasks: 0, open: 0, failed: 0 },
     },
     cards: { approve: 3, "Örnek Gizli kind": 1 },
     reasons: { low_confidence: 2, "Örnek Gizli neden": 1 },
+    low: { not_sure: 1, file_date: 1, both: 0, other: 0 },
+    fails: [
+      { worker: "sorter", verb: "not_judged", reason: "bad_reply", n: 1 },
+      { worker: "Örnek Gizli işçi", verb: "sorted", reason: "Örnek Gizli neden", n: 2 },
+    ],
     usd: 0.5,
     name: "Örnek Gizli Şirket",
     title: "Örnek gizli dosya.pdf",
@@ -132,6 +153,35 @@ describe("the numbers-only printer", () => {
     expect(text).toContain("Beyin 1 dosya 2");
     expect(text).toContain("low_confidence 2");
     expect(text).toContain("other 1");
+  });
+  it("splits low confidence by cause, and names failed steps and tasks by codes only", () => {
+    const n = fileNumbers(raw, 1, 2);
+    expect(n.low).toEqual({ not_sure: 1, file_date: 1, both: 0, other: 0 });
+    expect(n.failedTasks).toEqual({ sorter: 1 });
+    expect(n.fails).toEqual([
+      { worker: "other", verb: "sorted", reason: "other", n: 2 },
+      { worker: "sorter", verb: "not_judged", reason: "bad_reply", n: 1 },
+    ]);
+    const text = fileLine(n);
+    expect(text).toContain(
+      "low confidence by cause: Checker not sure 1, date from the file 1, both 0, neither 0",
+    );
+    expect(text).toContain(
+      "failed steps (worker verb reason): other sorted other 2; sorter not_judged bad_reply 1; failed tasks: sorter 1",
+    );
+    const t = totals([n, n]);
+    expect(t.low).toEqual({ not_sure: 2, file_date: 2, both: 0, other: 0 });
+    expect(t.reasons).toEqual({ low_confidence: 4, other: 2 });
+    expect(t.failedTasks).toEqual({ sorter: 2 });
+    expect(t.fails).toContainEqual({
+      worker: "sorter",
+      verb: "not_judged",
+      reason: "bad_reply",
+      n: 2,
+    });
+    const lines = totalLines(t).join("\n");
+    expect(lines).toContain("held facts by reason: low_confidence 4, other 2");
+    expect(lines).not.toContain("Örnek");
   });
   it("sums totals, median and worst", () => {
     const a = fileNumbers(raw, 1, 1);
