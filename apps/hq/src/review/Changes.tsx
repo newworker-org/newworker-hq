@@ -2,10 +2,11 @@
 // text. Pointing opens it over its neighbours, a click or the Tab key pins it, Esc lets go (design/README.md, 4).
 // A line that carries two facts (new, then old) shows "Önce" and "Sonra" side by side; one fact shows one.
 
-import type { ReportView } from "@hq/contracts";
+import type { ReportBody, ReportView } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { claimQuery } from "../api/queries.js";
+import { oldForm } from "../reports/old-form";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
@@ -67,7 +68,7 @@ function ChangeLine({
   onPin,
 }: {
   slug: string;
-  line: ReportView["body"]["changed"][number];
+  line: ReportBody["changed"][number];
   open: boolean;
   dim: boolean;
   onPoint: (id: string | null) => void;
@@ -128,7 +129,7 @@ export function Changes({
   summary: ReportView | null;
   counts: Counts;
 }) {
-  const lines = (summary?.body.changed ?? []).slice(0, 10);
+  const lines = (summary ? oldForm(summary.body).changed : []).slice(0, 10);
   const [pinned, setPinned] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   useEffect(() => {

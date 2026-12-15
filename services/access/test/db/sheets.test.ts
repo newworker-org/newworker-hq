@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import {
   apiError,
   claimSheet,
+  isReportSheet,
   newBrainReply,
   RECORD_SHEET_FIRST,
   recordSheet,
@@ -211,7 +212,8 @@ describe("GET things/:id", () => {
       true,
     );
     const again = thingSheet.parse((await get(brain.slug, `things/${t}`)).json);
-    expect(again.report?.body.lead.text).toBe("Örnek özet.");
+    const body = again.report?.body;
+    expect(body && !isReportSheet(body) ? body.lead.text : null).toBe("Örnek özet.");
   });
 
   it("answers 404 for another Brain's thing, a bad slug or id, and a Brain it cannot see", async () => {

@@ -34,6 +34,7 @@
 -- Probe 732 came with migration 0074 (a re-sort applied and undone), beside 0073's.
 -- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
 -- Probes 758 to 766 came with migration 0083 (a prospect's question through a share link) and stand in part 6z5.
+-- Probe 780 came with migration 0090 (a report sheet and its topic) and stands at the end, after p779.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -5964,5 +5965,38 @@ select pg_temp.same('p779 file totals: each service reads and writes only the Br
   pg_temp.maint_works('x', 'file_total', 2),
   '1 1 0 1 0 0 0 x: ok x: ok x: ok x: ok x: ok x: ok  x: ok');
 rollback to savepoint probe_file_total;
+-- ---------- 0090: a report sheet and its topic (contract lines D-R1 and D-R2, 15 Dec 2026). Probe p780. ----------
+-- A body is the old form or a sheet (form 'sheet'); a sheet has a topic and the old form has none. A room sheet has no
+-- "view". The claims inside a sheet's blocks are held to its links at the end of the transaction (report_cites_linked
+-- walks $.**.claims, unchanged). A frozen report's topic never changes. One line, its parts in order:
+--   1 a sheet with its topic is written      2 a sheet without a topic is refused   3 an old body with a topic is refused
+--   4 a room sheet with "view" is refused    5 a room sheet without "view" is written
+--   6 a sheet naming a claim in a block that is not a link is refused at the end   7 the same claim linked is written
+--   8 a frozen sheet's topic cannot change, even by the owner   9 a sheet not frozen may change its topic
+savepoint probe_report_sheet;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by, topic) values
+  ('00000000-0000-0000-0000-0000000089a1', '00000000-0000-0000-0000-00000000000a', 'brain', '', 90, false, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[]}', 1, 'reporter', 'sirket-ozeti'),
+  ('00000000-0000-0000-0000-0000000089a2', '00000000-0000-0000-0000-00000000000a', 'brain', '', 91, false, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[]}', 1, 'reporter', 'sirket-ozeti');
+update report set frozen = true where id = '00000000-0000-0000-0000-0000000089a1';
+select pg_temp.same('p780 a report body is the old form or a sheet with its topic; a room sheet has no view; a claim in a block must be a link; a frozen report keeps its topic',
+  pg_temp.must_work('1', current_user, '', $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-00000000000a', 'brain', 89, false, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[]}', 1, 'reporter', 'sirket-ozeti')$q$) || ' ' ||
+  pg_temp.must_fail('2', '23514', current_user, '', $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-00000000000a', 'brain', 89, false, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[]}', 1, 'reporter', null)$q$) || ' ' ||
+  pg_temp.must_fail('3', '23514', current_user, '', $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-00000000000a', 'brain', 89, false, '{"lead":{"text":"Örnek","claims":[]},"people":[]}', 1, 'reporter', 'sirket-ozeti')$q$) || ' ' ||
+  pg_temp.must_fail('4', '23514', current_user, '', $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-00000000000a', 'brain', 89, true, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[],"view":{"lines":[],"next":[]}}', 1, 'reporter', 'sirket-ozeti')$q$) || ' ' ||
+  pg_temp.must_work('5', current_user, '', $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-00000000000a', 'brain', 89, true, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[],"sources":[]}', 1, 'reporter', 'sirket-ozeti')$q$) || ' ' ||
+  pg_temp.must_fail('6', '23514', current_user, '',
+    $q$do $d$ begin set constraints report_cites_linked immediate;
+       insert into report (id, brain_id, scope, edition, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-0000000089a3', '00000000-0000-0000-0000-00000000000a', 'brain', 89, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[{"kind":"timeline","title":{"text":"Örnek","claims":[]},"data":{"events":[{"date":"2020","label":"Örnek","claims":["00000000-0000-0000-0000-0000000000c8"]}]}}],"sources":[]}', 1, 'reporter', 'sirket-ozeti'); end $d$$q$) || ' ' ||
+  pg_temp.must_work('7', current_user, '',
+    $q$do $d$ begin
+       insert into report (id, brain_id, scope, edition, body, sensitivity, written_by, topic) values ('00000000-0000-0000-0000-0000000089a3', '00000000-0000-0000-0000-00000000000a', 'brain', 89, '{"form":"sheet","style":"profil","topic":"sirket-ozeti","headline":{"text":"Örnek","claims":[]},"blocks":[{"kind":"timeline","title":{"text":"Örnek","claims":[]},"data":{"events":[{"date":"2020","label":"Örnek","claims":["00000000-0000-0000-0000-0000000000c1"]}]}}],"sources":[]}', 1, 'reporter', 'sirket-ozeti');
+       insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-0000000089a3', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', true);
+       set constraints report_cites_linked immediate; end $d$$q$, 0) || ' ' ||
+  pg_temp.must_fail('8', '23514', current_user, '', $q$update report set topic = 'pazar', body = jsonb_set(body, '{topic}', '"pazar"') where id = '00000000-0000-0000-0000-0000000089a1'$q$) || ' ' ||
+  pg_temp.must_work('9', current_user, '', $q$update report set topic = 'pazar', body = jsonb_set(body, '{topic}', '"pazar"') where id = '00000000-0000-0000-0000-0000000089a2'$q$),
+  '1: ok 2: ok 3: ok 4: ok 5: ok 6: ok 7: ok 8: ok 9: ok');
+rollback to savepoint probe_report_sheet;
 
 rollback;

@@ -94,8 +94,13 @@ import {
   RECORD_SORTED_BY,
   RECORD_STATES,
   REJECT_REASONS,
+  type REPORT_BLOCK_KINDS,
+  REPORT_BLOCK_MIN,
   REPORT_KINDS,
   REPORT_SCOPES,
+  REPORT_SHEET_MAX,
+  REPORT_STYLES,
+  REPORT_TOPIC_PATTERN,
   RESECTION_STATES,
   ROUND_EVENT_KINDS,
   RULE_STATUSES,
@@ -1769,6 +1774,130 @@ export const reportBody = z.object({
 });
 export type ReportBody = z.infer<typeof reportBody>;
 
+// ---------- the report sheet (contract line D-R1, his yes of 15 Dec 2026, 2:20 PM Istanbul; migration 0090) ----------
+// A second form of a report's body beside the old one: one briefing sheet on one topic. Strict: a key the contract does
+// not name is refused. Every "claims" anywhere in it is a list of claim ids that must be links of the report (the
+// database checks it at the end of the transaction, report_cites_linked). An empty value is null (the screen shows "–").
+const sheetLine = reportLine.strict();
+const claims = z.array(uuid);
+const words = z.string().min(1);
+const B = REPORT_BLOCK_MIN;
+/** A figure tile: a sourced number, or null when the Brain has none. */
+export const reportFigure = z.strictObject({
+  key: words,
+  label: words,
+  value: z.string().nullable(),
+  unit: words.optional(),
+  date: words.optional(),
+  claims,
+});
+/** A reading ("okuma", under Bağlantılar): one line and the chain of things it walks. */
+export const reportReading = z.strictObject({
+  text: words,
+  chain: z.array(z.strictObject({ kind: words, label: words })),
+  claims,
+});
+const timelineData = z.strictObject({
+  events: z.array(z.strictObject({ date: words, label: words, claims })).min(B.timeline),
+});
+const shareData = z
+  .strictObject({
+    of: words,
+    parts: z
+      .array(
+        z.strictObject({
+          label: words,
+          pct: z.number().min(0).max(100),
+          area: words.optional(),
+          claims,
+        }),
+      )
+      .min(B.share),
+  })
+  // The rest up to 100 is drawn grey. A hair over 100 from adding decimals is not a second share.
+  .refine((d) => d.parts.reduce((sum, p) => sum + p.pct, 0) <= 100 + 1e-9, {
+    message: "the parts of a share add up to 100 at most",
+    path: ["parts"],
+  });
+const rankedData = z
+  .strictObject({
+    columns: z.array(words).min(1),
+    rows: z
+      .array(
+        z.strictObject({
+          cells: z.array(z.string().nullable()),
+          bar: z.number().min(0).max(1).optional(),
+          thing: uuid.optional(),
+          claims,
+        }),
+      )
+      .min(B.ranked),
+  })
+  .refine((d) => d.rows.every((r) => r.cells.length === d.columns.length), {
+    message: "every row has one cell for each column",
+    path: ["rows"],
+  });
+const linkEnd = { id: uuid, name: words, area: words };
+const linksData = z
+  .strictObject({
+    center: z.strictObject(linkEnd),
+    around: z.array(z.strictObject({ ...linkEnd, rel: words })).min(B.links),
+    total: int.min(0),
+  })
+  .refine((d) => d.total >= d.around.length, {
+    message: "total counts at least the things drawn around the centre",
+    path: ["total"],
+  });
+const quoteData = z.strictObject({ text: words, who: words, date: words, claims });
+const areasData = z.strictObject({
+  rows: z.array(z.strictObject({ area: words, count: int.min(0) })).min(B.areas),
+  total: int.min(0),
+});
+const block = <K extends (typeof REPORT_BLOCK_KINDS)[number], D extends z.ZodType>(
+  kind: K,
+  data: D,
+) => z.strictObject({ kind: z.literal(kind), title: sheetLine, data });
+/** One block of a sheet: a finding title over one drawing. REPORT_BLOCK_KINDS, each with its own data. */
+export const reportBlock = z.discriminatedUnion("kind", [
+  block("timeline", timelineData),
+  block("share", shareData),
+  block("ranked", rankedData),
+  block("links", linksData),
+  block("quote", quoteData),
+  block("areas", areasData),
+]);
+export type ReportBlock = z.infer<typeof reportBlock>;
+/**
+ * D-R1. The sheet form of a report's body. `topic` is the key of its topic file (the list lives in config/, not here);
+ * migration 0090 keeps it equal to `report.topic`. `view` ("Bizim görüşümüz") is ours only: a room edition never has it
+ * (the check report_room_has_no_people). `changed` appears from the second edition on; `steps` is the İş style's step line.
+ */
+export const reportSheet = z.strictObject({
+  form: z.literal("sheet"),
+  style: z.enum(REPORT_STYLES),
+  topic: z.string().regex(REPORT_TOPIC_PATTERN),
+  headline: sheetLine,
+  under: z.array(sheetLine).max(REPORT_SHEET_MAX.under),
+  figures: z.array(reportFigure).max(REPORT_SHEET_MAX.figures),
+  readings: z.array(reportReading).max(REPORT_SHEET_MAX.readings),
+  blocks: z.array(reportBlock).max(REPORT_SHEET_MAX.blocks),
+  changed: z.array(sheetLine).optional(),
+  view: z.strictObject({ lines: z.array(sheetLine), next: z.array(sheetLine) }).optional(),
+  steps: z.array(z.strictObject({ label: words, count: int.min(0) })).optional(),
+  sources: z.array(z.strictObject({ kind: words, count: int.min(0) })),
+});
+export type ReportSheet = z.infer<typeof reportSheet>;
+/** Either form of a report's body, as the reads give it. */
+export const reportAnyBody = z.union([reportBody, reportSheet]);
+export type ReportAnyBody = z.infer<typeof reportAnyBody>;
+/**
+ * Which form a body is: a sheet says `form: "sheet"`; the old form has no `form`. It tells the form apart and does not
+ * check the shape: parse with reportSheet for that.
+ */
+export function isReportSheet(body: unknown): body is ReportSheet {
+  return typeof body === "object" && body !== null && (body as { form?: unknown }).form === "sheet";
+}
+
 /**
  * A written report: of the whole Brain, of a group (scope_key is a type key) or of one thing (scope_key is its id).
  * Its level is worked out by the database from every claim it saw. Once frozen, its body and its links never change.
@@ -1792,6 +1921,11 @@ export const report = z.object({
   kind: z.enum(REPORT_KINDS).nullable(),
   /** 0065 (P.3). When the worker loop kept its PDF; set once, on a frozen whole-Brain report. */
   printed_at: timestamp.nullable(),
+  /**
+   * 0090 (D-R2). The topic key of a sheet (REPORT_TOPIC_PATTERN), null for the old form: set exactly when the body is
+   * a sheet. A frozen report's topic never changes.
+   */
+  topic: z.string().regex(REPORT_TOPIC_PATTERN).nullable(),
 });
 
 /** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */

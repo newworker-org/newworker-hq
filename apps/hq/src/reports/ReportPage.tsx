@@ -24,6 +24,7 @@ import { workerWord } from "../ui/words.js";
 import { Alive } from "../upload/Alive.js";
 import { Editions } from "./Editions.js";
 import { Lines } from "./Lines.js";
+import { oldForm } from "./old-form";
 import { Unknowns } from "./Unknowns.js";
 import { GIVE_UP_MS, GROUPS_FIRST, POLL_MS, WORDS } from "./words.js";
 
@@ -145,7 +146,7 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
     );
   }
   const shown = baski !== undefined ? (older.data?.report ?? null) : latest;
-  const body = shown?.body;
+  const body = shown ? oldForm(shown.body) : undefined;
   const mapHoles = map.data?.holes;
   const holes =
     aim.scope === "thing"
