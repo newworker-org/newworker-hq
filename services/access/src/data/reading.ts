@@ -63,6 +63,24 @@ export async function sectionsOfBrain(
   );
 }
 
+/**
+ * The questions a Brain of this Brain's kind tries to answer (the question table, loaded from
+ * config/questions.yaml), in the screen's order. The Reader is told them, so it keeps a fact that answers one.
+ */
+export async function questionsOfBrain(
+  tx: Tx,
+  brainId: string,
+): Promise<{ code: string; body: string }[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<{ code: string; body: string }>(
+      `select q.code, q.body
+         from question q join brain b on b.kind = q.brain_kind
+        where b.id = $1 order by q.pos, q.code`,
+      [brainId],
+    ),
+  );
+}
+
 export type KeptClaim = {
   kind: string;
   /** T8-3: its area: the link step gives a link the area the Reader's facts of its passage took. */
