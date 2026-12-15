@@ -54,7 +54,15 @@ export function shareSentence(share: Share): string {
   return `Paylaşım ${said.join(", ")}.`;
 }
 
-/** A Brain's news lines newest first: its Geçmiş lines, and its links' line at the time of their newest act. */
+/** E4 (sheet 09): a file read with no open question, in one line. The name is plain text: no Dosyalar route yet. */
+export function fileSentence(f: { title: string; live: number }): string {
+  return `${f.title} okundu · ${n(f.live)} bilgi canlı`;
+}
+
+/** How many lines a Brain's news stands for: its Geçmiş lines, its links' one line and its read files. */
+const weigh = (b: News) => b.lines + (b.share ? 1 : 0) + (b.files?.length ?? 0);
+
+/** A Brain's news lines newest first: its Geçmiş lines, its links' line at the time of their newest act, its read files. */
 export function newsLines(news: News): NewsLine[] {
   const lines: NewsLine[] = news.newest.map((l) => ({
     at: l.at,
@@ -63,6 +71,8 @@ export function newsLines(news: News): NewsLine[] {
   }));
   if (news.share)
     lines.push({ at: news.share.last_at, sentence: shareSentence(news.share), share: true });
+  for (const f of news.files ?? [])
+    lines.push({ at: f.at, sentence: fileSentence(f), share: false });
   return lines.sort((a, b) => b.at.localeCompare(a.at));
 }
 
@@ -94,7 +104,7 @@ function SinceYesterday({ colourOf }: { colourOf: (slug: string | undefined) => 
           const key = b.brain?.id ?? "hq";
           const lines = newsLines(b);
           const newest = lines[0];
-          const more = b.lines + (b.share ? 1 : 0) - 1;
+          const more = weigh(b) - 1;
           const isOpen = open?.key === key;
           return (
             <li
@@ -200,7 +210,7 @@ function BrainSince({ slug }: { slug: string }) {
   if (lines.length === 0) return null;
   return (
     <section data-block="since" aria-labelledby="dunden-beri" className="grid content-start gap-2">
-      <Label id="dunden-beri" name={T.since} count={news.lines + (news.share ? 1 : 0)} />
+      <Label id="dunden-beri" name={T.since} count={weigh(news)} />
       <ul aria-label={T.since} className="grid">
         {lines.slice(0, NEWS_ROWS).map((l) => (
           <li

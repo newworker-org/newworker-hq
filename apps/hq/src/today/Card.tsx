@@ -45,7 +45,12 @@ export function BrainTag({ entry, colour }: { entry: Entry; colour: Colour | "ow
 }
 
 /** The top line: the kind's word in yellow capitals, the Brain, its area, the group chip, and how long it waited. */
-function Top({ entry, colour, tick }: Pick<CardProps, "entry" | "colour" | "tick">) {
+function Top({
+  entry,
+  colour,
+  tick,
+  chip,
+}: Pick<CardProps, "entry" | "colour" | "tick"> & { chip?: string }) {
   const area = areaOf(entry.line);
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -53,6 +58,9 @@ function Top({ entry, colour, tick }: Pick<CardProps, "entry" | "colour" | "tick
       <span className="lbl flex-none text-yellow">{kindWord(entry.line)}</span>
       <BrainTag entry={entry} colour={colour} />
       {area && <span className="min-w-0 truncate text-name text-grey-5">· {area}</span>}
+      {chip && (
+        <span className="lbl-plain flex-none border border-grey-3 px-1.5 text-grey-6">{chip}</span>
+      )}
       {entry.group && (
         <span className="lbl-plain flex-none border border-grey-3 px-1.5 text-grey-6">
           {T.clashes(entry.group.n)}
@@ -247,6 +255,18 @@ export function EntryCard(props: CardProps) {
       </li>
     );
   }
+  if (entry.line.kind === "file" || entry.line.kind === "upload")
+    return (
+      <FileCard
+        entry={entry}
+        answers={answers}
+        colour={colour}
+        onAnswer={onAnswer}
+        onOpen={onOpen}
+        tick={tick}
+        hold={hold}
+      />
+    );
   const text = sentenceOf(entry.line, { askedByMe });
   const pick =
     entry.line.kind === "question" && entry.line.question
@@ -310,6 +330,59 @@ export function EntryCard(props: CardProps) {
           </BareButton>
         )}
       </div>
+      <Refused hold={hold} />
+    </li>
+  );
+}
+
+/**
+ * Line E4 (sheet 09): one card a file, in the step Beyin soruyor. The file's sentence, its chip ("3 soru"), its folder
+ * and age under it, and two answers: Sorulara bak (main, opens the window) and Hepsini onayla, which says what it does
+ * before the press. An upload with questions in several files is one group card whose rows are those files.
+ */
+function FileCard({
+  entry,
+  answers,
+  colour,
+  onAnswer,
+  onOpen,
+  tick,
+  hold,
+}: Pick<CardProps, "entry" | "answers" | "colour" | "onAnswer" | "onOpen" | "tick"> & {
+  hold: Hold | null;
+}) {
+  const line = entry.line;
+  const file = line.file;
+  const up = line.upload;
+  const asks = file ? file.questions : (up?.rows.reduce((s, r) => s + r.questions, 0) ?? 0);
+  const where = file?.folder ? `${file.folder} · ${age(line.created_at)}` : age(line.created_at);
+  return (
+    <li
+      data-card={entry.id}
+      data-step={entry.step}
+      data-file={file ? "file" : "upload"}
+      className="group flex min-w-0 flex-col gap-3 border border-grey-2 bg-grey-1 p-3 hover:bg-grey-2"
+    >
+      <Top entry={entry} colour={colour} tick={tick} chip={T.questions(asks)} />
+      <Sentence text={sentenceOf(line)} onOpen={onOpen} big={false} />
+      {up && (
+        <ul aria-label={kindWord(line)} className="grid gap-1">
+          {up.rows.map((r) => (
+            <li key={r.record_id} className="flex min-w-0 items-center gap-3 text-name text-grey-6">
+              <span className="min-w-0 grow truncate">{r.title}</span>
+              <span className="num flex-none">{T.fileCount(r.questions)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="num text-name text-grey-5">{up ? age(line.created_at) : where}</p>
+      <Answers
+        answers={answers}
+        onAnswer={(a, r) => (a.act.type === "open" ? onOpen() : onAnswer(a, r))}
+      />
+      {file && (
+        <p className="text-name text-grey-5">{T.wouldDo(file.would.live, file.would.retire)}</p>
+      )}
       <Refused hold={hold} />
     </li>
   );

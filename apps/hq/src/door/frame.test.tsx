@@ -281,6 +281,8 @@ describe("their Raporlar (P.2 cards)", () => {
                 frozen: false,
                 pdf: null,
                 printing: false,
+                topic: null,
+                headline: null,
               },
             ],
           },

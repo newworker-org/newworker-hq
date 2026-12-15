@@ -19,7 +19,8 @@ export async function lineIsOpen(line: QueueLine): Promise<boolean> {
     for (let page = 0; page < PAGES; page++) {
       const reply = await api.queue({
         ...(line.brain ? { brain: line.brain.slug } : {}),
-        kind: line.kind,
+        // A `file` or `upload` line (line E4) is read with no kind.
+        ...(line.kind === "file" || line.kind === "upload" ? {} : { kind: line.kind }),
         limit: 50,
         ...(before !== undefined && beforeId !== undefined ? { before, before_id: beforeId } : {}),
       });

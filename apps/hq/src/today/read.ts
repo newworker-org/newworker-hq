@@ -25,7 +25,7 @@ export async function readAll(
       limit: PAGE,
       ...(before !== undefined && beforeId !== undefined ? { before, before_id: beforeId } : {}),
     });
-    if (page === 0) total = reply.total ?? null;
+    if (page === 0) total = reply.lines ?? reply.total ?? null;
     items.push(...reply.items);
     if (reply.next === null || reply.next_id == null) return { items, total, cut: false };
     before = reply.next;
@@ -105,3 +105,28 @@ export function entriesOf(
 
 /** How many items an entry stands for (a group: its clashes). */
 export const weight = (e: Entry): number => e.group?.n ?? 1;
+
+/**
+ * Line E4: "Sorulara bak" on an upload walks its files in turn. The upload's entry stands for its file lines, each one
+ * its own entry in the window (a file's id is its record id).
+ */
+export function expandUploads(list: readonly Entry[]): Entry[] {
+  return list.flatMap((e) => {
+    const up = e.line.upload;
+    if (e.line.kind !== "upload" || !up) return [e];
+    return up.rows.map(({ title, ...file }) => ({
+      id: file.record_id,
+      step: e.step,
+      line: {
+        id: file.record_id,
+        kind: "file" as const,
+        title,
+        state: "open" as const,
+        created_at: e.line.created_at,
+        brain: e.line.brain,
+        points_at: { type: "record" as const, id: file.record_id },
+        file,
+      },
+    }));
+  });
+}

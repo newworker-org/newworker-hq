@@ -1,6 +1,8 @@
 // Ask's calls of migration 0013 (api.md, "Phase 2"), against a real database, signed in as hq_access.
 // Rows are written as the owner here, past the seal, so each test decides exactly what is there.
 // Three people: a Yönetici (founder) who asks, an engineer who asks, and an engineer who only looks.
+// Contract line B-S4 (esad, 15 Dec 2026 2:43 PM): a conversation is its starter's only. The founder reads nothing
+// of another person's conversation (404), exactly as the looker reads nothing of it.
 
 import {
   answerReply,
@@ -225,41 +227,50 @@ describe("GET /api/brains/:slug/conversations and …/turns", () => {
     await answer(a.id, { question: "Örnek: sınav sorusu", by: null });
   });
 
-  it("lists turns' conversations newest first, by Istanbul day, with the title for the starter", async () => {
+  it("lists only the viewer's own conversations, newest first, by Istanbul day, with the title", async () => {
     const reply = await asker.call(`/api/brains/${a.slug}/conversations`);
     expect(reply.status).toBe(200);
     const got = conversationsReply.parse(reply.json);
-    expect(got.total).toBe(2);
-    expect(got.conversations.map((x) => x.id)).toEqual([mine, older]);
+    expect(got.total).toBe(1);
+    expect(got.conversations.map((x) => x.id)).toEqual([mine]);
     expect(got.conversations[0]).toMatchObject({
       day: "2026-11-27",
       turns: 2,
       title: "Örnek: ilk soru",
       mine: true,
     });
-    expect(got.conversations[1]).toMatchObject({ day: "2026-11-26", title: null, mine: false });
     expect(JSON.stringify(reply.json)).not.toContain("sınav");
+    expect(JSON.stringify(reply.json)).not.toContain("kurucunun");
   });
 
-  it("a Yönetici sees every title; another person sees none of others", async () => {
-    const all = conversationsReply.parse(
+  it("B-S4: a Yönetici lists and counts only their own; another person lists none of others", async () => {
+    const own = conversationsReply.parse(
       (await founder.call(`/api/brains/${a.slug}/conversations`)).json,
     );
-    expect(all.conversations.map((x) => x.title)).toEqual([
-      "Örnek: ilk soru",
-      "Örnek: kurucunun sorusu",
+    expect(own.conversations.map((x) => [x.id, x.title, x.mine])).toEqual([
+      [older, "Örnek: kurucunun sorusu", true],
     ]);
+    expect(own.total).toBe(1);
+    expect(JSON.stringify(own)).not.toContain("ilk soru");
     const none = conversationsReply.parse(
       (await looker.call(`/api/brains/${a.slug}/conversations`)).json,
     );
-    expect(none.conversations.map((x) => x.title)).toEqual([null, null]);
+    expect(none.conversations).toEqual([]);
+    expect(none.total).toBe(0);
   });
 
   it("pages with limit and before", async () => {
+    const later = await conversation(a.id, askerId, "2026-11-28T09:00:00Z");
+    await answer(a.id, {
+      question: "Örnek: sonraki soru",
+      by: askerId,
+      conversation: later,
+      turn: 1,
+    });
     const one = conversationsReply.parse(
       (await asker.call(`/api/brains/${a.slug}/conversations?limit=1`)).json,
     );
-    expect(one.conversations.map((x) => x.id)).toEqual([mine]);
+    expect(one.conversations.map((x) => x.id)).toEqual([later]);
     expect(one.next).not.toBeNull();
     const two = conversationsReply.parse(
       (
@@ -268,7 +279,8 @@ describe("GET /api/brains/:slug/conversations and …/turns", () => {
         )
       ).json,
     );
-    expect(two.conversations.map((x) => x.id)).toEqual([older]);
+    expect(two.conversations.map((x) => x.id)).toEqual([mine]);
+    expect(two.total).toBe(2);
   });
 
   it.each(["limit=0", "limit=51", "limit=x", "before=yesterday", "limit=1&limit=2"])(
@@ -298,13 +310,63 @@ describe("GET /api/brains/:slug/conversations and …/turns", () => {
     expect(rest.older).toBe(0);
   });
 
-  it("someone else's conversation: 403 not_allowed; a Yönetici reads it", async () => {
-    const reply = await looker.call(`/api/brains/${a.slug}/conversations/${mine}/turns`);
-    expect(reply.status).toBe(403);
-    expect(errorOf(reply.json)).toBe("not_allowed");
-    expect((await founder.call(`/api/brains/${a.slug}/conversations/${mine}/turns`)).status).toBe(
+  it("B-S4: someone else's conversation is 404 not_found, for a Yönetici too; its starter reads it", async () => {
+    for (const who of [looker, founder]) {
+      const reply = await who.call(`/api/brains/${a.slug}/conversations/${mine}/turns`);
+      expect(reply.status).toBe(404);
+      expect(errorOf(reply.json)).toBe("not_found");
+      expect(reply.text).not.toContain("ilk soru");
+    }
+    expect((await asker.call(`/api/brains/${a.slug}/conversations/${older}/turns`)).status).toBe(
+      404,
+    );
+    expect((await founder.call(`/api/brains/${a.slug}/conversations/${older}/turns`)).status).toBe(
       200,
     );
+  });
+
+  it("B-S4: a Yönetici cannot read an answer of someone else's conversation, nor its task's steps (404)", async () => {
+    // A Brain of its own, so its one task is this turn's alone (a later test counts the tasks of Brain a).
+    const own = await brain("Örnek Adımlar");
+    const t = await newTask(own.id);
+    const conv = await conversation(own.id, askerId);
+    const turn = await answer(own.id, {
+      task: t,
+      question: "Örnek: adımlı soru",
+      by: askerId,
+      conversation: conv,
+      turn: 1,
+    });
+    for (const who of [looker, founder]) {
+      const read = await who.call(`/api/brains/${own.slug}/answers/${turn}`);
+      expect(read.status).toBe(404);
+      expect(errorOf(read.json)).toBe("not_found");
+      expect(read.text).not.toContain("adımlı soru");
+      const steps = await who.call(`/api/brains/${own.slug}/tasks/${t}/steps`);
+      expect(steps.status).toBe(404);
+      expect(errorOf(steps.json)).toBe("not_found");
+    }
+    const read = await asker.call(`/api/brains/${own.slug}/answers/${turn}`);
+    expect(read.status).toBe(200);
+    expect(answerReply.parse(read.json).answer.question).toBe("Örnek: adımlı soru");
+    expect((await asker.call(`/api/brains/${own.slug}/tasks/${t}/steps`)).status).toBe(200);
+  });
+
+  it("B-S4: a Yönetici cannot ask on in someone else's conversation: not_found (the route's 404), not 403", async () => {
+    // The data call itself: this harness has no model, so the route would stop at 503 model_down first.
+    const queued = await founder.data.queueTurn(a.slug, {
+      question: "Örnek: araya girme",
+      personId: founderId,
+      conversationId: mine,
+      budgetUsd: "0.5",
+    });
+    expect(queued).toEqual({ kind: "not_found" });
+    const tasks = await asOwner<{ n: number }>(
+      "select count(*)::int as n from answer where conversation_id = $1",
+      [mine],
+      true,
+    );
+    expect(tasks[0]?.n).toBe(2);
   });
 
   it("a conversation of another Brain, or no id: 404", async () => {
@@ -378,9 +440,16 @@ describe("GET /api/brains/:slug/answers: search and the three lists, turns only"
     expect(await search(asker, `q=${encodeURIComponent("__")}`)).toEqual([]);
   });
 
-  it("another person's search does not find these questions", async () => {
-    const found = await search(looker, "q=isik");
-    expect(found.every((x) => x.answer_id !== isik)).toBe(true);
+  it("another person's search does not find these questions, a Yönetici's neither (B-S4)", async () => {
+    for (const who of [looker, founder]) {
+      const found = await search(who, "q=isik");
+      expect(found.every((x) => x.answer_id !== isik)).toBe(true);
+      const all = await search(who, "limit=50");
+      expect(all.some((x) => [isik, percent, thought].includes(x.answer_id))).toBe(false);
+    }
+    // The looker's own turn holds the same word: their search finds it, and only theirs.
+    const theirs = await search(looker, "q=isik");
+    expect(theirs.map((x) => x.question)).toEqual(["Örnek Işık başka"]);
   });
 
   it("Yorumlu: turns with thinking, and its count of lines", async () => {
@@ -410,7 +479,7 @@ describe("GET /api/brains/:slug/answers: search and the three lists, turns only"
   });
 });
 
-describe("the lists hide a question from a person who did not ask and may not read it", () => {
+describe("B-S4: the lists hold only the viewer's own turns; nobody else, a Yönetici included, gets a line", () => {
   let shown: { slug: string };
   let turn: string;
   const SECRET = "Örnek gizli soru metni";
@@ -447,11 +516,11 @@ describe("the lists hide a question from a person who did not ask and may not re
   };
 
   it.each(["", "?filter=kept", "?filter=flagged", "?filter=thinking"])(
-    "the list %j: another person's line has question null; the asker and a Yönetici read it",
+    "the list %j: the asker reads their line; the looker and a Yönetici get no line at all",
     async (query) => {
-      expect((await lineOf(looker, query))?.question).toBeNull();
       expect((await lineOf(asker, query))?.question).toBe(SECRET);
-      expect((await lineOf(founder, query))?.question).toBe(SECRET);
+      expect(await lineOf(looker, query)).toBeUndefined();
+      expect(await lineOf(founder, query)).toBeUndefined();
     },
   );
 });
@@ -493,7 +562,7 @@ describe("keep, flag and undo (POST …/marks, …/marks/:id/undo)", () => {
       by: { id: askerId, name: "Örnek Soran" },
       undone_at: null,
     });
-    const again = await mark(founder, { kind: "keep", answer_id: turn });
+    const again = await mark(asker, { kind: "keep", answer_id: turn });
     expect(again.status).toBe(200);
     expect(markReply.parse(again.json).mark.id).toBe(made.id);
     const list = answersReply.parse(
@@ -511,7 +580,7 @@ describe("keep, flag and undo (POST …/marks, …/marks/:id/undo)", () => {
     });
     const replies = await Promise.all([
       mark(asker, { kind: "keep", answer_id: t }),
-      mark(founder, { kind: "keep", answer_id: t }),
+      mark(asker, { kind: "keep", answer_id: t }),
     ]);
     expect(replies.map((r) => r.status).sort()).toEqual([200, 201]);
     const rows = await asOwner(
@@ -549,7 +618,7 @@ describe("keep, flag and undo (POST …/marks, …/marks/:id/undo)", () => {
     expect((await mark(asker, body)).status).toBe(400);
   });
 
-  it("a flag on a fact; undo by its author 201, again 200; nobody else but a Yönetici", async () => {
+  it("a flag on a fact; undo by its author 201, again 200; nobody else, a Yönetici neither (403)", async () => {
     const f = await fact(a.id);
     const made = markReply.parse(
       (await mark(asker, { kind: "flag", reason: "missing", claim_id: f })).json,
@@ -572,9 +641,48 @@ describe("keep, flag and undo (POST …/marks, …/marks/:id/undo)", () => {
     const other = markReply.parse(
       (await mark(asker, { kind: "flag", reason: "wrong", claim_id: f })).json,
     ).mark;
+    const founders = await founder.call(`/api/brains/${a.slug}/marks/${other.id}/undo`, {
+      method: "POST",
+    });
+    expect(founders.status).toBe(403);
+    expect(errorOf(founders.json)).toBe("not_allowed");
+  });
+
+  it("B-S4: a Yönetici cannot keep, flag, see or undo the marks of someone else's turn (404)", async () => {
+    const t = await answer(a.id, {
+      question: "Örnek: başkasının işareti",
+      by: askerId,
+      conversation: c,
+      turn: 5,
+    });
+    const kept = markReply.parse((await mark(asker, { kind: "keep", answer_id: t })).json).mark;
+    for (const who of [founder, looker]) {
+      for (const body of [
+        { kind: "keep", answer_id: t },
+        { kind: "flag", reason: "wrong", answer_id: t },
+      ]) {
+        const made = await mark(who, body);
+        expect(made.status).toBe(404);
+        expect(errorOf(made.json)).toBe("not_found");
+      }
+      const undo = await who.call(`/api/brains/${a.slug}/marks/${kept.id}/undo`, {
+        method: "POST",
+      });
+      expect(undo.status).toBe(404);
+      expect(errorOf(undo.json)).toBe("not_found");
+      const read = await who.call(`/api/brains/${a.slug}/answers/${t}`);
+      expect(read.status).toBe(404);
+      expect(read.text).not.toContain(kept.id);
+      const list = answersReply.parse(
+        (await who.call(`/api/brains/${a.slug}/answers?filter=kept`)).json,
+      );
+      expect(list.answers.map((x) => x.answer_id)).not.toContain(t);
+    }
+    // The starter sees the keep and may take it back.
+    const own = answerReply.parse((await asker.call(`/api/brains/${a.slug}/answers/${t}`)).json);
+    expect(own.answer.kept?.id).toBe(kept.id);
     expect(
-      (await founder.call(`/api/brains/${a.slug}/marks/${other.id}/undo`, { method: "POST" }))
-        .status,
+      (await asker.call(`/api/brains/${a.slug}/marks/${kept.id}/undo`, { method: "POST" })).status,
     ).toBe(201);
   });
 
@@ -681,10 +789,10 @@ describe("POST …/answers/:answer_id/pick: a tap stores the choice only", () =>
   const pick = (who: H, id: string, body: unknown, slug = a.slug) =>
     who.call(`/api/brains/${slug}/answers/${id}/pick`, { method: "POST", body });
 
-  it("not the starter, even a Yönetici: 403 not_allowed", async () => {
+  it("B-S4: not the starter, even a Yönetici: 404 not_found", async () => {
     const reply = await pick(founder, back, { n: 1 });
-    expect(reply.status).toBe(403);
-    expect(errorOf(reply.json)).toBe("not_allowed");
+    expect(reply.status).toBe(404);
+    expect(errorOf(reply.json)).toBe("not_found");
   });
 
   it.each([{}, { n: 6 }, { n: -1 }, { n: 1.5 }, { n: "1" }])(

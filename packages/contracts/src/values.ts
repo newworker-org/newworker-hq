@@ -209,6 +209,43 @@ export type ReportKind = (typeof REPORT_KINDS)[number];
 export const REPORT_LIST_MAX = 1000;
 /** P.1. The longest a report's title is: its lead line, cut with "…" past this many characters. */
 export const REPORT_TITLE_MAX = 160;
+/**
+ * Contract line D-R1 (migration 0090). The three styles of a report sheet: Profil (a company or a part of it), İş (a
+ * piece of work, with its step line) and Görüş (our view). The guest edition is not a style.
+ */
+export const REPORT_STYLES = ["profil", "is", "gorus"] as const;
+export type ReportStyle = (typeof REPORT_STYLES)[number];
+/**
+ * D-R1. The blocks a sheet may hold, each one drawing. `compare` comes after v1. Each block's `data` has its own shape
+ * (`reportBlock` in tables.ts).
+ */
+export const REPORT_BLOCK_KINDS = [
+  "timeline",
+  "share",
+  "ranked",
+  "links",
+  "quote",
+  "areas",
+] as const;
+export type ReportBlockKind = (typeof REPORT_BLOCK_KINDS)[number];
+/**
+ * D-R1. The least a block holds, or it is not drawn: events of a timeline, parts of a share, rows of a ranked table,
+ * things around the centre of a links block. A quote is one quote; the areas block is always drawn, also empty. The
+ * contract refuses a sheet whose block holds fewer; a topic file (config/report-topics/, task R1) may ask for more,
+ * never for fewer.
+ */
+export const REPORT_BLOCK_MIN: Readonly<Record<ReportBlockKind, number>> = {
+  timeline: 3,
+  share: 2,
+  ranked: 3,
+  links: 3,
+  quote: 1,
+  areas: 0,
+};
+/** D-R1. The most of each part of a sheet: lines under the headline, figures, readings, blocks. */
+export const REPORT_SHEET_MAX = { under: 2, figures: 6, readings: 3, blocks: 6 } as const;
+/** D-R1 (migration 0090, the check report_topic_shape). A topic key: the name of its file in config/report-topics/. */
+export const REPORT_TOPIC_PATTERN = /^[a-z0-9-]{1,40}$/;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
 /** 0017. A deck is a draft, approved in the Queue by a person, then sent. */

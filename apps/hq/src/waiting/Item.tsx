@@ -2,6 +2,7 @@
 // (the pointer rests a moment) opens it over its neighbours, a click or the Tab key pins it, Esc lets
 // go (design/README.md, 4). Open, it shows the fact it is about and the one fixed form.
 
+import type { QueueItemKind } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -295,7 +296,8 @@ function DecidingBody({
         </p>
       ) : (
         <DecideForm
-          kind={line.kind}
+          // The waiting list reads item kinds only: a `file` or `upload` line (line E4) is Bugün's.
+          kind={line.kind as QueueItemKind}
           fact={fact}
           busy={holding}
           message={message}

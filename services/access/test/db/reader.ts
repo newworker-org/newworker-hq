@@ -233,6 +233,35 @@ export function readerTests() {
       expect(await reasons(id)).toEqual(["found_twice"]);
     });
 
+    it("keeps a whole sentence of four words, and tells the Reader the Brain's questions", async () => {
+      const rec = await newRecord([
+        { body: "Tüm talepler talep kayıt tablosunda tutulur. Kayıtlar 5 yıl saklanır." },
+      ]);
+      const before = fake.sent.length;
+      const short = await run(rec, {
+        facts: [
+          fact({
+            thing: { name: "", kind: "document" },
+            quote: "Kayıtlar 5 yıl saklanır.",
+            statement: "Kayıtlar 5 yıl saklanır.",
+          }),
+        ],
+      });
+      expect(short.done).toMatchObject({ state: "done" });
+      expect((await claims(rec)).map((c) => c.quote)).toEqual(["Kayıtlar 5 yıl saklanır."]);
+      expect(await reasons(short.id)).toEqual([]);
+      // Outside a round the request names what a company Brain tries to answer (the question table).
+      const asked = JSON.stringify(fake.sent[before]);
+      const first = (
+        await asOwner<{ body: string }>(
+          "select body from question where brain_kind = 'company' order by pos, code limit 1",
+        )
+      )[0]?.body as string;
+      expect(first).toBeTruthy();
+      expect(asked).toContain("Questions this Brain tries to answer");
+      expect(asked).toContain(JSON.stringify(first).slice(1, -1));
+    });
+
     it("refuses a quote under 5 words, but allows a whole table row", async () => {
       const table = "Ad | Tutar\nÖrnek A.Ş. | 500\nÖrnek B Ltd. | 700";
       const rec = await newRecord([{ body: table, context: "Örnek belge > Ad | Tutar" }]);
