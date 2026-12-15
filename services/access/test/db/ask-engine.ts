@@ -320,7 +320,7 @@ export function askEngineTests() {
         expect(res.status).toBe(400);
       });
 
-      it("POST ask: 404 for a Brain that is not there or a conversation of another Brain; 403 for another's conversation", async () => {
+      it("POST ask: 404 for a Brain that is not there, a conversation of another Brain, or another's conversation (B-S4)", async () => {
         expect((await askAs(h, "ornek-yok-boyle", { question: "Soru?" })).status).toBe(404);
         const elsewhere = await seedGuardBrain(unique("ornek-ask-baska"));
         const theirs = await askAs(h, elsewhere.slug, { question: "Soru?" });
@@ -332,8 +332,8 @@ export function askEngineTests() {
           question: "Soru?",
           conversation_id: first.conversation_id,
         });
-        expect(notMine.status).toBe(403);
-        expect(errorOf(notMine.json)).toBe("not_allowed");
+        expect(notMine.status).toBe(404);
+        expect(errorOf(notMine.json)).toBe("not_found");
       });
 
       it("POST ask: 503 model_down with no runner (no model key), and nothing is queued", async () => {
@@ -451,10 +451,13 @@ export function askEngineTests() {
         await r.settle();
       });
 
-      it("GET answers/:id: 403 for another's question; 404 for an exam answer, a bad id, or another Brain", async () => {
+      it("GET answers/:id: 404 for another's question (B-S4); 404 for an exam answer, a bad id, or another Brain", async () => {
         const res = await other.call(`/api/brains/${slug}/answers/${first.answer_id}`);
-        expect(res.status).toBe(403);
-        expect(errorOf(res.json)).toBe("not_allowed");
+        expect(res.status).toBe(404);
+        expect(errorOf(res.json)).toBe("not_found");
+        expect((await other.call(`/api/brains/${slug}/tasks/${first.task_id}/steps`)).status).toBe(
+          404,
+        );
         // An answer with no conversation, in this same Brain (as the exam and engine:ask write one), so the
         // 404 can come only from "only turns". Its task is closed, so no other test's loop takes it.
         const exam = await data.queueAnswer(

@@ -739,10 +739,8 @@ export function apiRoutes(
   // A slug or an id that cannot name a row answers 404, like one that names nothing.
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
   const badRequest = (c: Context) => c.json({ error: "bad_request" }, 400);
-  const viewerOf = (c: Context<SignedIn>) => {
-    const person = c.get("person");
-    return { id: person.id, admin: person.role === "founder" };
-  };
+  // Contract line B-S4: Ask reads only the viewer's own conversations. No role widens it, a founder included.
+  const viewerOf = (c: Context<SignedIn>) => ({ id: c.get("person").id });
   const slugOf = (c: Context) => {
     const slug = c.req.param("slug") ?? "";
     return slugShape.safeParse(slug).success ? slug : null;
@@ -1501,8 +1499,8 @@ export function apiRoutes(
     // Two turns took the same number twice in a row. The contract has no code of its own for it
     // (call: server_error with 409, reported); the screen keeps the typed text, as for any refusal.
     if (queued === "turn_taken") return c.json({ error: "server_error" }, 409);
+    // B-S4: someone else's conversation answers 404 too, so the reply does not say it exists.
     if (queued === null || queued.kind === "not_found") return notFound(c);
-    if (queued.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
     if (queued.kind === "no_room") return c.json({ error: "budget_reached" }, 429);
     // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
     void platform.asks?.start(queued.task_id);
@@ -1693,9 +1691,9 @@ export function apiRoutes(
     const slug = slugOf(c);
     const answerId = c.req.param("answer_id");
     if (slug === null || !ID.safeParse(answerId).success) return notFound(c);
+    // B-S4: someone else's answer is not there (404), a founder's view included.
     const read = await data.answerOf(slug, viewerOf(c), answerId);
     if (read === null || read.kind === "not_found") return notFound(c);
-    if (read.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
     return c.json(answerReply.parse({ answer: read.answer }));
   });
 
@@ -1713,9 +1711,8 @@ export function apiRoutes(
             .transform(Number)
             .safeParse(after);
     if (after === null || !n.success) return badRequest(c);
-    // C2.4: a customer reads the steps of their own questions only.
-    const own = c.get("viewer").side === "customer" ? c.get("person").id : null;
-    const read = await data.askSteps(slug, taskId, n.data, own);
+    // C2.4 for a customer, B-S4 for everyone: the steps of one's own questions only.
+    const read = await data.askSteps(slug, taskId, n.data, viewerOf(c));
     if (read === null || read === undefined) return notFound(c);
     return c.json(stepsReply.parse(read));
   });
@@ -1735,13 +1732,8 @@ export function apiRoutes(
     if (slug === null) return notFound(c);
     const page = pageOf(c);
     if (page === null) return badRequest(c);
-    // C2.4: a customer lists their own conversations only.
-    const list = await data.conversations(
-      slug,
-      viewerOf(c),
-      page,
-      c.get("viewer").side === "customer",
-    );
+    // C2.4 for a customer, B-S4 for everyone: one's own conversations only, and their count.
+    const list = await data.conversations(slug, viewerOf(c), page);
     if (list === null) return notFound(c);
     return c.json(conversationsReply.parse(list));
   });
@@ -1761,8 +1753,8 @@ export function apiRoutes(
       beforeTurn: beforeTurn?.success ? beforeTurn.data : null,
       limit: page.limit,
     });
+    // B-S4: someone else's conversation is not there (404).
     if (turns === null || turns.kind === "not_found") return notFound(c);
-    if (turns.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
     const { kind: _kind, ...reply } = turns;
     return c.json(turnsReply.parse(reply));
   });
@@ -1806,6 +1798,7 @@ export function apiRoutes(
     const markId = c.req.param("mark_id");
     if (slug === null || !ID.safeParse(markId).success) return notFound(c);
     const undone = await data.undoMark(slug, viewerOf(c), markId);
+    // B-S4: a mark on someone else's turn is 404; 403 only for a mark the viewer can see that is not theirs.
     if (undone === null || undone.kind === "not_found") return notFound(c);
     if (undone.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
     return c.json(markReply.parse({ mark: undone.mark }), undone.kind === "undone" ? 201 : 200);
@@ -1819,8 +1812,8 @@ export function apiRoutes(
     const asked = pickBody.safeParse(await c.req.json().catch(() => undefined));
     if (!asked.success) return badRequest(c);
     const tap = await data.pickChoice(slug, viewerOf(c), answerId, asked.data.n);
+    // B-S4: a question back of someone else's conversation is not there (404).
     if (tap === null || tap.kind === "not_found") return notFound(c);
-    if (tap.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
     if (tap.kind === "wrong_choice") return c.json({ error: "wrong_choice" }, 400);
     if (tap.kind === "already_tapped" || tap.kind === "not_a_question_back") {
       return c.json({ error: tap.kind }, 409);
