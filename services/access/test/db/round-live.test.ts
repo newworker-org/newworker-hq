@@ -272,7 +272,11 @@ describe("GET /api/brains/:slug/research/:id/live", () => {
       pages: 5,
       facts: n("fact") - n("thrown"),
       links: n("link"),
+      // Contract list X5: what Denetle let stand and threw out.
+      passed: wrote.passed,
+      thrown: wrote.thrown,
     });
+    expect(wrote.passed + wrote.thrown).toBeGreaterThan(0);
     // The order written: each topic before the first fact about it; seq only goes up.
     const seqs = events.map((e) => BigInt(e.seq));
     expect([...seqs].sort((a, b) => (a < b ? -1 : 1))).toEqual(seqs);

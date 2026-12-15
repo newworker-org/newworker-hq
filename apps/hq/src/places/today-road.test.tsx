@@ -135,6 +135,18 @@ describe("the road of a cap card", () => {
     expect(r.open).toEqual(["Depo sayısı kaç?", "Filoda kaç araç var?"]);
   });
 
+  it("Denetle counts what it let stand and threw out; nothing before it judged, or from an older server", () => {
+    const at = (counts: Record<string, number>) => {
+      const l = live();
+      return roundRoad({ ...l, round: { ...l.round, counts: { ...l.round.counts, ...counts } } })
+        .steps[3]?.count;
+    };
+    expect(at({ passed: 1200, thrown: 0 })).toBe("1.200 geçti");
+    expect(at({ passed: 9, thrown: 3 })).toBe("9 geçti · 3 atıldı");
+    expect(at({ passed: 0, thrown: 0 })).toBeNull();
+    expect(at({})).toBeNull();
+  });
+
   it("a round that waits on its cap runs no step: the last step that left something is lit", () => {
     expect(roundRoad(live()).at).toBe(2);
     expect(roundRoad(live({ pass: 0 })).pass).toBeNull();

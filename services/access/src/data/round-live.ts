@@ -84,7 +84,14 @@ export type LiveRound = {
     stuck: boolean;
   } | null;
   now: { host: string; address: string; page: number } | null;
-  counts: { sites: number; pages: number; facts: number; links: number };
+  counts: {
+    sites: number;
+    pages: number;
+    facts: number;
+    links: number;
+    passed: number;
+    thrown: number;
+  };
   costUsd: string;
   capUsd: string;
   sites: {
@@ -310,7 +317,14 @@ export async function liveRound(
         group by 1, 2`,
       [input.rootId],
     );
-    return { pages, facts };
+    // Contract list X5: what Denetle did, from the same events: the facts it let stand and the ones it threw out.
+    const verdicts = await tx.query<{ passed: number; thrown: number }>(
+      `select count(*) filter (where kind = 'passed')::int as passed,
+              count(*) filter (where kind = 'thrown')::int as thrown
+         from round_event where root_id = $1 and kind in ('passed', 'thrown')`,
+      [input.rootId],
+    );
+    return { pages, facts, verdicts: verdicts[0] ?? { passed: 0, thrown: 0 } };
   });
   const factsOf = new Map<string, number>();
   const lastOf = new Map<string, Date>();
@@ -403,7 +417,14 @@ export async function liveRound(
     passes: input.passesOf(depth),
     waits,
     now: step === "read" || step === "write" ? nowPage : null,
-    counts: { sites: sites.size, pages, facts, links },
+    counts: {
+      sites: sites.size,
+      pages,
+      facts,
+      links,
+      passed: pageRows.verdicts.passed,
+      thrown: pageRows.verdicts.thrown,
+    },
     costUsd: await spendByRoot(tx, brainId, input.rootId),
     capUsd: root.cap,
     sites: siteList,

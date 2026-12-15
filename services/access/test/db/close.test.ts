@@ -1470,7 +1470,14 @@ describe("the close's room edition and the draft Brain's approval (W6 need 6)", 
         )
       ).map((e) => e.edition),
     ).toEqual([1, 2]);
-    expect(await roomItems(brain)).toHaveLength(2);
+    // The newer edition replaces the older one: only its item is still open.
+    const both = await roomItems(brain);
+    expect(both).toHaveLength(2);
+    expect(both.map((i) => i.state)).toEqual(["dismissed", "open"]);
+    const old = await owner<{ decision: string }>("select decision from queue_item where id = $1", [
+      both[0]?.id,
+    ]);
+    expect(old[0]?.decision).toBe("superseded");
     const marked2 = (await stepsOf(id2)).find((s) => s.target === "close room");
     expect(marked2?.message).toEqual({ marked: 0, room: 14 });
   }, 60_000);

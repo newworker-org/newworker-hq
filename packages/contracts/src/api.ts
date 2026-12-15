@@ -1239,8 +1239,18 @@ export const roundLive = z.object({
     .nullable(),
   /** L3: what is read now (step read or write): host, the address after the host, and which page of that site. */
   now: z.object({ host: webText, address: webText, page: count }).nullable(),
-  /** L4, L7: counts from the tables, never held back. Facts the second reader threw out are not counted. */
-  counts: z.object({ sites: count, pages: count, facts: count, links: count }),
+  /**
+   * L4, L7: counts from the tables, never held back. Facts the second reader threw out are not counted. Contract list
+   * X5: `passed` and `thrown`, the facts Denetle let stand and threw out (round events passed and thrown).
+   */
+  counts: z.object({
+    sites: count,
+    pages: count,
+    facts: count,
+    links: count,
+    passed: count.optional(),
+    thrown: count.optional(),
+  }),
   /** L6: the money against the cap. Null for a role that sees no money. */
   cost_usd: money,
   cap_usd: money,
