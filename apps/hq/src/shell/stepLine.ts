@@ -139,7 +139,7 @@ export const STEP_NOUN_WORDS: Readonly<Record<string, string>> = {
 };
 
 /** STEP_NOUN_WORDS at the start of a line, written out. */
-const STEP_NOUN_START: Readonly<Record<string, string>> = {
+export const STEP_NOUN_START: Readonly<Record<string, string>> = {
   queued: "Sıraya alma",
   found: "Arama",
   fetched: "İndirme",

@@ -2,7 +2,7 @@
 // unless the reply carries it (only a role that sees money gets a cost).
 
 import type { HistoryEntry, HistoryKind } from "@hq/contracts";
-import { STEP_NOUN_WORDS, stepLine } from "../shell/stepLine.js";
+import { detailOf, STEP_NOUN_START, STEP_NOUN_WORDS, stepLine } from "../shell/stepLine.js";
 
 /** The kinds, for the "Tür" chip, in the order a person thinks of them. */
 export const KIND_WORDS: Record<HistoryKind, string> = {
@@ -119,9 +119,13 @@ export function historySentence(e: HistoryEntry): string {
     case "step": {
       if (e.result === "failed" && e.target) {
         const end = e.job && e.steps > 1 ? ` · ${e.steps} adım` : "";
+        // The target is the engine's own text ("record:<id> to:<id>", "round pass 3"): only the name a person reads
+        // goes on the line, as stepLine says it ("Dosya", "Araştırma turu 3"); the raw text stays in the line's detail.
+        const { name } = detailOf(e.act, e.target);
         const not = NOT_DONE[e.act];
-        if (not) return `${e.target} ${not}${end}`;
-        return `${e.target}: ${STEP_NOUN_WORDS[e.act] ?? "bir adım"} olmadı${end}`;
+        if (name === null) return `${STEP_NOUN_START[e.act] ?? "Bir adım"} olmadı${end}`;
+        if (not) return `${name} ${not}${end}`;
+        return `${name}: ${STEP_NOUN_WORDS[e.act] ?? "bir adım"} olmadı${end}`;
       }
       const claims = typeof e.detail.claims === "number" ? e.detail.claims : 0;
       const line = stepLine({ verb: e.act, target: e.target, state: e.result, claims });
