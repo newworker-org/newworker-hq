@@ -1789,9 +1789,49 @@ export const analysisReply = z.object({ weeks: z.array(analysisWeek) });
 export const ANALYSIS_WEEKS_MAX = 52;
 
 // C7. Bekleyen.
+/**
+ * Contract line E4 (esad, 14 Dec 2026): what a file asks, one summary for a file. The Sorter's open items of a file
+ * (kinds `approve` and `clash` with `payload.reasons`, and `score` spot checks) are no longer lines of their own in
+ * GET /api/queue with no `kind`: they come as one `file` line per file. A decision is still made on each item.
+ */
+export const fileAsk = z.object({
+  record_id: id,
+  /** The file's folder path (`record.path`), or null. */
+  folder: z.string().nullable(),
+  /** The file's live facts. */
+  live_facts: count,
+  /** Open Sorter items of the file: waiting facts, clashes and spot checks. */
+  questions: count,
+  /** The waiting facts by their first reason; `low_confidence` also holds the old area reasons. */
+  by_reason: z.object({
+    clash: count,
+    touches_confirmed: count,
+    low_confidence: count,
+    not_compared: count,
+  }),
+  /** Open spot checks (kind `score`). */
+  spot_checks: count,
+  /** The open item ids, oldest first, for the decision window. */
+  item_ids: z.array(id),
+  /** A dry count of "Hepsini onayla": waiting facts that would go live, and older live facts that would retire. */
+  would: z.object({ live: count, retire: count }),
+});
+/** Contract line E4: an upload with questions in more than one file, one line that groups its file lines. */
+export const uploadAsk = z.object({
+  /** The batch id the files carry (`record.batch_id`). */
+  id,
+  /** When the upload was made (`batch.made_at`). */
+  at: moment,
+  /** Files of the upload that were read, and their live facts. */
+  files: count,
+  live_facts: count,
+  /** The files that ask, each with its title. */
+  rows: z.array(fileAsk.extend({ title: z.string() })).min(2),
+});
+export const QUEUE_LINE_KINDS = [...QUEUE_ITEM_KINDS, "file", "upload"] as const;
 export const queueLine = z.object({
   id,
-  kind: z.enum(QUEUE_ITEM_KINDS),
+  kind: z.enum(QUEUE_LINE_KINDS),
   title: z.string(),
   state: z.enum(["open", "done", "dismissed"]),
   created_at: moment,
@@ -1920,6 +1960,10 @@ export const queueLine = z.object({
    * (payload `report_id`, `points_at` the report; "Onay, taslak Beyin"). Left out on every other line.
    */
   approval: z.enum(["team_output", "draft_brain"]).optional(),
+  /** Contract line E4: on a `file` line, what the file asks (`id` is the file's record id). Left out on other kinds. */
+  file: fileAsk.optional(),
+  /** Contract line E4: on an `upload` line, the upload and the files that ask (`id` is the batch id). */
+  upload: uploadAsk.optional(),
   /**
    * Task F11.6 (gap 5 of the F10 card, the values of a question card): where in its team the step that asks stands,
    * "Toplantı ekibi · adım 3 / 5". `n` is the place of the asking task's worker among the steps of `team`
@@ -1941,6 +1985,45 @@ export const queueLine = z.object({
       number: z.number().int().min(1).nullable(),
     })
     .optional(),
+});
+/** Contract line E4: GET /api/queue/file/:record_id, the questions of one file, for the decision window. */
+export const FILE_ASK_REASONS = [
+  "clash",
+  "touches_confirmed",
+  "low_confidence",
+  "spot_check",
+] as const;
+export const fileAskItem = z.object({
+  /** The queue item id: the decision is made on it (POST /api/queue/:id/decide). */
+  id,
+  kind: z.enum(["approve", "clash", "score"]),
+  reason: z.enum(FILE_ASK_REASONS),
+  /** The new sentence (the waiting fact's body). */
+  new: z.string(),
+  /** The old sentence with its file and page, where there is one. */
+  old: z
+    .object({
+      sentence: z.string(),
+      file: z.string().nullable(),
+      page: z.number().int().nullable(),
+    })
+    .nullable(),
+  /** The agent's pick: the new sentence for a clash or a touch of a confirmed fact; none for a doubt or a spot check. */
+  pick: z.enum(["old", "new"]).nullable(),
+  /** The Checker's one line, on a doubt (`low_confidence`) and a spot check. */
+  note: z.string().nullable(),
+});
+export const fileAskReply = z.object({
+  record_id: id,
+  title: z.string(),
+  brain: z.object({ slug, name: z.string() }),
+  items: z.array(fileAskItem),
+});
+/** Contract line E4: POST /api/queue/file/:record_id/decide ("Hepsini onayla"): what changed. */
+export const fileDecideReply = z.object({
+  decided: count,
+  went_live: count,
+  retired: count,
 });
 /** A1.1 (0049, R10): a choice's key: lower-case letters, digits and "_", 1 to 32. */
 export const QUESTION_CHOICE_KEY = /^[a-z0-9_]{1,32}$/;

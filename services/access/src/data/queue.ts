@@ -27,6 +27,7 @@ import { ChangeRefusal, decideSet } from "./changes.js";
 import { answeredItem, capNotRaised } from "./jobs.js";
 import { decideMatch } from "./match.js";
 import { systemTick } from "./phases.js";
+import { fileLines, IS_SORTER, sorterOpen } from "./queue-files.js";
 import { stopRoundQueued } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -635,6 +636,7 @@ export async function queueList(
       where q.state = 'open' and ($1::uuid is null or q.brain_id = $1::uuid)
         and ($2::text is null or q.kind = $2::text) ${after}
         and (${filter.seesDanger === false ? "q.kind not in ('danger', 'danger_day')" : "true"})
+        and (${filter.kind === null ? `not ${IS_SORTER}` : "true"})
       order by q.created_at desc, q.id desc
       limit $${limitAt}::int`,
     values,
@@ -642,11 +644,22 @@ export async function queueList(
   const page = rows.slice(0, filter.limit);
   const last = page[page.length - 1];
   const more = rows.length > filter.limit && last !== undefined;
+  // Contract line E4: with no `kind` the Sorter's open items are not lines of their own. They stand as one `file` line
+  // a file (and one `upload` line for an upload with questions in several files), all on the first page, and the total
+  // counts those lines, not the items. With a `kind`, every item is a line as before.
+  const lines = await linesOf(tx, page);
+  let total =
+    (await openTotal(tx, brainId, filter.kind)) - (await notMineOpen(tx, brainId, filter));
+  if (filter.kind === null) {
+    const files = await fileLines(tx, brainId);
+    total += files.length - (await sorterOpen(tx, brainId));
+    if (filter.before === null) lines.push(...files);
+  }
   return {
-    items: await linesOf(tx, page),
+    items: lines,
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
-    total: (await openTotal(tx, brainId, filter.kind)) - (await notMineOpen(tx, brainId, filter)),
+    total,
   };
 }
 

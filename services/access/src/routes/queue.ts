@@ -9,6 +9,8 @@ import {
   clashItemsReply,
   decideBody,
   decideReply,
+  fileAskReply,
+  fileDecideReply,
   queueQuery,
   queueReply,
 } from "@hq/contracts";
@@ -140,6 +142,22 @@ export function queueRoutes(platform: Platform, data: Data) {
       }),
     );
     return c.json(queueReply.parse({ ...page, items }));
+  });
+
+  // Contract line E4: the questions of one file for the decision window, and "Hepsini onayla" for the file.
+  api.get("/queue/file/:record_id", async (c) => {
+    const id = c.req.param("record_id");
+    if (!ID.safeParse(id).success) return notFound(c);
+    const read = await data.queue.fileItems(id);
+    return read === null ? notFound(c) : c.json(fileAskReply.parse(read));
+  });
+
+  api.post("/queue/file/:record_id/decide", small, async (c) => {
+    const id = c.req.param("record_id");
+    if (!ID.safeParse(id).success) return notFound(c);
+    const done = await data.queue.decideFile(id, c.get("person").id);
+    if ("refused" in done) return refusal(c, done);
+    return c.json(fileDecideReply.parse(done.ok));
   });
 
   api.post("/queue/:id/decide", small, async (c) => {
