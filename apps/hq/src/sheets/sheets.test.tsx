@@ -1441,7 +1441,7 @@ describe("a fact's acts (W5.3)", () => {
   const ACTS = `${base}/claims/${FACT}/acts`;
   const POST_ACT = `POST /api/brains/${SLUG}/claims/${FACT}/acts`;
   // The unfiltered queue is one card a file (E4) and names no fact: the sheet asks by kind.
-  const OPEN = (kind: string) => `GET /api/queue?state=open&brain=${SLUG}&kind=${kind}&limit=50`;
+  const openOf = (kind: string) => `GET /api/queue?state=open&brain=${SLUG}&kind=${kind}&limit=50`;
   const UNFILTERED = `GET /api/queue?state=open&brain=${SLUG}&limit=50`;
   const ACT_ID = uuid(9401);
   const UNDO = `POST /api/brains/${SLUG}/claims/${FACT}/acts/${ACT_ID}/undo`;
@@ -1494,9 +1494,9 @@ describe("a fact's acts (W5.3)", () => {
       [`${base}/records/${RECORD}`]: [200, record],
       [ACTS]: () => respondJson(200, { acts }),
       [`${base}/claims/${FACT}/rests`]: [200, rests()],
-      [OPEN("clash")]: [200, { items: [], next: null }],
-      [OPEN("approve")]: [200, { items: [], next: null }],
-      [OPEN("score")]: [200, { items: [], next: null }],
+      [openOf("clash")]: [200, { items: [], next: null }],
+      [openOf("approve")]: [200, { items: [], next: null }],
+      [openOf("score")]: [200, { items: [], next: null }],
       [POST_ACT]: (init) => {
         const body = JSON.parse(String(init?.body));
         const made = act(
@@ -1746,7 +1746,7 @@ describe("a fact's acts (W5.3)", () => {
       points_at: { type: "claim", id: FACT },
     };
     const page = await openFact(
-      server(undefined, { [OPEN("approve")]: [200, { items: [item], next: null }] }),
+      server(undefined, { [openOf("approve")]: [200, { items: [item], next: null }] }),
     );
     const panel = side();
     await within(panel).findByText(/Bekleyen'de bir karar bekliyor/);
