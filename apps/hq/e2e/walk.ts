@@ -77,6 +77,38 @@ const emptyMap = {
   total: { claims: 0, ties: 0, holes: 7 },
 };
 
+/** B3: the walk's Brain read as a public one (phase P0, an open link), for the tabs and the link in Ayarlar. */
+let asPublic = false;
+const publicCard = () => ({
+  ...cust,
+  phase: "P0",
+  state: "prospect",
+  share: {
+    state: "open",
+    link_id: "00000000-0000-4000-8000-000000000501",
+    expires_at: new Date(now + 3 * 86_400_000).toISOString(),
+    opens: 4,
+    last_opened_at: new Date(now - 3_600_000).toISOString(),
+  },
+});
+const links = {
+  links: [
+    {
+      id: "00000000-0000-4000-8000-000000000501",
+      report_id: "00000000-0000-4000-8000-000000000601",
+      sections: [],
+      expires_at: new Date(now + 3 * 86_400_000).toISOString(),
+      revoked_at: null,
+      locked: false,
+      tries: 0,
+      opens: 4,
+      last_opened_at: new Date(now - 3_600_000).toISOString(),
+      made_for: "Örnek Kişi",
+      questions: 2,
+    },
+  ],
+};
+
 /** The research round the Map shows as it runs (R2.2), or null for none. */
 let live: LiveSample | null = null;
 /** Whether the round is a new Brain's first (its Map holds only what the round wrote). */
@@ -240,8 +272,16 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (p === "/api/month") return ok(sample.month);
   if (p === "/api/brains")
     return ok({
-      brains: [...sample.brains.slice(0, 3), energy, cust, ...sample.brains.slice(5)],
+      brains: [
+        ...sample.brains.slice(0, 3),
+        energy,
+        asPublic ? publicCard() : cust,
+        ...sample.brains.slice(5),
+      ],
     });
+  if (asPublic && p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: publicCard() });
+  if (asPublic && p === `/api/brains/${SLUG}/links`) return ok(links);
+  if (asPublic && p === `/api/brains/${SLUG}/links/seen`) return ok({ seen: [] });
   if (p === `/api/brains/${SLUG}`) return ok({ ...sample.brain, brain: cust });
   if (p.startsWith("/api/live"))
     return ok({
@@ -836,6 +876,98 @@ const SF1_STATES: State[] = [
 ];
 
 const STATES: State[] = [
+  // B3 (sheet 07): a public Brain's six tabs, its Ayarlar with the link first, and the prospect's page with its
+  // one button at the bottom right: at rest, the chat open, the questions spent, and 390 wide.
+  {
+    name: "b3-public-tabs",
+    run: async ({ page, shot }) => {
+      asPublic = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}/today`);
+        await wait(page, 2500);
+        await shot("b3-public-tabs");
+      } finally {
+        asPublic = false;
+      }
+    },
+  },
+  {
+    name: "b3-public-ayarlar",
+    run: async ({ page, shot }) => {
+      asPublic = true;
+      try {
+        await page.goto(`${base}/brains/${SLUG}/settings`);
+        await wait(page, 2500);
+        await shot("b3-public-ayarlar");
+      } finally {
+        asPublic = false;
+      }
+    },
+  },
+  ...(
+    [
+      ["b3-share-rest", { on: true, cap: 20, left: 17 }, false, null],
+      ["b3-share-chat", { on: true, cap: 20, left: 17 }, true, null],
+      ["b3-share-spent", { on: true, cap: 20, left: 0 }, false, null],
+      ["b3-share-phone", { on: true, cap: 20, left: 17 }, false, 390],
+    ] as const
+  ).map(
+    ([name, ask, chat, narrow]): State => ({
+      name,
+      run: async ({ page, shot }) => {
+        const was = page.viewportSize();
+        const line = (text: string) => ({ text, claims: [] as string[] });
+        const body = {
+          report: {
+            id: "00000000-0000-4000-8000-000000000900",
+            edition: 2,
+            written_at: "2026-12-03T10:00:00.000Z",
+            body: {
+              lead: line("Örnek Şirket küçük ve hızlı büyüyen bir üreticidir."),
+              notable: [line("Örnek öne çıkan bir şey."), line("Başka bir örnek şey.")],
+              people: [],
+              changed: [line("Örnek değişiklik.")],
+              gaps: [line("Örnek bulunamayan bilgi.")],
+              next: [line("Örnek sıradaki adım.")],
+            },
+          },
+          map: { ...emptyMap, brain: { ...emptyMap.brain, phase: null, name: "Örnek Market" } },
+          card: {
+            title: "Örnek Market",
+            tags: ["perakende"],
+            groups: [
+              { key: "shape", fields: [{ label: "Çalışan", value: "120", state: "found" }] },
+            ],
+          },
+          ask,
+        };
+        const handler = async (route: import("playwright-core").Route) => {
+          const url = new URL(route.request().url());
+          const json = (status: number, b: unknown) =>
+            route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+          if (url.pathname.endsWith("/unlock")) return json(200, { ok: true });
+          return json(200, body);
+        };
+        const mine = (url: URL) => url.pathname.startsWith("/api/p/");
+        await page.route(mine, handler);
+        try {
+          if (narrow) await page.setViewportSize({ width: narrow, height: 844 });
+          await page.goto(`${base}/share.html`);
+          await page.getByLabel("Kod").fill("042917");
+          await page.getByRole("button", { name: "Aç", exact: true }).click({ timeout: 5000 });
+          await wait(page, 1500);
+          if (chat) {
+            await page.getByRole("button", { name: /Beynine sor$/ }).click({ timeout: 5000 });
+            await wait(page, 800);
+          }
+          await shot(name);
+        } finally {
+          await page.unroute(mine, handler);
+          if (was) await page.setViewportSize(was);
+        }
+      },
+    }),
+  ),
   // B1 (sheet 01 of 14 Dec): one bar. The switch at the HQ and in a Brain, the picker from each, the tab kept
   // across a level change, and Onlar's name only.
   {

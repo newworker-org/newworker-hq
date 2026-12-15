@@ -94,6 +94,36 @@ const rows = () =>
   );
 
 describe("Ayarlar", () => {
+  it("a public Brain's Ayarlar holds Paylaşım first, with the link's reads; a customer's holds none", async () => {
+    const pub = {
+      ...(sample.brains[2] as BrainCard),
+      state: "prospect",
+      phase: "P0",
+      share: { state: "open", link_id: null, expires_at: null, opens: 0, last_opened_at: null },
+    } as BrainCard;
+    open(
+      `/brains/${SLUG}/settings`,
+      replies(plain, {
+        [`GET /api/brains/${SLUG}`]: [200, { ...sample.brain, brain: pub }],
+        [`GET /api/brains/${SLUG}/links`]: [200, { links: [] }],
+        [`GET /api/brains/${SLUG}/links/seen`]: [200, { seen: [] }],
+      }),
+    );
+    await headingIs("Ayarlar");
+    const pay = await screen.findByRole("region", { name: "Paylaşım" });
+    expect(pay).toBeTruthy();
+    const regions = screen
+      .getAllByRole("region")
+      .map((r) => r.getAttribute("aria-label"))
+      .filter((n) => n === "Paylaşım" || n === "Kimlik");
+    expect(regions).toEqual(["Paylaşım", "Kimlik"]);
+    expect(await within(pay).findByText(/Bağlantılar/i)).toBeTruthy();
+    cleanup();
+    open(`/brains/${SLUG}/settings`, replies());
+    await headingIs("Ayarlar");
+    expect(screen.queryByRole("region", { name: "Paylaşım" })).toBeNull();
+  });
+
   it("is a tab of the Brain, and a Brain with nothing changed shows Kimlik and eight plain sections", async () => {
     open(`/brains/${SLUG}/settings`, replies());
     await headingIs("Ayarlar");

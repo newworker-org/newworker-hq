@@ -42,7 +42,14 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     });
     expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
     expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual(["/today", "/brains", "/live", "/rules"]);
-    for (const kind of ["own", "customer", "public"] as const) {
+    expect(names(brain("public"), "our")).toEqual([
+      "Bugün",
+      "Harita",
+      "Raporlar",
+      "Geçmiş",
+      "Ayarlar",
+    ]);
+    for (const kind of ["own", "customer"] as const) {
       expect(names(brain(kind), "our")).toEqual([
         "Bugün",
         "Harita",
@@ -99,8 +106,8 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(names(HQ, "our", { ...off, files: true })).toContain("Dosyalar");
     expect(names(HQ, "our", { ...off, hqReports: true })).toContain("Raporlar");
     expect(names(brain("customer"), "our", { ...off, brainHistory: true })).toContain("Geçmiş");
-    expect(names(brain("public"), "our", { ...off, teams: true })).toContain("Ekipler");
-    expect(names(brain("public"), "our", { ...off, rules: true })).toContain("Kurallar");
+    expect(names(brain("customer"), "our", { ...off, teams: true })).toContain("Ekipler");
+    expect(names(brain("customer"), "our", { ...off, rules: true })).toContain("Kurallar");
     expect(names(brain("own"), "our", { ...off, settings: true })).toContain("Ayarlar");
     expect(names(HQ, "our", { ...off, hqTeams: true, rules: true })).toEqual([
       "Bugün",
@@ -127,7 +134,27 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
   it("the Onlar view is a customer's only: our own and a public Brain keep their tabs", () => {
     const ours = ["Bugün", "Harita", "Raporlar", "Ekipler", "Geçmiş", "Kurallar", "Ayarlar"];
     expect(names(brain("own"), "their")).toEqual(ours);
-    expect(names(brain("public"), "their")).toEqual(ours);
+    expect(names(brain("public"), "their")).toEqual(
+      ours.filter((n) => n !== "Ekipler" && n !== "Kurallar"),
+    );
+  });
+
+  it("a public Brain: Bugün, Harita, Raporlar, Geçmiş, Ayarlar; Dosyalar once built; never Ekipler or Kurallar", () => {
+    expect(names(brain("public"), "our")).toEqual([
+      "Bugün",
+      "Harita",
+      "Raporlar",
+      "Geçmiş",
+      "Ayarlar",
+    ]);
+    expect(names(brain("public"), "our", all)).toEqual([
+      "Bugün",
+      "Harita",
+      "Dosyalar",
+      "Raporlar",
+      "Geçmiş",
+      "Ayarlar",
+    ]);
   });
 
   it("the line: Harita on the Map, Raporlar on any report, Beyinler on Ask", () => {
@@ -183,6 +210,14 @@ describe("a level change keeps the tab (keepTab)", () => {
     expect(keepTab("/brains/ornek-a/teams", to("ornek-b", "public"), noTeams)).toBe(
       "/brains/ornek-b/today",
     );
+  });
+  it("a public Brain has no Ekipler or Kurallar: those tabs land on Bugün", () => {
+    expect(keepTab("/brains/ornek-a/teams", to("ornek-b", "public"))).toBe("/brains/ornek-b/today");
+    expect(keepTab("/brains/ornek-a/teams/satis", to("ornek-b", "public"))).toBe(
+      "/brains/ornek-b/today",
+    );
+    expect(keepTab("/brains/ornek-a/rules", to("ornek-b", "public"))).toBe("/brains/ornek-b/today");
+    expect(keepTab("/brains/ornek-a/live", to("ornek-b", "public"))).toBe("/brains/ornek-b/live");
   });
   it("a Brain to the HQ", () => {
     expect(keepTab("/brains/ornek-a/today", { type: "hq" })).toBe("/today");

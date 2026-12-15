@@ -285,15 +285,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Harita and Raporlar, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual([
-      "Bugün",
-      "Harita",
-      "Raporlar",
-      "Ekipler",
-      "Geçmiş",
-      "Kurallar",
-      "Ayarlar",
-    ]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Geçmiş", "Ayarlar"]);
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Görüşüldü");
     // The six-phase track: one passed, the current one, four coming.
     const steps = [...bar().querySelectorAll("[data-track] i")].map((i) =>

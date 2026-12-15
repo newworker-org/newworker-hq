@@ -2,6 +2,7 @@
 //   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Dosyalar and
 //             Raporlar once they have a page, Geçmiş (/live), Kurallar (/rules); Ekipler joins when its page ships.
 //             The mark opens Bugün. One tab order at every level (sheet 01 of 14 Dec).
+//   a public Brain  Bugün, Harita, Dosyalar (when built), Raporlar, Geçmiş, Ayarlar: no Ekipler, no Kurallar.
 //   a Brain   every Brain, ours too, at /brains/<slug>: its own Bugün, Harita, Raporlar, then Ekipler,
 //             Geçmiş, Kurallar, Ayarlar as their pages ship.
 //   Onlar     a customer's Brain seen through the customer's eyes: Bugün, Beyin (the Map), Raporlar, then
@@ -63,9 +64,11 @@ export function tabsFor(
   }
   const at = (key: BrainPlaceKey) => `/brains/${scope.slug}/${key}`;
   const map = `/brains/${scope.slug}`;
-  const teams = built.teams ? [{ name: "Ekipler", to: at("teams") }] : [];
+  // A public Brain follows the house rules: no Ekipler and no Kurallar (sheet 07).
+  const pub = scope.kind === "public";
+  const teams = built.teams && !pub ? [{ name: "Ekipler", to: at("teams") }] : [];
   const history = built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : [];
-  const rules = built.rules ? [{ name: "Kurallar", to: at("rules") }] : [];
+  const rules = built.rules && !pub ? [{ name: "Kurallar", to: at("rules") }] : [];
   const reports: Tab = {
     name: "Raporlar",
     to: `/brains/${scope.slug}/reports`,
