@@ -121,6 +121,7 @@ async function openBook(browser: Browser, width: number, height: number): Promis
   page.on("pageerror", () => errors.push(1));
   await page.goto(pathToFileURL(PAGE).href, { waitUntil: "load" });
   await page.evaluate(FONTS_IN);
+  await page.evaluate(PIN_TURN);
   await tick(page, 900);
   return page;
 }
@@ -139,6 +140,21 @@ const FONTS_IN = `Promise.all([
   document.fonts.load("400 14px Archivo", "Aa İğş"),
   document.fonts.load("500 14px Archivo", "Aa İğş"),
 ]).then(() => document.fonts.ready).then(() => true)`;
+// The Map's slow turn stands still in the walk. Its loop adds a fixed step to the angle on every
+// frame it gets, so the angle at a picture is the number of frames since the page opened. At 2570 the
+// page draws the Map again when a resize observer fires on real time (the wide switch), which starts
+// or skips frames from run to run: CI drew 56 Map states (a2 to b6) with the dots turned a little
+// apart. So while nothing is chosen the angle is held at 0 on every frame; a chosen konu still turns
+// the Map to face it, as the ruled page does, and that turn ends at the same angle every time.
+// mapAng and S are the page's own globals (s1-map.js, base.js); drawDots is reassigned there too.
+const PIN_TURN = `{
+  const inner = drawDots;
+  drawDots = function (cv, b, ang, scale, mini) {
+    if (!mini && cv && cv.id === "map" && !(S.sel && S.sel.b === b.id)) mapAng = 0;
+    return inner.apply(this, arguments);
+  };
+  true;
+}`;
 // No rise either: an element that rose (ak-rise, fill "both") stays on a compositor layer at its end,
 // and whether Chromium keeps that layer when the picture is taken differs from run to run. Its text
 // is then drawn a fraction of a pixel apart: 2570 b4-source's source chip, 970 pixels, about one CI run
