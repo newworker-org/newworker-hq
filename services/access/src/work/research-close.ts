@@ -44,6 +44,7 @@ import {
 import { newFence } from "./grader-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
 import { givenSite } from "./site-rules.js";
+import { readSorterConfig, type SorterConfig } from "./sorter-config.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OPEN = new Set(["queued", "running", "waiting"]);
@@ -54,7 +55,15 @@ const counted = (message: unknown, key: string): number => {
   return typeof v === "number" ? v : 0;
 };
 
-export function researchClose(data: Data, config: CloseConfig): Handler {
+export function researchClose(
+  data: Data,
+  config: CloseConfig,
+  guardedAreas: SorterConfig["guardedAreas"] = readSorterConfig().guardedAreas,
+): Handler {
+  // The money and people areas of every kind of Brain, as "kind:code" (line E3): the room mark skips them unless confirmed.
+  const guarded = Object.entries(guardedAreas).flatMap(([kind, a]) =>
+    [...a.money, ...a.people].map((code) => `${kind}:${code}`),
+  );
   return async (task, card, tools): Promise<HandlerResult> => {
     if (task.dryRun) return { handover: "A dry run: nothing was closed." };
     if (!task.brainId) throw new Error("a close needs a Brain");
@@ -270,7 +279,12 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
       const marked = has("marked", CLOSE_ROOM_TARGET);
       let roomFacts = counted(marked?.message ?? null, "room");
       if (!marked) {
-        const done = await data.close.markRoom(brainId, by, action("marked", CLOSE_ROOM_TARGET));
+        const done = await data.close.markRoom(
+          brainId,
+          by,
+          action("marked", CLOSE_ROOM_TARGET),
+          guarded,
+        );
         if (done === null) throw lost("the room mark");
         roomFacts = done.room;
       }

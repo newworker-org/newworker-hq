@@ -1,24 +1,35 @@
 # The Sorter's rules (job B3; workers/sorter.yaml). Read by services/access/src/work/sorter-config.ts.
 # No model is named here: the card's job "sort" picks it from config/models.yaml.
-# The areas whose facts always wait for a person, by kind of Brain (config/sections.yaml holds the codes).
+# The areas that used to hold a fact for a person: none any more (contract lines E1 to E3, 15 Dec 2026). A fact in a
+# money or people area goes live by itself, unconfirmed and marked as made by AI. Kept empty so the Sorter's rules
+# hold nothing for these areas.
 risky_areas:
+  company: {people: [], money: []}
+  own: {people: [], money: []}
+  sector: {people: [], money: []}
+# The money and people areas, by kind of Brain (config/sections.yaml holds the codes). They hold nothing in the
+# Sorter. The research close reads them: it never marks for the room a fact in one of them, or a fact about a person,
+# unless a person confirmed it (data.md rule 5).
+guarded_areas:
   company: {people: [P], money: ["Y"]}
   own: {people: [R], money: ["Y"]}
   sector: {people: [], money: []}
-# A fact waits as low confidence when its Checker verdict or its date basis is one of these.
+# A fact waits as low confidence when its Checker verdict is one of these. A date taken from the file no longer
+# holds a fact (date_bases is empty since 15 Dec 2026, line E1): it shows as a weaker date only.
 low_confidence:
   verdicts: [not_sure]
-  date_bases: [file]
+  date_bases: []
 # Choosing the older facts a new fact is compared with.
 compare:
   read_per_fact: 20     # read at most this many per fact, newest first
   overlap_min: 0.3      # share of words two statements must share (replace/candidates.ts, wordOverlap)
   max_candidates: 5     # sent to the model per fact, best overlap first
   facts_per_call: 20    # new facts in one call
-# The spot check.
+# The spot check. Off since 15 Dec 2026: spot checks return inside the one-line-per-file card (line E4). The only
+# record of a spot check was its Queue item, so per_batch 0 makes none.
 spot_check:
   one_in: 10            # about one in this many live onaysız facts
-  per_batch: 10         # at most this many in one upload batch
+  per_batch: 0          # at most this many in one upload batch
   per_record: 2         # at most this many from one record
 # Facts read in one page. Each page is read, decided and written on its own.
 page: 500
