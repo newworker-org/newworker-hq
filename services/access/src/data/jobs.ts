@@ -15,6 +15,7 @@ import {
   UPLOAD_JOB_DAYS,
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
+import { trackFiles } from "./file-totals.js";
 import { MAX_TAKES } from "./loop.js";
 import { ROUND_KIND, ROUND_WORKER } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -553,14 +554,32 @@ export async function endJob(
 ): Promise<{ stopped: number } | "not_found" | "job_ended"> {
   const job = await lockJob(tx, id);
   if (!job) return "not_found";
-  const rows = await tx.query<{ id: string }>(
-    `update task set state = 'stopped', stop_reason = 'ended', ended_by = $2,
-                     wait_reason = null, wait_since = null, wait_until = null, wait_item = null,
-                     lease_until = case when state = 'running' then lease_until end
-      where root_id = $1 and state in ${OPEN}
-      returning id::text`,
-    [id, personId],
+  // A Reader of the job that stops sends its file back from reading to searchable (data.md "Running totals of files").
+  const readers = await tx.query<{ brain_id: string; record_id: string }>(
+    `select brain_id::text, input ->> 'record_id' as record_id from task
+      where root_id = $1 and worker = 'reader' and state in ${OPEN} and brain_id is not null
+        and input ->> 'record_id' ~ '^[0-9a-f-]{36}$'`,
+    [id],
   );
+  const stop = () =>
+    tx.query<{ id: string }>(
+      `update task set state = 'stopped', stop_reason = 'ended', ended_by = $2,
+                       wait_reason = null, wait_since = null, wait_until = null, wait_item = null,
+                       lease_until = case when state = 'running' then lease_until end
+        where root_id = $1 and state in ${OPEN}
+        returning id::text`,
+      [id, personId],
+    );
+  let rows: { id: string }[];
+  const brainOf = readers[0]?.brain_id;
+  if (brainOf) {
+    rows = await trackFiles(
+      tx,
+      brainOf,
+      readers.filter((r) => r.brain_id === brainOf).map((r) => r.record_id),
+      stop,
+    );
+  } else rows = await stop();
   if (rows.length === 0) return "job_ended";
   await writeAudit(tx, personId, "job.end", `task:${id}`, { stopped: rows.length });
   return { stopped: rows.length };

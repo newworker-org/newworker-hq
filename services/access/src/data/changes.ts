@@ -31,6 +31,7 @@ import {
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { writeAudit } from "./audit.js";
+import { trackFile, trackFiles } from "./file-totals.js";
 import { holdTask } from "./loop.js";
 import { type NewStep, writeStep } from "./money.js";
 import { carryTies, lockOpenItems, type TiePair, uncarryClash } from "./ties.js";
@@ -549,10 +550,12 @@ export async function removeFile(
        update change_set set lines = (select count(*) from ins)::int where brain_id = $1 and id = $2::uuid`,
       [brain.id, setId, recordId],
     );
-    await tx.query(
-      `update record set removed_at = now(), removed_by = $3::uuid
-        where brain_id = $1 and id = $2::uuid and removed_at is null`,
-      [brain.id, recordId, setId],
+    await trackFile(tx, brain.id, recordId, () =>
+      tx.query(
+        `update record set removed_at = now(), removed_by = $3::uuid
+          where brain_id = $1 and id = $2::uuid and removed_at is null`,
+        [brain.id, recordId, setId],
+      ),
     );
     const taskId = await queueApplier(
       tx,
@@ -839,10 +842,12 @@ async function finishApply(
   }
   if (kind === "replace_file" && recordId) {
     // A new version took the old file's place: the old file is read by no search and no worker from now on.
-    await tx.query(
-      `update record set removed_at = now(), removed_by = $3::uuid
-        where brain_id = $1 and id = $2::uuid and removed_at is null`,
-      [brainId, recordId, setId],
+    await trackFile(tx, brainId, recordId, () =>
+      tx.query(
+        `update record set removed_at = now(), removed_by = $3::uuid
+          where brain_id = $1 and id = $2::uuid and removed_at is null`,
+        [brainId, recordId, setId],
+      ),
     );
   }
   await tx.query(
@@ -896,10 +901,20 @@ export async function undoPage(
     );
     if (lines.length === 0) {
       if (set.kind === "remove_file" || set.kind === "replace_file") {
-        await tx.query(
-          `update record set removed_at = null, removed_by = null
-            where brain_id = $1 and removed_by = $2::uuid`,
+        const back = await tx.query<{ id: string }>(
+          "select id::text from record where brain_id = $1 and removed_by = $2::uuid",
           [brainId, setId],
+        );
+        await trackFiles(
+          tx,
+          brainId,
+          back.map((x) => x.id),
+          () =>
+            tx.query(
+              `update record set removed_at = null, removed_by = null
+                where brain_id = $1 and removed_by = $2::uuid`,
+              [brainId, setId],
+            ),
         );
       }
       await tx.query(

@@ -23,6 +23,7 @@ from typing import Any, Literal, TypeGuard
 
 import asyncpg
 
+from .file_totals import FileTrack
 from .reader.personal import Span, as_json
 from .reading.wire import Reading
 from .reasons import code_of
@@ -172,6 +173,21 @@ class Data:
                     raise ValueError("a Brain id must be a uuid")
                 await conn.execute("select set_config('hq.brain', $1, true)", brain_id)
             yield conn
+
+    @asynccontextmanager
+    async def _tracked(
+        self, brain_id: str, record_id: str | None
+    ) -> AsyncIterator[tuple[Any, FileTrack]]:
+        """`_work` that also keeps the running totals of files (data.md "Running totals of
+        files"): the file's stance is taken once its row is locked and again as the piece of work
+        ends, and the difference is added, as the last statement before the commit. Nothing is
+        added when the piece of work raises. The writer sets `track.reading` when it started the
+        Reader's follow-up."""
+        async with self._work(brain_id) as conn:
+            track = FileTrack(conn, brain_id, record_id)
+            await track.open()
+            yield conn, track
+            await track.close()
 
     # ---------- the login ----------
 
@@ -387,7 +403,7 @@ class Data:
             return (), True
         started: list[str] = []
         settled = True
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             row = await conn.fetchrow(
                 """select state, meta ->> 'passages_only' as passages_only
                      from public.record where brain_id = $1 and id = $2::uuid""",
@@ -404,6 +420,7 @@ class Data:
                     continue
                 if await _start_follow_up(conn, parent, brain, record_id, worker):
                     started.append(worker)
+            track.reading = "reader" in started
         return tuple(started), settled
 
     async def end_beat(self, task: Task) -> None:
@@ -583,7 +600,7 @@ class Data:
         if pii and len(pii) != len(reading.passages):
             raise ValueError("pii must hold one list of spans for each passage")
         brain = _brain_of(task)
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             found = await conn.fetchrow(
                 """select r.state,
                           exists (select 1 from public.passage p
@@ -661,6 +678,7 @@ class Data:
                 for worker in follow_ups:
                     if await _start_follow_up(conn, task, brain, record_id, worker):
                         started.append(worker)
+            track.reading = "reader" in started
         return outcome, started
 
     async def find_duplicate(self, task: Task, record_id: str, sha256: str) -> str | None:
@@ -788,7 +806,7 @@ class Data:
         nothing new. The tasks are exactly what policy `task_ingest_part` allows. Raises
         LeaseLost, and writes nothing, when the task is not ours."""
         brain = _brain_of(task)
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             found = await conn.fetchrow(
                 "select state from public.record where id = $1 and brain_id = $2 for update",
                 record_id,
@@ -902,7 +920,7 @@ class Data:
         if pii and (reading is None or len(pii) != len(reading.passages)):
             raise ValueError("pii must hold one list of spans for each passage")
         brain = _brain_of(task)
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             record = await conn.fetchrow(
                 "select state, meta::text as meta from public.record"
                 " where id = $1 and brain_id = $2 for update",
@@ -962,7 +980,9 @@ class Data:
             # finish has all its parts at rest and waits for one of them to join it.
             if record["state"] != "received" or any(p.state not in AT_REST for p in parts):
                 return PartWritten(outcome, record_state=record["state"])
-            return await _join(conn, task, brain, record_id, parts, joiner, follow_ups)
+            written = await _join(conn, task, brain, record_id, parts, joiner, follow_ups)
+            track.reading = "reader" in written.started
+            return written
 
     async def write_join_failed(
         self, task: Task, record_id: str, n: int, code: str | None, handover: str
@@ -972,7 +992,7 @@ class Data:
         with reason `other` rather than waiting for ever in `received`. Passages of the parts
         stay as they are (nothing is joined). One transaction, the record locked first."""
         brain = _brain_of(task)
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             record = await conn.fetchrow(
                 "select state from public.record where id = $1 and brain_id = $2 for update",
                 record_id,
@@ -1014,7 +1034,7 @@ class Data:
         still empty. The task ends done. Raises LeaseLost, and writes nothing, when the task
         is not ours."""
         brain = _brain_of(task)
-        async with self._work(brain) as conn:
+        async with self._tracked(brain, record_id) as (conn, track):
             await _end_ours(conn, task, "done", handover)
             await conn.execute(
                 """update public.record
@@ -1040,7 +1060,8 @@ class Data:
         """Ends the task as failed. A record that waits to be read becomes "failed", with the
         reason in its meta: `code` when given, else `reason`. Raises LeaseLost, and writes
         nothing, when the task is not ours."""
-        async with self._work(_brain_of(task)) as conn:
+        brain = _brain_of(task)
+        async with self._tracked(brain, record_id) as (conn, _track):
             await _end_ours(conn, task, "failed", handover)
             if record_id is not None:
                 await conn.execute(

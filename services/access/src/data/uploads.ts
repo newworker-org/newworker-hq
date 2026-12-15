@@ -13,6 +13,7 @@ import {
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
+import { changeFileTotals, fileStance } from "./file-totals.js";
 import { dropCounts, unreadableOf, writeUploadJob } from "./jobs.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -585,6 +586,8 @@ export async function keepFinished(
     // (removed, or a set is busy on it since the upload began), the file is kept as an ordinary file.
     if (u.replaces !== null && (await replacesOk(tx, brainId, u.replaces)))
       await startReplaceOrKeep(tx, brainId, u.replaces, recordId, u.made_by);
+    // Last: the file is one more in its folders (data.md "Running totals of files").
+    await changeFileTotals(tx, brainId, null, await fileStance(tx, brainId, recordId));
     return { kept: true, recordId, state: "received" };
   });
 }

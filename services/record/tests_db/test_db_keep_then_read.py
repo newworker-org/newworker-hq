@@ -228,3 +228,56 @@ async def test_a_parts_file_is_checked_against_the_claim_on_its_record(h: Harnes
     bad = await record_row(wrong)
     assert (bad["state"], bad["sha256"]) == ("failed", None)
     assert json.loads(bad["meta"])["reason"] == "hash_mismatch"
+
+
+# ---------- the running totals of files (D-F11): kept by one service, read into passages by the other ----------
+
+
+@pytest.mark.skipif(not ACCESS_URL, reason="needs ACCESS_DATABASE_URL, which pnpm with-db sets")
+@in_db
+async def test_the_totals_follow_a_kept_folder_and_its_reading(h: Harness) -> None:
+    brain = await h.brain()
+    slug = (await one("select slug from brain where id = $1", brain))["slug"]
+    drop = h.store.root.parent / "ÖrnekToplam"
+    (drop / "Raporlar").mkdir(parents=True)
+    (drop / "Raporlar" / "rapor.md").write_text(
+        "# Örnek Rapor\n\nÖrnek A.Ş. yeni bir depo açtı. Depo kırk kişiye iş verdi.\n",
+        encoding="utf-8",
+    )
+    (drop / "resim.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    done = subprocess.run(
+        ["pnpm", "--silent", "file:keep", slug, str(drop)],
+        cwd=REPO,
+        env={**os.environ, "STORAGE_DIR": str(h.store.root), "ACCESS_DATABASE_URL": ACCESS_URL},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+
+    async def totals() -> dict[str, tuple[int, int, int, int, int]]:
+        rows = await owner(
+            """select path, files, listed, searchable, reading + read as later, faults
+                 from file_total where brain_id = $1""",
+            brain,
+        )
+        return {
+            r["path"]: (r["files"], r["listed"], r["searchable"], r["later"], r["faults"])
+            for r in rows
+        }
+
+    # Kept by the access service: two files, both listed, in two folders and the Brain.
+    assert await totals() == {
+        "": (2, 2, 0, 0, 0),
+        "ÖrnekToplam": (2, 2, 0, 0, 0),
+        "ÖrnekToplam/Raporlar": (1, 1, 0, 0, 0),
+    }
+    runner = h.runner()
+    assert await runner.run_once()
+    assert await runner.run_once()
+    # Read by the record service: the markdown file has passages, the picture needs OCR (a fault).
+    assert await totals() == {
+        "": (2, 1, 1, 0, 1),
+        "ÖrnekToplam": (2, 1, 1, 0, 1),
+        "ÖrnekToplam/Raporlar": (1, 0, 1, 0, 0),
+    }

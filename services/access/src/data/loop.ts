@@ -6,6 +6,7 @@
 // took the task with, so a runner whose lease ran out and was taken over writes nothing more.
 
 import { writeAudit } from "./audit.js";
+import { trackFile } from "./file-totals.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
 import { teamFree } from "./team-pause.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -142,6 +143,29 @@ export async function stillOurs(tx: Tx, task: { id: string; attempts: number }):
  * cap) is ended too, and stays stopped. False when the task is no longer this runner's.
  */
 export async function endRun(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  state: "done" | "failed" | "stopped",
+  handover: string,
+): Promise<boolean> {
+  // A Reader's end moves its file from reading to read, or back to searchable (data.md "Running totals of files").
+  const own = await tx.query<{ brain_id: string | null; record_id: string | null }>(
+    `select brain_id::text, input ->> 'record_id' as record_id from task
+      where id = $1 and worker = 'reader' and input ->> 'record_id' ~ '^[0-9a-f-]{36}$'`,
+    [task.id],
+  );
+  const reader = own[0];
+  if (reader?.brain_id && reader.record_id) {
+    const brainId = reader.brain_id;
+    const recordId = reader.record_id;
+    return inBrain(tx, brainId, () =>
+      trackFile(tx, brainId, recordId, () => endRunPlain(tx, task, state, handover)),
+    );
+  }
+  return endRunPlain(tx, task, state, handover);
+}
+
+async function endRunPlain(
   tx: Tx,
   task: { id: string; attempts: number },
   state: "done" | "failed" | "stopped",

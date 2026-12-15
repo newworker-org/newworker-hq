@@ -1,6 +1,7 @@
 // What the Reader needs from the Brain, beyond passages and claims (task E2). Each function names
 // the Brain for its own statements only (inBrain). SQL takes parameters only.
 
+import { trackFile } from "./file-totals.js";
 import { noteRoundEvents } from "./round-events.js";
 import { inBrain, type Tx } from "./tx.js";
 import { hintKeyOf } from "./types.js";
@@ -108,14 +109,16 @@ export async function endReading(
   state: "read" | "failed",
 ): Promise<boolean> {
   return inBrain(tx, brainId, async () => {
-    const rows = await tx.query(
-      `update record r set state = $3
-        where r.brain_id = $1 and r.id = $2 and r.removed_at is null
-          and (r.state in ('parsed', 'sorted')
-               or (r.state = 'failed' and $3 = 'read'
-                   and exists (select 1 from passage p where p.brain_id = $1 and p.record_id = r.id)))
-        returning r.id`,
-      [brainId, recordId, state],
+    const rows = await trackFile(tx, brainId, recordId, () =>
+      tx.query(
+        `update record r set state = $3
+          where r.brain_id = $1 and r.id = $2 and r.removed_at is null
+            and (r.state in ('parsed', 'sorted')
+                 or (r.state = 'failed' and $3 = 'read'
+                     and exists (select 1 from passage p where p.brain_id = $1 and p.record_id = r.id)))
+          returning r.id`,
+        [brainId, recordId, state],
+      ),
     );
     return rows.length === 1;
   });

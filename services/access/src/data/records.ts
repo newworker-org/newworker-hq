@@ -3,6 +3,7 @@
 
 import type { BrainKind, BrainLife, BrainState } from "@hq/contracts";
 import { startReplace } from "./file-actions.js";
+import { changeFileTotals, fileStance } from "./file-totals.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type DropBrain = {
@@ -170,6 +171,8 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     // Last, still in this piece of work: the set of a new version (it never names the Brain again).
     if (file.replaces)
       await startReplace(tx, file.brainId, file.replaces, recordId, file.createdBy ?? null);
+    // Last: the file is one more in its folders (data.md "Running totals of files").
+    await changeFileTotals(tx, file.brainId, null, await fileStance(tx, file.brainId, recordId));
     return { kept: true, recordId, taskId };
   });
 }
