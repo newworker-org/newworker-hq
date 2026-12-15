@@ -547,15 +547,15 @@ export async function groupsOf(tx: Tx, brainId: string): Promise<GroupLine[]> {
 // =====================================================================================================
 
 /** The kinds of fact that are not facts: our own thinking (guess, idea) and the gaps, which have their own list. */
-const NOT_FACTS = "('gap', 'guess', 'idea')";
+export const NOT_FACTS = "('gap', 'guess', 'idea')";
 /**
  * The level a fact may have to be read for a report: 4, or 2 when the Brain holds level 3 back. `level` is the row's
  * level as the scope sends it (scopeSql): in a group, also the level of the thing whose name is its label.
  */
-const levelOk = (level: string): string =>
+export const levelOk = (level: string): string =>
   `${level} <= (select case when hb.hold_level3 then 2 else 4 end from brain hb where hb.id = $1)`;
 
-type ScopeSql = {
+export type ScopeSql = {
   /** Extra parameters after $1 (the Brain): the scope's key, when it has one. */
   args: unknown[];
   /** The facts of the scope: joins and where, for `claim c`. */
@@ -571,11 +571,11 @@ type ScopeSql = {
 };
 
 const RECORD_JOIN = "left join record rr on rr.id = c.record_id and rr.brain_id = c.brain_id";
-const SECTION_JOIN =
+export const SECTION_JOIN =
   "join section sc on sc.brain_kind = (select kind from brain where id = $1) and sc.code = c.section_code";
 
 /** The SQL pieces of a scope. Only text of ours and parameter numbers go in. */
-function scopeSql(at: ScopeKey): ScopeSql {
+export function scopeSql(at: ScopeKey): ScopeSql {
   if (at.scope === "brain") {
     return {
       args: [],
@@ -618,7 +618,7 @@ function scopeSql(at: ScopeKey): ScopeSql {
     level: "c.sensitivity",
   };
 }
-const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
+export const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
 
 /**
  * W6 need 6: what a fact of the room edition must be, the rule of claim_room_ok (0017) said inline for the sample (the
@@ -729,7 +729,7 @@ export type SampleRow = {
  * R4.1 (0069): a worker's page fact still unchecked ("denetlenmedi": trust draft, no verdict) never reaches a report,
  * a card or a deck. The database refuses the link; every read a report or a card is made from leaves the fact out.
  */
-const SHOWN_OK = shownOk("c");
+export const SHOWN_OK = shownOk("c");
 
 /**
  * The scope's facts as a sample, in one statement: the facts of the scope grouped (the area, the thing, the kind), the
@@ -828,7 +828,7 @@ export function wordCut(chars: string[], n: number): string {
   return kept === "" ? room.trimEnd() : kept;
 }
 
-const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
+export const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
 
 /**
  * What changed: the scope's facts written after `since` (the previous edition's `written_at`), at most `perRecord` from

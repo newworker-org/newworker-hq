@@ -310,6 +310,7 @@ import {
   undoReplace,
   writeReplaceMarks,
 } from "./replace.js";
+import { type GatherAt, gather } from "./report-gather.js";
 import * as reports from "./reports.js";
 import { listRounds, startRound } from "./research.js";
 import {
@@ -911,6 +912,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ) => work(pool, (tx) => reports.scopeChanged(tx, brainId, at, since, limits)),
       gaps: (brainId: string, at: reports.ScopeKey, limits: { limit: number; chars: number }) =>
         work(pool, (tx) => reports.scopeGaps(tx, brainId, at, limits)),
+      /** R3: what a topic's sheet is built from, for a scope (data/report-gather.ts). */
+      gather: (brainId: string, at: GatherAt) => work(pool, (tx) => gather(tx, brainId, at)),
       write: (brainId: string, edition: reports.ScopeEdition) =>
         workAgain(pool, (tx) => reports.writeScopeEdition(tx, brainId, edition)),
       round: (brainId: string, limit: number, autoLimit: number) =>
