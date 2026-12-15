@@ -123,6 +123,9 @@ const gather = (
     room,
   });
 const idsOf = (m: ReportMaterial) => JSON.stringify(m);
+// The areas block counts every live fact and carries sample ids of them, so a fact that is only
+// left out of the parts (not live-excluded) may show there. Used only where that is meant.
+const partsOf = (m: ReportMaterial) => JSON.stringify({ ...m, counts: { total: m.counts.total } });
 
 describe("gather: the scope", () => {
   it("an area topic sees only its area, and the counts match", async () => {
@@ -211,7 +214,10 @@ describe("gather: the guest edition", () => {
     const tooHigh = await newFact(b, { about: org, room: true, sens: 3 });
     const aboutPerson = await newFact(b, { room: true, about: person, body: "Örnek Kişi müdür." });
     const personArea = await newFact(b, { section: "P", sens: 3, about: person, room: true });
-    await owner("update claim set trust = 'draft', check_verdict = null where id = $1", [draft]);
+    await owner(
+      "update claim set trust = 'draft', check_verdict = null, checked_by_worker = null, checked_at = null where id = $1",
+      [draft],
+    );
 
     const ours = await gather(b, "sirket-ozeti");
     expect(ours.people?.count).toBe(1);
@@ -249,8 +255,8 @@ describe("gather: events, things, links, quotes", () => {
     expect(m.events[0]).toMatchObject({ date: "2020-01-01", claim: stated[0] });
     expect(m.events[39]).toMatchObject({ date: "2020-02-19", claim: stated[49] });
     expect(m.events.map((e) => e.date)).toEqual([...m.events.map((e) => e.date)].sort());
-    expect(idsOf(m)).not.toContain(stated[25]);
-    expect(idsOf(m)).not.toContain(filed);
+    expect(partsOf(m)).not.toContain(stated[25]);
+    expect(partsOf(m)).not.toContain(filed);
     expect(idsOf(m)).not.toContain(elsewhere);
     const few = await gather(
       await (async () => {
@@ -321,8 +327,8 @@ describe("gather: events, things, links, quotes", () => {
     expect(m.quotes).toHaveLength(GATHER_MAX.quotes);
     expect(m.quotes[0]?.text.startsWith(words)).toBe(true);
     expect(m.quotes[0]?.who).toBe("Örnek Haber Sitesi");
-    expect(idsOf(m)).not.toContain(long);
-    expect(idsOf(m)).not.toContain(draft);
+    expect(partsOf(m)).not.toContain(long);
+    expect(partsOf(m)).not.toContain(draft);
     const room = await gather(b, "pazar", "brain", "", true);
     expect(room.quotes).toEqual([]);
   });
