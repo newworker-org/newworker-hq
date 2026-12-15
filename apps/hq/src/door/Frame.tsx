@@ -234,7 +234,7 @@ export function TheirMap() {
             <Unready asked={asked} />
           </div>
         ) : (
-          <BrainMapView map={asked.data} view="their" end={null} />
+          <BrainMapView map={asked.data} view="their" end={null} noSor />
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 // Where the person is, for the bar: two levels (work area, designs/work-area.md parts 11a and 12).
-//   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Dosyalar and
+//   HQ        newworker's own seat over every Brain: Bugün (/today), Beyinler (/brains), Sohbetler (/sor), Dosyalar and
 //             Raporlar once they have a page, Geçmiş (/live), Kurallar (/rules); Ekipler joins when its page ships.
 //             The mark opens Bugün. One tab order at every level (sheet 01 of 14 Dec).
 //   a public Brain  Bugün, Harita, Dosyalar (when built), Raporlar, Geçmiş, Ayarlar: no Ekipler, no Kurallar.
@@ -55,6 +55,7 @@ export function tabsFor(
     return [
       { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
+      { name: "Sohbetler", to: "/sor" },
       ...(built.files ? [{ name: "Dosyalar", to: "/files" }] : []),
       ...(built.hqReports ? [{ name: "Raporlar", to: "/reports" }] : []),
       ...(built.hqTeams ? [{ name: "Ekipler", to: "/teams" }] : []),
@@ -88,6 +89,7 @@ export function tabsFor(
   return [
     { name: "Bugün", to: at("today") },
     { name: "Harita", to: map },
+    { name: "Sohbetler", to: `/brains/${scope.slug}/sor` },
     ...(built.files ? [{ name: "Dosyalar", to: `/brains/${scope.slug}/files` }] : []),
     reports,
     ...teams,
@@ -115,9 +117,10 @@ export function customerTabs(slug: string, built: typeof BUILT = BUILT): Tab[] {
   ];
 }
 
-/** The tab an address is on, or -1. The Ask page is a part of Beyinler: asking happens in a Brain. */
+/** The tab an address is on, or -1. The chat page (/sor) has its own tab, Sohbetler. */
 export function activeTab(tabs: readonly Tab[], path: string): number {
-  const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  const bare = path.split(/[?#]/)[0] ?? "";
+  const clean = bare.length > 1 ? bare.replace(/\/+$/, "") : bare;
   const at = tabs.findIndex((t) => t.to === clean);
   if (at >= 0) return at;
   // A team's page belongs to the tab Ekipler.
@@ -126,22 +129,32 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   // A group's or a thing's report belongs to the tab Raporlar.
   const reports = tabs.findIndex((t) => t.name === "Raporlar");
   if (reports >= 0 && /\/reports(\/|$)/.test(clean)) return reports;
-  if (clean === "/ask") return tabs.findIndex((t) => t.to === "/brains");
   return -1;
 }
 
 /** The places a level change can keep, by name. */
-type Place = "today" | "map" | "files" | "reports" | "teams" | "live" | "rules" | "settings";
+type Place =
+  | "today"
+  | "map"
+  | "sor"
+  | "files"
+  | "reports"
+  | "teams"
+  | "live"
+  | "rules"
+  | "settings";
 
 const HQ_PLACE: Record<string, Place> = {
   "/today": "today",
   "/brains": "map",
+  "/sor": "sor",
   "/teams": "teams",
   "/live": "live",
   "/rules": "rules",
 };
 const BRAIN_TAB: Record<string, Place> = {
   today: "today",
+  sor: "sor",
   files: "files",
   reports: "reports",
   teams: "teams",
@@ -150,7 +163,7 @@ const BRAIN_TAB: Record<string, Place> = {
   settings: "settings",
 };
 
-/** The place an address is in, at either level; null where it is no tab (Sor, a job, a review). */
+/** The place an address is in, at either level; null where it is no tab (a job, a review). */
 function placeOf(path: string): Place | null {
   const clean = path.split(/[?#]/)[0] ?? "";
   const bare = clean.length > 1 ? clean.replace(/\/+$/, "") : clean;
@@ -175,6 +188,7 @@ export function keepTab(path: string, to: Scope, built: typeof BUILT = BUILT): s
           {
             today: "/today",
             map: "/brains",
+            sor: "/sor",
             teams: "/teams",
             live: "/live",
             rules: "/rules",

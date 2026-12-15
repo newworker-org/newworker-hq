@@ -196,13 +196,19 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
   );
 }
 
+/** The chat page's sentence when the answer knows nothing (sheet 02); the panel and the window keep NOT_KNOWN. */
+export const NO_ANSWER = "Bilmiyorum. Bu Beynin kayıtlarında yok.";
+
 export function Turn({
   turn,
+  chat = false,
   flagOpen,
   setFlagOpen,
   onOpen,
 }: {
   turn: TurnData;
+  /** On the chat page: the question stands as a list row's block, and "knows nothing" has its own sentence. */
+  chat?: boolean;
   /** The "…" menu of this answer is open (`w` opens it; the Conversation holds which). */
   flagOpen: boolean;
   setFlagOpen: (open: boolean) => void;
@@ -253,7 +259,7 @@ export function Turn({
       {/* His own question on the right of the column, the Brain's answer on the left. */}
       <div
         data-question=""
-        className="mb-6 w-fit max-w-[80%] self-end bg-grey-1 px-4 py-2.5 text-name leading-[1.5] break-words text-paper"
+        className={`mb-6 w-fit max-w-[80%] self-end bg-grey-1 text-name leading-[1.5] break-words text-paper ${chat ? "px-3 py-2" : "px-4 py-2.5"}`}
       >
         {answer.question}
       </div>
@@ -314,7 +320,9 @@ export function Turn({
               // Scene "Henüz yok": the sentence in the answer face, the gap line under it.
               <div className="max-w-[62ch]">
                 <span className="sr-only">Bilinen</span>
-                <p className="text-head leading-[1.62] text-paper">{NOT_KNOWN}</p>
+                <p className="text-head leading-[1.62] text-paper">
+                  {chat ? NO_ANSWER : NOT_KNOWN}
+                </p>
                 <p className="mt-3.5 text-name text-grey-6">Eksik olarak kaydedildi</p>
               </div>
             ) : (

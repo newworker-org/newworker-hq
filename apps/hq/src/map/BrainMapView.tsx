@@ -13,6 +13,7 @@ import { thingQuery } from "../api/queries.js";
 import { openSor } from "../ask/sorWindow.js";
 import { LiveRound, topicsOf } from "../research/live/LiveRound.js";
 import type { LiveState } from "../research/live/useLiveRound.js";
+import { BareButton } from "../ui/parts/Bare.js";
 import { Button } from "../ui/parts/Button.js";
 import { PickPanel } from "../ui/parts/PickPanel.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
@@ -127,9 +128,11 @@ type Props = {
   end?: ReactNode;
   /** A research round that runs now (R2.2): its sites list takes Gruplar's place, its foot Büyüklük's. */
   live?: LiveState;
+  /** No "Beynine sor" button: the customer's own frame has no Sor window (its Sor is a tab). */
+  noSor?: true;
 };
 
-export function BrainMapView({ map: whole, view, end, live }: Props) {
+export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
   const map = useMemo(() => forView(whole, view), [whole, view]);
   const summed = useMemo(() => summarise(map), [map]);
   const placed = useMemo(() => place(summed), [summed]);
@@ -833,6 +836,19 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
             </svg>
           );
         })()}
+
+      {/* Sor from the Map (sheet 02): one button at the bottom right, above the foot's legend, the same Sor window
+          as the left strip's, for this Brain. Not on the share page. */}
+      {!noSor && (
+        <div className="absolute right-gutter bottom-14 z-10">
+          <BareButton
+            onPress={() => openSor({ slug })}
+            className="flex h-12 items-center justify-center gap-2 border border-paper bg-paper px-5 text-lead whitespace-nowrap text-night hov:border-grey-7 hov:bg-grey-7 prs:border-grey-6 prs:bg-grey-6"
+          >
+            {map.brain.name} Beynine sor
+          </BareButton>
+        </div>
+      )}
 
       {/* Past 300 links, only the strongest are drawn at rest, and the key says so (part 13). */}
       {layers.ties && placed.ties.length > REST_LINKS && (

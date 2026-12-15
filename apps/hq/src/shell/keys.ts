@@ -52,7 +52,7 @@ export const PLACES = [
   { id: "home", name: "Bugün", to: "/today", key: "h" },
   { id: "brains", name: "Beyinler", to: "/brains", key: "b" },
   { id: "live", name: "Geçmiş", to: "/live", key: "c" },
-  { id: "ask", name: "Konuşma", to: "/ask", key: "s" },
+  { id: "ask", name: "Konuşma", to: "/sor", key: "s" },
 ] as const;
 
 /** `g` and then a letter that goes to a place of the Brain on screen (P.2: G then R, Raporlar). */
