@@ -10,6 +10,7 @@ import { useState } from "react";
 import { api } from "../api/client.js";
 import { claimQuery, queueQuery } from "../api/queries.js";
 import { CompanyWindow } from "../frame/CompanyWindow.js";
+import { oldForm } from "../reports/old-form";
 import { openConfirming, openFixing } from "../sheets/intent.js";
 import { usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
@@ -57,7 +58,7 @@ export function topicFacts(sheet: ThingSheet, more: readonly FactRef[] = []): To
   return {
     claims: [...sheet.claims, ...more],
     ties: sheet.ties.map((t) => ({ relation: t.relation, other: t.other })),
-    lead: sheet.report?.body.lead.text ?? null,
+    lead: sheet.report ? oldForm(sheet.report.body).lead.text : null,
     open: sheet.open_questions.length,
   };
 }

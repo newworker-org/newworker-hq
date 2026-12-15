@@ -257,8 +257,10 @@ const reportList: Scrub = (body) => {
     reports: body.reports
       .filter((r) => isObj(r) && THEIR_KINDS.has(r.kind as string))
       .map((r) => {
-        const { id, number, kind, written_at, title, frozen, pdf, printing } = r as Obj;
-        return { id, number, kind, written_at, title, frozen, pdf, printing };
+        const { id, number, kind, written_at, title, frozen, pdf, printing, topic, headline } =
+          r as Obj;
+        // D-R2 (0090): topic and headline too; a headline resting on a fact only we see is empty already (the read).
+        return { id, number, kind, written_at, title, frozen, pdf, printing, topic, headline };
       }),
   };
 };

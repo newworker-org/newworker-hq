@@ -8,6 +8,7 @@
 // The key carries a hash of what is printed: when what a side may see changes, the old file is simply never asked
 // for again, and the loop prints the new one.
 
+import { isReportSheet } from "@hq/contracts";
 import { reportOne } from "../auth/face.js";
 import type { Data } from "../data/index.js";
 import { reportPdfKey } from "../storage-keys.js";
@@ -78,7 +79,9 @@ export async function printable(
     const found = await data.reports.byId(slug, id, null);
     const r = found?.report;
     if (!found || !r || r.scope !== "brain" || !r.frozen) return null;
-    const report = await forGuest(data, slug, asPrint(r));
+    // A sheet (D-R1, 0090) is printed from its own page, task R5; until then it has no file.
+    if (isReportSheet(r.body)) return null;
+    const report = await forGuest(data, slug, asPrint({ ...r, body: r.body }));
     const key = reportPdfKey(found.brainId, id, "our", await hash16(JSON.stringify(report)));
     return { key, report };
   }
@@ -88,6 +91,7 @@ export async function printable(
   const r = found?.report;
   if (!found || !r || r.scope !== "brain" || !r.frozen || !THEIR_KINDS.has(r.kind ?? ""))
     return null;
+  if (isReportSheet(r.body)) return null;
   const scrubbed = reportOne({ report: r as unknown as Record<string, unknown> }, hidden);
   if (scrubbed === null) return null;
   const report = await forGuest(

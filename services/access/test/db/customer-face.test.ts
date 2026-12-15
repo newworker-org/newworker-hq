@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   brainReply,
   claimSheet,
+  isReportSheet,
   mapFactsReply,
   mapReply,
   meReply,
@@ -478,11 +479,23 @@ describe("what they see is still there, in the contract's shapes", () => {
         [1, "guest"],
       ]);
       expect(Object.keys(reports[0] ?? {}).sort()).toEqual(
-        ["frozen", "id", "kind", "number", "pdf", "printing", "title", "written_at"].sort(),
+        [
+          "frozen",
+          "headline",
+          "id",
+          "kind",
+          "number",
+          "pdf",
+          "printing",
+          "title",
+          "topic",
+          "written_at",
+        ].sort(),
       );
       const first = reportReply.parse(
         JSON.parse((await asker(`/brains/${a.slug}/reports/${seen.first}`)).text),
       ).report;
+      if (isReportSheet(first.body)) throw new Error("the old form was planted");
       expect(first.body.notable.map((l) => l.text)).toEqual(["Örnek görünen satır"]);
       expect(first.body.lead).toEqual({ text: "—", claims: [] });
       expect(first.written_by).toBe("newworker");
@@ -518,6 +531,7 @@ describe("what they see is still there, in the contract's shapes", () => {
     const first = reportReply.parse(
       JSON.parse((await us(`/brains/${a.slug}/reports/${seen.first}`)).text),
     ).report;
+    if (isReportSheet(first.body)) throw new Error("the old form was planted");
     expect(first.body.notable.length).toBe(2);
   });
 

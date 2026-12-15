@@ -12,6 +12,7 @@ import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
+import { oldForm } from "../reports/old-form";
 import { WORDS as REPORT_WORDS } from "../reports/words.js";
 import { useNoTalk, usePanel } from "../shell/panel.js";
 import { Button } from "../ui/parts/Button.js";
@@ -277,8 +278,8 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
           {/* Each sentence opens the bilgi it rests on. */}
           <p className="text-name leading-normal break-words whitespace-pre-line text-grey-6">
             {leadSentences(
-              report.body.lead.text,
-              report.body.lead.claims,
+              oldForm(report.body).lead.text,
+              oldForm(report.body).lead.claims,
               shownRows,
               thing.name,
             ).map((line, i) => (

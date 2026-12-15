@@ -92,6 +92,8 @@ export async function printRound(deps: {
       const lines = all ? list.reports : list.reports.slice(0, PRINT_LOOK_BACK);
       for (const line of lines) {
         if (!line.frozen) continue;
+        // A sheet (D-R1, 0090) has no printed file until task R5: it stays "PDF hazırlanıyor", never marked printed.
+        if (line.topic !== null) continue;
         if (!all && !line.printing) continue;
         const sides: Side[] = THEIR_KINDS.has(line.kind) ? ["our", "their"] : ["our"];
         // Every side's file is there (kept now or before): the report is marked printed (0065), and its card says PDF.
