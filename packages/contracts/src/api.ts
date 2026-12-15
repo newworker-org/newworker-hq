@@ -625,7 +625,7 @@ export const conversationLine = z.object({
   started_at: moment,
   last_at: moment,
   turns: turnNumber,
-  /** Null: not your conversation, and you are not a Yönetici. */
+  /** Never null since B-S4: only your own conversations are listed. Nullable so old clients do not break. */
   title: z.string().nullable(),
   mine: z.boolean(),
 });
@@ -640,7 +640,7 @@ export const turnLine = z.object({
   answer_id: id,
   conversation_id: id,
   turn: turnNumber,
-  /** Null: not your question, and you are not a Yönetici. */
+  /** Never null since B-S4: only turns of your own conversations are read. Nullable so old clients do not break. */
   question: z.string().nullable(),
   asked_at: moment,
   state: z.enum(ANSWER_STATES),

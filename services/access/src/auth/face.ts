@@ -412,8 +412,9 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: tru
   // P.3: its PDF. A file, not JSON: the route itself gives only a report the line above lets through, and only the
   // file printed from what they read (work/print.ts). Nothing is read back here.
   { path: /^\/brains\/([^/]+)\/reports\/([^/]+)\/pdf$/, scrub: plain, file: true },
-  // C2.4: Sor. Their own conversations only (the route), their own answers only (data/ask.ts, mayRead), the steps of
-  // their own question's task, and three starters made from what they see. Keep, flag and search lists stay ours.
+  // C2.4: Sor. Their own conversations only, their own answers only, the steps of their own question's task (data/ask.ts
+  // reads only the starter's, for everyone since B-S4), and three starters made from what they see. Keep, flag and
+  // search lists stay ours.
   { path: /^\/brains\/([^/]+)\/starters$/, scrub: starters },
   { path: /^\/brains\/([^/]+)\/conversations$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/conversations\/([^/]+)\/turns$/, scrub: turns },
