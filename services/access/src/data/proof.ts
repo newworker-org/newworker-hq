@@ -17,8 +17,27 @@ export const PROOF_STAGES = [
 ] as const;
 export type ProofStage = (typeof PROOF_STAGES)[number][0];
 
-/** One stage of one file: the first and last step times (seconds since 1970) and how many of its tasks are open. */
-export type StageRaw = { first: number | null; last: number | null; tasks: number; open: number };
+/**
+ * One stage of one file: the first and last step times (seconds since 1970), how many of its tasks are open, and how
+ * many ended failed.
+ */
+export type StageRaw = {
+  first: number | null;
+  last: number | null;
+  tasks: number;
+  open: number;
+  failed: number;
+};
+
+/**
+ * Why the held facts of a file that carry "low_confidence" carry it (config/sorter.yaml, low_confidence): the Checker
+ * said not_sure, the date was taken from the file (date_basis file), both, or neither (a call that could not compare).
+ * The four add up to the file's low_confidence count.
+ */
+export type LowRaw = { not_sure: number; file_date: number; both: number; other: number };
+
+/** Steps of a file's chain that ended failed, counted by worker, verb and reason: three codes, never a text. */
+export type FailRaw = { worker: string; verb: string; reason: string; n: number };
 
 /** One file, as numbers. `id` is for matching inside the process and is never printed. */
 export type FileRaw = {
@@ -34,6 +53,8 @@ export type FileRaw = {
   cards: Record<string, number>;
   /** Held (proposed) facts that carry each reason. */
   reasons: Record<string, number>;
+  low: LowRaw;
+  fails: FailRaw[];
   usd: number;
 };
 
@@ -45,7 +66,7 @@ export async function proofBrainIds(tx: Tx): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-const emptyStage = (): StageRaw => ({ first: null, last: null, tasks: 0, open: 0 });
+const emptyStage = (): StageRaw => ({ first: null, last: null, tasks: 0, open: 0, failed: 0 });
 
 /**
  * The files (kind file) of one Brain and the numbers of each: pages, passages, facts, the time each stage's steps
@@ -91,6 +112,7 @@ export async function proofFiles(tx: Tx, brainId: string, select: FileSelect): P
       last: number | null;
       tasks: number;
       open: number;
+      failed: number;
       usd: string;
     }>(
       `select p.input ->> 'record_id' as record_id, t.worker,
@@ -98,6 +120,7 @@ export async function proofFiles(tx: Tx, brainId: string, select: FileSelect): P
               extract(epoch from max(s.at))::float8 as last,
               count(distinct t.id)::int as tasks,
               (count(distinct t.id) filter (where t.state not in ('done', 'failed', 'stopped')))::int as open,
+              (count(distinct t.id) filter (where t.state = 'failed'))::int as failed,
               coalesce(sum(s.cost_usd), 0)::text as usd
          from task p
          join task t on t.root_id = p.id
@@ -125,6 +148,32 @@ export async function proofFiles(tx: Tx, brainId: string, select: FileSelect): P
         group by 1, 2`,
       [brainId, recordIds],
     );
+    const lowRows = await tx.query<{ rid: string } & LowRaw>(
+      `select coalesce(q.record_id::text, q.payload ->> 'record_id') as rid,
+              (count(*) filter (where c.check_verdict = 'not_sure' and c.date_basis is distinct from 'file'))::int as not_sure,
+              (count(*) filter (where c.check_verdict is distinct from 'not_sure' and c.date_basis = 'file'))::int as file_date,
+              (count(*) filter (where c.check_verdict = 'not_sure' and c.date_basis = 'file'))::int as both,
+              (count(*) filter (where c.check_verdict is distinct from 'not_sure' and c.date_basis is distinct from 'file'))::int as other
+         from queue_item q
+         join claim c on c.id = q.claim_id and c.brain_id = $1 and c.state = 'proposed'
+        where q.brain_id = $1 and coalesce(q.record_id::text, q.payload ->> 'record_id') = any ($2::text[])
+          and jsonb_typeof(q.payload -> 'reasons') = 'array' and q.payload -> 'reasons' ? 'low_confidence'
+        group by 1`,
+      [brainId, recordIds],
+    );
+    // A step that ended failed, anywhere under the file's root task. Worker, verb and reason are codes.
+    const failRows = await tx.query<{ record_id: string } & FailRaw>(
+      `select p.input ->> 'record_id' as record_id, s.worker, s.verb, coalesce(s.reason, 'none') as reason,
+              count(*)::int as n
+         from task p
+         join task t on t.root_id = p.id
+         join run_step s on s.task_id = t.id and s.state = 'failed'
+        where p.brain_id = $1 and p.worker = 'parser' and p.parent_id is null and not (p.input ? 'part')
+          and p.input ->> 'record_id' = any ($2::text[])
+        group by 1, 2, 3, 4
+        order by 1, 2, 3, 4`,
+      [brainId, recordIds],
+    );
 
     return records.map((r): FileRaw => {
       const stages = Object.fromEntries(
@@ -136,12 +185,28 @@ export async function proofFiles(tx: Tx, brainId: string, select: FileSelect): P
         usd += Number(row.usd);
         const found = PROOF_STAGES.find(([, worker]) => worker === row.worker);
         if (!found) continue;
-        stages[found[0]] = { first: row.first, last: row.last, tasks: row.tasks, open: row.open };
+        stages[found[0]] = {
+          first: row.first,
+          last: row.last,
+          tasks: row.tasks,
+          open: row.open,
+          failed: row.failed,
+        };
       }
       const cards: Record<string, number> = {};
       for (const c of cardRows) if (c.rid === r.id) cards[c.kind] = c.n;
       const reasons: Record<string, number> = {};
       for (const c of reasonRows) if (c.rid === r.id) reasons[c.reason] = c.n;
+      const lowRow = lowRows.find((l) => l.rid === r.id);
+      const low: LowRaw = {
+        not_sure: lowRow?.not_sure ?? 0,
+        file_date: lowRow?.file_date ?? 0,
+        both: lowRow?.both ?? 0,
+        other: lowRow?.other ?? 0,
+      };
+      const fails = failRows
+        .filter((f) => f.record_id === r.id)
+        .map((f): FailRaw => ({ worker: f.worker, verb: f.verb, reason: f.reason, n: f.n }));
       return {
         id: r.id,
         kept: r.kept,
@@ -152,6 +217,8 @@ export async function proofFiles(tx: Tx, brainId: string, select: FileSelect): P
         stages,
         cards,
         reasons,
+        low,
+        fails,
         usd,
       };
     });
@@ -175,7 +242,10 @@ export async function proofAsks(
   return rows.map((r) => ({ seconds: r.seconds, usd: Number(r.usd) }));
 }
 
-/** The last research rounds: minutes from the first to the last step, pages read by the file reader, the money. */
+/**
+ * The last research rounds: minutes from the first to the last step, the pages read, the money. A page of the web is
+ * one fetcher task that ended done (a page that failed is not counted); a file in the round is one parser task.
+ */
 export async function proofRounds(
   tx: Tx,
   limit: number,
@@ -183,7 +253,9 @@ export async function proofRounds(
   const rows = await tx.query<{ minutes: number | null; pages: number; usd: string }>(
     `select extract(epoch from max(s.at) - min(s.at))::float8 / 60 as minutes,
             (select count(*)::int from task f
-              where f.root_id = t.id and f.worker = 'parser' and not (f.input ? 'part')) as pages,
+              where f.root_id = t.id
+                and ((f.worker = 'fetcher' and f.state = 'done')
+                  or (f.worker = 'parser' and not (f.input ? 'part')))) as pages,
             coalesce(sum(s.cost_usd), 0)::text as usd
        from task t
        left join task u on u.root_id = t.id
