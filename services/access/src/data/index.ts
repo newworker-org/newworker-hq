@@ -138,6 +138,7 @@ import { hiddenOf, madeByUs, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
+import * as filesRaw from "./files-raw.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
   cardVersion,
@@ -763,6 +764,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     cardFacts: (slug: string, ids: readonly string[]) =>
       work(pool, (tx) => cardFacts(tx, slug, ids)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
+    /** D-F2 (data/files-raw.ts). Null: not found. */
+    files: {
+      raw: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, (tx) => filesRaw.rawFile(tx, slug, id, view)),
+    },
     sheets: {
       thing: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.thingSheet(tx, slug, id, view)),
