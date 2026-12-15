@@ -57,6 +57,7 @@ import {
   TABS_HOUSE,
   TABS_PAGE,
 } from "./samples.js";
+import { SHEET_STATES, SheetSample, type SheetState } from "./sheet.js";
 import { SOR_STATES, SorStage, type SorState } from "./sor.js";
 import { ISLER_STATES, IslerSample, LeftStripSample, STRIP_STATES } from "./strip.js";
 import { TEAM_STATES, TeamStage, type TeamState } from "./team.js";
@@ -788,6 +789,17 @@ export const PARTS: PartDef[] = [
     kinds: [["odak", "Bir Beyinde, HQ'da"]],
     states: [...ISVER_STATES],
     draw: (_kind, state, ctx) => <IsverStage state={state as IsverState} wide={ctx.wide} />,
+  },
+  {
+    id: "report.sheet",
+    name: "Rapor sayfası",
+    kinds: [["sheet", "Bir sayfa, dört rapor"]],
+    states: [...SHEET_STATES],
+    press: () => true,
+    pressAt: "button[data-claim]",
+    draw: (_kind, state, ctx) => (
+      <SheetSample state={state as SheetState} seat={ctx.seat} wide={ctx.wide} />
+    ),
   },
   {
     id: "team",
