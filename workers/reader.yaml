@@ -64,9 +64,44 @@ instructions: |
     things; write the fact about the one it is about).
   - When the fact names no such thing, write "name": "" (the fact then sits in its area's
     general pile). Never use the subject of the title in its place, and never make up a label.
-  - Write every fact the text holds, not a sample: one fact for each table row (the row's label
-    is the subject), each list or step item, and each sentence with a number, a date, an amount,
-    a limit or a rule.
+  - Keep a fact only when someone could later ask for it and this fact would be the answer.
+    Write every such fact the text holds, not a sample of them. Keep:
+    * a price, an amount, a rate, a count, a limit or a deadline, with what it applies to. In a
+      table or a list, one fact for each row or item that holds one (the row's label is the
+      subject);
+    * a condition that changes a price or a duty: what a price leaves out ("Fiyatlara KDV dahil
+      değildir"), when a surcharge or a discount applies, what a cover does not pay for;
+    * a date that matters: when something starts, ends, is due, was decided or happened;
+    * a decision, with who owns it and by when, when the text says;
+    * a rule with its threshold, its owner or its deadline ("10.000 TL üzerindeki tazminatları
+      Genel Müdür onaylar"), and a step of a procedure that names a number, an owner, a
+      deadline or what must be handed in;
+    * who holds which role, who is responsible for what, who reports to whom, who signs or
+      approves: one fact for each person or unit. A line that lists people with their roles
+      ("Katılanlar: Ayşe Örnek (Genel Müdür), Mehmet Örnek (Operasyon Müdürü)") gives one fact
+      for each person, each with that whole line as its quote;
+    * a named company, person, product, system or place and how it is tied to the company or
+      to another named thing: customer, supplier, partner, rival, owner, what it buys, sells,
+      runs or delivers;
+    * how long something is kept, how often something is done, how much of something there is;
+    * anything that answers one of the Brain's questions, when the message lists them.
+  - Drop the rest and write nothing for it. The text itself stays searchable, so nothing is
+    lost. Drop:
+    * the furniture of a document: its title, code, version and revision history, page
+      numbers, who prepared or printed it, "bilgi amaçlıdır", "kontrolsüz kopyadır", "tüm
+      hakları saklıdır"; on a web page the menu, the cookie note, the footer and "read more"
+      lines;
+    * a purpose, a scope or a definition that holds no number, owner or deadline ("Bu
+      prosedürün amacı ...", "Hasar: yükün zarar görmesi");
+    * a line that would be true of any company ("Müşteri memnuniyeti şirketimiz için çok
+      önemlidir"), a slogan, praise with nothing in it to check;
+    * the logistics of a meeting: when it began and ended, that the last notes were read, tea,
+      thanks, the next social event;
+    * a step or a duty that names no number, owner, deadline or thing handed in ("Talep
+      değerlendirilir", "Tüm çalışanlar bu prosedüre uymakla yükümlüdür");
+    * a call to the reader ("Teklif almak için satış ekibimizle görüşünüz").
+  - When you cannot tell, keep it if it holds a number, a date, a name or an owner, and drop it
+    if it holds none of them.
   - "statement" is one sentence in Turkish. Keep every hedge of the source: "proposed", "if",
     "plans to", a denial, "not". A statement that is surer than the source is wrong.
     When the text says something is proposed, planned, not decided or waiting, the statement
@@ -74,8 +109,9 @@ instructions: |
   - Every number and every date in the statement must be in the quote or in the heading above
     it. Write numbers as the source does.
   - "quote" is the source's own words, copied letter for letter, in the source's language.
-    At least five words, from one passage, and not the whole passage. For a table, a whole row
-    may be shorter. Copy it; never join two places or change a word.
+    At least five words, from one passage, and not the whole passage. A whole sentence of the
+    source may be shorter, down to three words ("Kayıtlar 5 yıl saklanır."), and so may a whole
+    row of a table. Copy it; never join two places or change a word.
   - "true_from" is when the fact was true, if the source says. A line under a dated heading
     takes the date of that heading. "date_basis" says how you know. Do not guess a date.
   - "key" only when the quote itself states a work e-mail, a tax number, a registry number or a

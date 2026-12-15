@@ -10,6 +10,8 @@ export const BATCH_WORDS = 800;
 /** A batch may run over its size to reach a page or heading border, but never past this. */
 export const BATCH_HARD_WORDS = 1200;
 export const MIN_QUOTE_WORDS = 5;
+/** Engine line, step 2: a whole sentence or line of the source may be a quote from this many words. */
+export const MIN_SENTENCE_WORDS = 3;
 
 /** The words of a text: runs of letters or digits. */
 export const wordCount = (text: string) => (text.match(/[\p{L}\p{N}]+/gu) ?? []).length;
@@ -63,6 +65,26 @@ export function isWholePassage(passage: string, quote: string): boolean {
   const whole = ends(passage);
   const part = ends(quote);
   return part === whole || part.length >= whole.length * 0.85;
+}
+
+const LIST_MARK = /^\s*(?:[-*•–]|\d{1,3}[.)])\s+/u;
+
+/**
+ * True when the quote is one whole sentence of the passage, or one whole line of it (with or without its list
+ * mark), and holds at least MIN_SENTENCE_WORDS words. A short sentence is a fact in its own right ("Kayıtlar 5 yıl
+ * saklanır."); a few words cut from the middle of a sentence are not.
+ */
+export function isWholeSentence(passage: string, quote: string): boolean {
+  if (wordCount(quote) < MIN_SENTENCE_WORDS) return false;
+  const q = ends(quote.replace(LIST_MARK, ""));
+  if (q === "") return false;
+  return passage
+    .split(/\n+/)
+    .flatMap((line) => {
+      const bare = line.replace(LIST_MARK, "");
+      return [bare, ...sentencesOf(bare)];
+    })
+    .some((unit) => ends(unit) === q);
 }
 
 /** True when the quote is a part of the passage's context line, such as a table's header row. */

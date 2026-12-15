@@ -166,7 +166,9 @@ describe("the switch is off as shipped, and off equals today (R19a)", () => {
     expect(createHash("sha256").update(off).digest("hex")).toBe(
       // T8-3 (page 8): the card's thing rules changed on purpose (kinds, full names, no title subject, own name).
       // R4.2 (0071): and again, on purpose: a fact's scope, a target, a rule's state and its time kind.
-      "93054aaaed123b0f1b5e085b50a053e808a5ba09f0fa38606a87a7eb92410bc7",
+      // Engine line, step 2 (15 Dec 2026): and again, on purpose: what to keep and what to drop in place of "write
+      // every fact", one fact for each person of a line of roles, and a whole short sentence as a quote.
+      "91167c157e00409f19799e7071ba140743135f5daea1a6a8f3d3febcdac457d7",
     );
     expect(off).not.toContain("true_to");
     expect(off).not.toContain("replaces_ref");

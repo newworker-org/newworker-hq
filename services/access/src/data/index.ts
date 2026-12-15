@@ -291,6 +291,7 @@ import {
   foldName,
   keptOfRecord,
   lockThingNames,
+  questionsOfBrain,
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
@@ -2272,6 +2273,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return proposeGroups(tx, brainId, by);
       }),
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
+    questionsOfBrain: (brainId: string) => work(pool, (tx) => questionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
     /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */

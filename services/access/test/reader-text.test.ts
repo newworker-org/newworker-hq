@@ -12,6 +12,7 @@ import {
   findAll,
   headingDate,
   isTableRow,
+  isWholeSentence,
   type Lang,
   missingFrom,
   normal,
@@ -140,6 +141,63 @@ describe("reader text checks", () => {
       [p],
     );
     expect(nearly).toEqual({ ok: false, why: "whole_passage" });
+  });
+
+  it("a whole sentence or line of three or four words is a quote; a cut of a sentence is not", () => {
+    const p = passage(
+      "Tüm talepler talep kayıt tablosunda tutulur. Kayıtlar 5 yıl saklanır.\n- Örnek ödemeleri Finans yapar\n2. Talepleri Örnek Müdür yönetir.",
+    );
+    // A whole sentence of four words.
+    const sentence = checkFact(
+      { quote: "Kayıtlar 5 yıl saklanır.", statement: "Kayıtlar 5 yıl saklanır." },
+      [p],
+    );
+    expect(sentence).toMatchObject({ ok: true, quote: "Kayıtlar 5 yıl saklanır." });
+    // A whole line, quoted without its list mark and without its full stop.
+    expect(
+      checkFact({ quote: "Örnek ödemeleri Finans yapar", statement: "Ödemeleri Finans yapar." }, [
+        p,
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(
+      checkFact(
+        { quote: "Talepleri Örnek Müdür yönetir", statement: "Talepleri Örnek Müdür yönetir." },
+        [p],
+      ),
+    ).toMatchObject({ ok: true });
+    // Four words cut from the middle of a sentence, and a sentence of two words, stay refused.
+    expect(
+      checkFact(
+        { quote: "talep kayıt tablosunda tutulur", statement: "Talepler tabloda tutulur." },
+        [p],
+      ),
+    ).toEqual({ ok: false, why: "too_short" });
+    const two = passage("Örnek A.Ş. yeni bir ofis açmayı planlıyor. Karar verildi. Müdür duyurdu.");
+    expect(checkFact({ quote: "Karar verildi.", statement: "Karar verildi." }, [two])).toEqual({
+      ok: false,
+      why: "too_short",
+    });
+    expect(isWholeSentence("Örnek bir. Kayıtlar 5 yıl saklanır.", "Kayıtlar 5 yıl saklanır")).toBe(
+      true,
+    );
+    expect(isWholeSentence("Örnek kayıtlar 5 yıl saklanır.", "kayıtlar 5 yıl saklanır")).toBe(
+      false,
+    );
+  });
+
+  it("the request lists the Brain's questions before the source, and none when there are none", () => {
+    const sections = [{ code: "S1", name: "Örnek alan" }];
+    const none = requestText("Örnek kaynak", sections, []);
+    expect(none).not.toContain("Questions this Brain tries to answer");
+    const some = requestText("Örnek kaynak", sections, [], "fence", [], "", [
+      "Ne satıyorlar,\n kime?",
+      "Kaç kişi çalışıyor?",
+    ]);
+    expect(some).toContain(
+      "Questions this Brain tries to answer. A fact that answers one of them is worth keeping:\n- Ne satıyorlar, kime?\n- Kaç kişi çalışıyor?\n",
+    );
+    // Our own list stands before the source's text, never inside its fence.
+    expect(some.indexOf("Kaç kişi çalışıyor?")).toBeLessThan(some.indexOf("=== DATA fence ==="));
   });
 
   it("a one-sentence note quoted whole is a fact, and is kept", () => {
