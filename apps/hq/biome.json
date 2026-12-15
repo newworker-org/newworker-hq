@@ -1,5 +1,6 @@
 {
   "root": false,
   "extends": "//",
-  "css": { "parser": { "tailwindDirectives": true } }
+  "css": { "parser": { "tailwindDirectives": true } },
+  "files": { "includes": ["**", "!src/files/icons"] }
 }

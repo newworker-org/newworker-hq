@@ -416,6 +416,19 @@ describe("the source", () => {
       .split("\n")
       .find((l) => /\.style\b/.test(l));
     expect(line).toMatch(/el\.style\.setProperty\(`--win-\$\{k\}`, v\)/);
+    // And one more: the width of the Dosyalar's Gezgin (files/Files.tsx), which the person drags and the browser keeps,
+    // written as one --files-side property and nothing else.
+    const side = linesWith(
+      /\bstyle\s*=|\.style\b|cssText/,
+      files.filter((f) => /[/\\]files[/\\]/.test(f) && !/\.test\.tsx?$/.test(f)),
+    );
+    expect(side).toHaveLength(1);
+    expect(side[0]).toMatch(/^files[/\\]Files\.tsx:/);
+    expect(
+      readFileSync(join(src, "files", "Files.tsx"), "utf8")
+        .split("\n")
+        .filter((l) => /\.style\b/.test(l)),
+    ).toEqual(['    root.current?.style.setProperty("--files-side", `${side}px`);']);
     // And one place more: the source note of the prospect's page (share/Beyne.tsx) stands where the reader pressed, written
     // as two --note-* properties and nothing else.
     const all = linesWith(/\bstyle\s*=|\.style\b|cssText/);
@@ -426,7 +439,26 @@ describe("the source", () => {
       expect(beyne[Number(at.split(":")[1]) - 1]).toMatch(
         /style\.setProperty\("--note-(top|left)"/,
       );
-    expect(all.filter((at) => !at.startsWith("share/Beyne.tsx"))).toEqual(put);
+    expect(
+      all.filter((at) => !at.startsWith("share/Beyne.tsx") && !at.startsWith("files/")),
+    ).toEqual(put);
+  });
+
+  it("keeps the file type icons' own colours (esad, 15 Dec 2026 11:38 AM) in files/icons/ and nowhere else", () => {
+    // The one exception to the --nw-* rule: the Material Icon Theme's SVGs are copied as they are. The folder holds
+    // only those SVGs and their licence; no source file draws a colour of its own. look.test reads no .svg, so the
+    // exception is this test: a new kind of file in the folder, or a colour literal in a screen, fails.
+    const folder = join(src, "files", "icons");
+    const names = readdirSync(folder).sort();
+    expect(names).toContain("LICENSE");
+    expect(names.filter((n) => n !== "LICENSE" && !n.endsWith(".svg"))).toEqual([]);
+    expect(readFileSync(join(folder, "LICENSE"), "utf8")).toMatch(/MIT License/);
+    expect(read("..", "..", "..", "design", "README.md")).toContain(
+      "File type icons keep their own colours (esad, 15 Dec 2026 11:38 AM",
+    );
+    const own = files.filter((f) => /[/\\]files[/\\]/.test(f) && !/\.test\.tsx?$/.test(f));
+    expect(own.length).toBeGreaterThan(3);
+    expect(own.flatMap((f) => colours(readFileSync(f, "utf8")))).toEqual([]);
   });
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {

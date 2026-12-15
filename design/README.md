@@ -11,6 +11,7 @@ From `brand/tokens.css`, edition 1.0 (27 Nov 2026), with the rich data colours o
 - Grey ladder, dark to light: grey-1 `#1B1B19`, grey-2 `#2A2A27`, grey-3 `#4A4A46`, grey-4 `#73736E`, grey-5 `#9C9C96`, grey-6 `#C4C4BD`, grey-7 `#DEDED8`.
 - Status: risk `#E5482D`.
 - Data: data-1 `#5BA4F5`, data-2 `#F2A54A`, data-3 `#B98CF2`, data-4 `#FFFFFF`, data-5 `#4CC38A`, data-6 `#F07178`. Rich and easy to tell apart, as in the approved Map. (his word, 3 Dec 10:12 PM; the old muted data set lives on as the document colours below)
+- File type icons keep their own colours (esad, 15 Dec 2026 11:38 AM: "skip our rule on the file icons, use original"). They are the Material Icon Theme's SVGs in `apps/hq/src/files/icons/`, MIT licence; nothing else leaves the tokens.
 - Document colours: doc-1 `#CDB98A`, doc-2 `#8FA8CC`, doc-3 `#9DB58C`, doc-4 `#7DB3B3`. One per document in an answer. They keep the first data set, so the approved Ask look stays as it is. (call, page 5a review)
 - Names for a job, each one colour above (his word, 3 Dec 7:53 PM: preview 2 approved):
   - The three grounds: `--nw-ground` = `--nw-night` (the reading ground), `--nw-ground-raised` = `--nw-grey-1` (rail, field, question, paper), `--nw-ground-hover` = `--nw-grey-2` (hover, selected, menus).

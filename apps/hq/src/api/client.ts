@@ -48,6 +48,8 @@ import {
   fileAskReply,
   fileDecideReply,
   filesReply,
+  type filesTreeQuery,
+  filesTreeReply,
   groupsReply,
   historyReply,
   historyStepsReply,
@@ -646,6 +648,15 @@ export const api = {
       filesReply,
       `/brains/${slug}/files?batch=${anId(batch)}&limit=${more.limit ?? 500}${next}${only}`,
     );
+  },
+  /** D-F1 (Dosyalar): one folder of the tree, its subfolders and a page of its files. */
+  filesTree: async (slug: string, query: Partial<z.input<typeof filesTreeQuery>> = {}) => {
+    brainSlug(slug);
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined && value !== "") q.set(key, String(value));
+    const text = q.toString();
+    return ask(filesTreeReply, `/brains/${slug}/files/tree${text ? `?${text}` : ""}`);
   },
   // Drops and uploads (F1): a drop's row, its counts, the hashes the Brain has, and a file in parts.
   makeBatch: async (

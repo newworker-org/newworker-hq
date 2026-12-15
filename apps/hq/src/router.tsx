@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 import { AskPage } from "./ask/AskPage.js";
 import { Bench } from "./bench/Bench.js";
+import { Files } from "./files/Files.js";
 import { BUILT } from "./frame/built.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
@@ -57,6 +58,13 @@ const chatSearch = (
 });
 
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
+
+// Dosyalar of a Brain (sheet 13, F1): a real route, so the tab route below never takes "files".
+const brainFiles = createRoute({
+  getParentRoute: () => root,
+  path: "brains/$slug/files",
+  component: () => (BUILT.files ? <Files /> : <NotFound />),
+});
 
 // A Brain's own chats: a real route, so the tab route below never takes "sor".
 const brainSor = createRoute({
@@ -166,6 +174,7 @@ const routeTree = root.addChildren([
   reportAt("brains/$slug/reports/$id", OneReportPage),
   reportAt("report", OwnReport),
   brainSor,
+  brainFiles,
   brainTab,
   team,
   review,

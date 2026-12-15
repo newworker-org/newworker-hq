@@ -56,7 +56,7 @@ export function tabsFor(
       { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
       { name: "Sohbetler", to: "/sor" },
-      ...(built.files ? [{ name: "Dosyalar", to: "/files" }] : []),
+      ...(built.hqFiles ? [{ name: "Dosyalar", to: "/files" }] : []),
       ...(built.hqReports ? [{ name: "Raporlar", to: "/reports" }] : []),
       ...(built.hqTeams ? [{ name: "Ekipler", to: "/teams" }] : []),
       ...(built.brainHistory ? [{ name: "Geçmiş", to: "/live" }] : []),

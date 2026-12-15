@@ -11,8 +11,10 @@ export const BUILT = {
   rules: true,
   brainHistory: true,
   settings: true,
-  /** Dosyalar, at the HQ and in a Brain: no page yet. */
-  files: false,
+  /** Dosyalar in a Brain (sheet 13, F1): the page is built, against the sample tree until the server's tree read is merged. */
+  files: true,
+  /** Dosyalar at the HQ (every Brain a root, F8): no page yet. */
+  hqFiles: false,
   /** Raporlar at the HQ: no page yet (a Brain has its own). */
   hqReports: false,
 };

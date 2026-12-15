@@ -554,6 +554,31 @@ const b4Chat = (name: string, recording: string, after?: (page: Page) => Promise
     }
   },
 });
+// Dosyalar (sheet 13, F1): the page against its sample tree (src/files/fixtures.ts, no server call): at rest, the Gezgin
+// at its widest, and the Sorunlar line open with the right section open.
+const filesState = (name: string, after?: (page: Page) => Promise<void>): State => ({
+  name,
+  run: async ({ page, shot }) => {
+    await page.goto(`${base}/brains/${SLUG}/files`);
+    await wait(page, 2000);
+    if (after) await after(page);
+    await shot(name);
+  },
+});
+const FILES_STATES: State[] = [
+  filesState("f1-dosyalar"),
+  filesState("f1-dosyalar-genis", async (page) => {
+    const bar = page.getByRole("separator", { name: "Gezgin genişliği" });
+    await bar.focus();
+    await page.keyboard.press("End");
+    await wait(page, 300);
+  }),
+  filesState("f1-dosyalar-acik", async (page) => {
+    await page.getByRole("button", { name: "Yan bölme" }).click({ timeout: 5000 });
+    await page.getByRole("button", { name: "Sorunlar'ı aç" }).click({ timeout: 5000 });
+    await wait(page, 400);
+  }),
+];
 const B4_STATES: State[] = [
   b4Chat("b4-chat-empty", "empty"),
   b4Chat("b4-chat-one", "turns-1"),
@@ -1383,6 +1408,7 @@ const STATES: State[] = [
   },
   ...B2_STATES,
   ...B4_STATES,
+  ...FILES_STATES,
   ...B5_STATES,
   ...LIVE_STATES,
   ...POP_STATES,

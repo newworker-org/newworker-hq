@@ -12,6 +12,7 @@ const off = {
   brainHistory: false,
   settings: false,
   files: false,
+  hqFiles: false,
   hqReports: false,
 };
 const all = {
@@ -22,6 +23,7 @@ const all = {
   brainHistory: true,
   settings: true,
   files: true,
+  hqFiles: true,
   hqReports: true,
 };
 const brain = (kind: "customer" | "public" | "own"): Scope => ({
@@ -39,6 +41,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       rules: true,
       settings: true,
       brainHistory: true,
+      files: true,
     });
     expect(names(HQ, "our")).toEqual(["Bugün", "Beyinler", "Sohbetler", "Geçmiş", "Kurallar"]);
     expect(tabsFor(HQ, "our").map((t) => t.to)).toEqual([
@@ -52,6 +55,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "Bugün",
       "Harita",
       "Sohbetler",
+      "Dosyalar",
       "Raporlar",
       "Geçmiş",
       "Ayarlar",
@@ -61,6 +65,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
         "Bugün",
         "Harita",
         "Sohbetler",
+        "Dosyalar",
         "Raporlar",
         "Ekipler",
         "Geçmiş",
@@ -113,7 +118,9 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
   });
 
   it("each place comes back with its own line", () => {
-    expect(names(HQ, "our", { ...off, files: true })).toContain("Dosyalar");
+    expect(names(HQ, "our", { ...off, hqFiles: true })).toContain("Dosyalar");
+    expect(names(HQ, "our", { ...off, files: true })).not.toContain("Dosyalar");
+    expect(names(brain("own"), "our", { ...off, files: true })).toContain("Dosyalar");
     expect(names(HQ, "our", { ...off, hqReports: true })).toContain("Raporlar");
     expect(names(brain("customer"), "our", { ...off, brainHistory: true })).toContain("Geçmiş");
     expect(names(brain("customer"), "our", { ...off, teams: true })).toContain("Ekipler");
@@ -134,6 +141,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "/brains/ornek-x/today",
       "/brains/ornek-x",
       "/brains/ornek-x/sor",
+      "/brains/ornek-x/files",
       "/brains/ornek-x/reports",
       "/brains/ornek-x/teams",
       "/brains/ornek-x/live",
@@ -148,6 +156,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "Bugün",
       "Harita",
       "Sohbetler",
+      "Dosyalar",
       "Raporlar",
       "Ekipler",
       "Geçmiş",
@@ -165,6 +174,7 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
       "Bugün",
       "Harita",
       "Sohbetler",
+      "Dosyalar",
       "Raporlar",
       "Geçmiş",
       "Ayarlar",
