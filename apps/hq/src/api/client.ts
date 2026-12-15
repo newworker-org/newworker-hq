@@ -45,6 +45,8 @@ import {
   type decideBody,
   decideReply,
   extendReply,
+  fileAskReply,
+  fileDecideReply,
   filesReply,
   groupsReply,
   historyReply,
@@ -813,6 +815,14 @@ export const api = {
     ask(decideReply, `/queue/${anId(id)}/decide`, {
       method: "POST",
       body,
+      ...(opts.keepalive ? { keepalive: true } : {}),
+    }),
+  // Contract line E4: the questions of one file (the decision window) and "Hepsini onayla" for the file.
+  fileAsk: (recordId: string) => ask(fileAskReply, `/queue/file/${anId(recordId)}`),
+  decideFile: (recordId: string, opts: { keepalive?: boolean } = {}) =>
+    ask(fileDecideReply, `/queue/file/${anId(recordId)}/decide`, {
+      method: "POST",
+      body: {},
       ...(opts.keepalive ? { keepalive: true } : {}),
     }),
   clashGroup: async (slug: string, id: string) => {

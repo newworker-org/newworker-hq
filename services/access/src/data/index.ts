@@ -283,6 +283,7 @@ import {
   QueueRefusal,
   queueList,
 } from "./queue.js";
+import { decideFile, fileItems } from "./queue-files.js";
 import {
   endReading,
   findOrMakeThing,
@@ -1581,6 +1582,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** POST /api/queue/:id/decide. A refusal comes back as { refused }, and nothing was written. */
       decide: (id: string, personId: string, body: Parameters<typeof decideItem>[3]) =>
         refused(workAgain(pool, (tx) => decideItem(tx, id, personId, body))),
+      /** GET /api/queue/file/:record_id (line E4): the open questions of one file. Null: none. */
+      fileItems: (recordId: string) => work(pool, (tx) => fileItems(tx, recordId)),
+      /** POST /api/queue/file/:record_id/decide (line E4, "Hepsini onayla"): all of the file's items, in one piece of work. */
+      decideFile: (recordId: string, personId: string) =>
+        refused(workAgain(pool, (tx) => decideFile(tx, recordId, personId))),
       group: (slug: string, id: string) => work(pool, (tx) => clashGroup(tx, slug, id)),
       groupItems: (
         slug: string,

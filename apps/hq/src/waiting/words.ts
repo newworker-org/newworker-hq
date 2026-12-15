@@ -41,7 +41,8 @@ export const FILTER_WORD: Record<KindFilter, string> = {
 /** The one press on an allowance notice (80% or 100% of the month): it only says the notice was seen. */
 export const ALLOWANCE_WORD: Record<string, string> = { dismiss: "Gördüm" };
 
-export const KIND_WORD = (kind: QueueItemKind): string =>
+/** The word of a kind; the `file` and `upload` lines of line E4 (Bugün only) get the plain one. */
+export const KIND_WORD = (kind: QueueItemKind | "file" | "upload"): string =>
   kind === "clash"
     ? FILTER_WORD.clash
     : kind === "approve"
