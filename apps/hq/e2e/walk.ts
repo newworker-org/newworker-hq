@@ -14,7 +14,10 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
+import { factDots } from "../src/map/bind.js";
+import { place } from "../src/map/place.js";
 import { sampleMap } from "../src/map/sample.js";
+import { summarise } from "../src/map/summarise.js";
 import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
 import * as w from "../src/test/fixtures-work.js";
@@ -347,10 +350,17 @@ function reply(url: URL, method: string): { status: number; body: unknown } {
   if (/^\/api\/brains\/[^/]+\/clash-groups\/[^/]+$/.test(p)) return ok(w.clashGroup(now));
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/acts$/.test(p)) return ok(w.acts);
   if (/^\/api\/brains\/[^/]+\/claims\/[^/]+\/rests$/.test(p)) return ok(w.rests);
+  const mapFacts = p.match(/^\/api\/brains\/[^/]+\/map\/things\/([^/]+)\/facts$/);
+  if (mapFacts) return ok({ facts: b2Facts(), next: null });
   const sheet = p.match(/^\/api\/brains\/[^/]+\/(things|claims|records)\/([^/]+)$/);
   if (sheet && method === "GET") {
     const [, kind, id] = sheet as unknown as [string, string, string];
-    if (kind === "things") return ok({ ...w.thing, thing: { ...w.thing.thing, id } });
+    if (kind === "things")
+      return ok(
+        b2Wanted
+          ? { ...w.thing, thing: { ...w.thing.thing, id }, claims: b2Claims() }
+          : { ...w.thing, thing: { ...w.thing.thing, id } },
+      );
     if (kind === "claims") return ok(w.facts[id] ?? w.facts[w.IDS.fact]);
     return ok(w.records[id] ?? w.records[w.IDS.fileNew]);
   }
@@ -398,6 +408,182 @@ async function toFact(page: Page) {
 }
 
 let base = "";
+
+// B2: the Map's links and Görünüm. The sample's topics get dates of every age, and the topic Örnek Kimya
+// a fact for each of its dots, with a state, a date and a source of its own, so Durum, Yaş and Kaynak
+// show their colours. The Map module is swapped for this page only.
+let b2Wanted = false;
+const b2Uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const b2Dots = () => {
+  const placed = place(summarise(sampleMap));
+  const at = placed.things.findIndex((t) => t.name === "Örnek Kimya");
+  return at < 0 ? 12 : factDots(placed, at).length;
+};
+const b2Claims = () =>
+  Array.from({ length: Math.min(b2Dots(), 200) }, (_, n) => ({
+    id: b2Uuid(7000 + n),
+    kind: "fact" as const,
+    short: `Örnek bilgi ${n + 1}`,
+    trust: (["confirmed", "checked", "draft"] as const)[n % 3] as "draft",
+  }));
+const AGES = [3, 12, 70, 140, 300, 520];
+const b2Facts = () => {
+  const day = 86_400_000;
+  const sources = [
+    { kind: "file" },
+    { kind: "web" },
+    { kind: "meeting" },
+    { kind: "note" },
+    null,
+    { kind: "registry" },
+  ];
+  return b2Claims().map((c, n) => ({
+    id: c.id,
+    kind: "fact",
+    trust: c.trust,
+    source: sources[n % sources.length]
+      ? { ...sources[n % sources.length], origin: "örnek" }
+      : null,
+    learned_at: new Date(now - (AGES[n % AGES.length] ?? 3) * day).toISOString(),
+    flags: n % 7 === 2 ? ["waiting"] : n % 11 === 3 ? ["clash"] : n % 13 === 5 ? ["hand"] : [],
+  }));
+};
+/** The sample Map with dates of every age (so Yaş has its three steps and Tarihsiz). */
+function b2Map() {
+  const days = [3, 80, 300, 600, null, 20, 150, 400];
+  const things = sampleMap.things.map((t, i) => {
+    const d = days[i % days.length] ?? null;
+    return { ...t, latest_at: d === null ? null : new Date(now - d * 86_400_000).toISOString() };
+  });
+  return { ...sampleMap, things };
+}
+async function b2Open(page: Page, url: string) {
+  b2Wanted = true;
+  await page.route(
+    (u) => u.pathname === "/src/map/sample.ts",
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/javascript",
+        body: `export const sampleMap = ${JSON.stringify(b2Map())};`,
+      }),
+  );
+  await page.goto(url);
+  await wait(page, 3500);
+}
+async function b2Panel(page: Page) {
+  await page.getByRole("button", { name: /^Görünüm/ }).click({ timeout: 5000 });
+  await wait(page, 500);
+}
+async function b2Pick(page: Page, name: string) {
+  await page.getByRole("radio", { name: new RegExp(`^${name}`) }).click({ timeout: 5000 });
+  await wait(page, 600);
+}
+/** Pick a topic from Gruplar's first area, as toThing does, and wait for its card. */
+async function b2Topic(page: Page) {
+  await page.getByRole("button", { name: "Alanlar" }).click({ timeout: 5000 });
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByRole("button")
+    .first()
+    .click({ timeout: 5000 });
+  await wait(page, 800);
+  await page
+    .getByRole("list", { name: "Gruplar" })
+    .getByText("Örnek Kimya")
+    .first()
+    .click({ timeout: 5000 });
+  await wait(page, 2500);
+}
+const B2_STATES: State[] = [
+  {
+    name: "b2-rest",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await shot("b2-rest");
+    },
+  },
+  {
+    name: "b2-chosen",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Topic(page);
+      await shot("b2-chosen");
+    },
+  },
+  {
+    name: "b2-durum",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Durum");
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-durum");
+    },
+  },
+  {
+    name: "b2-yas",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-yas");
+    },
+  },
+  {
+    name: "b2-kaynak-chosen",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Kaynak");
+      await page.keyboard.press("Escape");
+      await b2Topic(page);
+      await shot("b2-kaynak-chosen");
+    },
+  },
+  {
+    name: "b2-filter-old",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await page.getByRole("switch", { name: "6 aydan eski" }).click({ timeout: 5000 });
+      await wait(page, 600);
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b2-filter-old");
+    },
+  },
+  {
+    name: "b2-legend-one",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Durum");
+      await page.keyboard.press("Escape");
+      await wait(page, 400);
+      await page
+        .getByRole("list", { name: "Renk" })
+        .getByRole("button")
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 700);
+      await shot("b2-legend-one");
+    },
+  },
+  {
+    name: "b2-panel",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await shot("b2-panel");
+    },
+  },
+];
 /** One picture of the Map while a round runs, in each state plan 1 (R2.2) asks for. */
 const LIVE_STATES: State[] = (
   [
@@ -972,6 +1158,7 @@ const STATES: State[] = [
       await shot("16-yol");
     },
   },
+  ...B2_STATES,
   ...LIVE_STATES,
   ...POP_STATES,
   ...SF1_STATES,

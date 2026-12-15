@@ -478,6 +478,8 @@ describe("the source", () => {
       'frame/PayTab.tsx: const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";',
       // Yol (F1.b, A3): the current phase's square when every ask is met and the move can be made (needs you).
       'frame/YolTab.tsx: {here && <i className={`block size-2.5 ${all ? "bg-yellow" : "bg-paper"}`} />}',
+      // The Map's Durum (B2): the swatch and the dots of a fact whose question waits for the person, "Size soruluyor" (needs you).
+      "map/look.ts:138",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
       "places/Job.tsx:365",
       // The left strip (S3.1c, SPEC A4, A5): the blink of a running tile, the square and words of one that waits for the person, the step on now,
