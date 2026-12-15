@@ -32,6 +32,7 @@ import {
   type RoundEventKind,
 } from "@hq/contracts";
 import { LIST_DONE, LIST_QUEUED } from "../work/list-reader.js";
+import { shownBody } from "./gap-words.js";
 import { hostOf } from "./round-events.js";
 import { ROUND_KIND, ROUND_WORKER, type RoundQuestion, roundClosed } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -481,7 +482,9 @@ async function openQuestions(
       ? []
       : await inBrain(tx, brainId, () =>
           tx.query<{ id: string; section_code: string; body: string }>(
-            "select id::text, section_code, body from claim where brain_id = $1 and id = any($2::uuid[])",
+            // B-S6: a gap an Ask left by its neutral line, never the question (data/gap-words.ts).
+            `select c.id::text, c.section_code, ${shownBody("c")} as body
+               from claim c where c.brain_id = $1 and c.id = any($2::uuid[])`,
             [brainId, gapIds],
           ),
         )

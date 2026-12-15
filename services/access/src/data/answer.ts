@@ -20,6 +20,7 @@ import {
   unmark,
 } from "../work/fold.js";
 import { DEFAULT_MIX, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js";
+import { askGapBody, askGapShort } from "./gap-words.js";
 import { inBrain, type Tx } from "./tx.js";
 import { nearestSql, wordQueries } from "./word-query.js";
 
@@ -478,8 +479,11 @@ export type AnswerPacket = {
   anchors?: string[];
   /** The facts each Known sentence names, with the sentence's number from 0. */
   used: { claimId: string; sentence: number }[];
-  /** The hole to log when nothing is Known. Null: none. */
-  gap: { section: string; short: string; body: string; level: number } | null;
+  /**
+   * The hole to log when nothing is Known, by its area and level only: its words are written neutral (B-S6,
+   * data/gap-words.ts), never the question. Null: none.
+   */
+  gap: { section: string; level: number } | null;
 };
 
 /** The question of an answer row the task's maker wrote. Null: no such row in this Brain. */
@@ -646,20 +650,14 @@ export async function writeAnswer(
       ],
     );
     if (packet.gap) {
+      // B-S6: the gap names its area only, never the question (data/gap-words.ts). The asker has the question in
+      // their chat; research reads it from this answer row.
       await tx.query(
         `insert into claim (brain_id, kind, section_code, short, body, origin, task_id, worker,
                             worker_version, sensitivity_stated)
-         values ($1, 'gap', $2, $3, $4, 'worker', $5, $6, $7, $8)`,
-        [
-          brainId,
-          packet.gap.section,
-          packet.gap.short,
-          packet.gap.body,
-          by.taskId,
-          by.worker,
-          by.version,
-          packet.gap.level,
-        ],
+         select x.brain_id, 'gap', x.section_code, ${askGapShort("x")}, ${askGapBody("x")}, 'worker', $3, $4, $5, $6
+           from (select $1::uuid as brain_id, $2::text as section_code) x`,
+        [brainId, packet.gap.section, by.taskId, by.worker, by.version, packet.gap.level],
       );
     }
     return { id, already: false };

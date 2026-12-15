@@ -17,6 +17,7 @@ import {
 } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
+import { shownBody } from "./gap-words.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
 import { shownOk } from "./shown.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -861,7 +862,10 @@ export async function scopeChanged(
   return rows.map((r) => ({ ...r, text: wholeLine(r.text, limits.chars) }));
 }
 
-/** The scope's open gaps: live `gap` facts that no live fact closes, newest first, at most `limit`. Code only. */
+/**
+ * The scope's open gaps: live `gap` facts that no live fact closes, newest first, at most `limit`. Code only. A gap an
+ * Ask left by its neutral line (B-S6): a report is read by people, so the Reporter never gets the question.
+ */
 export async function scopeGaps(
   tx: Tx,
   brainId: string,
@@ -871,7 +875,7 @@ export async function scopeGaps(
   const s = scopeSql(at);
   const k = 1 + s.args.length;
   const sql = `
-    select c.id::text, c.body as text, (${s.level})::int as sensitivity
+    select c.id::text, ${shownBody("c")} as text, (${s.level})::int as sensitivity
       from claim c ${s.joins}
      where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${levelOk(s.level)} and ${s.where}
        and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id

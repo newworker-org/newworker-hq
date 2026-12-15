@@ -3,6 +3,7 @@
 // inside its seal; for a company not made yet, the questions of the company kind outside sections only we see.
 
 import { RESEARCH_DEPTHS } from "@hq/contracts";
+import { shownBody } from "./gap-words.js";
 import { brainBySlug } from "./records.js";
 import { roundCandidates } from "./rounds.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -66,14 +67,14 @@ export async function researchPlanRead(
   const brain = await brainBySlug(tx, slug);
   if (brain?.kind !== "company") return null;
   const candidates = await roundCandidates(tx, brain.id, input);
-  // A gap an Ask left carries the asker's own question, which only they and a founder may read
-  // (data/ask.ts). The plan shows every gap by its own claim's words instead.
+  // A gap an Ask left carries the asker's own question, which no other person may read (B-S4). The plan shows every
+  // gap by its own claim's words instead, and a gap an Ask left by its neutral line (B-S6, data/gap-words.ts).
   const gapIds = candidates.flatMap((c) => (c.claimId === null ? [] : [c.claimId]));
   const own = new Map<string, string>();
   if (gapIds.length > 0) {
     const rows = await inBrain(tx, brain.id, () =>
       tx.query<{ id: string; body: string }>(
-        "select id::text, body from claim where brain_id = $1 and id = any($2::uuid[])",
+        `select c.id::text, ${shownBody("c")} as body from claim c where c.brain_id = $1 and c.id = any($2::uuid[])`,
         [brain.id, gapIds],
       ),
     );
@@ -85,7 +86,8 @@ export async function researchPlanRead(
       key: c.key,
       area: c.area,
       area_name: named(c.area),
-      text: c.claimId === null ? c.text : (own.get(c.claimId) ?? c.text),
+      // A gap never falls back to the candidate's text, which holds the question for the research worker.
+      text: c.claimId === null ? c.text : (own.get(c.claimId) ?? ""),
     })),
   };
 }

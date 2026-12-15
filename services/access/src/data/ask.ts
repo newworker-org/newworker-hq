@@ -30,6 +30,7 @@ import type { z } from "zod";
 import { CAPITALS, LATIN_FROM, LATIN_TO, SMALLS } from "../work/fold.js";
 import { queueAnswer } from "./answer.js";
 import { OUR_ORIGINS } from "./face.js";
+import { areaName, askGap } from "./gap-words.js";
 import type { BrainMonth } from "./money.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -1148,9 +1149,10 @@ export async function starterPicks(
     one(
       "newest_gap",
       "claim",
-      `select id::text, short as name from claim
-        where brain_id = $1 and kind = 'gap' and state = 'live' and ${inAreas("section_code")}
-        order by created_at desc, id limit 1`,
+      // B-S6: a gap an Ask left is named by its area only, never by the question (data/gap-words.ts).
+      `select c.id::text, (case when ${askGap("c")} then ${areaName("c")} else c.short end) as name from claim c
+        where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${inAreas("c.section_code")}
+        order by c.created_at desc, c.id limit 1`,
     );
   const mostChecked = () =>
     one(

@@ -549,7 +549,8 @@ export function answerTests() {
           kind: "gap",
           origin: "worker",
           trust: "draft",
-          short: expect.stringMatching(/^Cevap yok/),
+          // B-S6: the gap names its area only, never the question.
+          short: expect.stringMatching(/^Açık soru: /),
         },
       ]);
     });
@@ -571,7 +572,9 @@ export function answerTests() {
         [r.task],
         true,
       );
-      expect(gaps[0]?.body).toMatch(/kontrolden geçmedi/);
+      // B-S6: the gap names its area only; why nothing is Known stays in Thinking, for the asker.
+      expect(gaps[0]?.body).toMatch(/ alanında yanıtsız bir soru\.$/);
+      expect(gaps[0]?.body).not.toMatch(/Teminat/);
     });
 
     it("a cited text that is not in the passage is refused, with its reason as a step", async () => {

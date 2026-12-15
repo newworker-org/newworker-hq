@@ -11,6 +11,7 @@
 // still go down by parent_id within the root's Brain (task_brain), which gives the same tasks.
 
 import type { BrainKind } from "@hq/contracts";
+import { askGap } from "./gap-words.js";
 import { queryKey } from "./search.js";
 import { shownOk } from "./shown.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -87,7 +88,10 @@ export type Candidate = {
   claimId: string | null;
   /** The area's code. */
   area: string;
-  /** What is asked, as the Brain keeps it: a hole's body, or the gap's body (the Ask's own question when there is one). */
+  /**
+   * What is asked, for the research worker only (a machine, between DATA lines): a hole's body, or the gap's body (the
+   * Ask's own question when there is one). Never shown to a person: the plan read names a gap by shownBody (B-S6).
+   */
   text: string;
 };
 
@@ -567,8 +571,14 @@ export async function roundQuestionTexts(
   }
   if (gaps.length > 0) {
     await inBrain(tx, brainId, async () => {
+      // B-S6: a gap an Ask left carries neutral words; the Reader gets the question from its answer row, as the
+      // round's candidates do. A machine reads it, between DATA lines (work/reader.ts, roundBlock), never a person.
       const rows = await tx.query<{ id: string; body: string }>(
-        "select id::text, body from claim where brain_id = $1 and kind = 'gap' and id = any($2::uuid[])",
+        `select c.id::text, coalesce(a.question, c.body) as body
+           from claim c
+           left join answer a on a.brain_id = c.brain_id and a.task_id = c.task_id and a.found = false
+                             and ${askGap("c")}
+          where c.brain_id = $1 and c.kind = 'gap' and c.id = any($2::uuid[])`,
         [brainId, gaps],
       );
       for (const r of rows) text.set(gapKey(r.id), r.body);

@@ -492,15 +492,8 @@ export const answerer: Handler = async (task, card, tools) => {
     ? null
     : view.sections[0] === undefined
       ? null
-      : {
-          level: view.level,
-          section: view.sections[0],
-          short: `Cevap yok: ${asked}`.slice(0, 48),
-          body:
-            sent.length === 0
-              ? `Soru Beyin'de cevaplanamadı, hiç kayıt bulunamadı: ${asked}`
-              : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${asked}`,
-        };
+      : // B-S6: the area and the level only. The data module writes the gap's neutral words, never the question.
+        { level: view.level, section: view.sections[0] };
   const done = await lap("write", () =>
     tools.brain.answers.write(
       answerId,

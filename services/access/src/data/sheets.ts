@@ -24,6 +24,7 @@ import { z } from "zod";
 import type { AskerView } from "./answer.js";
 import { askedAsOf, searchPattern } from "./ask.js";
 import { writeAudit } from "./audit.js";
+import { shownBody, shownShort } from "./gap-words.js";
 import { carryTies, lockOpenItems } from "./ties.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -132,7 +133,7 @@ export function claimsAfterSql(
       "and (c.kind > $5 or (c.kind = $5 and (c.created_at, c.id) < ($6::timestamptz, $7::uuid)))";
   }
   params.push(n + 1);
-  const text = `select c.id::text, c.kind, c.short, c.trust,
+  const text = `select c.id::text, c.kind, ${shownShort("c")} as short, c.trust,
             to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
        from claim c
       where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
@@ -315,7 +316,8 @@ export async function claimSheet(
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
     const rows = await tx.query<ClaimRow>(
-      `select c.id::text, c.kind, c.short, c.body, c.state, c.trust, c.origin,
+      // B-S6: a gap an Ask left shows its neutral line, to everyone (data/gap-words.ts).
+      `select c.id::text, c.kind, ${shownShort("c")} as short, ${shownBody("c")} as body, c.state, c.trust, c.origin,
               c.replaces::text as replaces_id, c.about_id::text as about_id, c.section_code,
               to_char(c.true_from, 'YYYY-MM-DD') as true_from,
               to_char(c.true_to, 'YYYY-MM-DD') as true_to,
@@ -751,12 +753,13 @@ export async function mapSearch(
       about_name: string | null;
       total: number;
     }>(
-      `select c.id::text, c.kind, c.trust, left(c.body, ${MAP_SEARCH_BODY}) as body, c.section_code,
+      // B-S6: a gap an Ask left is found and shown by its neutral line only, never by the question's words.
+      `select c.id::text, c.kind, c.trust, left(${shownBody("c")}, ${MAP_SEARCH_BODY}) as body, c.section_code,
               t.id::text as about_id, t.name as about_name, count(*) over ()::int as total
          from claim c
          left join thing t on t.brain_id = c.brain_id and t.id = c.about_id and ${THING_SEEN("t")}
         where c.brain_id = $1 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
-          and ${FOLD("c.body")} like $2 escape '\\'
+          and ${FOLD(shownBody("c"))} like $2 escape '\\'
         order by c.created_at desc, c.id desc limit $6`,
       args,
     );

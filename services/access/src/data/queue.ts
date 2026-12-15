@@ -24,6 +24,7 @@ import {
 import { z } from "zod";
 import { writeAudit } from "./audit.js";
 import { ChangeRefusal, decideSet } from "./changes.js";
+import { shownBody, shownShort } from "./gap-words.js";
 import { answeredItem, capNotRaised } from "./jobs.js";
 import { decideMatch } from "./match.js";
 import { systemTick } from "./phases.js";
@@ -221,7 +222,9 @@ async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
     await inBrain(tx, brainId, async () => {
       if (want.claims.size > 0) {
         const found = await tx.query<{ id: string; short: string }>(
-          "select id::text as id, short from claim where brain_id = $1::uuid and id = any($2::uuid[])",
+          // B-S6: a gap an Ask left by its neutral line (data/gap-words.ts).
+          `select c.id::text as id, ${shownShort("c")} as short from claim c
+            where c.brain_id = $1::uuid and c.id = any($2::uuid[])`,
           [brainId, [...want.claims]],
         );
         for (const c of found) short.set(c.id, c.short);
@@ -302,7 +305,7 @@ async function sidesOf(
   for (const [brainId, ids] of byBrain) {
     const found = await inBrain(tx, brainId, () =>
       tx.query<{ id: string; body: string; source: string | null; at: string }>(
-        `select c.id::text as id, c.body, r.title as source, to_json(c.created_at)#>>'{}' as at
+        `select c.id::text as id, ${shownBody("c")} as body, r.title as source, to_json(c.created_at)#>>'{}' as at
            from claim c left join record r on r.id = c.record_id and r.brain_id = c.brain_id
           where c.brain_id = $1::uuid and c.id = any($2::uuid[])`,
         [brainId, [...ids]],
