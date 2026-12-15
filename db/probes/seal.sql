@@ -5877,7 +5877,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -5920,5 +5920,49 @@ select pg_temp.must_work('p778 a founder may ask Boşalt and Yeniden kur on our 
   $q$insert into danger_request (brain_id, action, asked_by)
      select id, a, '00000000-0000-0000-0000-000000000091' from brain, unnest(array['flush', 'rebuild']) a where kind = 'own'$q$, 2);
 select set_config('hq.all_brains', 'off', true) as _;
+
+-- 0090 (Dosyalar, D-F11): the running totals of files per folder are sealed like every Brain table. Probe p780.
+savepoint probe_file_total;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into file_total (brain_id, path, files, bytes, listed) values
+  ('00000000-0000-0000-0000-00000000000a', 'Örnek', 1, 10, 1),
+  ('00000000-0000-0000-0000-00000000000b', 'Örnek', 1, 10, 1);
+select set_config('hq.all_brains', 'off', true) as _;
+-- What a customer's session reads of file_total in Brain A: a session is named only for this one read.
+create function pg_temp.file_total_session() returns text language plpgsql as $$
+declare
+  r text;
+begin
+  perform set_config('hq.session', 'probe-session', true);
+  r := pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from file_total');
+  perform set_config('hq.session', '', true);
+  return r;
+end $$;
+select pg_temp.same('p780 file totals: each service reads and writes only the Brain it named, and with no Brain named none; a customer''s session, a share link and the owner without hq.all_brains see none; only the erase right deletes',
+  pg_temp.own_rows('file_total') || ' ' ||
+  pg_temp.peek('hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from file_total') || ' ' ||
+  pg_temp.peek('hq_ingest', '', 'select count(*)::text from file_total') || ' ' ||
+  pg_temp.peek(current_user, '', 'select count(*)::text from file_total') || ' ' ||
+  pg_temp.file_total_session() || ' ' ||
+  pg_temp.must_work('x', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into file_total (brain_id, path, files, searchable) values (current_brain(), 'Örnek/Alt', 1, 1)$q$) || ' ' ||
+  pg_temp.must_work('x', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+    $q$update file_total set listed = 0, searchable = 1 where path = 'Örnek'$q$) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into file_total (brain_id, path) values ('00000000-0000-0000-0000-00000000000b', 'Örnek/Alt')$q$,
+    $q$update file_total set brain_id = '00000000-0000-0000-0000-00000000000b'$q$,
+    $q$delete from file_total$q$]) || ' ' ||
+  pg_temp.all_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into file_total (brain_id, path) values ('00000000-0000-0000-0000-00000000000b', 'Örnek/Alt')$q$,
+    $q$delete from file_total$q$]) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from file_total', 'good-token') || ' ' ||
+  pg_temp.all_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+    $q$insert into file_total (brain_id, path, files) values (current_brain(), 'Örnek/İki', 1)$q$,
+    $q$insert into file_total (brain_id, path) values (current_brain(), '/Örnek')$q$,
+    $q$insert into file_total (brain_id, path, files, listed, faults) values (current_brain(), 'Örnek/İki', 1, 1, 2)$q$]) || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select coalesce(parent, '-') from file_total where path = 'Örnek'$q$) || ' ' ||
+  pg_temp.maint_works('x', 'file_total', 2),
+  '1 1 0 1 0 0 0 x: ok x: ok x: ok x: ok x: ok x: ok  x: ok');
+rollback to savepoint probe_file_total;
 
 rollback;

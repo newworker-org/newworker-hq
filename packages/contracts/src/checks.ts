@@ -91,6 +91,15 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((after IS NULL) OR (jsonb_typeof(after) = 'object'::text)))",
     "CHECK (((before IS NOT NULL) OR (after IS NOT NULL)))",
   ],
+  // 0090 (contract lines D-F1, D-F11). mirrored by fileTotal in tables.ts: no count below zero, the four levels add up
+  // to files, faults at most files, a path '' or one with no slash at either end, no double slash, no control character
+  file_total: [
+    "CHECK (((faults >= 0) AND (faults <= files)))",
+    "CHECK (((listed >= 0) AND (searchable >= 0) AND (reading >= 0) AND (read >= 0) AND ((((listed + searchable) + reading) + read) = files)))",
+    "CHECK (((path = ''::text) OR ((char_length(path) <= 1000) AND (path !~ '(^/|/$|//)'::text) AND (path !~ '[\\x01-\\x1f\\x7f]'::text))))",
+    "CHECK ((bytes >= 0))",
+    "CHECK ((files >= 0))",
+  ],
   // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
   team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],
   // 0019. mirrored by phaseEvent in tables.ts: a tick or an untick names its item and no phases; a move names two

@@ -891,6 +891,28 @@ export const uploadReply = z.union([
   z.object({ id, state: z.enum(RECORD_STATES) }),
   z.object({ skipped: z.literal("seen") }),
 ]);
+// Dosyalar (contract lines D-F1 to D-F9; api.md, "Dosyalar"). A file's reading level and its marks.
+/** D-F8. Screen words: Listelendi, Aranabilir, Okunuyor, Okundu. Worked out from the record's passages and its Reader task. */
+export const FILE_READ_LEVELS = ["listed", "searchable", "reading", "read"] as const;
+export type FileReadLevel = (typeof FILE_READ_LEVELS)[number];
+/** D-F6. The marks of a file. The first three are a fault (Sorun); the last three a warning (Uyarı). */
+export const FILE_HEALTH = [
+  "failed",
+  "needs_ocr",
+  "partial",
+  "no_facts",
+  "no_date",
+  "pii",
+] as const;
+export const FILE_FAULTS = ["failed", "needs_ocr", "partial"] as const;
+/** The pages a `partial` mark lists at most. */
+export const FILE_HEALTH_PAGES_MAX = 50;
+/** D-F6. One mark. `pages` only on `partial`: the pages that were not read, at most 50. */
+export const fileHealth = z.object({
+  code: z.enum(FILE_HEALTH),
+  pages: z.array(z.number().int().min(1)).max(FILE_HEALTH_PAGES_MAX).optional(),
+});
+export type FileHealth = z.infer<typeof fileHealth>;
 /** One line of a drop. Screen words: Geldi, Okundu, Ayrıldı, Anlaşıldı. */
 export const fileLine = z.object({
   id,
@@ -913,6 +935,18 @@ export const fileLine = z.object({
   level_by: z.enum(["rule", "model", "hand"]).nullable().optional(),
   /** Contract line F5.3: the distinct areas of the file's live facts, most facts first, then code. Empty when it gave none. */
   sections: z.array(z.string()).optional(),
+  // Dosyalar (D-F1, D-F6, D-F8), sent by GET files/tree and GET files/search. Optional: GET files?batch= does not send them.
+  /** The folder the file stands in: '' at the top. */
+  path: z.string().max(1000).optional(),
+  mime: z.string().nullable().optional(),
+  created_at: moment.optional(),
+  /** Who added it, or null (a file a worker kept). A customer's face names our people "newworker". */
+  created_by: who.nullable().optional(),
+  /** Its live links (live facts of kind `relation` written from it). */
+  links: count.optional(),
+  health: z.array(fileHealth).optional(),
+  /** D-F8. Named `read_level` because `level` is the file's sensitivity (contract PR 4, SL1b). */
+  read_level: z.enum(FILE_READ_LEVELS).optional(),
 });
 /** Contract PR 4 (C13, SL1b): POST files/:id/level. A person sets a file's level; the reply says it is theirs. */
 export const fileLevelBody = z.object({ level: z.number().int().min(1).max(4) });
@@ -3523,3 +3557,249 @@ export const resectionsReply = z.object({
       }),
   ),
 });
+
+// ---------- Dosyalar (contract lines D-F1 to D-F9; api.md, "Dosyalar"; migration 0090) ----------
+/** D-F1. The sorts of the tree: Ad, Boyut, Eklenme tarihi, Bilgi sayısı. Name A to Z; the others largest or newest first. */
+export const FILE_TREE_SORTS = ["name", "bytes", "added", "facts"] as const;
+/** D-F1. Hepsi, Sorunlu (a fault), Okunuyor (a read level of `reading`), Bilgi çıkmadı (the mark `no_facts`). */
+export const FILE_TREE_FILTERS = ["all", "faults", "reading", "no_facts"] as const;
+export const FILE_TREE_PAGE = 50;
+/** The subfolders one tree read gives at most, by name; `folders_more` says when there are more. */
+export const FILE_TREE_FOLDERS_MAX = 500;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a path with a control character is refused
+const CONTROL_CHAR = /[\u0001-\u001f\u007f]/;
+const folderPath = z
+  .string()
+  .max(1000)
+  .refine((v) => v === "" || (!/(^\/|\/$|\/\/)/.test(v) && !CONTROL_CHAR.test(v)), "a folder path");
+/** GET files/tree?path=&sort=&filter=&read_level=&by=&after=&limit= */
+export const filesTreeQuery = z.object({
+  path: folderPath.default(""),
+  sort: z.enum(FILE_TREE_SORTS).default("name"),
+  filter: z.enum(FILE_TREE_FILTERS).default("all"),
+  read_level: z.enum(FILE_READ_LEVELS).optional(),
+  /** Ekleyen: the person who added the files. */
+  by: id.optional(),
+  after: cursor.optional(),
+  limit: pageSize(FILE_TREE_PAGE),
+});
+/** A folder's running totals (file_total, 0090): the folder and everything under it, removed files left out. */
+export const folderLine = z.object({
+  path: folderPath,
+  /** The last part of the path; '' for the Brain's own row. */
+  name: z.string(),
+  files: count,
+  bytes: count,
+  levels: z.object({ listed: count, searchable: count, reading: count, read: count }),
+  /** Files with a fault (Sorun): failed, needs_ocr or partial. */
+  faults: count,
+});
+export type FolderLine = z.infer<typeof folderLine>;
+export const filesTreeReply = z.object({
+  /** The totals of `path` itself (for '' the whole Brain: the start page's numbers), or null when it holds no file. */
+  folder: folderLine.nullable(),
+  /** Its subfolders that hold a file, by name. Only on the first page (no `after`); [] on the others. */
+  folders: z.array(folderLine).max(FILE_TREE_FOLDERS_MAX),
+  folders_more: z.boolean(),
+  files: z.array(fileLine).max(FILE_TREE_PAGE),
+  next: cursor.nullable(),
+});
+export type FilesTreeReply = z.infer<typeof filesTreeReply>;
+
+/** D-F2. The types GET files/:id/raw serves; any other answers `415 unsupported_type`. */
+export const RAW_MIMES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/zip",
+  "application/octet-stream",
+] as const;
+/** D-F2. The types served `inline`; every other allowed type is an `attachment`. */
+export const RAW_INLINE_MIMES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+] as const;
+
+/** D-F3. A view is cut at 2,000 rows by 100 columns a sheet (`cut` says so: "ilk 2.000 satır"). */
+export const VIEW_ROWS_MAX = 2000;
+export const VIEW_COLS_MAX = 100;
+/** D-F3. GET files/:id/view: the view the record service made when it read the file (`record.meta.view_key`). */
+export const fileViewReply = z.discriminatedUnion("kind", [
+  /** Word: cleaned HTML, only the tags of the allow list (task S3). The screen shows it in a sandboxed frame. */
+  z.object({ kind: z.literal("html"), html: z.string() }),
+  /** Excel and CSV: each sheet's shown values as text, the first row first. */
+  z.object({
+    kind: z.literal("grid"),
+    sheets: z
+      .array(
+        z.object({
+          name: z.string(),
+          rows: z.array(z.array(z.string()).max(VIEW_COLS_MAX)).max(VIEW_ROWS_MAX),
+          cut: z.boolean(),
+        }),
+      )
+      .min(1),
+  }),
+  /** PowerPoint: the text of each slide, in order ("Sunumun yazıları"). */
+  z.object({
+    kind: z.literal("slides"),
+    slides: z.array(z.object({ n: z.number().int().min(1), text: z.string() })),
+  }),
+]);
+export type FileViewReply = z.infer<typeof fileViewReply>;
+
+/** D-F4. POST files/:id/move: a new folder, a new name, or both. A name is as an upload's: no control character, no slash. */
+export const fileMoveBody = z
+  .strictObject({
+    path: folderPath.optional(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character or a slash is refused
+      .regex(/^[^\u0000-\u001f\u007f/]*$/)
+      .optional(),
+  })
+  .refine((b) => b.path !== undefined || b.name !== undefined, "path or name");
+/** D-F4. POST folders/move: every file at or under `from` moves to stand under `to` instead. */
+export const folderMoveBody = z
+  .strictObject({ from: folderPath.refine((v) => v !== ""), to: folderPath })
+  .refine(
+    (b) => b.from !== b.to && !b.to.startsWith(`${b.from}/`),
+    "a folder cannot move into itself",
+  );
+/** D-F4. Both moves answer the Geçmiş line that Geri al takes back, and how many files moved. */
+export const fileMoveReply = z.object({ history_id: id, files: count });
+export type FileMoveReply = z.infer<typeof fileMoveReply>;
+
+/** D-F5. GET records/:id/facts?after=&limit=<1..200>: the file's facts, in the order of the file. */
+export const RECORD_FACTS_PAGE = 200;
+export const recordFactsQuery = z.object({
+  after: cursor.optional(),
+  limit: pageSize(RECORD_FACTS_PAGE),
+});
+export const recordFact = z.object({
+  id,
+  kind: z.enum(CLAIM_KINDS),
+  short: z.string().nullable(),
+  body: z.string(),
+  state: z.enum(CLAIM_STATES),
+  trust: z.enum(CLAIM_TRUST),
+  /** The area (section code). */
+  area: z.string(),
+  thing: z.object({ id, name: z.string() }).nullable(),
+  /**
+   * Where its quote stands: `n` is the passage's place (from 0) in the order of GET records/:id/pages, `page` its page,
+   * `start` and `end` the quote's offsets in that passage's text. Null for a fact with no passage or quote, or one in a
+   * passage the asker may not see.
+   */
+  at: z
+    .object({
+      n: count,
+      page: z.number().int().nullable(),
+      start: count,
+      end: count,
+    })
+    .nullable(),
+});
+export type RecordFact = z.infer<typeof recordFact>;
+export const recordFactsReply = z.object({
+  facts: z.array(recordFact).max(RECORD_FACTS_PAGE),
+  next: cursor.nullable(),
+});
+
+/** D-F7. GET files/search?q=&path=&after=&limit=<1..20>: words and meaning over the passages, grouped by file. */
+export const FILE_SEARCH_PAGE = 20;
+export const FILE_SEARCH_LINES = 3;
+export const filesSearchQuery = z.object({
+  q: z.string().trim().min(2).max(200),
+  /** Only the files at or under this folder; '' is the whole Brain. */
+  path: folderPath.default(""),
+  after: cursor.optional(),
+  limit: pageSize(FILE_SEARCH_PAGE),
+});
+export const fileSearchHit = z.object({
+  file: fileLine.pick({ id: true, name: true, path: true, mime: true, read_level: true }),
+  lines: z
+    .array(
+      z.object({
+        /** The passage's place (from 0) in the order of GET records/:id/pages, and its page. */
+        n: count,
+        page: z.number().int().nullable(),
+        /** The line around the hit, at most 300 characters, and the hit's offsets in it. */
+        text: z.string().max(300),
+        start: count,
+        end: count,
+      }),
+    )
+    .min(1)
+    .max(FILE_SEARCH_LINES),
+});
+export const filesSearchReply = z.object({
+  hits: z.array(fileSearchHit).max(FILE_SEARCH_PAGE),
+  next: cursor.nullable(),
+});
+export type FilesSearchReply = z.infer<typeof filesSearchReply>;
+
+/** D-F9. What to read: some files, or a folder (everything at or under it). One of the two. At most 1,000 files by id. */
+export const READ_IDS_MAX = 1000;
+const readWhat = z.strictObject({
+  ids: z.array(id).min(1).max(READ_IDS_MAX).optional(),
+  path: folderPath.optional(),
+});
+const oneOfIdsOrPath = (b: { ids?: unknown; path?: unknown }) =>
+  (b.ids === undefined) !== (b.path === undefined);
+/** POST files/read-estimate */
+export const readEstimateBody = readWhat.refine(oneOfIdsOrPath, "ids or path");
+/** The lines an estimate lists at most; `more` says when the folder held more. The counts cover every file. */
+export const READ_ESTIMATE_LINES = 1000;
+export const readEstimateReply = z.object({
+  /** Files and pages that would be read (not read, not reading, not a copy). */
+  files: count,
+  pages: count,
+  /** Left out: already read or being read, and exact copies of a file the Brain has. */
+  already_read: count,
+  copies: count,
+  usd: z.number().nonnegative(),
+  minutes: z.number().nonnegative(),
+  /** The spend limit the dialog fills in: usd plus 20%, rounded up to the cent. */
+  cap_usd: z.number().nonnegative(),
+  lines: z
+    .array(
+      z.object({
+        id,
+        name: z.string(),
+        path: z.string(),
+        pages: count,
+        read_level: z.enum(FILE_READ_LEVELS),
+        /** Önerilen (decision 17), by code alone. */
+        suggested: z.boolean(),
+      }),
+    )
+    .max(READ_ESTIMATE_LINES),
+  more: z.boolean(),
+});
+export type ReadEstimateReply = z.infer<typeof readEstimateReply>;
+/** POST files/read: the same choice, the limit, and (for a folder) only the suggested files. */
+export const readBody = readWhat
+  .extend({
+    cap_usd: z.number().positive().max(10000).refine(wholeCents, "whole cents"),
+    suggested_only: z.boolean().optional(),
+  })
+  .refine(oneOfIdsOrPath, "ids or path");
+/** `202`: the reading's job (its root task; GET /api/tasks/:id follows it) and how many Reader tasks it queued. */
+export const readReply = z.object({ job_id: id, files: count });
