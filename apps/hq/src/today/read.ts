@@ -13,12 +13,13 @@ const PAGE = 50;
 
 export async function readAll(
   brain?: string,
+  pages: number = PAGES,
 ): Promise<{ items: QueueLine[]; total: number | null; cut: boolean }> {
   const items: QueueLine[] = [];
   let before: string | undefined;
   let beforeId: string | undefined;
   let total: number | null = null;
-  for (let page = 0; page < PAGES; page++) {
+  for (let page = 0; page < pages; page++) {
     const reply = await api.queue({
       ...(brain ? { brain } : {}),
       limit: PAGE,
@@ -44,10 +45,22 @@ export type Entry = {
 
 /** Keyed under ["queue", "list", …], so a decision marks it old (refreshAfterDecision) and it is read again. */
 export function useWaiting(brain?: string) {
-  const read = useQuery({
+  // The pages follow one another (each page's cursor comes from the one before), so many waiting items are many
+  // round trips. The first page is read on its own and drawn at once, its counts with "+"; the whole read replaces it.
+  const first = useQuery({
+    queryKey: ["queue", "list", { today: true, brain: brain ?? null, first: true }],
+    queryFn: () => readAll(brain, 1),
+  });
+  const whole = useQuery({
     queryKey: ["queue", "list", { today: true, brain: brain ?? null }],
     queryFn: () => readAll(brain),
   });
+  const read = {
+    data: whole.data ?? first.data,
+    isError: whole.isError && first.isError,
+    isFetching: whole.isFetching || first.isFetching,
+    refetch: () => Promise.all([first.refetch(), whole.refetch()]),
+  };
   const items = read.data?.items ?? [];
   const keys: [string, string][] = [];
   for (const l of items) {
