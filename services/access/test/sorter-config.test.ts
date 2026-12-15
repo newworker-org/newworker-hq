@@ -42,6 +42,26 @@ describe("config/sorter.yaml", () => {
     expect(c.spotCheck).toEqual({ oneIn: 10, perBatch: 0, perRecord: 2 });
     expect(c.page).toBe(500);
   });
+  it("pins the guarded areas exactly", () => {
+    const g = readSorterConfig().guardedAreas;
+    const plain = (k: "company" | "own" | "sector") => ({
+      people: [...g[k].people],
+      money: [...g[k].money],
+    });
+    expect(plain("company")).toEqual({ people: ["P"], money: ["Y"] });
+    expect(plain("own")).toEqual({ people: ["R"], money: ["Y"] });
+    expect(plain("sector")).toEqual({ people: [], money: [] });
+  });
+  it("refuses an empty money list in the guarded areas of a company or our own Brain", () => {
+    expect(() =>
+      parse(
+        FILE.replace('company: {people: [P], money: ["Y"]}', "company: {people: [P], money: []}"),
+      ),
+    ).toThrow(/guarded_areas\.company\.money/);
+    expect(() =>
+      parse(FILE.replace('own: {people: [R], money: ["Y"]}', "own: {people: [R], money: []}")),
+    ).toThrow(/guarded_areas\.own\.money/);
+  });
   it("names no model", () => {
     expect(FILE).not.toMatch(/claude|haiku|sonnet|opus|gpt/i);
   });

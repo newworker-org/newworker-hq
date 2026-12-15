@@ -112,6 +112,14 @@ export function parseSorterConfig(
   sections: Record<string, string[]> = readSectionCodes(),
 ): SorterConfig {
   const c = shape.parse(parsed);
+  // An empty money list would let the research close mark money facts for the room: refuse it, never fail open.
+  for (const kind of ["company", "own"] as const) {
+    if (c.guarded_areas[kind].money.length === 0) {
+      throw new Error(
+        `config/sorter.yaml: guarded_areas.${kind}.money is empty; list the money area, or money facts could reach the room`,
+      );
+    }
+  }
   const riskyAreas = {} as Record<BrainKind, AreaSets>;
   const guardedAreas = {} as Record<BrainKind, AreaSets>;
   for (const [key, into] of [

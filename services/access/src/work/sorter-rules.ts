@@ -121,7 +121,7 @@ export function decideFact(
     }
   }
   if (areas.money.has(fact.section)) has.add("area_money");
-  // A fact about a person no longer waits by that alone (line E2, 15 Dec 2026): aboutAPerson stays for the room rule's report.
+  // A fact about a person no longer waits by that alone (line E2, 15 Dec 2026): aboutAPerson is no longer used in src; only test/sorter-rules.test.ts still calls it.
   if (areas.people.has(fact.section)) has.add("area_people");
   // "Not checked" is not "could not hold it": only a verdict in the list, or a date taken from the file.
   if (

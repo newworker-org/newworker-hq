@@ -3,8 +3,10 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { THING_KINDS_PERSON } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MARK_ROOM_SQL } from "../../src/data/close.js";
 import { createData, type Data } from "../../src/data/index.js";
 import type { NewStep } from "../../src/data/money.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -18,6 +20,7 @@ import { researchClose } from "../../src/work/research-close.js";
 import { readReviewConfig } from "../../src/work/review-config.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
+import { readSorterConfig } from "../../src/work/sorter-config.js";
 import { FakeModel } from "../support/model.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
@@ -154,14 +157,22 @@ const closeCalls = () => fake.sent.filter((r) => dataOf(r).text.startsWith("STEP
 // ---------- the world of a test ----------
 
 let n = 0;
-async function newBrain(o: { card?: unknown; pack?: string | null; name?: string } = {}) {
+async function newBrain(
+  o: { card?: unknown; pack?: string | null; name?: string; kind?: "company" | "own" } = {},
+) {
+  if (o.kind === "own") {
+    // The seed made our own Brain, and there is only one: use it.
+    const own = await owner<{ id: string }>("select id::text from brain where kind = 'own'");
+    if (own[0]) return own[0].id;
+  }
   const rows = await owner<{ id: string }>(
-    `insert into brain (kind, slug, name, card, pack) values ('company', $1, $2, $3::jsonb, $4) returning id::text`,
+    `insert into brain (kind, slug, name, card, pack) values ($5, $1, $2, $3::jsonb, $4) returning id::text`,
     [
       unique("ornek-kap"),
       o.name ?? "Örnek Şirket",
       o.card === undefined ? null : JSON.stringify(o.card),
       o.pack ?? null,
+      o.kind ?? "company",
     ],
   );
   return rows[0]?.id ?? "";
@@ -1539,6 +1550,41 @@ describe("the close's room edition and the draft Brain's approval (W6 need 6)", 
     const room = new Set(marked.filter((m) => m.seen_by === "room").map((m) => m.id));
     expect([...room].sort()).toEqual([...clean, moneyOk, company].sort());
     for (const left of [money, person, merged]) expect(room.has(left)).toBe(false);
+  });
+
+  it("line E3: in our own Brain an unconfirmed money fact (area Y) stays out of the room; a confirmed one is marked", async () => {
+    // The close itself runs for company Brains only, so this runs the room rule's statement on our own Brain.
+    const brain = await newBrain({ kind: "own" });
+    const who = await owner<{ id: string }>("select id::text from person where email = $1", [
+      email,
+    ]);
+    const money = await pageFact(brain, "Örnek Mobilya kira bedelini aylık öder.", {
+      section: "Y",
+    });
+    const moneyOk = await pageFact(brain, "Örnek Mobilya yıllık sözleşme bedelini öder.", {
+      section: "Y",
+    });
+    const plain = await pageFact(brain, "Örnek Mobilya sayfada yazan bilgi.", { section: "D" });
+    await owner(
+      "update claim set trust = 'confirmed', confirmed_by = $2, confirmed_at = now() where id = $1",
+      [moneyOk, who[0]?.id],
+    );
+    const guarded = Object.entries(readSorterConfig().guardedAreas).flatMap(([kind, a]) =>
+      [...a.money, ...a.people].map((code) => `${kind}:${code}`),
+    );
+    const done = await owner<{ id: string }>(MARK_ROOM_SQL, [
+      brain,
+      guarded,
+      [...THING_KINDS_PERSON],
+    ]);
+    const marked = new Set(done.map((r) => r.id));
+    expect(marked.has(money)).toBe(false);
+    expect(marked.has(moneyOk)).toBe(true);
+    expect(marked.has(plain)).toBe(true);
+    const seen = await owner<{ seen_by: string }>("select seen_by from claim where id = $1", [
+      money,
+    ]);
+    expect(seen[0]?.seen_by).not.toBe("room");
   });
 
   it("fewer room facts than report_min_facts: no room edition, no item, the close ends done", async () => {
