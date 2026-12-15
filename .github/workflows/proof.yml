@@ -6,6 +6,8 @@
 #   mode run:  paid. Works only in the Brain olcum-testi: empties it, puts in the three invented files of
 #              eval/proof/files/, waits for the live loop and file reader, and matches the facts against
 #              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first, at most 0.50 USD.
+#              When the numbers are taken it empties the Brain again, unless keep is ticked.
+#   mode empty: free. Empties the Brain olcum-testi through the Boşalt door and does nothing else (pnpm proof empty).
 #   mode release_dry: free, no model key. Counts, for every Brain, the waiting facts the new Sorter rule no longer
 #              holds (pnpm engine:release --all --dry). Writes nothing.
 #   mode release: free, no model key. Releases them, one change set a file, undoable from Geçmiş
@@ -20,11 +22,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "read: numbers about files already read (free). run: put the three proof files in and time the reading (paid). release_dry: count the waiting facts the new Sorter rule would release (free, writes nothing). release: release them, one change set a file (free; needs confirm)."
+        description: "read: numbers about files already read (free). run: put the three proof files in and time the reading (paid). empty: empty the test Brain (free). release_dry: count the waiting facts the new Sorter rule would release (free, writes nothing). release: release them, one change set a file (free; needs confirm)."
         type: choice
         options:
           - read
           - run
+          - empty
           - release_dry
           - release
         default: read
@@ -42,6 +45,10 @@ on:
         default: ""
       ask:
         description: "For run: also ask the 10 questions of the key (paid)."
+        type: boolean
+        default: false
+      keep:
+        description: "For run: leave the test Brain full afterwards, to look at it on the screen. Empty it later with mode empty."
         type: boolean
         default: false
 
@@ -149,6 +156,17 @@ jobs:
           PROOF_CAP_USD: ${{ inputs.cap_usd }}
           PROOF_WAIT_MINUTES: ${{ inputs.wait_minutes }}
           PROOF_ASK: ${{ inputs.ask && 'yes' || '' }}
+          PROOF_KEEP: ${{ inputs.keep && 'yes' || '' }}
+
+      - name: Empty the test Brain (free)
+        if: ${{ inputs.mode == 'empty' }}
+        run: pnpm exec tsx scripts/deploy.ts proof empty
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Keep the numbers
         if: ${{ always() }}

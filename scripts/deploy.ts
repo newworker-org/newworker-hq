@@ -34,7 +34,7 @@
 //               our own Brain's merge list as "Aynı mı?" cards in Bekleyen (pnpm engine:things newworker --suggest),
 //               signed in as hq_access: at most 20 open, never a card twice, numbers only in the log. It merges
 //               nothing: a person's yes on a card does
-//   proof read|run [<out file>]
+//   proof read|run|empty [<out file>]
 //               pnpm proof, numbers only: the reading of files on the live HQ (the workflow proof)
 //   release dry|apply
 //               pnpm engine:release --all, signed in as hq_access, numbers only: "dry" counts the waiting facts the
@@ -231,6 +231,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
       const out = process.argv[4]?.trim();
       const outArgs = out ? ["--out", out] : [];
       if (file === "read") return proofCommand(asAccess(), ["read", ...outArgs], say);
+      if (file === "empty") return proofCommand(asAccess(), ["empty"], say);
       if (file === "run") {
         const args = [
           "run",
@@ -240,13 +241,14 @@ async function main(step: string | undefined, file: string | undefined): Promise
           process.env.PROOF_WAIT_MINUTES?.trim() || "40",
         ];
         if (process.env.PROOF_ASK === "yes") args.push("--ask");
+        if (process.env.PROOF_KEEP === "yes") args.push("--keep");
         return proofCommand(asAccess(), [...args, ...outArgs], say);
       }
       return 2;
     }
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>|release dry|apply|proof read|run",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>|release dry|apply|proof read|run|empty",
       );
       return 2;
   }

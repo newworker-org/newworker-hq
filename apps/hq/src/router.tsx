@@ -44,7 +44,27 @@ const isOf = (search: Record<string, unknown>): string | undefined =>
 const kindOf = (search: Record<string, unknown>): KindFilter | undefined =>
   KIND_FILTERS.find((k) => k !== "all" && k === search.tur);
 
+/**
+ * The chat page's address (sheet 02): ?c=<conversation id> opens that chat. In development and tests ?ask= and ?open=
+ * pick a recording (ask/store.tsx reads them from the address), so they pass through.
+ */
+const chatSearch = (
+  search: Record<string, unknown>,
+): { c?: string; ask?: string; open?: string } => ({
+  ...(typeof search.c === "string" && UUID.test(search.c) ? { c: search.c } : {}),
+  ...(typeof search.ask === "string" ? { ask: search.ask } : {}),
+  ...(search.open === 1 || search.open === "1" ? { open: "1" } : {}),
+});
+
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
+
+// A Brain's own chats: a real route, so the tab route below never takes "sor".
+const brainSor = createRoute({
+  getParentRoute: () => root,
+  path: "brains/$slug/sor",
+  component: AskPage,
+  validateSearch: chatSearch,
+});
 
 // A tab of a Brain with no page yet ("/brains/<slug>/teams") opens the place that says so.
 const brainTab = createRoute({
@@ -145,6 +165,7 @@ const routeTree = root.addChildren([
   // One report's own page: the window's Tam sayfa (P.2).
   reportAt("brains/$slug/reports/$id", OneReportPage),
   reportAt("report", OwnReport),
+  brainSor,
   brainTab,
   team,
   review,
@@ -157,7 +178,25 @@ const routeTree = root.addChildren([
     component: () => <History slug={null} />,
     validateSearch: historySearchOf,
   }),
-  at("ask", AskPage),
+  // Sor's chat page at the HQ; the old address forwards to it with its search kept.
+  createRoute({
+    getParentRoute: () => root,
+    path: "sor",
+    component: AskPage,
+    validateSearch: chatSearch,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "ask",
+    validateSearch: chatSearch,
+    beforeLoad: () => {
+      throw redirect({
+        to: "/sor",
+        search: (prev: Record<string, unknown>) => prev,
+        replace: true,
+      });
+    },
+  }),
   at("teams", Teams),
   at("rules", Rules),
   // The bench: every part in every state, for our seats only (design/README.md 11.6).
