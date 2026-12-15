@@ -510,7 +510,8 @@ export const ROOM_ITEM_TITLE = "Taslak Beyin bağlantıdan önce onayınızı be
  * W6 need 6: the draft Brain's approval, one Bekleyen item of kind `approve` with `payload { report_id }` naming the room
  * edition (`roomReportPayload`; points_at the report), made by the close, and the step that says so, all or none. One
  * item a room edition: an item already made for it is answered, and nothing is written twice. A report that is not an
- * unfrozen room edition of this Brain is refused (thrown).
+ * unfrozen room edition of this Brain is refused (thrown). A newer edition replaces the older ones: an older open
+ * approval item of this Brain is closed as superseded when the new one is written, so only the newest draft waits.
  */
 export async function writeRoomItem(
   tx: Tx,
@@ -540,6 +541,11 @@ export async function writeRoomItem(
     );
     const itemId = made[0]?.id;
     if (!itemId) throw new Error("the approval item was not written");
+    await tx.query(
+      `update queue_item set state = 'dismissed', decision = 'superseded', decided_at = now()
+        where brain_id = $1 and kind = 'approve' and state = 'open' and payload ? 'report_id' and id <> $2::uuid`,
+      [brainId, itemId],
+    );
     await writeStep(tx, { ...step, message: { report_id: input.reportId, item_id: itemId } });
     return { itemId, created: true };
   });

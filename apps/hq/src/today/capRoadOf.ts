@@ -36,6 +36,15 @@ const ROUND_AT: Record<string, number> = {
   check: 3,
 };
 
+/** "12 geçti · 3 atıldı": what Denetle did; null before it judged anything, or from a server that does not say. */
+function checkCount(c: Live["round"]["counts"]): string | null {
+  const passed = c.passed ?? 0;
+  const thrown = c.thrown ?? 0;
+  if (c.passed === undefined && c.thrown === undefined) return null;
+  if (passed + thrown === 0) return null;
+  return thrown > 0 ? `${n(passed)} geçti · ${n(thrown)} atıldı` : `${n(passed)} geçti`;
+}
+
 export function roundRoad(live: Live): CapRoad {
   const r = live.round;
   const c = r.counts;
@@ -43,7 +52,7 @@ export function roundRoad(live: Live): CapRoad {
     { name: "Ara", count: `${n(c.sites)} site` },
     { name: "Oku", count: `${n(c.pages)} sayfa` },
     { name: "Yaz", count: `${n(c.facts)} bilgi` },
-    { name: "Denetle", count: null },
+    { name: "Denetle", count: checkCount(c) },
   ];
   // A round that waits on its cap runs no step: it stopped after the last step that left something behind.
   const at =
