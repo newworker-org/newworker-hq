@@ -30,6 +30,7 @@ const CHANGE: Record<string, string> = {
   remove_file: "Dosya kaldırıldı",
   replace_file: "Dosya yenisiyle değiştirildi",
   resort_file: "Dosya yeniden ayrıldı",
+  release_rule: "Kuralla serbest bırakıldı",
 };
 const UNDONE: Record<string, string> = {
   confirm: "Onay geri alındı",
@@ -40,6 +41,7 @@ const UNDONE: Record<string, string> = {
   remove_file: "Dosya geri getirildi",
   replace_file: "Eski dosyaya dönüldü",
   resort_file: "Ayırma geri alındı",
+  release_rule: "Kuralla serbest bırakma geri alındı",
   merge: "Birleştirme geri alındı",
 };
 /** S6.1: a person's act on a subgroup in Ayarlar, Alanlar. The target names it. */
@@ -141,8 +143,12 @@ export function historySentence(e: HistoryEntry): string {
       return withTarget("Karar verildi", e.target);
     case "fact":
       return withTarget(FACT[e.act] ?? "Bilgiye işlem yapıldı", e.target);
-    case "change":
+    case "change": {
+      const n = e.detail.lines;
+      if (e.act === "release_rule" && typeof n === "number")
+        return `Kuralla serbest bırakıldı (${n} bilgi)`;
       return CHANGE[e.act] ?? "Değişiklik uygulandı";
+    }
     case "undo":
       return withTarget(UNDONE[e.act] ?? "Geri alındı", e.target);
     case "setting": {

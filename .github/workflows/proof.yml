@@ -8,6 +8,11 @@
 #              eval/proof/key.yaml (pnpm proof run). It opens a run with cap_usd as its money line first, at most 0.50 USD.
 #              When the numbers are taken it empties the Brain again, unless keep is ticked.
 #   mode empty: free. Empties the Brain olcum-testi through the Boşalt door and does nothing else (pnpm proof empty).
+#   mode release_dry: free, no model key. Counts, for every Brain, the waiting facts the new Sorter rule no longer
+#              holds (pnpm engine:release --all --dry). Writes nothing.
+#   mode release: free, no model key. Releases them, one change set a file, undoable from Geçmiş
+#              (pnpm engine:release --all --apply). Needs the input confirm = release. It writes as hq_access, the same
+#              login as the other modes (the access service's own login writes change sets).
 #
 # It shares the deploy's concurrency group, so a deploy and a proof never run at once. Each step gets only the
 # secrets it needs. Every action is pinned to a commit, as in deploy.yml.
@@ -17,12 +22,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "read: numbers about files already read (free). run: put the three proof files in and time the reading (paid). empty: empty the test Brain (free)."
+        description: "read: numbers about files already read (free). run: put the three proof files in and time the reading (paid). empty: empty the test Brain (free). release_dry: count the waiting facts the new Sorter rule would release (free, writes nothing). release: release them, one change set a file (free; needs confirm)."
         type: choice
         options:
           - read
           - run
           - empty
+          - release_dry
+          - release
         default: read
       cap_usd:
         description: "For run: the most it may spend, in USD, at most 0.50. Required for run."
@@ -32,6 +39,10 @@ on:
         description: "For run: how long to wait for the reading, in minutes."
         type: string
         default: "40"
+      confirm:
+        description: "For release: type the word release. Anything else stops it."
+        type: string
+        default: ""
       ask:
         description: "For run: also ask the 10 questions of the key (paid)."
         type: boolean
@@ -82,6 +93,10 @@ jobs:
             echo "mode run needs cap_usd. Nothing was done."
             exit 1
           fi
+          if [ "$MODE" = "release" ] && [ "$CONFIRM" != "release" ]; then
+            echo "mode release needs confirm to be the word release. Nothing was done."
+            exit 1
+          fi
           case "$WAIT" in ''|*[!0-9]*) echo "wait_minutes must be a whole number."; exit 1;; esac
           # The standing yes is at most 0.50 USD a proof (esad, 14 Dec 2026). A larger run needs its own yes and its
           # own change here.
@@ -99,6 +114,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           CAP_USD: ${{ inputs.cap_usd }}
           WAIT: ${{ inputs.wait_minutes }}
+          CONFIRM: ${{ inputs.confirm }}
 
       - name: Check the database address
         run: pnpm exec tsx scripts/deploy.ts address
@@ -109,6 +125,20 @@ jobs:
       - name: Read the numbers (free)
         if: ${{ inputs.mode == 'read' }}
         run: pnpm exec tsx scripts/deploy.ts proof read "$RUNNER_TEMP/proof.json"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Count what the new rule would release (free)
+        if: ${{ inputs.mode == 'release_dry' }}
+        run: pnpm exec tsx scripts/deploy.ts release dry
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Release what the new rule no longer holds (free)
+        if: ${{ inputs.mode == 'release' && inputs.confirm == 'release' }}
+        run: pnpm exec tsx scripts/deploy.ts release apply
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}

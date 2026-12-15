@@ -128,7 +128,13 @@ export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"
 export const UPLOAD_HOWS = ["one_call", "parts"] as const;
 export const UPLOAD_STATES = ["sending", "kept", "seen", "refused", "aborted", "failed"] as const;
 export const RECORD_PART_STATES = ["queued", "parsed", "needs_ocr", "failed"] as const;
-export const CHANGE_SET_KINDS = ["fix", "remove_file", "replace_file", "resort_file"] as const;
+export const CHANGE_SET_KINDS = [
+  "fix",
+  "remove_file",
+  "replace_file",
+  "resort_file",
+  "release_rule",
+] as const;
 export const CHANGE_SET_STATES = [
   "proposed",
   "approved",
@@ -139,7 +145,7 @@ export const CHANGE_SET_STATES = [
   "dismissed",
   "failed",
 ] as const;
-export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
+export const CHANGE_LINE_ACTIONS = ["retire", "replace", "release"] as const;
 export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
 export const GOLD_CASE_STATES = ["active", "retired"] as const;
 /** 0032. What a result row measured (page 2: measuring). How often it runs is the set's name, not a kind. */

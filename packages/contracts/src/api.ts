@@ -2907,7 +2907,7 @@ export const changesReply = z.object({ sets: z.array(changeSetView) });
 /** GET changes/:id: the set, its counts by action and its first lines. */
 export const changeRead = z.object({
   set: changeSetView,
-  by_action: z.object({ retire: count, replace: count }),
+  by_action: z.object({ retire: count, replace: count, release: count.optional() }),
   examples: z.array(changeLine).max(CHANGE_SET_EXAMPLES),
 });
 /** GET changes/:id/lines?after=<n>&limit=<1..200>: keyed by the line's number. */
