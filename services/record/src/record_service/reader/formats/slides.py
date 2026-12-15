@@ -138,7 +138,7 @@ def _notes(notes: Element) -> list[Block]:
     return [Block("heading", NOTES_MARK, level=2), Block("text", "\n".join(lines))]
 
 
-def read_slides(package: Package, limits: Limits, clock: Clock) -> Draft:
+def _slide_names(package: Package, limits: Limits) -> list[str]:
     if _DECK not in package.names:
         raise Skip("damaged: this PowerPoint file has no presentation part")
     links = _targets(package, _DECK, limits)
@@ -149,7 +149,21 @@ def read_slides(package: Package, limits: Limits, clock: Clock) -> Draft:
         for slide in package.xml(_DECK, limits.max_part_bytes).iter(f"{_P}sldId")
         if links.get(slide.get(f"{_R}id", ""), ("", ""))[0] == "slide"
     ]
-    order = [name for name in order if name in package.names]
+    return [name for name in order if name in package.names]
+
+
+def view_slides(package: Package, limits: Limits, clock: Clock) -> list[tuple[int, str]]:
+    """The text of each slide for the view: its boxes and tables, no notes. A slide's number."""
+    out: list[tuple[int, str]] = []
+    for number, name in enumerate(_slide_names(package, limits), start=1):
+        clock.check()
+        blocks = _slide_blocks(package.xml(name, limits.max_part_bytes))
+        out.append((number, "\n".join(block.text for block in blocks)))
+    return out
+
+
+def read_slides(package: Package, limits: Limits, clock: Clock) -> Draft:
+    order = _slide_names(package, limits)
     if not order:
         raise Skip("empty: this PowerPoint file has no slides")
     if len(order) > limits.max_pages:

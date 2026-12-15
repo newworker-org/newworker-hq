@@ -545,6 +545,88 @@ class Data:
             bytes=row["bytes"],
         )
 
+    # ---------- views of files read before the view existed (record_service.views) ----------
+
+    async def brains_of(self, which: str | None) -> list[tuple[str, str]]:
+        """(id, slug) of one Brain (named by its slug or its id) or of all. hq_ingest may read
+        these two columns of every Brain."""
+        async with self._work() as conn:
+            rows = await conn.fetch(
+                """select id::text as id, slug from public.brain
+                    where $1::text is null or slug = $1::text or id::text = $1::text
+                    order by slug""",
+                which,
+            )
+        return [(r["id"], r["slug"]) for r in rows]
+
+    async def records_without_view(
+        self, brain_id: str, kinds: Sequence[str], *, after: str | None, limit: int
+    ) -> list[RecordToRead]:
+        """Files of the Brain that were read, are of a kind with a view and have no
+        `meta.view_key`, by id, `limit` at a time after `after`. A removed file counts too: the
+        record service may not read `removed_at`."""
+        async with self._work(brain_id) as conn:
+            rows = await conn.fetch(
+                """select id::text as id, brain_id::text as brain_id, title, state, storage_key,
+                          mime, sha256, meta::text as meta,
+                          (file_date at time zone 'UTC')::date as file_day, url, origin, bytes
+                     from public.record
+                    where brain_id = $1 and state = 'parsed'
+                      and origin in ('upload', 'import', 'share_link')
+                      and storage_key is not null and mime = any($2::text[])
+                      and not (meta ? 'view_key') and ($3::uuid is null or id > $3::uuid)
+                    order by id limit $4""",
+                brain_id,
+                list(kinds),
+                after,
+                limit,
+            )
+        return [
+            RecordToRead(
+                id=r["id"],
+                brain_id=r["brain_id"],
+                title=r["title"],
+                state=r["state"],
+                storage_key=r["storage_key"],
+                mime=r["mime"],
+                sha256=r["sha256"],
+                meta=json.loads(r["meta"]),
+                file_day=r["file_day"],
+                url=r["url"],
+                origin=r["origin"],
+                bytes=r["bytes"],
+            )
+            for r in rows
+        ]
+
+    async def count_without_view(self, brain_id: str, kinds: Sequence[str]) -> int:
+        async with self._work(brain_id) as conn:
+            return int(
+                await conn.fetchval(
+                    """select count(*) from public.record
+                        where brain_id = $1 and state = 'parsed'
+                          and origin in ('upload', 'import', 'share_link')
+                          and storage_key is not null and mime = any($2::text[])
+                          and not (meta ? 'view_key')""",
+                    brain_id,
+                    list(kinds),
+                )
+            )
+
+    async def set_view_key(self, brain_id: str, record_id: str, key: str) -> bool:
+        """Writes `meta.view_key` of a record that has none. False when it was not written."""
+        async with self._work(brain_id) as conn:
+            done = await conn.execute(
+                """update public.record
+                      set meta = meta || jsonb_build_object('view_key', $3::text)
+                    where id = $1 and brain_id = $2
+                      and not (meta ? 'view_key')""",
+                record_id,
+                brain_id,
+                key,
+            )
+        return str(done) == "UPDATE 1"
+
     async def write_reading(
         self,
         task: Task,
@@ -642,7 +724,8 @@ class Data:
                       set state = $3, title = coalesce($4, title), lang = $5, pages = $6,
                           doc_date = $7, doc_date_basis = $8, text_key = $9,
                           mime = coalesce($10, mime),
-                          meta = (meta - 'reason' - 'ocr_pages' - 'cut' - 'author') || $11::jsonb
+                          meta = (meta - 'reason' - 'ocr_pages' - 'cut' - 'author' - 'view_key')
+                                 || $11::jsonb
                     where id = $1 and brain_id = $2""",
                 record_id,
                 brain,

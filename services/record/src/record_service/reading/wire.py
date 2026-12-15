@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, cast
 
+from ..reader.view import VIEW_MAX_CHARS
+
 State = Literal["parsed", "needs_ocr", "skipped"]
 Lang = Literal["tr", "en", "unknown"]
 DateBasis = Literal["stated", "file", "none"]
@@ -56,6 +58,10 @@ class Reading:
     cut: tuple[str, ...]
     ai_lines: tuple[str, ...] = ()
     ai_hidden: bool = False
+    view: tuple[str, str] | None = None
+    """The view of a Word, Excel, CSV or PowerPoint file: (`html` or `json`, body). The runner
+    keeps it in R2 and writes its key to `record.meta.view_key`."""
+    view_why: str | None = None
 
     def body(self, passage: WirePassage) -> str:
         return self.text[passage.start_char : passage.end_char]
@@ -122,6 +128,8 @@ def to_wire(result: Any) -> dict[str, Any]:
         "cut": list(result.cut),
         "ai_lines": list(result.ai_lines),
         "ai_hidden": result.ai_hidden,
+        "view": list(result.view) if result.view else None,
+        "view_why": result.view_why,
     }
 
 
@@ -225,6 +233,22 @@ def from_wire(raw: object) -> Reading:
     if data.get("ai_hidden", False) not in (True, False):
         raise BadAnswer("the note on hidden text is not yes or no")
 
+    view: tuple[str, str] | None = None
+    raw_view = data.get("view")
+    if raw_view is not None:
+        if (
+            not isinstance(raw_view, list)
+            or len(raw_view) != 2
+            or raw_view[0] not in ("html", "json")
+            or not isinstance(raw_view[1], str)
+            or len(raw_view[1]) > VIEW_MAX_CHARS
+        ):
+            raise BadAnswer("the view is not a kind and a text of a fair size")
+        view = (raw_view[0], raw_view[1])
+    why = data.get("view_why")
+    if why is not None and not isinstance(why, str):
+        raise BadAnswer("the reason a view is missing is not text")
+
     return Reading(
         state=cast(State, state),
         reason=reason,
@@ -243,4 +267,6 @@ def from_wire(raw: object) -> Reading:
         cut=tuple(_text(note, "a note on what was left out") for note in raw_cut),
         ai_lines=tuple(_text(line, "a line that addresses an AI") for line in raw_ai),
         ai_hidden=data.get("ai_hidden", False) is True,
+        view=view,
+        view_why=None if why is None else why[:100],
     )

@@ -6,6 +6,8 @@
 //   brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, written by the
 //       record service. Passage offsets count Unicode code points of this text, not UTF-16
 //       units: slice it with Array.from(text), never with text.slice().
+//   brains/<brain id>/view/<record id>/<view sha256>.<html|json>  a file's view for the screen (Dosyalar D-F3), written
+//       by the record service; the record's meta.view_key names it. GET files/:id/view reads it.
 //   brains/<brain id>/reports/<report id>.<our|their>.<hash>.pdf  a report's printed file (P.3), kept once
 // Nothing here may import a Node module: a Worker will use it with R2.
 

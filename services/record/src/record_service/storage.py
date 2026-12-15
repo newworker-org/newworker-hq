@@ -7,6 +7,9 @@ So the folder on a laptop can move, and R2 can take its place later behind the s
 The layout, shared with the access service (services/access/src/storage-keys.ts):
   brains/<brain id>/raw/<sha256>                       the file exactly as it arrived
   brains/<brain id>/up/<upload id>                     a file sent in parts by the screen
+  brains/<brain id>/view/<record id>/<view sha256>.<html|json>  the file's view for the screen
+      (Dosyalar, D-F3): cleaned HTML of a Word file, or the JSON of `fileViewReply` for a grid or
+      slides. The SHA-256 is the view's own. The record's `meta.view_key` points at it.
   brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, UTF-8. Passage
       offsets count characters (Unicode code points) of this text, not bytes and not UTF-16
       units. The text's own SHA-256 is in the key, so two reads of one record never overwrite
@@ -51,6 +54,19 @@ def text_key(brain_id: str, record_id: str, text_sha256: str) -> str:
     ):
         raise StorageError("a text key needs a Brain id, a record id and the text's SHA-256")
     return f"brains/{brain_id}/text/{record_id}/{text_sha256}.txt"
+
+
+def view_key(brain_id: str, record_id: str, view_sha256: str, ext: str) -> str:
+    if (
+        not _UUID.fullmatch(brain_id)
+        or not _UUID.fullmatch(record_id)
+        or not _SHA256.fullmatch(view_sha256)
+        or ext not in ("html", "json")
+    ):
+        raise StorageError(
+            "a view key needs a Brain id, a record id, the view's SHA-256 and html or json"
+        )
+    return f"brains/{brain_id}/view/{record_id}/{view_sha256}.{ext}"
 
 
 def up_key(brain_id: str, upload_id: str) -> str:

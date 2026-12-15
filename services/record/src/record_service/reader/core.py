@@ -15,15 +15,16 @@ from .ai_addressed import MAX_LINES, merge, scan, scan_html
 from .formats.html import decode_html, read_html
 from .formats.ooxml import Kind, Package
 from .formats.pdf import pdf_page_count, read_pdf
-from .formats.sheets import read_sheets
-from .formats.slides import read_slides
-from .formats.table import read_csv
+from .formats.sheets import read_sheets, view_sheets
+from .formats.slides import read_slides, view_slides
+from .formats.table import read_csv, view_csv
 from .formats.text import read_markdown, read_text
-from .formats.word import read_word
+from .formats.word import read_word, view_markup
 from .lang import guess_lang
 from .passages import Draft, assemble
 from .result import Clock, DateBasis, Limits, Page, PageCount, Passage, ReadResult, Skip, State
 from .tidy import one_line
+from .view import View, grid_view, html_view, slides_view
 
 _SNIFF = 8192
 _OFFICE: dict[str, Kind] = {kinds.DOCX: "docx", kinds.PPTX: "pptx", kinds.XLSX: "xlsx"}
@@ -141,6 +142,8 @@ def read_file(
     title: str | None = None
     ai: list[str] = []
     ai_hidden = False
+    view: View | None = None
+    view_why: str | None = None
 
     def result(state: State, reason: str | None) -> ReadResult:
         text, pages, passages = built
@@ -167,6 +170,8 @@ def read_file(
             cut=draft.cut if draft and state != "skipped" else (),
             ai_lines=tuple(ai[:MAX_LINES]),
             ai_hidden=ai_hidden,
+            view=(view.ext, view.body) if view and state == "parsed" else None,
+            view_why=view_why if state == "parsed" else None,
         )
 
     try:
@@ -212,6 +217,15 @@ def read_file(
                     draft = read_slides(package, limits, clock)
                 else:
                     draft = read_sheets(path, package, limits, clock)
+                try:
+                    if kind == kinds.DOCX:
+                        view = html_view(view_markup(path))
+                    elif kind == kinds.PPTX:
+                        view = slides_view(view_slides(package, limits, clock))
+                    else:
+                        view = grid_view(view_sheets(path, clock))
+                except Exception as error:  # a view never fails the reading
+                    view_why = type(error).__name__
             finally:
                 package.close()
         elif kind == kinds.HTML:
@@ -225,7 +239,12 @@ def read_file(
         elif kind == kinds.PDF:
             draft = read_pdf(path, limits, clock, pages)
         elif kind == kinds.CSV:
-            draft = read_csv(path.read_bytes(), limits, clock)
+            data = path.read_bytes()
+            draft = read_csv(data, limits, clock)
+            try:
+                view = grid_view(view_csv(data, limits, clock))
+            except Exception as error:  # a view never fails the reading
+                view_why = type(error).__name__
         elif kind == kinds.MARKDOWN:
             draft = read_markdown(path.read_bytes(), limits)
         else:

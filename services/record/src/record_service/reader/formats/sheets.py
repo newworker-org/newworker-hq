@@ -39,6 +39,7 @@ from openpyxl.xml.constants import SHEET_MAIN_NS
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
 from ..tidy import one_line
+from ..view import SHEETS_MAX, VIEW_COLS_MAX, VIEW_ROWS_MAX, cell_text
 from .ooxml import Package
 
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
@@ -307,3 +308,37 @@ def read_sheets(path: Path, package: Package, limits: Limits, clock: Clock) -> D
         raise Skip("empty: this Excel file has no sheets")
     title, author, day = package.facts()
     return Draft(pages=tuple(pages), title=title, author=author, doc_date=day, cut=tuple(cut))
+
+
+def view_sheets(path: Path, clock: Clock) -> list[dict[str, Any]]:
+    """Each sheet's shown values for the view: the first VIEW_ROWS_MAX rows by VIEW_COLS_MAX
+    columns, `cut` true when a row or a cell was left out. A formula shows the value Excel
+    saved. Chart sheets have no cells and are left out."""
+    sheets: list[dict[str, Any]] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with _open_book(path, data_only=True) as book:
+            for sheet in book.worksheets[:SHEETS_MAX]:
+                sheet.reset_dimensions()
+                rows: list[list[str]] = []
+                cut = False
+                for at_row, cells in enumerate(sheet.iter_rows()):
+                    if at_row % 1_000 == 0:
+                        clock.check()
+                    row = [cell_text(_shown(cell.value)) for cell in cells]
+                    while row and not row[-1]:
+                        row.pop()
+                    if len(rows) >= VIEW_ROWS_MAX:
+                        if row:
+                            cut = True
+                            break
+                        continue
+                    if len(row) > VIEW_COLS_MAX:
+                        row, cut = row[:VIEW_COLS_MAX], True
+                    rows.append(row)
+                while rows and not rows[-1]:
+                    rows.pop()
+                sheets.append(
+                    {"name": cell_text(one_line(str(sheet.title))), "rows": rows, "cut": cut}
+                )
+    return sheets

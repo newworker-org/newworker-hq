@@ -389,6 +389,9 @@ const FACE: readonly { path: RegExp; scrub: Scrub; only?: MemberRole; file?: tru
   { path: /^\/brains\/([^/]+)\/claims\/([^/]+)$/, scrub: claim },
   { path: /^\/brains\/([^/]+)\/records\/([^/]+)$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/records\/([^/]+)\/pages$/, scrub: plain },
+  // Dosyalar D-F3: a file's view, on the files the line above opens. The route checks the file as it does there; the
+  // view is the file's own words, so it passes as it is, like a printed report.
+  { path: /^\/brains\/([^/]+)\/files\/([^/]+)\/view$/, scrub: plain, file: true },
   { path: /^\/brains\/([^/]+)\/teams$/, scrub: plain },
   { path: /^\/brains\/([^/]+)\/teams\/([^/]+)\/jobs$/, scrub: jobs },
   { path: /^\/brains\/([^/]+)\/package$/, scrub: pack },

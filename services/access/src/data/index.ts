@@ -138,6 +138,7 @@ import { hiddenOf, madeByUs, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
 import { staleFileRecords } from "./file-sync.js";
+import { fileViewKey } from "./file-view.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
   cardVersion,
@@ -762,6 +763,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** R4.2: the scope and day of the facts a card's numbers rest on. */
     cardFacts: (slug: string, ids: readonly string[]) =>
       work(pool, (tx) => cardFacts(tx, slug, ids)),
+    // ---------- Dosyalar: the view of a file (D-F3; data/file-view.ts) ----------
+    fileViews: {
+      key: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, (tx) => fileViewKey(tx, slug, id, view)),
+    },
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {
       thing: (slug: string, id: string, view: AskerView | null = null) =>

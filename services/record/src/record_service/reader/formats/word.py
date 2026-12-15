@@ -17,6 +17,7 @@ What mammoth is not allowed to do here:
 - follow a style map hidden inside the file: the file does not steer the reader
 """
 
+import base64
 import re
 from contextvars import ContextVar
 from pathlib import Path
@@ -32,6 +33,9 @@ from .ooxml import Package
 
 # mammoth ends every note with a small arrow that links back up. It is not in the document.
 _BACK_LINK = re.compile(r'<a href="#(?:foot|end)note-ref-[^"]*">↑</a>')
+
+
+_PICTURE_BYTES = 60_000
 
 
 def _no_picture(image: Any) -> dict[str, str]:
@@ -172,13 +176,28 @@ def _read_part_without_hidden_text(fileobj: Any) -> Any:
 office_xml.read = _read_part_without_hidden_text
 
 
-def _to_html(path: Path) -> str:
+def _small_picture(image: Any) -> dict[str, str]:
+    """For the view only: a picture of a PNG, JPEG or GIF kept as a data URL when it is small.
+    Anything else gives no source, and the cleaner drops the element."""
+    kind = str(getattr(image, "content_type", ""))
+    if kind not in ("image/png", "image/jpeg", "image/gif"):
+        return {}
+    with image.open() as stream:
+        data = stream.read(_PICTURE_BYTES + 1)
+    if len(data) > _PICTURE_BYTES:
+        return {}
+    return {"src": f"data:{kind};base64,{base64.b64encode(data).decode('ascii')}"}
+
+
+def _to_html(path: Path, pictures: bool = False) -> str:
     token = _styles.set(_Styles())
     try:
         with path.open("rb") as file:
             result = mammoth.convert_to_html(
                 file,
-                convert_image=mammoth.images.img_element(_no_picture),
+                convert_image=mammoth.images.img_element(
+                    _small_picture if pictures else _no_picture
+                ),
                 include_embedded_style_map=False,
                 external_file_access=False,
             )
@@ -204,3 +223,9 @@ def read_word(path: Path, package: Package, limits: Limits, clock: Clock) -> Dra
     return Draft(
         pages=(PageDraft(1, tuple(found.blocks)),), title=title, author=author, doc_date=day
     )
+
+
+def view_markup(path: Path) -> str:
+    """The Word file as mammoth's HTML, small pictures kept as data URLs. The caller cleans it
+    (view.clean_html). Raises when the file cannot be turned into HTML."""
+    return _BACK_LINK.sub("", _to_html(path, pictures=True))

@@ -75,6 +75,10 @@ class ReadResult:
     stays in the page; this only points at it."""
     ai_hidden: bool = False
     """Some of those lines sat in hidden text or a comment."""
+    view: tuple[str, str] | None = None
+    """The file's view for the Dosyalar screen: (`html` or `json`, the body). None: no view."""
+    view_why: str | None = None
+    """Why a view that should have been made was not (an error class, never the file's words)."""
 
 
 @dataclass(frozen=True, slots=True)

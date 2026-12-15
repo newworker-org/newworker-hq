@@ -89,7 +89,7 @@ from .settings import (
     load_env_file,
     read_settings,
 )
-from .storage import LocalStorage, Storage, StorageError, raw_key, text_key
+from .storage import LocalStorage, Storage, StorageError, raw_key, text_key, view_key
 
 Log = Callable[[str], None]
 T = TypeVar("T")
@@ -1129,6 +1129,8 @@ class Runner:
         )
         if key is not None:
             await keep_text(self.storage, key, outcome.text)
+        if outcome.state == "parsed":
+            await self._keep_view(task, record, outcome, extra)
         # A file kept with "passages only" (record.meta) is read into passages and starts no Reader.
         passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
         spans = (
@@ -1189,6 +1191,25 @@ class Runner:
                 if written == "already_read"
                 else "the record is gone from this Brain",
             )
+
+    async def _keep_view(
+        self, task: Task, record: RecordToRead, outcome: Reading, extra: dict[str, object]
+    ) -> None:
+        """Keeps the file's view in R2 and names it in `extra["view_key"]`. A view that fails
+        never fails the reading: the reason goes to the log and the record has no view_key."""
+        if outcome.view is None:
+            if outcome.view_why:
+                self.log(f"task {task.id}: no view ({outcome.view_why})")
+            return
+        ext, body = outcome.view
+        try:
+            key = view_key(
+                record.brain_id, record.id, hashlib.sha256(body.encode()).hexdigest(), ext
+            )
+            await keep_text(self.storage, key, body)
+            extra["view_key"] = key
+        except Exception as error:  # the reading goes on without it
+            self.log(f"task {task.id}: the view was not kept ({type(error).__name__})")
 
     async def _end_duplicate(
         self, task: Task, record: RecordToRead, other: str, target: str, ms: int
