@@ -67,15 +67,17 @@ describe("the addresses", () => {
     expect(screen.getByText("Yanıtlar bu Beynin kayıtlarından gelir.")).toBeTruthy();
   });
 
-  it("/brains/<slug>/sor is the chat page of that Brain: its name in the field, no Brain picker, no bar tab marked", async () => {
+  it("/brains/<slug>/sor is the chat page of that Brain: its name in the field, no Brain picker, the tab Sohbetler marked", async () => {
     open("/brains/ornek-sirket/sor?ask=empty", replies);
     const field = await screen.findByRole("textbox", { name: "Örnek Şirket Beynine sorun" });
     expect(field.getAttribute("placeholder")).toBe("Örnek Şirket Beynine sorun");
     expect(document.querySelector("[data-brain]")).toBeNull();
     const places = within(await screen.findByRole("navigation", { name: "Yerler" }));
     expect(places.queryByRole("link", { name: "Sor" })).toBeNull();
-    for (const link of await places.findAllByRole("link"))
-      expect(link.getAttribute("aria-current")).toBeNull();
+    const marked = (await places.findAllByRole("link")).filter((l) =>
+      l.getAttribute("aria-current"),
+    );
+    expect(marked.map((l) => l.textContent)).toEqual(["Sohbetler"]);
   });
 
   it("/ask forwards to /sor and keeps the search", async () => {

@@ -589,6 +589,43 @@ const B4_STATES: State[] = [
   },
 ];
 
+const B5_STATES: State[] = [
+  // B5: the chat page has a tab, Sohbetler, on the one bar.
+  {
+    name: "b5-tab-hq",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-hq");
+    },
+  },
+  {
+    name: "b5-tab-brain",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/brains/${SLUG}/sor?ask=turns-1`);
+      await wait(page, 2800);
+      await shot("b5-tab-brain");
+    },
+  },
+  {
+    name: "b5-tab-kept",
+    run: async ({ page, shot }) => {
+      await page.goto(`${base}/sor?ask=turns-1`);
+      await wait(page, 2500);
+      await page.locator("header [data-part=scope-button]").click({ timeout: 5000 });
+      await wait(page, 600);
+      await page
+        .getByRole("option", { name: new RegExp(`^${cust.name}`) })
+        .first()
+        .click({ timeout: 5000 });
+      await wait(page, 2500);
+      if (!new URL(page.url()).pathname.endsWith(`/brains/${SLUG}/sor`))
+        throw new Error(`landed on ${page.url()}`);
+      await shot("b5-tab-kept");
+    },
+  },
+];
+
 const B2_STATES: State[] = [
   {
     name: "b2-rest",
@@ -1346,6 +1383,7 @@ const STATES: State[] = [
   },
   ...B2_STATES,
   ...B4_STATES,
+  ...B5_STATES,
   ...LIVE_STATES,
   ...POP_STATES,
   ...SF1_STATES,
