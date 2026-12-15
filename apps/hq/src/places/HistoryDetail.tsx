@@ -421,6 +421,7 @@ const CHANGE_TYPE: Record<string, string> = {
   remove_file: "Dosya kaldırma",
   replace_file: "Dosya değiştirme",
   resort_file: "Dosya yeniden ayırma",
+  release_rule: "Kuralla serbest bırakma",
 };
 
 /**

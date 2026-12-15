@@ -91,6 +91,7 @@ async function brain() {
 
 const config = (slug: string): LinksConfig => ({
   brains: new Set([slug]),
+  kinds: new Set(),
   words: 5,
   atOnce: 4,
   effort: "low",
@@ -141,10 +142,10 @@ describe("pnpm engine:relink (S1.5)", () => {
     );
     expect(await linkTasks(b.id)).toEqual([]);
 
-    // config/links.yaml as it is names only our own Brain.
-    const off = await run([b.slug, "--run", "--cap", "5"]);
+    // A config that names neither this Brain nor its kind.
+    const off = await run([b.slug, "--run", "--cap", "5"], { ...links, brains: new Set() });
     expect(off.status).toBe(1);
-    expect(off.text).toContain("Refused: config/links.yaml does not name this Brain.");
+    expect(off.text).toContain("Refused: config/links.yaml does not name this Brain or its kind.");
     expect(await linkTasks(b.id)).toEqual([]);
 
     const yes = await run([b.slug, "--run", "--cap", "1"], links);

@@ -60,7 +60,7 @@ const iso = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"H
 
 export type ChangeSetRow = {
   id: string;
-  kind: "fix" | "remove_file" | "replace_file" | "resort_file";
+  kind: "fix" | "remove_file" | "replace_file" | "resort_file" | "release_rule";
   state: string;
   record_id: string | null;
   new_record_id: string | null;
@@ -76,7 +76,7 @@ export type ChangeSetRow = {
 export type ChangeLineRow = {
   n: number;
   claim_id: string;
-  action: "retire" | "replace";
+  action: "retire" | "replace" | "release";
   new_claim_id: string | null;
   before_state: "proposed" | "live" | "closed" | "superseded" | "rejected";
   state: "waiting" | "applied" | "undone";
@@ -182,7 +182,7 @@ export async function changeRead(
     const f = view === null ? SEEN_ALL : SEEN_BY_VIEW;
     const set = await setView(tx, brain.id, id, v.level);
     if (!set) return null;
-    const counts = await tx.query<{ action: "retire" | "replace"; n: number }>(
+    const counts = await tx.query<{ action: "retire" | "replace" | "release"; n: number }>(
       `with ls as materialized (
          select l.action, l.claim_id, l.new_claim_id from change_set_line l
           where l.brain_id = $1 and l.set_id = $4::uuid),
@@ -200,7 +200,7 @@ export async function changeRead(
       [brain.id, v.level, v.sections, id, examples],
     );
     const lines = first.filter((l) => l.seen).map(lineOf);
-    const by = { retire: 0, replace: 0 };
+    const by: { retire: number; replace: number; release?: number } = { retire: 0, replace: 0 };
     for (const c of counts) by[c.action] = c.n;
     return { set, by_action: by, examples: lines };
   });
@@ -910,6 +910,9 @@ export async function undoPage(
       if (by) await writeStep(tx, pageStep(by, "undone", 0, { restored: 0, left: 0 }));
       return { done: true, applied: 0, skipped: 0, lines: 0 };
     }
+    if (set.kind === "release_rule") {
+      return undoReleasePage(tx, brainId, setId, set.applied_at, lines, by);
+    }
     const real = lines.filter((l) => LIVE.has(l.before_state));
     const facts = [
       ...new Set([
@@ -1030,6 +1033,76 @@ export async function undoPage(
       lines: lines.length,
     };
   });
+}
+
+/**
+ * One page of the undo of a `release_rule` set. A fact still `live`, not confirmed, in a file that is not removed, and
+ * with no fact act since the set, goes back to `proposed`; the items this set closed open again unless another open
+ * item already holds the fact. Any other line is left as it is. Locks: items, then facts.
+ */
+async function undoReleasePage(
+  tx: Tx,
+  brainId: string,
+  setId: string,
+  appliedAt: string | null,
+  lines: { n: number; claim_id: string }[],
+  by?: PageBy,
+): Promise<PageResult> {
+  const ids = lines.map((l) => l.claim_id);
+  await tx.query(
+    `select id from queue_item where brain_id = $1 and state = 'open' and claim_id = any($2::uuid[])
+      order by id for update`,
+    [brainId, ids],
+  );
+  const back = await tx.query<{ id: string }>(
+    `with locked as (
+       select c.id from claim c
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live' and c.trust <> 'confirmed'
+          and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                             and r.removed_at is not null)
+          and not exists (select 1 from claim_act a where a.brain_id = c.brain_id and a.claim_id = c.id
+                             and a.at >= $3::timestamptz)
+        order by c.id for no key update of c)
+     update claim c set state = 'proposed'
+       from locked where c.brain_id = $1 and c.id = locked.id
+     returning c.id::text`,
+    [brainId, ids, appliedAt],
+  );
+  const restored = back.map((b) => b.id);
+  if (restored.length > 0) {
+    await tx.query(
+      `update queue_item q
+          set state = 'open', decision = null, decided_by = null, decided_at = null,
+              payload = q.payload - 'closed_by_set'
+        where q.id in (
+                select i.id from queue_item i
+                 where i.brain_id = $1 and i.state = 'dismissed' and i.decision = 'released_by_rule'
+                   and i.payload->>'closed_by_set' = $2 and i.claim_id = any($3::uuid[])
+                   and not exists (select 1 from queue_item o where o.brain_id = $1 and o.claim_id = i.claim_id
+                                      and o.state = 'open' and o.kind <> 'score')
+                )`,
+      [brainId, setId, restored],
+    );
+  }
+  await tx.query(
+    `update change_set_line set state = 'undone'
+      where brain_id = $1 and set_id = $2::uuid and n = any($3::int[]) and state = 'applied'`,
+    [brainId, setId, lines.map((l) => l.n)],
+  );
+  if (by)
+    await writeStep(
+      tx,
+      pageStep(by, "undone", lines.length, {
+        restored: restored.length,
+        left: lines.length - restored.length,
+      }),
+    );
+  return {
+    done: false,
+    applied: restored.length,
+    skipped: lines.length - restored.length,
+    lines: lines.length,
+  };
 }
 
 /** A piece of work whose refusal comes back as `{ refused }` and nothing was written (the route answers it). */

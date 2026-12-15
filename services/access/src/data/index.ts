@@ -283,6 +283,7 @@ import {
   QueueRefusal,
   queueList,
 } from "./queue.js";
+import { decideFile, fileItems } from "./queue-files.js";
 import {
   endReading,
   findOrMakeThing,
@@ -290,6 +291,7 @@ import {
   foldName,
   keptOfRecord,
   lockThingNames,
+  questionsOfBrain,
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
@@ -1581,6 +1583,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** POST /api/queue/:id/decide. A refusal comes back as { refused }, and nothing was written. */
       decide: (id: string, personId: string, body: Parameters<typeof decideItem>[3]) =>
         refused(workAgain(pool, (tx) => decideItem(tx, id, personId, body))),
+      /** GET /api/queue/file/:record_id (line E4): the open questions of one file. Null: none. */
+      fileItems: (recordId: string) => work(pool, (tx) => fileItems(tx, recordId)),
+      /** POST /api/queue/file/:record_id/decide (line E4, "Hepsini onayla"): all of the file's items, in one piece of work. */
+      decideFile: (recordId: string, personId: string) =>
+        refused(workAgain(pool, (tx) => decideFile(tx, recordId, personId))),
       group: (slug: string, id: string) => work(pool, (tx) => clashGroup(tx, slug, id)),
       groupItems: (
         slug: string,
@@ -2266,6 +2273,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return proposeGroups(tx, brainId, by);
       }),
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
+    questionsOfBrain: (brainId: string) => work(pool, (tx) => questionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
     /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */
@@ -2454,6 +2462,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           [slugOrId],
         );
         return rows[0]?.id ?? null;
+      }),
+
+    /** E5: a Brain's slug and kind, by slug or id (the brain table is not sealed). Null when there is none. */
+    brainSlugKindOf: (slugOrId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ slug: string; kind: string }>(
+          "select slug, kind from brain where slug = $1 or id::text = $1",
+          [slugOrId],
+        );
+        return rows[0] ?? null;
       }),
 
     // ---------- tasks and beats ----------

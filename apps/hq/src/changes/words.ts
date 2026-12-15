@@ -9,6 +9,7 @@ export const KIND_TITLE: Record<ChangeSetView["kind"], string> = {
   replace_file: "Yeni sürüm önerisi",
   remove_file: "Kaldırılan dosya",
   resort_file: "Yeniden ayrılan dosya",
+  release_rule: "Kuralla serbest bırakılan dosya",
 };
 
 /** The sentence of each code a failed fix ends with (`change_set.note`). */

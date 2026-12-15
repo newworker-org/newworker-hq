@@ -1,8 +1,9 @@
 # The link step ("Bağlayıcı", workers/linker.yaml; page 8 of the plan, task T8-3). After the Reader has read a source,
 # the link step reads it again in pieces and writes the links the text states between two named things.
-# It runs only for the Brains named here, by slug; every other Brain has it off. On for our own Brain only
-# (the owner's card, 11 Dec 2026: accept, our Brain only). T8-6 switches it on for others.
+# It is on for our own Brain by slug, and for every research Brain by kind: a Brain made for a prospect (company) or
+# for a sector (esad, 14 Dec 2026: links on for research Brains, about 0.76 USD per 100 pages). Every other Brain has it off.
 brains: [newworker]
+kinds: [company, sector]
 # A piece: the Reader's own passages, each under its heading line, up to about this many words (T8-1 measured 400).
 words: 400
 # Pieces asked at once.
@@ -14,3 +15,4 @@ effort: low
 # Measured 11 Dec 2026, run 6 of T8-3 on the owner's four files at effort low: linker 0.5918 USD plus Checker 0.0753
 # on 88 pieces.
 piece_usd: 0.0076
+

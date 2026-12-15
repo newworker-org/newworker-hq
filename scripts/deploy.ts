@@ -36,6 +36,10 @@
 //               nothing: a person's yes on a card does
 //   proof read|run|empty [<out file>]
 //               pnpm proof, numbers only: the reading of files on the live HQ (the workflow proof)
+//   release dry|apply
+//               pnpm engine:release --all, signed in as hq_access, numbers only: "dry" counts the waiting facts the
+//               new Sorter rule no longer holds and writes nothing; "apply" releases them, one change set a file
+//               (no model call, no cost). A person undoes a file from Geçmiş
 //   relink plan|run <cap>
 //               our own Brain's sources the link step never read (pnpm engine:relink newworker), signed in as
 //               hq_access, numbers only: "plan" counts them, their pieces and the expected cost and queues nothing;
@@ -50,6 +54,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { engineReleaseAll } from "../services/access/src/cli/engine-release.js";
 import { engineRelink } from "../services/access/src/cli/engine-relink.js";
 import { engineThings } from "../services/access/src/cli/engine-things.js";
 import { loopStatusCommand } from "../services/access/src/cli/loop-status.js";
@@ -216,6 +221,11 @@ async function main(step: string | undefined, file: string | undefined): Promise
       }
       console.error("usage: tsx scripts/deploy.ts relink plan|run <cap>");
       return 2;
+    case "release":
+      if (file === "dry") return engineReleaseAll(asAccess(), false, say);
+      if (file === "apply") return engineReleaseAll(asAccess(), true, say);
+      console.error("usage: tsx scripts/deploy.ts release dry|apply");
+      return 2;
     case "proof": {
       // pnpm proof, numbers only. The inputs come through the environment, never pasted into a command.
       const out = process.argv[4]?.trim();
@@ -238,7 +248,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
     }
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>|proof read|run|empty",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|cards|status|person|robot-person|record-secrets <file>|work-secrets <file>|front|model-try|things-count|things-cards|relink plan|run <cap>|release dry|apply|proof read|run|empty",
       );
       return 2;
   }

@@ -43,6 +43,15 @@ export function sendOf(
       for (const [id, decision] of own) await api.decide(id, { decision }, { keepalive });
       return;
     }
+    // Line E4: all of a file's questions in one call, or the choices made in the file window, one call each.
+    if (act.type === "file") {
+      for (const id of act.record_ids) await api.decideFile(id, { keepalive });
+      return;
+    }
+    if (act.type === "items") {
+      for (const d of act.decisions) await api.decide(d.id, d.body as never, { keepalive });
+      return;
+    }
     if (act.type === "danger" && e.line.danger && slug !== null)
       return api.decideDanger(slug, e.line.danger.request_id, act.step);
     throw new Error("nothing to send");
