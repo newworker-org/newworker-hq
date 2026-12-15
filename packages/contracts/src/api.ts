@@ -2090,6 +2090,8 @@ export const queueReply = z.object({
   next: moment.nullable(),
   /** Contract PR 3, change 6: the open items the same query pages through, `before` left aside (api.md, C7). Sent by the queue job. */
   total: count.optional(),
+  /** Contract line E4: the lines the screen counts. With no `kind` the Sorter's open items stand as one `file` line a file (one `upload` line for several files of one upload), so this is the open items less the Sorter's, plus those lines. With a `kind` it equals `total`. `total` stays the number of open items. */
+  lines: count.optional(),
   /** Contract PR 2: the id of the last item, so a page never skips items that share a millisecond. Send it back as `before_id`. */
   next_id: id.nullable().optional(),
 });

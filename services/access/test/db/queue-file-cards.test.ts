@@ -97,7 +97,7 @@ describe("one card a file", () => {
     const lines = reply.items.filter((i) => i.kind === "file");
     expect(lines).toHaveLength(1);
     expect(reply.items.some((i) => i.kind === "approve" || i.kind === "clash")).toBe(false);
-    expect(reply.total).toBe(1);
+    expect(reply.lines).toBe(1);
     const line = lines[0];
     expect(line?.title).toBe("Örnek ek protokol 3.pdf");
     expect(line?.file).toMatchObject({
@@ -151,7 +151,7 @@ describe("one card a file", () => {
     ]);
     expect(up[0]?.upload?.files).toBe(3);
     expect(up[0]?.upload?.live_facts).toBe(2);
-    expect(reply.total).toBe(1);
+    expect(reply.lines).toBe(1);
   });
 
   it("Hepsini onayla decides all the file's items, the line leaves, and a decided item never returns", async () => {
@@ -173,7 +173,7 @@ describe("one card a file", () => {
     expect(fileDecideReply.parse(done.json)).toEqual({ decided: 6, went_live: 6, retired: 1 });
     const after = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}`)).json);
     expect(after.items).toHaveLength(0);
-    expect(after.total).toBe(0);
+    expect(after.lines).toBe(0);
     const states = await owner<{ state: string }>(
       "select state from claim where id = any($1::uuid[]) or id = $2::uuid order by id",
       [[...ids, clash], oldFact],
@@ -195,7 +195,7 @@ describe("one card a file", () => {
     );
     const all = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}`)).json);
     expect(all.items.map((i) => i.kind).sort()).toEqual(["allowance", "file"]);
-    expect(all.total).toBe(2);
+    expect(all.lines).toBe(2);
     const approve = queueReply.parse(
       (await h.call(`/api/queue?brain=${b.slug}&kind=approve`)).json,
     );

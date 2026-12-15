@@ -25,7 +25,7 @@ export async function readAll(
       limit: PAGE,
       ...(before !== undefined && beforeId !== undefined ? { before, before_id: beforeId } : {}),
     });
-    if (page === 0) total = reply.total ?? null;
+    if (page === 0) total = reply.lines ?? reply.total ?? null;
     items.push(...reply.items);
     if (reply.next === null || reply.next_id == null) return { items, total, cut: false };
     before = reply.next;

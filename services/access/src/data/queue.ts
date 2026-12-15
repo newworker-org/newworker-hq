@@ -609,6 +609,7 @@ export async function queueList(
   next: string | null;
   next_id: string | null;
   total: number;
+  lines: number;
 } | null> {
   let brainId: string | null = null;
   if (filter.brainSlug !== null) {
@@ -648,11 +649,12 @@ export async function queueList(
   // a file (and one `upload` line for an upload with questions in several files), all on the first page, and the total
   // counts those lines, not the items. With a `kind`, every item is a line as before.
   const lines = await linesOf(tx, page);
-  let total =
+  const total =
     (await openTotal(tx, brainId, filter.kind)) - (await notMineOpen(tx, brainId, filter));
+  let lineTotal = total;
   if (filter.kind === null) {
     const files = await fileLines(tx, brainId);
-    total += files.length - (await sorterOpen(tx, brainId));
+    lineTotal += files.length - (await sorterOpen(tx, brainId));
     if (filter.before === null) lines.push(...files);
   }
   return {
@@ -660,6 +662,7 @@ export async function queueList(
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
     total,
+    lines: lineTotal,
   };
 }
 
