@@ -163,6 +163,9 @@ describe("the two levels: the tabs of the HQ and of a Brain", () => {
     expect(tabs[activeTab(tabs, "/brains/ornek-x/reports/group/kisi")]?.name).toBe("Raporlar");
     const hq = tabsFor(HQ, "our");
     expect(hq[activeTab(hq, "/ask")]?.name).toBe("Beyinler");
+    expect(hq[activeTab(hq, "/sor")]?.name).toBe("Beyinler");
+    // A Brain's own chat page is no tab of the bar.
+    expect(activeTab(tabs, "/brains/ornek-x/sor")).toBe(-1);
     expect(activeTab(hq, "/brains/ornek-x")).toBe(-1);
   });
 

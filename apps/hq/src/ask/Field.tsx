@@ -8,6 +8,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
 import type { FormEvent, KeyboardEvent } from "react";
 import { brainQuery, brainsQuery, meQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
@@ -17,6 +18,11 @@ import { useAsk } from "./store.js";
 
 /** The one centred column: the turns and the field share it, so their edges are the same. */
 export const COLUMN = "mx-auto w-full max-w-[760px] px-4";
+/** The chat page's column: 720 px of text between 16 px sides. */
+export const PAGE_COLUMN = "mx-auto w-full max-w-[752px] px-4";
+
+/** What stands under the chat page's field. */
+export const FIELD_NOTE = "Yanıtlar bu Beynin kayıtlarından gelir.";
 
 const KIND: Record<string, string> = {
   ours: "Kendi şirketimiz",
@@ -144,7 +150,10 @@ export function Field({ size }: { size: "panel" | "page" }) {
 
   // A customer asks their Brain by its name, as the HQ speaks (C2.4): "Örnek İnşaat Beynine sorun".
   const name = useBrainName();
-  const placeholder = ask.theirs ? `${name} Beynine sorun` : "Beyin'e sor";
+  // On the chat page of a Brain (/brains/<slug>/sor) the Brain is the page's: named in the field, no picker.
+  const { slug } = useParams({ strict: false }) as { slug?: string };
+  const inBrain = size === "page" && !ask.theirs && slug !== undefined;
+  const placeholder = ask.theirs || inBrain ? `${name} Beynine sorun` : "Beyin'e sor";
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -159,7 +168,7 @@ export function Field({ size }: { size: "panel" | "page" }) {
   return (
     // One row, exactly the conversation's column: the turns use the same COLUMN.
     <div className="w-full flex-none">
-      <div className={`${COLUMN} pt-1.5 pb-4`}>
+      <div className={`${size === "page" ? PAGE_COLUMN : COLUMN} pt-1.5 pb-4`}>
         {paused !== null && (
           <p role="status" className="num mb-2 leading-normal text-grey-6">
             {paused}
@@ -168,10 +177,10 @@ export function Field({ size }: { size: "panel" | "page" }) {
         <form
           onSubmit={submit}
           data-field=""
-          className={`flex items-end gap-1 border border-grey-3 py-[5px] pr-[5px] pl-1.5 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
+          className={`flex items-end gap-1 border border-grey-3 pr-[5px] pl-1.5 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night py-[5px]" : "min-h-12 bg-grey-1 py-[6px]"}`}
         >
           {/* A customer asks their one Brain: no picker (C2.4). */}
-          {!ask.theirs && (
+          {!ask.theirs && !inBrain && (
             <div className="flex h-[34px] flex-none items-center">
               <BrainPick />
             </div>
@@ -198,6 +207,7 @@ export function Field({ size }: { size: "panel" | "page" }) {
             <Icon name="up" />
           </button>
         </form>
+        {size === "page" && <p className="mt-2 text-num text-grey-5">{FIELD_NOTE}</p>}
       </div>
     </div>
   );

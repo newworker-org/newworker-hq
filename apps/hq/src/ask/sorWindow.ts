@@ -29,3 +29,6 @@ export const sorRequest = {
     return () => void listeners.delete(tell);
   },
 };
+
+/** The chat page's address, at the HQ ("/sor") or in a Brain ("/brains/<slug>/sor"). The conversation is the page there. */
+export const isSorPage = (path: string) => /^(?:\/brains\/[^/]+)?\/sor\/?$/.test(path);

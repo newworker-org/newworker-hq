@@ -126,7 +126,7 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   // A group's or a thing's report belongs to the tab Raporlar.
   const reports = tabs.findIndex((t) => t.name === "Raporlar");
   if (reports >= 0 && /\/reports(\/|$)/.test(clean)) return reports;
-  if (clean === "/ask") return tabs.findIndex((t) => t.to === "/brains");
+  if (clean === "/ask" || clean === "/sor") return tabs.findIndex((t) => t.to === "/brains");
   return -1;
 }
 

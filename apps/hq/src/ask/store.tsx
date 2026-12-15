@@ -34,6 +34,7 @@ import { copyText } from "./format.js";
 // Type only: the recordings are loaded by import() in development and tests, and in no other
 // build (src/ask/production.test.ts holds that).
 import type * as Recorded from "./recordings.js";
+import { isSorPage } from "./sorWindow.js";
 import type {
   Answer,
   Asking,
@@ -376,7 +377,7 @@ export function AskProvider({
           }
           changeTurn(conversation, answerId, (t) => ({ ...done, unsaved: t.unsaved }));
           // A finished answer never opens the panel by itself. It only marks "Sor".
-          if (!latest.current.panelOpen && latest.current.path !== "/ask")
+          if (!latest.current.panelOpen && !isSorPage(latest.current.path))
             latest.current.markReady();
         });
       step(0);
@@ -417,7 +418,7 @@ export function AskProvider({
           const { answer } = await api.answer(brain, answerId);
           changeTurn(conversation, answerId, (t) => ({ ...t, answer, steps }));
           if (answer.state !== "working") {
-            if (!latest.current.panelOpen && latest.current.path !== "/ask")
+            if (!latest.current.panelOpen && !isSorPage(latest.current.path))
               latest.current.markReady();
             void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
             return;
@@ -1010,7 +1011,7 @@ export function AskProvider({
   useEffect(() => {
     if (opened.current || !first.current.open) return;
     opened.current = true;
-    if (path !== "/ask") panel.open("conversation", { text: "" });
+    if (!isSorPage(path)) panel.open("conversation", { text: "" });
   }, [panel, path]);
 
   const saved = useMemo<Saved[]>(
