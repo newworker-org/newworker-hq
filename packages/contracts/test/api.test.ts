@@ -40,6 +40,7 @@ import {
   groupsReply,
   groupThingsQuery,
   groupThingsReply,
+  isReportSheet,
   LIVE_CURSOR,
   linkReply,
   liveReply,
@@ -327,7 +328,9 @@ describe("the v1 calls (migrations 0016 to 0018)", () => {
       written_by: "reporter",
       body,
     };
-    expect(reportsReply.parse({ latest: view, editions: [] }).latest?.body.lead.text).toBe("Örnek");
+    const read = reportsReply.parse({ latest: view, editions: [] }).latest?.body;
+    // D-R1 (0090): the body may also be a sheet; this one is the old form.
+    expect(read && !isReportSheet(read) ? read.lead.text : null).toBe("Örnek");
     expect(
       reportsReply.safeParse({ latest: { ...view, scope: "team" }, editions: [] }).success,
     ).toBe(false);

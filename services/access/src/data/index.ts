@@ -283,6 +283,7 @@ import {
   QueueRefusal,
   queueList,
 } from "./queue.js";
+import { decideFile, fileItems } from "./queue-files.js";
 import {
   endReading,
   findOrMakeThing,
@@ -290,6 +291,7 @@ import {
   foldName,
   keptOfRecord,
   lockThingNames,
+  questionsOfBrain,
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
@@ -1152,15 +1154,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ownBrain: () => work(pool, (tx) => ownBrain(tx)),
 
     // ---------- Ask (src/data/ask.ts, migration 0013). Null: no Brain with this slug ----------
-    conversations: (
-      slug: string,
-      viewer: Viewer,
-      page: Parameters<typeof conversations>[3],
-      mineOnly = false,
-    ) =>
-      work(pool, (tx) =>
-        inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page, mineOnly)),
-      ),
+    /** B-S4: the viewer's own conversations only, whoever the viewer is. */
+    conversations: (slug: string, viewer: Viewer, page: Parameters<typeof conversations>[3]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page))),
     conversationTurns: (
       slug: string,
       viewer: Viewer,
@@ -1190,9 +1186,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET answers/:answer_id: one turn's answer with its sources. */
     answerOf: (slug: string, viewer: Viewer, answerId: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => answerOf(tx, id, viewer, answerId))),
-    /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
-    askSteps: (slug: string, taskId: string, after: number, askedBy: string | null = null) =>
-      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, askedBy))),
+    /** GET tasks/:task_id/steps. Null inside: not the task of a turn of the viewer's own in this Brain. */
+    askSteps: (slug: string, taskId: string, after: number, viewer: Viewer) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after, viewer))),
     /** The tap round (work/tap-round.ts): conversations whose newest turn is a tapped question back. */
     tappedConversations: (brainId: string, answerId: string | null) =>
       work(pool, (tx) => tappedConversations(tx, brainId, answerId)),
@@ -1587,6 +1583,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** POST /api/queue/:id/decide. A refusal comes back as { refused }, and nothing was written. */
       decide: (id: string, personId: string, body: Parameters<typeof decideItem>[3]) =>
         refused(workAgain(pool, (tx) => decideItem(tx, id, personId, body))),
+      /** GET /api/queue/file/:record_id (line E4): the open questions of one file. Null: none. */
+      fileItems: (recordId: string) => work(pool, (tx) => fileItems(tx, recordId)),
+      /** POST /api/queue/file/:record_id/decide (line E4, "Hepsini onayla"): all of the file's items, in one piece of work. */
+      decideFile: (recordId: string, personId: string) =>
+        refused(workAgain(pool, (tx) => decideFile(tx, recordId, personId))),
       group: (slug: string, id: string) => work(pool, (tx) => clashGroup(tx, slug, id)),
       groupItems: (
         slug: string,
@@ -2272,6 +2273,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return proposeGroups(tx, brainId, by);
       }),
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
+    questionsOfBrain: (brainId: string) => work(pool, (tx) => questionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
     /** Task R2: the Reader's end for a record: "read" or "failed", from "parsed" or "sorted" only. */
@@ -2460,6 +2462,16 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           [slugOrId],
         );
         return rows[0]?.id ?? null;
+      }),
+
+    /** E5: a Brain's slug and kind, by slug or id (the brain table is not sealed). Null when there is none. */
+    brainSlugKindOf: (slugOrId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ slug: string; kind: string }>(
+          "select slug, kind from brain where slug = $1 or id::text = $1",
+          [slugOrId],
+        );
+        return rows[0] ?? null;
       }),
 
     // ---------- tasks and beats ----------

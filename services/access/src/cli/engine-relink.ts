@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { nodePool } from "../platform/node.js";
 import { linkPieces } from "../work/linker.js";
-import { type LinksConfig, readLinksConfig } from "../work/links-config.js";
+import { type LinksConfig, linksOn, readLinksConfig } from "../work/links-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -85,17 +85,18 @@ export async function engineRelink(
     return 2;
   }
   const links = options.links ?? readLinksConfig();
-  const on = links.brains.has(parsed.brain);
   const pool = nodePool(url, say);
   try {
     const data = createData(pool);
     await data.checkLogin();
-    // By slug only, as config/links.yaml names a Brain.
     const brain = await data.brainIdOf(parsed.brain);
-    if (!brain) {
+    const info = await data.brainSlugKindOf(parsed.brain);
+    if (!brain || !info) {
       say("No Brain with that slug. Nothing was queued.");
       return 1;
     }
+    // By slug, or by kind (E5), as config/links.yaml names a Brain.
+    const on = linksOn(links, info);
     const sources = await data.sourcesToLink(
       brain,
       (passages) => linkPieces(passages, links.words).length,
@@ -113,7 +114,7 @@ export async function engineRelink(
       return 0;
     }
     if (!on) {
-      say("Refused: config/links.yaml does not name this Brain. Nothing was queued.");
+      say("Refused: config/links.yaml does not name this Brain or its kind. Nothing was queued.");
       return 1;
     }
     if (cents > parsed.capUsd * 100 + 1e-9) {

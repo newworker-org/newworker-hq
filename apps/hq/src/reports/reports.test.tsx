@@ -98,6 +98,8 @@ const LIST = reportListReply.parse({
       frozen: true,
       pdf: null,
       printing: false,
+      topic: null,
+      headline: null,
     },
     {
       id: uuid(8003),
@@ -108,6 +110,8 @@ const LIST = reportListReply.parse({
       frozen: true,
       pdf: null,
       printing: false,
+      topic: null,
+      headline: null,
     },
     {
       id: uuid(8004),
@@ -118,6 +122,8 @@ const LIST = reportListReply.parse({
       frozen: true,
       pdf: null,
       printing: false,
+      topic: null,
+      headline: null,
     },
   ],
 });

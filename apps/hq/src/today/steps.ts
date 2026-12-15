@@ -91,6 +91,10 @@ export type Answer = {
       }
     | { type: "danger"; step: "confirm" | "cancel" }
     | { type: "open" }
+    /** Line E4, "Hepsini onayla": every open question of these files, decided as each one's own "approve" does. */
+    | { type: "file"; record_ids: string[] }
+    /** Line E4, "N kararı kaydet": the choices made in the file window, each a decide call on its item. */
+    | { type: "items"; decisions: { id: string; body: { decision: string; reason?: string } }[] }
     /** F11.8: an answer that decides nothing and goes to a page (Taslağı aç: the draft's report; Düzelt: the team). */
     | { type: "go"; to: string };
 };
@@ -115,6 +119,17 @@ const decide = (decision: string, extra: { choice?: string; cap_usd?: number } =
 /** The fixed answers of a kind, in their order; the first main one is the paper button. */
 export function answersOf(line: QueueLine, who: Who): Answer[] {
   switch (line.kind) {
+    case "file":
+      return [
+        { key: "open", word: "Sorulara bak", main: true, act: { type: "open" } },
+        {
+          key: "all",
+          word: "Hepsini onayla",
+          act: { type: "file", record_ids: line.file ? [line.file.record_id] : [] },
+        },
+      ];
+    case "upload":
+      return [{ key: "open", word: "Sorulara bak", main: true, act: { type: "open" } }];
     case "spend": {
       const cap = line.cap;
       const end: Answer = {

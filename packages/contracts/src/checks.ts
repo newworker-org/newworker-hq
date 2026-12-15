@@ -59,13 +59,20 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((jsonb_typeof(body) = 'object'::text))",
     "CHECK ((((scope = 'brain'::text) = (scope_key = ''::text)) AND ((scope <> 'batch'::text) OR (scope_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))))",
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
-    "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
+    // 0090 (D-R1). mirrored by isReportSheet and reportSheet.view: a room edition of the old form has an empty
+    // "people"; a room edition of a sheet has no "view"
+    "CHECK (((NOT room) OR (COALESCE(((body ->> 'form'::text) = 'sheet'::text), false) AND (NOT (body ? 'view'::text))) OR (((body ->> 'form'::text) IS NULL) AND COALESCE(((body -> 'people'::text) = '[]'::jsonb), false))))",
     "CHECK ((written_by <> ''::text))",
     // 0062. mirrored by report in tables.ts: a number from 1, a number and a kind only on a whole-Brain report, and
     // the guest edition is the room edition
     "CHECK ((number >= 1))",
     "CHECK ((((scope = 'brain'::text) = (number IS NOT NULL)) AND ((scope = 'brain'::text) = (kind IS NOT NULL))))",
     "CHECK (((kind IS NULL) OR ((kind = 'guest'::text) = room)))",
+    // 0090 (D-R1, D-R2). mirrored by report.topic, REPORT_TOPIC_PATTERN and reportSheet.form: a topic key's shape; a
+    // body is the old form (no "form") or a sheet; a sheet has a topic and the old form has none
+    "CHECK ((topic ~ '^[a-z0-9-]{1,40}$'::text))",
+    "CHECK ((((body ->> 'form'::text) IS NULL) OR ((body ->> 'form'::text) = 'sheet'::text)))",
+    "CHECK ((COALESCE(((body ->> 'form'::text) = 'sheet'::text), false) = (topic IS NOT NULL)))",
   ],
   // 0017. mirrored by output in tables.ts (OUTPUT_KINDS is one word, so PostgreSQL prints it as an equality): level 1 to 4,
   // the first version is 1, an approved or sent output names its person

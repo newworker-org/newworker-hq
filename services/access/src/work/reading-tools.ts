@@ -8,6 +8,8 @@ export type ReadingTools = {
   record(recordId: string): Promise<RecordInfo | null>;
   /** The area codes of the task's Brain, with the Brain's own names and definitions where it wrote them (S3-04). */
   sections(): Promise<{ code: string; name: string; definition: string | null }[]>;
+  /** The questions the task's Brain tries to answer (the question table of its kind), in the screen's order. */
+  questions(): Promise<{ code: string; body: string }[]>;
   /** What the Reader already wrote for this record. */
   kept(recordId: string): Promise<KeptClaim[]>;
   /** A thing by its name (folded, T8-3) and kind, or null. Writes nothing. */
@@ -69,6 +71,10 @@ export function readingTools(args: {
     async sections() {
       await ready();
       return data.sectionsOfBrain(args.brainId());
+    },
+    async questions() {
+      await ready();
+      return data.questionsOfBrain(args.brainId());
     },
     async kept(recordId) {
       await ready();

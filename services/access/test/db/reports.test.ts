@@ -7,6 +7,7 @@ import {
   apiError,
   GROUPS_MAX,
   groupsReply,
+  isReportSheet,
   newBrainReply,
   REPORT_TITLE_MAX,
   reportListReply,
@@ -96,6 +97,8 @@ type Plant = {
   level?: number;
   body?: unknown;
   at?: string;
+  /** D-R2 (0090): a sheet's topic; a sheet's body needs it. */
+  topic?: string;
 };
 
 /** A report in the order the guard allows. A level above 1 comes from a linked fact of that level. */
@@ -116,8 +119,8 @@ async function plant(brainId: string, p: Plant) {
     await client.query("begin");
     await client.query("set local hq.all_brains = 'on'");
     const row = await client.query<{ id: string }>(
-      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by, written_at)
-       values ($1, $2, $3, $4, $5, $6::jsonb, 1, 'reporter', coalesce($7::timestamptz, now())) returning id::text`,
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by, written_at, topic)
+       values ($1, $2, $3, $4, $5, $6::jsonb, 1, 'reporter', coalesce($7::timestamptz, now()), $8) returning id::text`,
       [
         brainId,
         p.scope,
@@ -126,6 +129,7 @@ async function plant(brainId: string, p: Plant) {
         p.room ?? false,
         JSON.stringify(body),
         p.at ?? null,
+        p.topic ?? null,
       ],
     );
     const id = row.rows[0]?.id ?? "";
@@ -319,6 +323,107 @@ describe("the reads", () => {
       (await get(b.slug, "reports?scope=group&key=orn_rapor")).json,
     );
     expect([editions.latest?.number, editions.latest?.kind]).toEqual([null, null]);
+  });
+
+  it("D-R2: a sheet gives its topic and its headline in Raporlar, and its topic in the window and the scope's read", async () => {
+    const b = await made();
+    const old = await plant(b.id, { scope: "brain", edition: 1, at: "2033-01-01T10:00:00Z" });
+    const headline = `Örnek Lojistik\n  ${"ö".repeat(REPORT_TITLE_MAX)}`;
+    const sheet = {
+      form: "sheet",
+      style: "profil",
+      topic: "sirket-ozeti",
+      headline: { text: headline, claims: [] },
+      under: [],
+      figures: [],
+      readings: [],
+      blocks: [],
+      sources: [{ kind: "web", count: 3 }],
+    };
+    const id = await plant(b.id, {
+      scope: "brain",
+      edition: 2,
+      at: "2033-01-02T10:00:00Z",
+      body: sheet,
+      topic: "sirket-ozeti",
+    });
+    const list = reportListReply.parse((await get(b.slug, "reports")).json).reports;
+    expect(list.map((x) => [x.id, x.topic, x.title])).toEqual([
+      [id, "sirket-ozeti", ""],
+      [old, null, "Örnek özet"],
+    ]);
+    expect(list[1]?.headline).toBeNull();
+    // Cut as the title is: one line, at most REPORT_TITLE_MAX, ending in "…".
+    expect(list[0]?.headline).toBe(titleOf(headline));
+    expect(list[0]?.headline?.startsWith("Örnek Lojistik ö")).toBe(true);
+    expect(list[0]?.headline).toHaveLength(REPORT_TITLE_MAX);
+    const one = reportReply.parse((await get(b.slug, `reports/${id}`)).json).report;
+    expect(one.topic).toBe("sirket-ozeti");
+    expect(isReportSheet(one.body) && one.body.headline.text).toBe(headline);
+    const before = reportReply.parse((await get(b.slug, `reports/${old}`)).json).report;
+    expect(before.topic).toBeNull();
+    const scoped = reportsReply.parse((await get(b.slug, "reports?scope=brain")).json);
+    expect([scoped.latest?.id, scoped.latest?.topic]).toEqual([id, "sirket-ozeti"]);
+  });
+
+  it("D-R2: a customer's headline that rests on a fact only we see is empty, as the title is", async () => {
+    const b = await made();
+    const ours = await asOwner<{ id: string }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, state, seen_by)
+       values ($1, 'fact', 'H', 'Örnek', 'Örnek', 'hand', 'live', 'us') returning id::text`,
+      [b.id],
+      true,
+    );
+    const hidden = ours[0]?.id ?? "";
+    const sheet = (text: string, claims: string[]) => ({
+      form: "sheet",
+      style: "profil",
+      topic: "sirket-ozeti",
+      headline: { text, claims },
+      under: [],
+      figures: [],
+      readings: [],
+      blocks: [],
+      sources: [],
+    });
+    // The guest edition (a room sheet, no claim) and the first report (its headline on our H fact).
+    const client = new pg.Client({ connectionString: OWNER_URL });
+    await client.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local hq.all_brains = 'on'");
+      const plain = sheet("Örnek görünen başlık", []);
+      await client.query(
+        `insert into report (brain_id, scope, edition, room, body, sensitivity, written_by, topic)
+         values ($1, 'brain', 1, true, $2::jsonb, 1, 'reporter', 'sirket-ozeti')`,
+        [b.id, JSON.stringify(plain)],
+      );
+      const row = await client.query<{ id: string }>(
+        `insert into report (brain_id, scope, edition, body, sensitivity, written_by, topic)
+         values ($1, 'brain', 1, $2::jsonb, 1, 'reporter', 'sirket-ozeti') returning id::text`,
+        [b.id, JSON.stringify(sheet("Örnek gizli başlık", [hidden]))],
+      );
+      await client.query(
+        "insert into report_claim (report_id, brain_id, claim_id, used) values ($1, $2, $3, true)",
+        [row.rows[0]?.id, b.id, hidden],
+      );
+      await client.query("commit");
+    } finally {
+      await client.end();
+    }
+    const asUs = reportListReply.parse(await h.data.reports.all(b.slug)).reports;
+    expect(asUs.map((r) => [r.kind, r.topic, r.headline])).toEqual([
+      ["first", "sirket-ozeti", "Örnek gizli başlık"],
+      ["guest", "sirket-ozeti", "Örnek görünen başlık"],
+    ]);
+    // A customer at every level, held to the areas they may see: the headline on our fact is empty, the other stays.
+    const theirs = reportListReply.parse(
+      await h.data.reports.all(b.slug, { level: 4, sections: ["B"] }),
+    ).reports;
+    expect(theirs.map((r) => [r.kind, r.topic, r.headline])).toEqual([
+      ["first", "sirket-ozeti", ""],
+      ["guest", "sirket-ozeti", "Örnek görünen başlık"],
+    ]);
   });
 
   it("a report's title is its lead on one line, cut with … past the most", () => {

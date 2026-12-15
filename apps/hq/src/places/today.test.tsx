@@ -2,7 +2,7 @@
 // ticks and a bulk bar on steps 3 and 4, Hepsi in place of the old second list. fetch answers with invented replies
 // (Örnek names), each parsed through the contract's own shapes.
 
-import { decideReply, queueLine, queueReply } from "@hq/contracts";
+import { decideReply, fileAskReply, fileDecideReply, queueLine, queueReply } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { later, open, type Replies, signedIn } from "../test/open.js";
@@ -219,5 +219,228 @@ describe("the new Bugün", () => {
     const { calls } = open("/brains/ornek-lojistik/today", queue([score(1)], {}, mine));
     await waitFor(() => expect(card(1)).not.toBeNull());
     expect(calls.some((c) => c.call === mine)).toBe(true);
+  });
+
+  describe("one card a file (line E4)", () => {
+    const rec = (n: number) => guid(3000 + n);
+    const ask = (n: number, k: number, rest: object = {}) => ({
+      record_id: rec(n),
+      folder: "Örnek klasör",
+      live_facts: 18,
+      questions: k,
+      by_reason: { clash: 1, touches_confirmed: 1, low_confidence: k - 2, not_compared: 0 },
+      spot_checks: 0,
+      item_ids: Array.from({ length: k }, (_, i) => guid(8000 + n * 10 + i)),
+      would: { live: 3, retire: 2 },
+      ...rest,
+    });
+    const fileLine = (n: number, k = 3, title = "Ek protokol 3.pdf") =>
+      queueLine.parse({
+        id: rec(n),
+        kind: "file",
+        title,
+        state: "open",
+        created_at: at(n),
+        brain: LOJ,
+        points_at: { type: "record", id: rec(n) },
+        file: ask(n, k),
+      });
+    const fileCard = (n: number) =>
+      document.querySelector(`[data-card="${rec(n)}"]`) as HTMLElement | null;
+    const askedAt = (n: number) => `GET /api/queue/file/${rec(n)}`;
+    const askOf = (n: number) =>
+      [
+        200,
+        fileAskReply.parse({
+          record_id: rec(n),
+          title: "Ek protokol 3.pdf",
+          brain: LOJ,
+          items: [
+            {
+              id: guid(8100),
+              kind: "clash",
+              reason: "clash",
+              new: "Örnek Lojistik'in 55 çalışanı var.",
+              old: {
+                sentence: "Örnek Lojistik'in 40 çalışanı var.",
+                file: "Ek protokol 1.pdf",
+                page: 3,
+              },
+              pick: "new",
+              note: null,
+            },
+            {
+              id: guid(8101),
+              kind: "approve",
+              reason: "touches_confirmed",
+              new: "Teslim süresi 5 gündür.",
+              old: null,
+              pick: "new",
+              note: null,
+            },
+            {
+              id: guid(8102),
+              kind: "approve",
+              reason: "low_confidence",
+              new: "Depo İzmir'dedir.",
+              old: null,
+              pick: null,
+              note: "Denetçi bu bilgiden emin değil.",
+            },
+          ],
+        }),
+      ] as const;
+
+    it("one file is one card: its sentence, its chip, its folder, and the two answers in order", async () => {
+      open("/today", queue([fileLine(1)]));
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      const c = fileCard(1) as HTMLElement;
+      expect(c.textContent).toMatch(
+        /Ek protokol 3\.pdf okundu\. 18 bilgi canlı, 3 bilgi size soruluyor\./,
+      );
+      expect(within(c).getByText("3 soru")).toBeTruthy();
+      expect(c.textContent).toMatch(/Örnek klasör/);
+      const names = within(c)
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+      expect(names.indexOf("Sorulara bak")).toBeGreaterThanOrEqual(0);
+      expect(names.indexOf("Sorulara bak")).toBeLessThan(names.indexOf("Hepsini onayla"));
+      expect(c.textContent).toMatch(/3 bilgi canlı olur\. 2 eski bilgi emekli olur\./);
+      expect(document.querySelector("[data-step-block='ask'] [data-card]")).not.toBeNull();
+    });
+
+    it("Hepsini onayla is held for 10 seconds with Geri al, and sends the file's call once", async () => {
+      HOLD.ms = 0;
+      const { user, calls } = open(
+        "/today",
+        queue([fileLine(1)], {
+          [`POST /api/queue/file/${rec(1)}/decide`]: [
+            200,
+            fileDecideReply.parse({ decided: 3, went_live: 3, retired: 2 }),
+          ],
+        }),
+      );
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      await user.click(
+        within(fileCard(1) as HTMLElement).getByRole("button", { name: "Hepsini onayla" }),
+      );
+      await waitFor(() => expect(fileCard(1)).toBeNull());
+      expect(calls.filter((c) => c.call === `POST /api/queue/file/${rec(1)}/decide`).length).toBe(
+        1,
+      );
+    });
+
+    it("Hepsini onayla folds to a held line, and Geri al takes it back with nothing sent", async () => {
+      const { user, calls } = open("/today", queue([fileLine(1)]));
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      await user.click(
+        within(fileCard(1) as HTMLElement).getByRole("button", { name: "Hepsini onayla" }),
+      );
+      await user.click(
+        await within(fileCard(1) as HTMLElement).findByRole("button", { name: "Geri al" }),
+      );
+      await waitFor(() =>
+        expect(
+          within(fileCard(1) as HTMLElement).getByRole("button", { name: "Sorulara bak" }),
+        ).toBeTruthy(),
+      );
+      expect(calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+    });
+
+    it("Sırayla karar ver counts a file card as 1, and the head counts lines", async () => {
+      open("/today", queue([fileLine(1, 40), score(2)]));
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      expect(await screen.findByRole("button", { name: "Sırayla karar ver · 2" })).toBeTruthy();
+      expect(screen.getByText(/şey sizi bekliyor/).textContent).toMatch(/2 şey sizi bekliyor/);
+    });
+
+    it("Sorulara bak opens the window with only the questions, their reasons, Öneri and the foot button", async () => {
+      const { user } = open("/today", queue([fileLine(1)], { [askedAt(1)]: askOf(1) }));
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      await user.click(
+        within(fileCard(1) as HTMLElement).getByRole("button", { name: "Sorulara bak" }),
+      );
+      expect(await screen.findByText("Örnek Lojistik'in 55 çalışanı var.")).toBeTruthy();
+      const win = document.querySelector("[data-decide]") as HTMLElement;
+      expect(win.querySelectorAll("[data-question]").length).toBe(3);
+      for (const w of ["Çelişki", "Onaylı bilgiyi değiştiriyor", "Denetçi emin değil"])
+        expect(within(win).getAllByText(w).length).toBeGreaterThan(0);
+      expect(within(win).getByText("Ek protokol 1.pdf · s. 3")).toBeTruthy();
+      expect(within(win).getByText("Denetçi bu bilgiden emin değil.")).toBeTruthy();
+      expect(within(win).getAllByText("Öneri").length).toBe(2);
+      expect(win.querySelectorAll("[data-choice$=':right']").length).toBe(1);
+      expect(screen.getByRole("button", { name: "0 kararı kaydet" })).toBeTruthy();
+    });
+
+    it("the foot button counts the choices made and sends one decide call each, after the hold", async () => {
+      HOLD.ms = 0;
+      const { user, calls } = open(
+        "/today",
+        queue([fileLine(1)], {
+          [askedAt(1)]: askOf(1),
+          [`POST /api/queue/${guid(8100)}/decide`]: decided(line(0)),
+          [`POST /api/queue/${guid(8102)}/decide`]: decided(line(0)),
+        }),
+      );
+      await waitFor(() => expect(fileCard(1)).not.toBeNull());
+      await user.click(
+        within(fileCard(1) as HTMLElement).getByRole("button", { name: "Sorulara bak" }),
+      );
+      await screen.findByText("Örnek Lojistik'in 55 çalışanı var.");
+      const win = () => document.querySelector("[data-decide]") as HTMLElement;
+      await user.click(win().querySelector(`[data-choice="${guid(8100)}:old"]`) as HTMLElement);
+      await user.click(win().querySelector(`[data-choice="${guid(8102)}:wrong"]`) as HTMLElement);
+      await user.click(await screen.findByRole("button", { name: "2 kararı kaydet" }));
+      await waitFor(() =>
+        expect(calls.filter((c) => c.call.startsWith("POST /api/queue/")).length).toBe(2),
+      );
+      expect(calls.find((c) => c.call === `POST /api/queue/${guid(8100)}/decide`)?.body).toEqual({
+        decision: "keep_old",
+      });
+      expect(calls.find((c) => c.call === `POST /api/queue/${guid(8102)}/decide`)?.body).toEqual({
+        decision: "dismiss",
+        reason: "misread",
+      });
+    });
+
+    it("an upload with questions in several files is one group card, and Sorulara bak walks its files in turn", async () => {
+      const batch = guid(9001);
+      const up = queueLine.parse({
+        id: batch,
+        kind: "upload",
+        title: "",
+        state: "open",
+        created_at: at(1),
+        brain: LOJ,
+        points_at: null,
+        upload: {
+          id: batch,
+          at: "2026-12-09T09:00:00Z",
+          files: 31,
+          live_facts: 212,
+          rows: [
+            { ...ask(1, 5), title: "Ek protokol 1.pdf" },
+            { ...ask(2, 4), title: "Ek protokol 2.pdf" },
+          ],
+        },
+      });
+      const { user } = open(
+        "/today",
+        queue([up], { [askedAt(1)]: askOf(1), [askedAt(2)]: askOf(2) }),
+      );
+      const card = (await waitFor(() => {
+        const c = document.querySelector(`[data-card="${batch}"]`) as HTMLElement | null;
+        expect(c).not.toBeNull();
+        return c;
+      })) as HTMLElement;
+      expect(card.textContent).toMatch(
+        /9 Aralık yüklemesi: 31 dosya okundu, 212 bilgi canlı\. 2 dosyada 9 bilgi size soruluyor\./,
+      );
+      expect(within(card).getByText("Ek protokol 1.pdf")).toBeTruthy();
+      expect(within(card).getByText("Ek protokol 2.pdf")).toBeTruthy();
+      expect(within(card).queryByRole("button", { name: "Hepsini onayla" })).toBeNull();
+      await user.click(within(card).getByRole("button", { name: "Sorulara bak" }));
+      expect(await screen.findByText("1 / 2")).toBeTruthy();
+    });
   });
 });
