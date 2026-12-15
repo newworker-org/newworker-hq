@@ -10,9 +10,11 @@
 
 import type { RejectReason } from "@hq/contracts";
 import { REJECT_REASONS } from "@hq/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Scale } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { fileAskQuery } from "../api/queries.js";
 import { ChangeCard } from "../changes/ChangeCard.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
@@ -28,6 +30,7 @@ import { Fact } from "../waiting/Item.js";
 import { age, parts, REASON_WORD } from "../waiting/words.js";
 import { CapRoadView } from "./CapRoad.js";
 import { keyOf } from "./decide.js";
+import { type Choice, FileBody, saveAnswer } from "./FileWindow.js";
 import type { Entry } from "./read.js";
 import { type Answer, answersOf, STEP_NAME, type Who } from "./steps.js";
 import { areaOf, draftFigures, kindWord, sentenceOf, T, valuesOf } from "./words.js";
@@ -168,7 +171,12 @@ export function DecisionWindow({
   const lastHold = useHold(last.current?.key ?? "");
   const entry = walk.end ? undefined : walk.list[walk.at];
   const who = entry ? whoOf(entry) : null;
-  const answers = entry && who ? windowAnswers(entry.line, who) : [];
+  // Line E4: a file's window shows only its questions; its one foot button saves the choices made (FileWindow.tsx).
+  const isFile = entry?.line.kind === "file";
+  const [picks, setPicks] = useState<ReadonlyMap<string, Choice>>(new Map());
+  const fileRead = useQuery({ ...fileAskQuery(entry?.id ?? ""), enabled: isFile });
+  const save = isFile && fileRead.data ? saveAnswer(fileRead.data.items, picks) : null;
+  const answers = entry && who && !isFile ? windowAnswers(entry.line, who) : [];
 
   const go = (i: number, d: "next" | "prev" = i >= walk.at ? "next" : "prev") => {
     setAsking(null);
@@ -342,6 +350,14 @@ export function DecisionWindow({
         actions: (
           <span className="flex items-center gap-3">
             <Button label={D.later} onPress={later} />
+            {isFile && (
+              <Button
+                kind="main"
+                label={T.saveDecisions(save?.act.type === "items" ? save.act.decisions.length : 0)}
+                closed={save === null}
+                onPress={() => save && give(save)}
+              />
+            )}
             {footAnswers.map((a) => (
               <Button
                 key={a.key}
@@ -357,6 +373,29 @@ export function DecisionWindow({
 
   const body = walk.end ? (
     <End walk={walk} decided={decidedN} left={leftN} />
+  ) : entry && who && isFile ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        key={entry.id}
+        data-decide={entry.id}
+        className={`grid min-h-0 flex-1 content-start gap-6 overflow-auto px-6 pt-6 pb-6 ${
+          dir === "next" ? "walk-in-next" : "walk-in-prev"
+        }`}
+      >
+        <div className="grid gap-3">
+          <p className="text-grey-5">
+            {D.waits(entry.line.file?.folder ?? null, age(entry.line.created_at))}
+          </p>
+          <h3 className="text-title leading-[1.2] font-medium">{sentenceOf(entry.line)}</h3>
+        </div>
+        <FileBody
+          items={fileRead.data?.items}
+          picks={picks}
+          onPick={(id, c) => setPicks((m) => new Map(m).set(id, c))}
+          state={fileRead.isError ? "failed" : fileRead.data ? "ready" : "loading"}
+        />
+      </div>
+    </div>
   ) : entry && who ? (
     <div className="flex h-full min-h-0 flex-col">
       {total >= 2 && total <= TRACK_MAX && <Track walk={walk} onGo={(i) => go(i)} />}

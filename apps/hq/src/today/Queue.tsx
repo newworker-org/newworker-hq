@@ -22,7 +22,7 @@ import { age } from "../waiting/words.js";
 import { Answers, BrainTag, EntryCard, Folded, Tick } from "./Card.js";
 import { DecisionWindow } from "./Decide.js";
 import { keyOf, undoAll, useAnswer, useColours, useWho } from "./decide.js";
-import { type Entry, useWaiting, weight } from "./read.js";
+import { type Entry, expandUploads, useWaiting, weight } from "./read.js";
 import { Side } from "./Side.js";
 import {
   type Answer,
@@ -113,7 +113,18 @@ export function Queue({ brain, onOpen: openIn }: { brain?: QueueBrain; onOpen?: 
   const opened = useRef(new Set<string>());
   const startWalk = useCallback((list: readonly Entry[], start: number) => {
     walkN.current += 1;
-    setWalk({ list: [...list], start, n: walkN.current });
+    // An upload's questions are walked file by file (line E4).
+    const from = list[start];
+    const first = from?.line.kind === "upload" ? from.line.upload?.rows[0]?.record_id : from?.id;
+    const flat = expandUploads(list);
+    setWalk({
+      list: flat,
+      start: Math.max(
+        0,
+        flat.findIndex((x) => x.id === first),
+      ),
+      n: walkN.current,
+    });
   }, []);
 
   // ?is=<id>: that entry is brought into view, and the decision window opens on it (once per address).

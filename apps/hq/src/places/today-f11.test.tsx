@@ -184,3 +184,33 @@ describe("Dünden beri's share links (F11.3)", () => {
     expect(await screen.findByRole("button", { name: "Paylaşımı aç" })).toBeTruthy();
   });
 });
+
+describe("Dünden beri's read files (E4)", () => {
+  const read = sinceYesterdayReply.parse({
+    from: ago(60 * 30),
+    brains: [
+      {
+        brain: { id: guid(1), slug: "ornek-market", name: "Örnek Market" },
+        lines: 0,
+        kinds: {},
+        newest: [],
+        files: [{ record_id: guid(7), title: "Örnek protokol 2.pdf", live: 5, at: ago(3) }],
+      },
+    ],
+  });
+  it("words a file read with no question as one line", () => {
+    const b = read.brains[0];
+    if (!b) throw new Error("fixture");
+    expect(newsLines(b).map((l) => l.sentence)).toEqual([
+      "Örnek protokol 2.pdf okundu · 5 bilgi canlı",
+    ]);
+  });
+  it("lists a Brain with only a read file, the name as plain text", async () => {
+    const { user } = open("/today", queue([], { [SINCE]: [200, read] }));
+    const list = await screen.findByRole("list", { name: "Dünden beri" });
+    expect(list.textContent).toContain("Örnek Market");
+    expect(list.textContent).toContain("Örnek protokol 2.pdf okundu · 5 bilgi canlı");
+    expect(within(list).queryAllByRole("link")).toHaveLength(0);
+    await user.click(within(list).getAllByRole("button")[0] as HTMLElement);
+  });
+});

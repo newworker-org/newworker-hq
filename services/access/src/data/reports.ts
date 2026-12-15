@@ -10,10 +10,10 @@ import {
   isClosedLife,
   REPORT_LIST_MAX,
   REPORT_TITLE_MAX,
-  type ReportBody,
+  type ReportAnyBody,
   type ReportKind,
   type ReportListLine,
-  reportBody,
+  reportAnyBody,
 } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
@@ -108,7 +108,7 @@ export async function scopeOf(
 
 /** The one statement of GET reports (parameters: brain, scope, key, level, limit). */
 export const REPORTS_SQL = `select r.id::text, r.scope, r.scope_key, r.edition, r.room, r.frozen, r.written_at, r.written_by,
-              r.number, r.kind,
+              r.number, r.kind, r.topic,
               (not r.room and r.rn = 1) as newest, case when not r.room and r.rn = 1 then r.body end as body
          from (
            select x.*, row_number() over (partition by x.room order by x.edition desc) as rn
@@ -127,9 +127,11 @@ export type ReportViewRow = {
   frozen: boolean;
   written_at: string;
   written_by: string;
-  body: ReportBody;
+  body: ReportAnyBody;
   number: number | null;
   kind: ReportKind | null;
+  /** D-R2 (0090): a sheet's topic key, null for the old form. */
+  topic: string | null;
 };
 export type EditionRow = Pick<
   ReportViewRow,
@@ -142,12 +144,14 @@ type Row = EditionRow & {
   body: unknown;
   number: number | null;
   kind: ReportKind | null;
+  topic: string | null;
 };
 
 const moment = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
 
 function shaped(row: Row): { view: ReportViewRow | null } {
-  const parsed = reportBody.safeParse(row.body);
+  // Either form: the old one or, since D-R1 (0090), the sheet.
+  const parsed = reportAnyBody.safeParse(row.body);
   if (!parsed.success) return { view: null };
   return {
     view: {
@@ -162,6 +166,7 @@ function shaped(row: Row): { view: ReportViewRow | null } {
       body: parsed.data,
       number: row.number,
       kind: row.kind,
+      topic: row.topic,
     },
   };
 }
@@ -224,7 +229,7 @@ export async function reportById(
                           where x.brain_id = r.brain_id and x.scope = 'brain' and x.kind <> 'our_view'
                             and x.sensitivity <= $3 and x.number <= r.number)
                    else r.number end as number,
-              r.kind
+              r.kind, r.topic
          from report r where r.brain_id = $1 and r.id = $2 and r.sensitivity <= $3
           and (not $4::boolean or (r.scope = 'brain' and r.kind <> 'our_view'))`,
       [brainId, id, view.level, theirs],
@@ -240,7 +245,7 @@ export async function reportById(
  * The one statement of the Raporlar list (parameters: brain, level, theirs, limit): every whole-Brain report at or
  * below the asker's level, newest first; for a customer (`theirs`) without "Bizim görüşümüz", numbered 1, 2, 3 over
  * only the reports they see, so no gap tells them ours exist (reportById counts the same way). Only the lead line of
- * the body is read.
+ * the body is read. For a sheet (D-R2, 0090) also its topic and its headline line, held from a customer as the lead is.
  */
 export const REPORT_LIST_SQL = `select r.id::text,
               case when $3::boolean then (row_number() over (order by r.number))::int else r.number end as number,
@@ -251,7 +256,16 @@ export const REPORT_LIST_SQL = `select r.id::text,
                         and c.id::text in (select jsonb_array_elements_text(coalesce(r.body -> 'lead' -> 'claims', '[]')))
                         and c.section_code in (select s.code from section s join brain b on b.kind = s.brain_kind
                                                 where b.id = r.brain_id and s.us_only))
-                   then null else r.body -> 'lead' ->> 'text' end as lead
+                   then null else r.body -> 'lead' ->> 'text' end as lead,
+              r.topic,
+              case when r.body ->> 'form' is distinct from 'sheet' then null
+                   when $3::boolean and exists (
+                     select from claim c
+                      where c.brain_id = r.brain_id
+                        and c.id::text in (select jsonb_array_elements_text(coalesce(r.body -> 'headline' -> 'claims', '[]')))
+                        and c.section_code in (select s.code from section s join brain b on b.kind = s.brain_kind
+                                                where b.id = r.brain_id and s.us_only))
+                   then '' else coalesce(r.body -> 'headline' ->> 'text', '') end as headline
          from report r
         where r.brain_id = $1 and r.scope = 'brain' and r.sensitivity <= $2
           and (not $3::boolean or r.kind <> 'our_view')
@@ -295,6 +309,8 @@ export async function reportList(
       frozen: boolean;
       printed: boolean;
       lead: string | null;
+      topic: string | null;
+      headline: string | null;
     }>(REPORT_LIST_SQL, [brainId, view.level, theirs, REPORT_LIST_MAX]),
   );
   const reports = rows.map((r) => ({
@@ -307,6 +323,9 @@ export async function reportList(
     // P.3 (0065): the file's address once the loop kept it; until then a frozen report is "PDF hazırlanıyor".
     pdf: r.printed ? `/brains/${slug}/reports/${r.id}/pdf` : null,
     printing: r.frozen && !r.printed,
+    // D-R2 (0090): a sheet's topic and headline, cut as the title is; both null for the old form.
+    topic: r.topic,
+    headline: r.headline === null ? null : titleOf(r.headline),
   }));
   return { reports, made: research[0]?.yes ? "research" : "files" };
 }

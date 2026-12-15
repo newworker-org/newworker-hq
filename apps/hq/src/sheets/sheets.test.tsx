@@ -1440,7 +1440,9 @@ const respondJson = (status: number, body: unknown) =>
 describe("a fact's acts (W5.3)", () => {
   const ACTS = `${base}/claims/${FACT}/acts`;
   const POST_ACT = `POST /api/brains/${SLUG}/claims/${FACT}/acts`;
-  const ALL_OPEN = `GET /api/queue?state=open&brain=${SLUG}&limit=50`;
+  // The unfiltered queue is one card a file (E4) and names no fact: the sheet asks by kind.
+  const openOf = (kind: string) => `GET /api/queue?state=open&brain=${SLUG}&kind=${kind}&limit=50`;
+  const UNFILTERED = `GET /api/queue?state=open&brain=${SLUG}&limit=50`;
   const ACT_ID = uuid(9401);
   const UNDO = `POST /api/brains/${SLUG}/claims/${FACT}/acts/${ACT_ID}/undo`;
   const me = { id: uuid(9402), name: "Örnek Kişi" };
@@ -1492,7 +1494,9 @@ describe("a fact's acts (W5.3)", () => {
       [`${base}/records/${RECORD}`]: [200, record],
       [ACTS]: () => respondJson(200, { acts }),
       [`${base}/claims/${FACT}/rests`]: [200, rests()],
-      [ALL_OPEN]: [200, { items: [], next: null }],
+      [openOf("clash")]: [200, { items: [], next: null }],
+      [openOf("approve")]: [200, { items: [], next: null }],
+      [openOf("score")]: [200, { items: [], next: null }],
       [POST_ACT]: (init) => {
         const body = JSON.parse(String(init?.body));
         const made = act(
@@ -1742,7 +1746,7 @@ describe("a fact's acts (W5.3)", () => {
       points_at: { type: "claim", id: FACT },
     };
     const page = await openFact(
-      server(undefined, { [ALL_OPEN]: [200, { items: [item], next: null }] }),
+      server(undefined, { [openOf("approve")]: [200, { items: [item], next: null }] }),
     );
     const panel = side();
     await within(panel).findByText(/Bekleyen'de bir karar bekliyor/);
@@ -1758,6 +1762,8 @@ describe("a fact's acts (W5.3)", () => {
     await page.user.keyboard("yw");
     expect(within(panel).queryByRole("region", { name: "Yanlış" })).toBeNull();
     expect(page.calls.some((c) => c.call === POST_ACT)).toBe(false);
+    // The grouped queue was never asked: it has no per-fact line to find (E4).
+    expect(page.calls.some((c) => c.call === UNFILTERED)).toBe(false);
   });
 
   describe("Onayla on one's own fact (W5.4)", () => {

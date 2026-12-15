@@ -5,8 +5,11 @@
 //   partial index answer_brain_time serves it and an exam or command-line answer never shows.
 // - Every statement names its Brain twice: the caller has named it for the seal (inBrain), and each statement
 //   also says brain_id = $1.
-// - A question's text, and a question back with its choices, go only to its asker and a Yönetici (in wave 2,
-//   the role "founder"). People are not part of the seal: code holds that rule, with tests.
+// - A conversation is its starter's only (contract line B-S4, esad 15 Dec 2026 2:43 PM): its turns, their question
+//   text, answers, questions back and choices, keeps and flags, sources and steps go to conversation.started_by and
+//   to nobody else, a Yönetici included. Each read names the starter in its own statement (never a filter after
+//   reading), and someone else's conversation or answer is not there: not_found, so a 404 does not say it exists.
+//   People are not part of the seal: code holds that rule, with tests.
 // - SQL takes parameters only. The filters are parameters too, never pieces of text.
 // - No engine logic here: nothing calls a model. queueTurn writes the Answerer's task through queueAnswer, the
 //   same task input the exam's queue writes (the measure guard, test/db/ask-guard.ts); the loop runs it.
@@ -34,8 +37,8 @@ type AnswerReply = z.infer<typeof answerReply>;
 type AskStep = z.infer<typeof askStep>;
 type StarterFrom = (typeof STARTER_FROM)[number];
 
-/** Who is asking: their person id, and whether they are a Yönetici (role founder in wave 2). */
-export type Viewer = { id: string; admin: boolean };
+/** Who is asking: their person id. No role widens Ask (contract line B-S4). */
+export type Viewer = { id: string };
 
 /** The day edge on screen. The money month stays the wrapper's own window. */
 export const DAY_ZONE = "Europe/Istanbul";
@@ -92,6 +95,14 @@ const TURN_COLUMNS = `a.id::text as answer_id, a.conversation_id::text as conver
            where f.brain_id = a.brain_id and f.answer_id = a.id and c.retired_at > a.created_at) as changed,
   a.ask_back is not null as asked_back`;
 
+/**
+ * B-S4: the turn "a" is in a conversation the person $n started. Constant text: only the parameter's number is put
+ * in, never a value.
+ */
+const OWN_TURN = (n: number) =>
+  `exists (select from conversation o where o.brain_id = a.brain_id and o.id = a.conversation_id
+            and o.started_by = $${n}::uuid)`;
+
 type TurnRow = {
   answer_id: string;
   conversation_id: string;
@@ -108,14 +119,13 @@ type TurnRow = {
   asked_back: boolean;
 };
 
-const mayRead = (viewer: Viewer, askedBy: string | null) => viewer.admin || askedBy === viewer.id;
-
-function turnLine(row: TurnRow, viewer: Viewer): TurnLine {
+/** Every row comes from the viewer's own conversation (OWN_TURN), so its words are theirs to read. */
+function turnLine(row: TurnRow): TurnLine {
   return {
     answer_id: row.answer_id,
     conversation_id: row.conversation_id,
     turn: row.turn,
-    question: mayRead(viewer, row.asked_by) ? row.question : null,
+    question: row.question,
     asked_at: row.asked_at.toISOString(),
     state: answerState(row.task_state),
     known: row.known,
@@ -148,6 +158,7 @@ const CONVERSATION_TURNS = `cross join lateral (
     select max(a.created_at) as last_at, count(*)::int as turns from answer a
      where a.brain_id = c.brain_id and a.conversation_id = c.id and a.conversation_id is not null) s`;
 
+/** Only the viewer's own conversations are read (B-S4), so the title is always theirs. */
 function conversationLine(row: ConversationRow, viewer: Viewer): ConversationLine {
   const mine = row.started_by === viewer.id;
   return {
@@ -156,36 +167,34 @@ function conversationLine(row: ConversationRow, viewer: Viewer): ConversationLin
     started_at: row.started_at.toISOString(),
     last_at: row.last_at.toISOString(),
     turns: row.turns,
-    title: mine || viewer.admin ? row.title : null,
+    title: mine ? row.title : null,
     mine,
   };
 }
 
 /**
- * The Brain's conversations, newest first, older than "before". Only conversations that hold a turn. `mineOnly`
- * (C2.4, a customer): only the viewer's own; no line, and no count, of anyone else's.
+ * The viewer's own conversations in the Brain, newest first, older than "before". Only conversations that hold a
+ * turn. B-S4 (and C2.4 for a customer before it): no line, and no count, of anyone else's, a Yönetici's view too.
  */
 export async function conversations(
   tx: Tx,
   brainId: string,
   viewer: Viewer,
   page: { before: Date | null; limit: number },
-  mineOnly = false,
 ): Promise<{ conversations: ConversationLine[]; next: string | null; total: number }> {
-  const only = mineOnly ? viewer.id : null;
   const rows = await tx.query<ConversationRow>(
     `select ${CONVERSATION_COLUMNS} from conversation c ${CONVERSATION_TURNS}
-      where c.brain_id = $1 and s.turns > 0 and ($2::timestamptz is null or c.created_at < $2)
-        and ($4::uuid is null or c.started_by = $4)
+      where c.brain_id = $1 and c.started_by = $4::uuid and s.turns > 0
+        and ($2::timestamptz is null or c.created_at < $2)
       order by c.created_at desc, c.id desc limit $3`,
-    [brainId, page.before, page.limit, only],
+    [brainId, page.before, page.limit, viewer.id],
   );
   const total = await tx.query<{ n: number }>(
     `select count(*)::int as n from conversation c
-      where c.brain_id = $1 and ($2::uuid is null or c.started_by = $2)
+      where c.brain_id = $1 and c.started_by = $2::uuid
         and exists (select from answer a where a.brain_id = c.brain_id and a.conversation_id = c.id
                       and a.conversation_id is not null)`,
-    [brainId, only],
+    [brainId, viewer.id],
   );
   const last = rows.at(-1);
   return {
@@ -195,7 +204,10 @@ export async function conversations(
   };
 }
 
-/** One conversation and its turns, newest first, below "beforeTurn". Only its starter or a Yönetici. */
+/**
+ * One conversation and its turns, newest first, below "beforeTurn". Only its starter (B-S4): anyone else's is
+ * not_found, as one that is not there.
+ */
 export async function conversationTurns(
   tx: Tx,
   brainId: string,
@@ -205,16 +217,14 @@ export async function conversationTurns(
 ): Promise<
   | { kind: "ok"; conversation: ConversationLine; turns: TurnLine[]; older: number }
   | { kind: "not_found" }
-  | { kind: "not_allowed" }
 > {
   const heads = await tx.query<ConversationRow>(
     `select ${CONVERSATION_COLUMNS} from conversation c ${CONVERSATION_TURNS}
-      where c.brain_id = $1 and c.id = $2 and s.turns > 0`,
-    [brainId, conversationId],
+      where c.brain_id = $1 and c.id = $2 and c.started_by = $3::uuid and s.turns > 0`,
+    [brainId, conversationId, viewer.id],
   );
   const head = heads[0];
   if (!head) return { kind: "not_found" };
-  if (head.started_by !== viewer.id && !viewer.admin) return { kind: "not_allowed" };
   const rows = await tx.query<TurnRow>(
     `select ${TURN_COLUMNS} from answer a join task t on t.id = a.task_id
       where a.brain_id = $1 and a.conversation_id = $2 and a.conversation_id is not null
@@ -232,7 +242,7 @@ export async function conversationTurns(
   return {
     kind: "ok",
     conversation: conversationLine(head, viewer),
-    turns: rows.map((r) => turnLine(r, viewer)),
+    turns: rows.map(turnLine),
     older: rows.length === 0 && lowest === null ? 0 : (older[0]?.n ?? 0),
   };
 }
@@ -242,8 +252,8 @@ export async function conversationTurns(
 export type AnswerFilter = "kept" | "flagged" | "thinking";
 
 /**
- * Turns, newest first, older than "before". "q" searches the words of the viewer's own questions only
- * (folded the Turkish way, wildcards escaped). "filter" gives "Kaydedilenler", "İşaretli" or "Yorumlu".
+ * The viewer's own turns (B-S4: of conversations they started), newest first, older than "before". "q" searches
+ * their words (folded the Turkish way, wildcards escaped). "filter" gives "Kaydedilenler", "İşaretli" or "Yorumlu".
  */
 export async function findTurns(
   tx: Tx,
@@ -253,9 +263,9 @@ export async function findTurns(
 ): Promise<{ answers: TurnLine[]; next: string | null }> {
   const rows = await tx.query<TurnRow>(
     `select ${TURN_COLUMNS} from answer a join task t on t.id = a.task_id
-      where a.brain_id = $1 and a.conversation_id is not null
+      where a.brain_id = $1 and a.conversation_id is not null and ${OWN_TURN(4)}
         and ($2::timestamptz is null or a.created_at < $2)
-        and ($3::text is null or (a.asked_by = $4 and a.question_plain like $3 escape '\\'))
+        and ($3::text is null or a.question_plain like $3 escape '\\')
         and ($5::text is distinct from 'kept' or exists (select from mark m
               where m.brain_id = a.brain_id and m.answer_id = a.id and m.kind = 'keep' and ${STANDS}))
         and ($5::text is distinct from 'flagged' or exists (select from mark m
@@ -273,7 +283,7 @@ export async function findTurns(
   );
   const last = rows.at(-1);
   return {
-    answers: rows.map((r) => turnLine(r, viewer)),
+    answers: rows.map(turnLine),
     next: rows.length === search.limit && last ? last.asked_at.toISOString() : null,
   };
 }
@@ -327,7 +337,8 @@ export type MarkInput =
 
 /**
  * Adds a keep or a flag. A keep locks its answer row first, so two keeps at once leave one that stands:
- * the second waits, then finds the first and answers it ("existing").
+ * the second waits, then finds the first and answers it ("existing"). B-S4: a mark on an answer only on a turn of a
+ * conversation the person started; anyone else's is not_found. A flag on a fact alone is not Ask's: unchanged.
  */
 export async function addMark(
   tx: Tx,
@@ -342,8 +353,8 @@ export async function addMark(
     const lock = input.kind === "keep" ? "for update of a" : "";
     const answers = await tx.query<{ ask_back: string | null }>(
       `select a.ask_back from answer a
-        where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null ${lock}`,
-      [brainId, input.answer_id],
+        where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null and ${OWN_TURN(3)} ${lock}`,
+      [brainId, input.answer_id, personId],
     );
     const answer = answers[0];
     if (!answer) return { kind: "not_found" };
@@ -384,7 +395,12 @@ export async function addMark(
   return { kind: "added", mark: markView(row) };
 }
 
-/** Takes a mark back. Only its author or a Yönetici. A mark undone already answers as it is. */
+/**
+ * Takes a mark back. Only its author (B-S4: no Yönetici). A mark on a turn of someone else's conversation is not
+ * there for the viewer (not_found); not_allowed stays only for a mark they can see that another person made: a flag
+ * on a fact (the fact's sheet lists it), or a mark another person left on their turn before B-S4. A mark undone
+ * already answers as it is.
+ */
 export async function undoMark(
   tx: Tx,
   brainId: string,
@@ -395,15 +411,16 @@ export async function undoMark(
 > {
   const mark = await markById(tx, brainId, markId);
   if (!mark) return { kind: "not_found" };
-  // A mark on an answer that is not a turn is not shown, so it is not there.
+  // A mark on an answer that is not a turn, or a turn of someone else's conversation, is not shown: not there.
   if (mark.answer_id !== null) {
     const turn = await tx.query(
-      "select 1 from answer a where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null",
-      [brainId, mark.answer_id],
+      `select 1 from answer a
+        where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null and ${OWN_TURN(3)}`,
+      [brainId, mark.answer_id, viewer.id],
     );
     if (turn.length === 0) return { kind: "not_found" };
   }
-  if (mark.by_id !== viewer.id && !viewer.admin) return { kind: "not_allowed" };
+  if (mark.by_id !== viewer.id) return { kind: "not_allowed" };
   if (mark.undone_at !== null) return { kind: "already", mark: markView(mark) };
   const added = await tx.query(
     `insert into mark_undo (brain_id, mark_id, by_person) values ($1, $2, $3)
@@ -459,15 +476,15 @@ async function askBackView(tx: Tx, brainId: string, answerId: string): Promise<A
 export type PickResult =
   | { kind: "ok"; ask_back: AskBackView }
   | { kind: "not_found" }
-  | { kind: "not_allowed" }
   | { kind: "not_a_question_back" }
   | { kind: "already_tapped" }
   | { kind: "wrong_choice" };
 
 /**
  * A tap on a question back. It stores the choice, nothing else: no turn, no task (F3-1). Only the
- * conversation's starter, only while it is the newest turn, and once. "Once" and "newest" sit in the
- * update itself, so two taps at once store one: the second waits for the row and then changes nothing.
+ * conversation's starter (anyone else: not_found, B-S4), only while it is the newest turn, and once. "Once" and
+ * "newest" sit in the update itself, so two taps at once store one: the second waits for the row and then changes
+ * nothing.
  */
 export async function pickChoice(
   tx: Tx,
@@ -477,8 +494,7 @@ export async function pickChoice(
   n: number,
 ): Promise<PickResult> {
   const row = await askBackOf(tx, brainId, answerId);
-  if (!row) return { kind: "not_found" };
-  if (row.started_by !== viewer.id) return { kind: "not_allowed" };
+  if (!row || row.started_by !== viewer.id) return { kind: "not_found" };
   if (row.ask_back === null) return { kind: "not_a_question_back" };
   if (row.ask_back_pick !== null) return { kind: "already_tapped" };
   if (!row.newest) return { kind: "not_a_question_back" };
@@ -666,8 +682,8 @@ export async function guestAskerOf(
 
 export type QueueTurnResult =
   | { kind: "queued"; task_id: string; answer_id: string; conversation_id: string; turn: number }
+  /** The conversation is not in this Brain, or it is someone else's (B-S4: not shown, so not there). */
   | { kind: "not_found" }
-  | { kind: "not_allowed" }
   /** Task F5.10: a customer's question, weighed again under the Brain's Ask lock: its Ask reserve has no room. */
   | { kind: "no_room" };
 
@@ -713,13 +729,11 @@ export async function queueTurn(
     conversationId = made[0]?.id ?? null;
     if (conversationId === null) throw new Error("the conversation was not written");
   } else {
-    const found = await tx.query<{ started_by: string }>(
-      "select started_by::text from conversation where brain_id = $1 and id = $2",
-      [brainId, conversationId],
+    const found = await tx.query(
+      "select 1 from conversation where brain_id = $1 and id = $2 and started_by = $3::uuid",
+      [brainId, conversationId, input.personId],
     );
-    const head = found[0];
-    if (!head) return { kind: "not_found" };
-    if (head.started_by !== input.personId) return { kind: "not_allowed" };
+    if (found.length === 0) return { kind: "not_found" };
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [conversationId]);
     const last = await tx.query<{ turn: number | null }>(
       `select max(a.turn) as turn from answer a
@@ -880,12 +894,12 @@ const uncheckedText = (u: unknown): string =>
 
 export type AnswerReadResult =
   | { kind: "ok"; answer: AnswerReply["answer"] }
-  | { kind: "not_found" }
-  | { kind: "not_allowed" };
+  | { kind: "not_found" };
 
 /**
  * One turn's answer, whole, with its sources under it: each passage a Known sentence quotes, numbered [1] to [n]
- * in the order the sentences first quote them, with its record. Only a turn; only its asker or a Yönetici.
+ * in the order the sentences first quote them, with its record. Only a turn; only of a conversation the viewer
+ * started (B-S4): anyone else's is not_found.
  */
 export async function answerOf(
   tx: Tx,
@@ -908,12 +922,11 @@ export async function answerOf(
               where f.brain_id = a.brain_id and f.answer_id = a.id and c.retired_at > a.created_at) as changed_at
        from answer a join task t on t.id = a.task_id
        left join person p on p.id = a.asked_by
-      where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null`,
-    [brainId, answerId],
+      where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null and ${OWN_TURN(3)}`,
+    [brainId, answerId, viewer.id],
   );
   const row = rows[0];
   if (!row) return { kind: "not_found" };
-  if (!mayRead(viewer, row.asked_by)) return { kind: "not_allowed" };
   const order: string[] = [];
   for (const k of row.known) {
     for (const p of k.passages ?? []) if (!order.includes(p.id)) order.push(p.id);
@@ -1015,24 +1028,23 @@ export async function answerOf(
 export const STEPS_LIMIT = 200;
 
 /**
- * The steps of an Ask's task after number "after", oldest first. Only the task of a turn in this Brain: any other
- * task answers null, as if it were not there. Steps carry no content (events.md), so no text rule applies.
- * `askedBy` (C2.4, a customer): only the task of a question they asked; another person's answers null too.
+ * The steps of an Ask's task after number "after", oldest first. Only the task of a turn in this Brain, of a
+ * conversation the viewer started (C2.4 for a customer; B-S4 for everyone): any other task answers null, as if it
+ * were not there.
  */
 export async function askSteps(
   tx: Tx,
   brainId: string,
   taskId: string,
   after: number,
-  askedBy: string | null = null,
+  viewer: Viewer,
 ): Promise<{ state: TaskState; steps: AskStep[] } | null> {
   const tasks = await tx.query<{ state: TaskState }>(
     `select t.state from task t
       where t.id = $2 and t.brain_id = $1
         and exists (select from answer a where a.brain_id = $1 and a.task_id = t.id
-                      and a.conversation_id is not null
-                      and ($3::uuid is null or a.asked_by = $3::uuid))`,
-    [brainId, taskId, askedBy],
+                      and a.conversation_id is not null and ${OWN_TURN(3)})`,
+    [brainId, taskId, viewer.id],
   );
   const task = tasks[0];
   if (!task) return null;

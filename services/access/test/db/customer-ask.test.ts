@@ -300,10 +300,14 @@ describe("the reads of Sor, as a customer", () => {
     expect(list.conversations.length).toBeGreaterThan(0);
     expect(list.conversations.every((c) => c.mine)).toBe(true);
     expect(list.total).toBe(list.conversations.length);
+    // B-S4: one of us, a founder, lists only their own: none of the customer's, and does not count them.
     const ours = conversationsReply.parse(
       (await h.call(`/api/brains/${withReserve.slug}/conversations`)).json,
     );
-    expect(ours.total).toBeGreaterThan(list.total);
+    const theirs = new Set(list.conversations.map((c) => c.id));
+    expect(ours.conversations.some((c) => theirs.has(c.id))).toBe(false);
+    expect(ours.conversations.every((c) => c.mine)).toBe(true);
+    expect(ours.total).toBe(ours.conversations.length);
   });
 
   it("gives three starters made from their own files and their areas, never from a source we made or from H", async () => {
@@ -401,8 +405,13 @@ describe("the reads of Sor, as a customer", () => {
         })
       ).json,
     );
+    // B-S4: not theirs, so not there (404, not 403).
     const theirs = await asCustomer(ayse, `/brains/${withReserve.slug}/answers/${ours.answer_id}`);
-    expect(theirs.status).toBe(403);
+    expect(theirs.status).toBe(404);
+    // Nor is their answer ours to read: a founder gets 404 for it too.
+    expect(
+      (await h.call(`/api/brains/${withReserve.slug}/answers/${queued.answer_id}`)).status,
+    ).toBe(404);
     // Nor the steps of our question's task.
     const oursSteps = await asCustomer(
       ayse,
@@ -420,14 +429,17 @@ describe("the reads of Sor, as a customer", () => {
       [withReserve.id, queued.answer_id, ayseId],
       true,
     );
-    const ours = turnsReply.parse(
-      (
-        await h.call(
-          `/api/brains/${withReserve.slug}/conversations/${queued.conversation_id}/turns`,
-        )
-      ).json,
+    // B-S4: a founder does not read a customer's conversation (404). The marks stand in the database.
+    const ours = await h.call(
+      `/api/brains/${withReserve.slug}/conversations/${queued.conversation_id}/turns`,
     );
-    expect(ours.turns[0]).toMatchObject({ kept: true, flagged: true });
+    expect(ours.status).toBe(404);
+    const marks = await asOwner<{ n: number }>(
+      "select count(*)::int as n from mark where answer_id = $1",
+      [queued.answer_id],
+      true,
+    );
+    expect(marks[0]?.n).toBe(2);
     const reply = await asCustomer(
       ayse,
       `/brains/${withReserve.slug}/conversations/${queued.conversation_id}/turns`,
