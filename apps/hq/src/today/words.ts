@@ -47,6 +47,18 @@ export const T = {
   moreRows: "Daha fazla",
   clashes: (k: number) => `${n(k)} çelişki`,
   noneFound: "Aramaya uyan bir şey yok.",
+  // Line E4 (sheet 09): one card a file.
+  fileRead: (title: string, live: number, asks: number) =>
+    `${title} okundu. ${n(live)} bilgi canlı, ${n(asks)} bilgi size soruluyor.`,
+  questions: (k: number) => `${n(k)} soru`,
+  wouldDo: (live: number, retire: number) =>
+    `${n(live)} bilgi canlı olur. ${n(retire)} eski bilgi emekli olur.`,
+  uploadRead: (day: string, files: number, live: number, askFiles: number, asks: number) =>
+    `${day} yüklemesi: ${n(files)} dosya okundu, ${n(live)} bilgi canlı. ${n(askFiles)} dosyada ${n(asks)} bilgi size soruluyor.`,
+  fileCount: (asks: number) => `${n(asks)} bilgi`,
+  saveDecisions: (k: number) => `${n(k)} kararı kaydet`,
+  decidedFile: (k: number) => `${n(k)} karar`,
+  hepsiOnayla: "Hepsini onayla",
 } as const;
 
 /** Today's date as the head says it: "14 Aralık Pazartesi". */
@@ -79,6 +91,10 @@ export function kindWord(line: QueueLine): string {
       return "Eşleşme";
     case "score":
       return "Kontrol örneği";
+    case "file":
+      return "Dosya";
+    case "upload":
+      return "Yükleme";
     default:
       return "Onay";
   }
@@ -87,6 +103,21 @@ export function kindWord(line: QueueLine): string {
 /** What the card says, in one or two lines. */
 export function sentenceOf(line: QueueLine, opts: { askedByMe?: boolean } = {}): string {
   switch (line.kind) {
+    case "file":
+      return line.file
+        ? T.fileRead(line.title, line.file.live_facts, line.file.questions)
+        : line.title;
+    case "upload": {
+      const u = line.upload;
+      if (!u) return line.title;
+      const day = new Date(u.at).toLocaleDateString("tr-TR", {
+        day: "numeric",
+        month: "long",
+        timeZone: "Europe/Istanbul",
+      });
+      const asks = u.rows.reduce((s, r) => s + r.questions, 0);
+      return T.uploadRead(day, u.files, u.live_facts, u.rows.length, asks);
+    }
     case "spend": {
       // The stored title of a cap is the money wrapper's log line, not a sentence for a person.
       const cap = line.cap;

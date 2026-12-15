@@ -316,6 +316,14 @@ export const queueQuery = (which: QueueFilter = {}) =>
 export const clashGroupQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["queue", "group", slug, id], queryFn: () => api.clashGroup(slug, id) });
 
+/** Contract line E4: the open questions of one file, for the decision window. */
+export const fileAskQuery = (recordId: string) =>
+  queryOptions({
+    queryKey: ["queue", "file", recordId],
+    queryFn: () => api.fileAsk(recordId),
+    retry: false,
+  });
+
 /** One drop: its counts, whether it is at rest, and its summary (GET batches/:id). */
 export const batchQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["brains", slug, "batch", id], queryFn: () => api.batch(slug, id) });

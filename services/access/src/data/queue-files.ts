@@ -240,7 +240,7 @@ export async function fileItems(tx: Tx, recordId: string): Promise<FileAsk | nul
   }>(
     `select q.id::text as id, q.kind, q.brain_id::text as brain_id, b.slug as brain_slug, b.name as brain_name,
             q.claim_id::text as claim_id, ${BUCKET} as bucket,
-            case when q.kind = 'clash' and jsonb_typeof(q.payload->'other_claim_ids') = 'array'
+            case when jsonb_typeof(q.payload->'other_claim_ids') = 'array'
                  then q.payload->'other_claim_ids'->>0 end as other
        from queue_item q join brain b on b.id = q.brain_id
       where q.state = 'open' and q.record_id = $1::uuid and ${IS_SORTER}
