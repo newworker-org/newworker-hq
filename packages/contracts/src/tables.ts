@@ -932,6 +932,31 @@ export const tally = z.object({
 });
 
 /**
+ * 0089 (contract lines D-F1, D-F11). Running totals of a Brain's files per folder path: the folder and everything under
+ * it, '' being the whole Brain. Only files of origin upload, import or share_link that are not removed count. The four
+ * levels add up to `files`; `faults` is at most `files`. `parent` is the database's: the path one folder up, '' for a top
+ * folder, null for the Brain's own row. Sealed; written by both services in the file's own piece of work.
+ */
+export const fileTotal = z
+  .object({
+    brain_id: uuid,
+    path: text
+      .max(1000)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: a path with a control character is refused
+      .refine((v) => v === "" || (!/(^\/|\/$|\/\/)/.test(v) && !/[\u0001-\u001f\u007f]/.test(v))),
+    parent: text.nullable(),
+    files: int.min(0),
+    bytes: z.preprocess(fromText, z.number().int().min(0)),
+    listed: int.min(0),
+    searchable: int.min(0),
+    reading: int.min(0),
+    read: int.min(0),
+    faults: int.min(0),
+    updated_at: timestamp,
+  })
+  .refine((t) => t.listed + t.searchable + t.reading + t.read === t.files && t.faults <= t.files);
+
+/**
  * 0021. One change to a count, inserted by the database's triggers and never updated: the sharded counter. A count is
  * `tally` plus its deltas (the view `tally_sum`); `tally_compact` folds the deltas into `tally`. `n` may be negative.
  */
@@ -2024,6 +2049,7 @@ export const tables = {
   record_seen: recordSeen,
   tally,
   tally_delta: tallyDelta,
+  file_total: fileTotal,
   batch,
   grade,
   gold_case: goldCase,
@@ -2124,6 +2150,7 @@ export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
 export type Tally = z.infer<typeof tally>;
 export type TallyDelta = z.infer<typeof tallyDelta>;
+export type FileTotal = z.infer<typeof fileTotal>;
 export type Batch = z.infer<typeof batch>;
 export type Grade = z.infer<typeof grade>;
 export type GoldCase = z.infer<typeof goldCase>;
