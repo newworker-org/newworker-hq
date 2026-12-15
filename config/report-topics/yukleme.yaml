@@ -1,0 +1,21 @@
+# Report topic: Yükleme raporu. Read by services/access/src/work/report-topics.ts (strict; an unknown key is refused).
+# The words come from the reports proposal of 13 Dec 2026 (the topics table). No runtime use yet.
+key: yukleme
+name: Yükleme raporu
+question: "Bu dosyalar ne ekledi?"
+style: is
+scope: batch
+blocks:
+  - {kind: figures, min: 0}
+  - {kind: share, min: 2}
+  - {kind: list, min: 0}
+figures:
+  - {key: read, label: Okunan}
+  - {key: added, label: Eklenen}
+  - {key: changed, label: Değişen}
+  - {key: clashing, label: Çelişen}
+  - {key: waiting_for_you, label: Sizi bekleyen}
+  - {key: unreadable, label: Okunamayan}
+sees: uploader
+shareable: false
+written: [upload_end]

@@ -1,0 +1,15 @@
+# Report topic: Para ve kurallar. Read by services/access/src/work/report-topics.ts (strict; an unknown key is refused).
+# The words come from the reports proposal of 13 Dec 2026 (the topics table). No runtime use yet.
+key: para-ve-kurallar
+name: Para ve kurallar
+question: "Para, ruhsatlar ve kurallar hakkında kamuya açık olan ne?"
+style: profil
+scope: area
+area: Para ve kurallar
+blocks:
+  - {kind: figures, min: 0}
+  - {kind: timeline, min: 3}
+figures: []
+sees: everyone
+shareable: true
+written: [on_ask, new_facts_20]
