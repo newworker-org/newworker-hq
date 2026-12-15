@@ -9,5 +9,8 @@ export const BUILT = {
   rules: true,
   brainHistory: true,
   settings: true,
-  measure: false,
+  /** Dosyalar, at the HQ and in a Brain: no page yet. */
+  files: false,
+  /** Raporlar at the HQ: no page yet (a Brain has its own). */
+  hqReports: false,
 };

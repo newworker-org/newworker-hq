@@ -179,7 +179,7 @@ describe("the frame", () => {
     },
   );
 
-  it("the bar's row of places is the HQ's three (Ölçüm is not built), at 48 px; search and the person on the right", async () => {
+  it("the bar's row of places is the HQ's five (Ölçüm is gone; Dosyalar and Raporlar wait for their pages), at 48 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");
@@ -187,7 +187,9 @@ describe("the frame", () => {
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
+      ["Ekipler", "/teams"],
       ["Geçmiş", "/live"],
+      ["Kurallar", "/rules"],
     ]);
     // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.
     expect(within(banner).queryByRole("textbox")).toBeNull();
@@ -196,7 +198,7 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
-  it("/rules is the house's Kurallar: it reads GET rules, heading and title, no tab in the house", async () => {
+  it("/rules is the house's Kurallar: it reads GET rules, heading and title, its tab is the current one", async () => {
     const house = {
       brain: null,
       view: "ours",
@@ -218,7 +220,12 @@ describe("the frame", () => {
     await headingIs("Kurallar");
     expect(await screen.findByRole("region", { name: "Saklama" })).toBeTruthy();
     expect(document.title).toBe("Kurallar · HQ");
-    expect(within(screen.getByRole("banner")).queryByRole("link", { name: "Kurallar" })).toBeNull();
+    // The house's Kurallar is a tab of the HQ's bar, and the current one.
+    expect(
+      within(screen.getByRole("banner"))
+        .getByRole("link", { name: "Kurallar" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(

@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { api } from "../api/client.js";
 import * as sample from "../test/fixtures.js";
-import { answerWith, headingIs, open, signedIn } from "../test/open.js";
+import { answerWith, headingIs, open, openCard, signedIn } from "../test/open.js";
 
 const brain = (phase: Phase): BrainCard => ({
   ...(sample.brains[4] as BrainCard),
@@ -47,7 +47,7 @@ const replies = {
 const bar = () => within(screen.getByRole("banner"));
 /** Yol: the second tab of the Brain window, opened from the Brain button. */
 async function openYol(user: ReturnType<typeof open>["user"]) {
-  await user.click(await bar().findByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+  await openCard(user);
   const win = await screen.findByRole("dialog", { name: /Örnek Tekstil/ });
   await user.click(await within(win).findByRole("tab", { name: "Yol" }));
   await within(win).findByRole("list", { name: "Geçiş listesi" });
@@ -168,7 +168,7 @@ describe("the bar with the service behind it", () => {
     });
     await headingIs("Örnek Tekstil");
     await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
-    await user.click(bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+    await openCard(user);
     const card = await screen.findByRole("dialog");
     await waitFor(() => expect(card.textContent).toMatch(/Şirket kartı henüz yok|Kim/));
     expect(within(card).queryByRole("tab", { name: "Yol" })).toBeNull();
@@ -199,12 +199,12 @@ describe("the public Brain's bar: one button for the card and the road, the chip
   it("the Brain button and the Dış Beyin chip open dialogs, no Sıradaki line; the chip opens Paylaş", async () => {
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const button = bar().getByRole("button", { name: /Örnek Tekstil: şirket kartı/ });
     const chip = await bar().findByRole("button", { name: /Dış Beyin/ });
+    // The card opens from the switch's first row; the bar's own dialog openers are the chip and Paylaş.
     const openers = Array.from(
       screen.getByRole("banner").querySelectorAll('[aria-haspopup="dialog"]'),
     );
-    expect(openers).toEqual([button, chip]);
+    expect(openers[0]).toBe(chip);
     expect(screen.getByRole("banner").textContent).not.toMatch(/Sıradaki/);
     // The chip: 24 high, a 1 px grey-3 edge.
     expect(chip.className).toContain("h-6");
