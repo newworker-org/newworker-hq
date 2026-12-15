@@ -17,7 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { openSor } from "../ask/sorWindow.js";
+import { isSorPage, openSor } from "../ask/sorWindow.js";
 import { scopeSlug } from "../frame/scope.js";
 import { BRAIN_PLACE_KEYS, comboOf, PLACES, typingIn, VERBS } from "./keys.js";
 import { panelOpener, usePanel } from "./panel.js";
@@ -153,7 +153,7 @@ export function KeyboardProvider({
         // "Sor": opens the Sor window of the Brain I am in (at the HQ, with its picker), or brings it
         // forward. On the Ask page the conversation is the page: the cursor goes to its field.
         event.preventDefault();
-        if (live.current.path === "/ask")
+        if (isSorPage(live.current.path))
           document.querySelector<HTMLElement>("[data-ask-field]")?.focus();
         else openSor();
         return;

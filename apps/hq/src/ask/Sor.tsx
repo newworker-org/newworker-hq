@@ -6,7 +6,7 @@
 import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, MessagesSquare } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { brainsQuery } from "../api/queries.js";
 import { squareFill } from "../frame/Picker.js";
@@ -37,6 +37,7 @@ export const sor = {
   team: "Araştırma ekibine sor",
   map: "Haritada gör",
   close: "Kapat",
+  openChat: "Sohbeti aç",
   which: "Hangi Beyne?",
   steps: ["Ara", "Oku", "Yaz", "Denetle"],
   noChecked: "Kaynaklarla doğrulanmış bir cümle yok.",
@@ -453,6 +454,30 @@ export function SorBody({
   );
 }
 
+/** The head's "Sohbeti aç": this Brain's chat page with this conversation open, and the window closes (sheet 02). */
+export function OpenChat({ slug, store = windows }: { slug: string; store?: Windows }) {
+  const ask = useAsk();
+  const navigate = useNavigate();
+  return (
+    <Button
+      kind="icon"
+      size="M"
+      glyph={MessagesSquare}
+      label={sor.openChat}
+      onPress={() => {
+        // The one store asks one Brain at a time: its chat is this window's only when it is this Brain's.
+        const c = ask.brain === slug ? ask.conversationId : null;
+        void navigate({
+          to: "/brains/$slug/sor",
+          params: { slug },
+          search: c === null ? {} : { c },
+        });
+        store.close(sorId(slug));
+      }}
+    />
+  );
+}
+
 type PickBrain = WinPickBrain & { slug: string };
 
 /** The one host: opens Sor on a request, one window a Brain, and the HQ's own with its picker. */
@@ -515,6 +540,7 @@ export function SorHost() {
       icon: MessageSquare,
       title: sor.title,
       brain: { name: brain.name, colour: colourOf(brain.slug), fill: squareFill(brain) },
+      walk: <OpenChat slug={slug} />,
       size: { w: 720, h: 640, wl: 800, hl: 760 },
       body: <SorBody slug={slug} name={brain.name} claims={brain.claims} handed={handed} />,
     });

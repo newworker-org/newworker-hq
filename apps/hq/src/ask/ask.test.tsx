@@ -15,7 +15,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
-import { COLUMN } from "./Field.js";
+import { PAGE_COLUMN } from "./Field.js";
 import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
 import { POLL_LIMIT_MS, pace, pollLimit, TAP_LIMIT_MS, tapLimit } from "./store.js";
@@ -118,16 +118,16 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     const question = page.querySelector<HTMLElement>("[data-question]");
     expect(question?.className).toContain("self-end");
     expect(page.querySelector("[data-claims]")?.closest("[data-turn]")).toBeTruthy();
-    // The column and the field have the same width and sides (760 px, 16 px each side).
+    // The column and the field have the same width and sides (720 px of text, 16 px each side).
     const column = page.querySelector<HTMLElement>("[data-turn]")?.parentElement as HTMLElement;
     const field = page.querySelector<HTMLElement>("[data-ask-field]")?.closest(".mx-auto");
     for (const box of [column, field]) {
-      expect(box?.className).toMatch(/max-w-\[760px\].*px-4|px-4.*max-w-\[760px\]/);
+      expect(box?.className).toMatch(/max-w-\[752px\].*px-4|px-4.*max-w-\[752px\]/);
       expect(box?.className).not.toMatch(/@min-\[1080px\]:max-w/);
     }
     // Both are built from the one COLUMN, so they cannot drift apart.
-    expect(column.className.startsWith(COLUMN)).toBe(true);
-    expect(field?.className.startsWith(COLUMN)).toBe(true);
+    expect(column.className.startsWith(PAGE_COLUMN)).toBe(true);
+    expect(field?.className.startsWith(PAGE_COLUMN)).toBe(true);
   });
 
   it("the header has Geçmiş, Yeni konuşma, Büyüt and Kapat, with Kapat showing Esc", async () => {
@@ -531,22 +531,20 @@ describe("one conversation in two sizes", () => {
   it("Büyüt goes to the Ask page: the same conversation, the rail of questions on the left, no header strip", async () => {
     const { user, router } = await inPanel("turns-3");
     await user.click(within(side()).getByRole("button", { name: "Büyüt" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sor"));
     expect(side().getAttribute("aria-hidden")).toBe("true");
     const page = screen.getByRole("main");
     expect(within(page).getByRole("region", { name: "Konuşma" })).toBeTruthy();
     const rail = within(page).getByRole("complementary", { name: "Sorular" });
-    expect(rail.className).toContain("w-[248px]");
-    // The search with a plus for "Yeni soru" beside it, the saved ones, "Son sorular" with the time.
+    expect(rail.className).toContain("w-[264px]");
+    // "Yeni sohbet" first, the search, the saved ones, then the chats by time, one line each.
     expect(within(rail).getByRole("searchbox", { name: "Geçmişte ara" })).toBeTruthy();
-    expect(within(rail).getByRole("button", { name: "Yeni soru" })).toBeTruthy();
+    expect(within(rail).getByRole("button", { name: "Yeni sohbet" })).toBeTruthy();
     const heads = Array.from(rail.querySelectorAll("h2")).map((h) => h.textContent);
-    expect(heads).toEqual(["Kaydedilenler", "Son sorular"]);
-    expect(
-      within(rail).getAllByText("Yıllık ciro hedefi", { selector: "button > span" }),
-    ).toHaveLength(2);
-    expect(within(rail).getByText("4 soru soruldu")).toBeTruthy();
-    expect(within(rail).getAllByText("Dün").length).toBeGreaterThan(0);
+    expect(heads).toEqual(["Kaydedilenler", "Bugün", "Dün", "Son 7 gün"]);
+    expect(within(rail).getAllByText("Yıllık ciro hedefi", { selector: "button" })).toHaveLength(2);
+    // A chat of someone else is not listed, not even as a count line.
+    expect(within(rail).queryByText(/soru soruldu/)).toBeNull();
     // The Brain asked, at the rail's foot.
     expect(rail.querySelector("[data-rail-brain]")?.textContent).toContain("Örnek HQ");
     // No header strip: no title bar, no +, no Küçült. The heading is there for the screen reader.
@@ -560,7 +558,7 @@ describe("one conversation in two sizes", () => {
     const { user, router } = open("/brains?ask=turns-3");
     await headingIs("Beyinler");
     await user.keyboard("gs");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sor"));
     await user.keyboard(",");
     expect(document.activeElement).toBe(field());
     expect(side().getAttribute("aria-hidden")).toBe("true");
@@ -586,7 +584,7 @@ describe("one conversation in two sizes", () => {
     expect(within(rail).queryByText("Ödeme vadesi kaç gün?")).toBeNull();
     await user.click(within(rail).getByText("Hangi ürünlerde iade var?"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hangi ürünlerde iade var?");
-    await user.click(within(rail).getByRole("button", { name: "Yeni soru" }));
+    await user.click(within(rail).getByRole("button", { name: "Yeni sohbet" }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Konuşma");
   });
 

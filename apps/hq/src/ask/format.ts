@@ -203,3 +203,36 @@ export function dayCaps(day: string, today: string): string {
   const [, month = 1, date = 1] = day.split("-").map(Number);
   return `${date} ${CAPS_MONTHS[month - 1]}`;
 }
+
+/** One group of the chat page's list of chats: its label and its chats, newest first. */
+export type ChatGroup<T> = { label: string; items: T[] };
+
+/**
+ * The chat page's list by time: "Bugün", "Dün", "Son 7 gün" (two to seven days ago), then one group a month, by
+ * name ("Kasım"; a month of another year carries its year). The day is the Istanbul day of the chat's last line.
+ */
+export function groupChats<T extends { last_at: string }>(
+  chats: readonly T[],
+  today: string,
+): ChatGroup<T>[] {
+  const t = Date.parse(`${today}T00:00:00Z`);
+  const sorted = [...chats].sort((a, b) => b.last_at.localeCompare(a.last_at));
+  const groups: ChatGroup<T>[] = [];
+  for (const chat of sorted) {
+    const day = dayOf(chat.last_at);
+    const back = Math.round((t - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+    const [year = 0, month = 1] = day.split("-").map(Number);
+    const label =
+      back <= 0
+        ? "Bugün"
+        : back === 1
+          ? "Dün"
+          : back <= 7
+            ? "Son 7 gün"
+            : `${MONTHS[month - 1]}${year === Number(today.slice(0, 4)) ? "" : ` ${year}`}`;
+    const last = groups.at(-1);
+    if (last?.label === label) last.items.push(chat);
+    else groups.push({ label, items: [chat] });
+  }
+  return groups;
+}

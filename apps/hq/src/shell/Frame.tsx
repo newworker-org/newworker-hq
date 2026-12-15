@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { RailButton } from "../ask/Rail.js";
 import { SorHost } from "../ask/Sor.js";
+import { isSorPage } from "../ask/sorWindow.js";
 import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
@@ -89,7 +90,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
           if (event.target.tagName !== "H1") moved.current = false;
         }}
       >
-        <Bar lead={path === "/ask" ? <RailButton /> : undefined}>
+        <Bar lead={isSorPage(path) ? <RailButton /> : undefined}>
           {/* Search (Git) is in the bar; Sor lives in the Brain, as one bar at the bottom right.
               `,` still opens it anywhere, and `?` still opens the keys. */}
           <PersonMenu person={person} out={out} />

@@ -10,6 +10,7 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Conversation } from "../ask/Conversation.js";
 import { DetailsView, ProofView } from "../ask/Proof.js";
+import { isSorPage } from "../ask/sorWindow.js";
 import { ChangeCard } from "../changes/ChangeCard.js";
 import { ChangesList } from "../changes/ChangesList.js";
 import { FactSheet } from "../sheets/FactSheet.js";
@@ -130,7 +131,7 @@ export function SidePanel({ noTalk = false }: { noTalk?: boolean }) {
 
   // The conversation has its own header and field. On the Ask page the page is the conversation,
   // so the panel does not hold a second one there.
-  const onAsk = useLocation({ select: (l) => l.pathname }) === "/ask";
+  const onAsk = isSorPage(useLocation({ select: (l) => l.pathname }));
   const tucked = mode === "tuck";
   // Tucked and let in from the edge with nothing before it, the panel is Sor: the question, not an empty box.
   const waiting = tucked && peek && !open && current === null;
