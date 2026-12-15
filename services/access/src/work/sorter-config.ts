@@ -24,6 +24,7 @@ const count = (max: number) => z.number().int().min(1).max(max);
 const shape = z
   .object({
     risky_areas: z.object({ company: areas, own: areas, sector: areas }).strict(),
+    guarded_areas: z.object({ company: areas, own: areas, sector: areas }).strict(),
     low_confidence: z
       .object({
         verdicts: z.array(z.enum(CHECK_VERDICTS)),
@@ -39,7 +40,11 @@ const shape = z
       })
       .strict(),
     spot_check: z
-      .object({ one_in: count(1000), per_batch: count(1000), per_record: count(1000) })
+      .object({
+        one_in: count(1000),
+        per_batch: z.number().int().min(0).max(1000),
+        per_record: count(1000),
+      })
       .strict(),
     page: count(5000),
     file_level: z
@@ -56,6 +61,8 @@ export type AreaSets = { people: ReadonlySet<string>; money: ReadonlySet<string>
 
 export type SorterConfig = {
   riskyAreas: Record<BrainKind, AreaSets>;
+  /** The money and people areas by kind of Brain. They hold no fact in the Sorter; the research close reads them. */
+  guardedAreas: Record<BrainKind, AreaSets>;
   lowConfidence: { verdicts: ReadonlySet<string>; dateBases: ReadonlySet<string> };
   compare: {
     readPerFact: number;
@@ -105,21 +112,36 @@ export function parseSorterConfig(
   sections: Record<string, string[]> = readSectionCodes(),
 ): SorterConfig {
   const c = shape.parse(parsed);
-  const riskyAreas = {} as Record<BrainKind, AreaSets>;
-  for (const kind of BRAIN_KINDS) {
-    const known = new Set(sections[kind] ?? []);
-    const entry = c.risky_areas[kind];
-    for (const code of [...entry.people, ...entry.money]) {
-      if (!known.has(code)) {
-        throw new Error(
-          `config/sorter.yaml: area "${code}" is not a section of a ${kind} Brain in config/sections.yaml`,
-        );
-      }
+  // An empty money list would let the research close mark money facts for the room: refuse it, never fail open.
+  for (const kind of ["company", "own"] as const) {
+    if (c.guarded_areas[kind].money.length === 0) {
+      throw new Error(
+        `config/sorter.yaml: guarded_areas.${kind}.money is empty; list the money area, or money facts could reach the room`,
+      );
     }
-    riskyAreas[kind] = { people: new Set(entry.people), money: new Set(entry.money) };
+  }
+  const riskyAreas = {} as Record<BrainKind, AreaSets>;
+  const guardedAreas = {} as Record<BrainKind, AreaSets>;
+  for (const [key, into] of [
+    ["risky_areas", riskyAreas],
+    ["guarded_areas", guardedAreas],
+  ] as const) {
+    for (const kind of BRAIN_KINDS) {
+      const known = new Set(sections[kind] ?? []);
+      const entry = c[key][kind];
+      for (const code of [...entry.people, ...entry.money]) {
+        if (!known.has(code)) {
+          throw new Error(
+            `config/sorter.yaml: area "${code}" is not a section of a ${kind} Brain in config/sections.yaml`,
+          );
+        }
+      }
+      into[kind] = { people: new Set(entry.people), money: new Set(entry.money) };
+    }
   }
   return {
     riskyAreas,
+    guardedAreas,
     lowConfidence: {
       verdicts: new Set(c.low_confidence.verdicts),
       dateBases: new Set(c.low_confidence.date_bases),

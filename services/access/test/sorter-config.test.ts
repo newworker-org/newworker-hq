@@ -21,22 +21,46 @@ const loadYaml = (text: string) => load(text, { schema: CORE_SCHEMA });
 describe("config/sorter.yaml", () => {
   it("the repository's file reads, with the areas of the plan", () => {
     const c = readSorterConfig();
-    expect([...c.riskyAreas.company.people]).toEqual(["P"]);
-    expect([...c.riskyAreas.company.money]).toEqual(["Y"]);
-    expect([...c.riskyAreas.own.people]).toEqual(["R"]);
-    expect([...c.riskyAreas.own.money]).toEqual(["Y"]);
-    expect([...c.riskyAreas.sector.people]).toEqual([]);
-    expect([...c.riskyAreas.sector.money]).toEqual([]);
+    for (const kind of ["company", "own", "sector"] as const) {
+      expect([...c.riskyAreas[kind].people]).toEqual([]);
+      expect([...c.riskyAreas[kind].money]).toEqual([]);
+    }
+    expect([...c.guardedAreas.company.people]).toEqual(["P"]);
+    expect([...c.guardedAreas.company.money]).toEqual(["Y"]);
+    expect([...c.guardedAreas.own.people]).toEqual(["R"]);
+    expect([...c.guardedAreas.own.money]).toEqual(["Y"]);
+    expect([...c.guardedAreas.sector.people]).toEqual([]);
+    expect([...c.guardedAreas.sector.money]).toEqual([]);
     expect([...c.lowConfidence.verdicts]).toEqual(["not_sure"]);
-    expect([...c.lowConfidence.dateBases]).toEqual(["file"]);
+    expect([...c.lowConfidence.dateBases]).toEqual([]);
     expect(c.compare).toEqual({
       readPerFact: 20,
       overlapMin: 0.3,
       maxCandidates: 5,
       factsPerCall: 20,
     });
-    expect(c.spotCheck).toEqual({ oneIn: 10, perBatch: 10, perRecord: 2 });
+    expect(c.spotCheck).toEqual({ oneIn: 10, perBatch: 0, perRecord: 2 });
     expect(c.page).toBe(500);
+  });
+  it("pins the guarded areas exactly", () => {
+    const g = readSorterConfig().guardedAreas;
+    const plain = (k: "company" | "own" | "sector") => ({
+      people: [...g[k].people],
+      money: [...g[k].money],
+    });
+    expect(plain("company")).toEqual({ people: ["P"], money: ["Y"] });
+    expect(plain("own")).toEqual({ people: ["R"], money: ["Y"] });
+    expect(plain("sector")).toEqual({ people: [], money: [] });
+  });
+  it("refuses an empty money list in the guarded areas of a company or our own Brain", () => {
+    expect(() =>
+      parse(
+        FILE.replace('company: {people: [P], money: ["Y"]}', "company: {people: [P], money: []}"),
+      ),
+    ).toThrow(/guarded_areas\.company\.money/);
+    expect(() =>
+      parse(FILE.replace('own: {people: [R], money: ["Y"]}', "own: {people: [R], money: []}")),
+    ).toThrow(/guarded_areas\.own\.money/);
   });
   it("names no model", () => {
     expect(FILE).not.toMatch(/claude|haiku|sonnet|opus|gpt/i);
@@ -72,14 +96,15 @@ describe("config/sorter.yaml", () => {
   it("refuses a negative or zero number, a fraction where a count goes, and an overlap above 1", () => {
     expect(() => parse(FILE.replace("page: 500", "page: -1"))).toThrow();
     expect(() => parse(FILE.replace("page: 500", "page: 0"))).toThrow();
-    expect(() => parse(FILE.replace("per_batch: 10 ", "per_batch: 2.5"))).toThrow();
+    expect(() => parse(FILE.replace("per_batch: 0 ", "per_batch: -1"))).toThrow();
+    expect(() => parse(FILE.replace("per_batch: 0 ", "per_batch: 2.5"))).toThrow();
     expect(() => parse(FILE.replace("read_per_fact: 20", "read_per_fact: -20"))).toThrow();
     expect(() => parse(FILE.replace("overlap_min: 0.3", "overlap_min: -0.1"))).toThrow();
     expect(() => parse(FILE.replace("overlap_min: 0.3", "overlap_min: 1.5"))).toThrow();
   });
   it("refuses a verdict or a date basis the contract does not have", () => {
     expect(() => parse(FILE.replace("verdicts: [not_sure]", "verdicts: [unsure]"))).toThrow();
-    expect(() => parse(FILE.replace("date_bases: [file]", "date_bases: [fyle]"))).toThrow();
+    expect(() => parse(FILE.replace("date_bases: []", "date_bases: [fyle]"))).toThrow();
   });
   it("the section file has the codes the areas use", () => {
     const s = readSectionCodes();
