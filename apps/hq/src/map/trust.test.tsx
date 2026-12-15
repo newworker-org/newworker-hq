@@ -10,7 +10,7 @@ import type { MapEvents } from "./BrainMap.js";
 import { factDots } from "./bind.js";
 import type { Paint } from "./look.js";
 import { place } from "./place.js";
-import { sampleMap } from "./sample.js";
+import { heatMap, sampleMap } from "./sample.js";
 
 const drawn = vi.hoisted(() => ({
   events: null as MapEvents | null,
@@ -133,13 +133,16 @@ describe("Durum, Yaş and Kaynak", () => {
     const rows = within(await screen.findByRole("radiogroup", { name: "Renk" })).getAllByRole(
       "radio",
     );
-    expect(rows.map((m) => m.textContent?.match(/^(Alan|Durum|Yaş|Kaynak)/)?.[0])).toEqual([
+    expect(rows.map((m) => m.textContent?.match(/^(Dikkat|Alan|Durum|Yaş|Kaynak)/)?.[0])).toEqual([
+      "Dikkat",
       "Alan",
       "Durum",
       "Yaş",
       "Kaynak",
     ]);
+    // The sample Map sends no `attention`: Dikkat shows but is not offered, and the Map opens on Alan.
     expect(rows.map((m) => m.getAttribute("aria-disabled") ?? "ok")).toEqual([
+      "true",
       "ok",
       "ok",
       "ok",
@@ -158,7 +161,7 @@ describe("Durum, Yaş and Kaynak", () => {
         within(await screen.findByRole("radiogroup", { name: "Renk" }))
           .getAllByRole("radio")
           .map((m) => m.getAttribute("aria-disabled") ?? "ok"),
-      ).toEqual(["ok", "true", "ok", "true"]);
+      ).toEqual(["true", "ok", "true", "ok", "true"]);
     } finally {
       sampleMap.things = was;
     }
@@ -180,11 +183,35 @@ describe("Durum, Yaş and Kaynak", () => {
     await pickView(user, "Kaynak");
     expect(entries()).toEqual(["Bir konu seçin"]);
     await pickView(user, "Yaş");
+    // Yaş is one bar from "bugün" to the oldest, with the topics that have no date beside it.
+    expect(entries()[0]).toMatch(/^bugün.*(gün|ay|yıl)$/);
     expect(
-      entries().every((t) => /^(Son 30 gün|6 aya kadar|6 aydan eski|Tarihsiz) \d/.test(t ?? "")),
+      entries()
+        .slice(1)
+        .every((t) => /^Tarihsiz \d/.test(t ?? "")),
     ).toBe(true);
     await pickView(user, "Alan");
     expect(screen.queryByRole("list", { name: "Renk" })).toBeNull();
+  });
+
+  it("opens on Dikkat when the Map read carries `attention`: a bar from 0 to the most, the glow on, and chips on a chosen topic", async () => {
+    const was = sampleMap.things;
+    sampleMap.things = heatMap.things;
+    try {
+      const { user } = openMap();
+      await waitFor(() => expect(drawn.ready).toBe(true));
+      await waitFor(() => expect(drawn.paint?.view).toBe("dikkat"));
+      expect(drawn.paint?.ramp?.glow).toBe(true);
+      const most = String(drawn.paint?.ramp?.max);
+      expect(entries()).toEqual([`0${most}`]);
+      // A choice kept in this browser still wins over the default.
+      drawn.events?.select(kimya.dot);
+      expect(await screen.findByText(/^Dikkat: \d+ bekliyor/)).toBeTruthy();
+      await waitFor(() => expect(screen.getByText(/Kaynak: /)).toBeTruthy());
+      await user.keyboard("{Escape}");
+    } finally {
+      sampleMap.things = was;
+    }
   });
 
   it("a press on a legend entry shows only that group; a second press shows all", async () => {
@@ -242,13 +269,13 @@ describe("Durum, Yaş and Kaynak", () => {
     await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Yaş");
     drawn.events?.select(kimya.dot);
-    await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
+    await waitFor(() => expect(drawn.paint?.ramp?.dot.size).toBe(dots.length));
     const p = drawn.paint as Paint;
-    expect([0, 1, 2].map((n) => tokenOfDot(p, dots[n] as number))).toEqual([
-      "--nw-data-5",
-      "--nw-data-1",
-      "--nw-data-2",
-    ]);
+    const t = (n: number) => p.ramp?.dot.get(dots[n] as number) as number;
+    // Each dot by its own date on the ramp: a newer fact is never hotter than an older one.
+    expect(t(0)).toBeLessThanOrEqual(t(1));
+    expect(t(1)).toBeLessThanOrEqual(t(2));
+    expect(t(0)).toBeLessThan(t(2));
   });
 
   it("reads the facts page by page until every bound fact is found", async () => {

@@ -112,8 +112,18 @@ export function summarise(input: MapReply): SummedMap {
     let latest: string | null = null;
     // Güven: the rest's checked facts, summed only when every one of them carries its count.
     let checked: number | undefined = 0;
+    // Dikkat: the rest's waiting counts, summed only when every one of them carries its numbers.
+    let attention: MapThing["attention"] | undefined = { open: 0, clash: 0, unconfirmed: 0 };
     for (const t of left) {
       claims += t.claims;
+      attention =
+        attention && t.attention
+          ? {
+              open: attention.open + t.attention.open,
+              clash: attention.clash + t.attention.clash,
+              unconfirmed: attention.unconfirmed + t.attention.unconfirmed,
+            }
+          : undefined;
       checked = checked === undefined || t.checked === undefined ? undefined : checked + t.checked;
       if (t.latest_at && (latest === null || t.latest_at > latest)) latest = t.latest_at;
       endOf.set(t.id, rid);
@@ -130,6 +140,7 @@ export function summarise(input: MapReply): SummedMap {
       claims,
       latest_at: latest,
       ...(checked === undefined ? {} : { checked }),
+      ...(attention === undefined ? {} : { attention }),
       rest: left.length,
     });
   }

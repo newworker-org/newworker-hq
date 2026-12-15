@@ -6,12 +6,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { factDots } from "./bind.js";
 import {
   ageStep,
+  attentionOf,
+  chipData,
   FILTERS,
   factState,
+  heatOf,
   hiddenThings,
   LAYERS,
   legendCounts,
   paint,
+  rampAt,
   saveColouring,
   savedColouring,
   savedLayers,
@@ -20,7 +24,7 @@ import {
   stateStep,
 } from "./look.js";
 import { place } from "./place.js";
-import { sampleMap } from "./sample.js";
+import { heatMap, sampleMap } from "./sample.js";
 
 const NOW = Date.parse("2026-12-10T12:00:00+03:00");
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -30,7 +34,8 @@ beforeEach(() => localStorage.clear());
 describe("the Map's layers and colouring", () => {
   it("start from today's drawing", () => {
     expect(savedLayers()).toEqual(LAYERS);
-    expect(savedColouring()).toBe("alan");
+    // A browser with nothing saved gets Dikkat; the Map falls back to Alan where the server sends no `attention`.
+    expect(savedColouring()).toBe("dikkat");
   });
 
   it("are kept in this browser", () => {
@@ -53,6 +58,9 @@ describe("the Map's layers and colouring", () => {
     localStorage.setItem("hq.map.layers", "{not json");
     expect(savedLayers()).toEqual(LAYERS);
     localStorage.setItem("hq.map.colouring", JSON.stringify("bakım"));
+    expect(savedColouring()).toBe("dikkat");
+    // An old saved choice keeps working.
+    localStorage.setItem("hq.map.colouring", JSON.stringify("alan"));
     expect(savedColouring()).toBe("alan");
   });
 
@@ -172,16 +180,18 @@ describe("the paint of a view", () => {
     expect(tok(dots[3] as number)).toBe("--nw-grey-4");
   });
 
-  it("Yaş: a topic by its newest fact, a dot by its own date", () => {
+  it("Yaş: a smooth ramp, today coldest and the oldest hottest, a dot by its own date", () => {
     const facts = new Map([
       [dots[0] as number, fact("draft", null, [], ago(5))],
       [dots[1] as number, fact("draft", null, [], ago(100))],
       [dots[2] as number, fact("draft", null, [], ago(400))],
     ]);
     const p = paint("yas", placed, byId, facts, NOW);
-    expect(p?.tokens[p.dot.get(dots[0] as number) as number]).toBe("--nw-data-5");
-    expect(p?.tokens[p.dot.get(dots[1] as number) as number]).toBe("--nw-data-1");
-    expect(p?.tokens[p.dot.get(dots[2] as number) as number]).toBe("--nw-data-2");
+    const t = (n: number) => p?.ramp?.dot.get(dots[n] as number) as number;
+    expect(t(0)).toBeLessThan(t(1));
+    expect(t(1)).toBeLessThan(t(2));
+    expect(t(2)).toBe(1);
+    expect(p?.ramp?.max).toBe(400);
     const thing = (latest: string | null) =>
       paint(
         "yas",
@@ -190,10 +200,8 @@ describe("the paint of a view", () => {
         new Map(),
         NOW,
       );
-    expect(new Set(thing(ago(1))?.thing)).toEqual(new Set([0]));
-    expect(new Set(thing(ago(90))?.thing)).toEqual(new Set([1]));
-    expect(new Set(thing(ago(300))?.thing)).toEqual(new Set([2]));
-    expect(new Set(thing(null)?.thing)).toEqual(new Set([3]));
+    expect(new Set(thing(ago(0))?.ramp?.thing)).toEqual(new Set([0]));
+    expect(new Set(thing(null)?.ramp?.thing)).toEqual(new Set([null]));
   });
 
   it("Kaynak at rest is the quiet grey for every topic", () => {
@@ -278,5 +286,85 @@ describe("the legend's counts", () => {
     const counts = legendCounts(p, placed, ti, dots);
     expect(counts.reduce((n, c) => n + c.n, 0)).toBe(dots.length);
     expect(counts.map((c) => c.step).sort()).toEqual(dots.length > 1 ? [0, 2] : [0]);
+  });
+});
+
+describe("Dikkat and the ramp", () => {
+  const placed = place(sampleMap);
+  const byId = new Map(sampleMap.things.map((t) => [t.id, t]));
+  const hot = new Map(heatMap.things.map((t) => [t.id, t]));
+  const fact = (
+    source: MapFact["source"],
+    flags: MapFact["flags"] = [],
+    learned = ago(3),
+  ): MapFact => ({
+    id: "00000000-0000-4000-8000-000000000001",
+    kind: "fact",
+    trust: "draft",
+    source,
+    learned_at: learned,
+    flags,
+  });
+  const colours: [number, number, number][] = [
+    [0.4, 0.4, 0.4],
+    [0.3, 0.6, 1],
+    [1, 0.6, 0.3],
+    [0.9, 0.3, 0.2],
+  ];
+
+  it("puts 0 at the coldest stop, the most at the hottest, and never a larger number cooler", () => {
+    expect(rampAt(colours, 0)).toEqual(colours[0]);
+    expect(rampAt(colours, 1)).toEqual(colours[3]);
+    expect(heatOf(0, 24)).toBe(0);
+    expect(heatOf(24, 24)).toBe(1);
+    let last = -1;
+    for (let n = 0; n <= 24; n++) {
+      const h = heatOf(n, 24);
+      expect(h).toBeGreaterThanOrEqual(last);
+      last = h;
+    }
+    // The square root lifts the small ones: one huge topic does not wash the rest grey.
+    expect(heatOf(6, 24)).toBe(0.5);
+    // Between stops the colour is a blend, not a step.
+    const mid = rampAt(colours, 0.5 / 3);
+    expect(mid[0]).toBeCloseTo(0.35);
+    expect(heatOf(5, 0)).toBe(0);
+  });
+
+  it("is a topic's open, clashing and unconfirmed facts added up", () => {
+    expect(attentionOf({ attention: { open: 2, clash: 1, unconfirmed: 4 } })).toBe(7);
+    expect(attentionOf({})).toBeUndefined();
+  });
+
+  it("paints each topic by what waits there, the glow on, the legend's top the largest number", () => {
+    const p = paint("dikkat", placed, hot, new Map(), NOW);
+    const waiting = placed.things.map((t) => attentionOf(hot.get(t.id) ?? {}) as number);
+    expect(p?.ramp?.glow).toBe(true);
+    expect(p?.ramp?.max).toBe(Math.max(...waiting));
+    placed.things.forEach((_, i) => {
+      const t = p?.ramp?.thing[i] as number;
+      if (waiting[i] === 0) expect(t).toBe(0);
+      if (waiting[i] === p?.ramp?.max) expect(t).toBe(1);
+    });
+  });
+
+  it("is not offered a thing with no `attention`: it has no number and stays quiet", () => {
+    const p = paint("dikkat", placed, byId, new Map(), NOW);
+    expect(new Set(p?.ramp?.thing)).toEqual(new Set([null]));
+  });
+
+  it("has the chips' numbers: what waits, the fact's age, its source or the most common one", () => {
+    const th = hot.get(placed.things[0]?.id as string);
+    const f1 = fact({ kind: "file", origin: "upload" }, [], ago(90));
+    const f2 = fact({ kind: "file", origin: "upload" }, [], ago(10));
+    const f3 = fact({ kind: "web", origin: "site" }, [], ago(10));
+    expect(chipData(th, f1, [], NOW)).toEqual({
+      waiting: attentionOf(th ?? {}),
+      days: 90,
+      source: 0,
+    });
+    expect(chipData(undefined, undefined, [f1, f2, f3], NOW).source).toBe(0);
+    // No source and not hand-written: no Kaynak chip.
+    expect(chipData(undefined, fact(null), [], NOW)).toEqual({ days: 3 });
   });
 });

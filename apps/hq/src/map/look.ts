@@ -23,12 +23,14 @@ export type Layers = {
 };
 
 /**
- * Alan: today's colours, one per area. Durum: how far each topic's facts are checked. Yaş: how old
- * each topic's newest fact is. Kaynak: where each fact of the selected topic came from.
+ * Dikkat (the default, B5): each topic on a cold-to-hot scale by how much waits there. Alan: today's
+ * colours, one per area. Durum: how far each topic's facts are checked. Yaş: how old each topic's
+ * newest fact is, on the same scale. Kaynak: where each fact of the selected topic came from.
  */
-export type Colouring = "alan" | "durum" | "yas" | "kaynak";
-export const COLOURINGS: readonly Colouring[] = ["alan", "durum", "yas", "kaynak"];
+export type Colouring = "dikkat" | "alan" | "durum" | "yas" | "kaynak";
+export const COLOURINGS: readonly Colouring[] = ["dikkat", "alan", "durum", "yas", "kaynak"];
 export const COLOURING_WORD: Record<Colouring, string> = {
+  dikkat: "Dikkat",
   alan: "Alan",
   durum: "Durum",
   yas: "Yaş",
@@ -36,9 +38,11 @@ export const COLOURING_WORD: Record<Colouring, string> = {
 };
 /** Durum and Kaynak need contract line C2; a server without it does not get their menu rows. */
 export const NEEDS_C2: readonly Colouring[] = ["durum", "kaynak"];
+/** Dikkat needs contract line B-S5 (`attention` per topic); a server without it does not offer it. */
+export const NEEDS_ATTENTION: readonly Colouring[] = ["dikkat"];
 
 export const LAYERS: Layers = { names: "büyükler", ties: true, holes: true, topicsOnly: false };
-export const COLOURING: Colouring = "alan";
+export const COLOURING: Colouring = "dikkat";
 
 const LAYERS_KEY = "hq.map.layers";
 const COLOURING_KEY = "hq.map.colouring";
@@ -85,6 +89,72 @@ export const saveColouring = (c: Colouring) => write(COLOURING_KEY, c);
 
 const DAY = 86_400_000;
 
+// ---------- the ramp (Dikkat and Yaş) ----------
+
+// Gradients allowed here only: esad 15 Dec 2026 3:25 PM, Görünüm heat map.
+// The ramp is cold to hot: grey-4, data-1, data-2, risk. BrainMap.ts blends these numerically for the
+// dots and the glow; the legend bar blends the same four stops (LookKey.tsx). Nothing else in the app blends.
+export const RAMP_TOKENS = ["--nw-grey-4", "--nw-data-1", "--nw-data-2", "--nw-risk"] as const;
+export const RAMP_BG = ["bg-grey-4", "bg-data-1", "bg-data-2", "bg-risk"] as const;
+export const RAMP_STOP = [
+  "var(--color-grey-4)",
+  "var(--color-data-1)",
+  "var(--color-data-2)",
+  "var(--color-risk)",
+] as const;
+
+type Rgb = readonly [number, number, number];
+
+/** The colour at `t` (0 coldest, 1 hottest) along the stops, blended in each channel. */
+export function rampAt(stops: readonly Rgb[], t: number): [number, number, number] {
+  const last = stops.length - 1;
+  const x = Math.min(Math.max(Number.isFinite(t) ? t : 0, 0), 1) * last;
+  const i = Math.min(Math.floor(x), last - 1);
+  const f = x - i;
+  const a = stops[i] as Rgb;
+  const b = stops[i + 1] as Rgb;
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+/**
+ * Where a number stands on the ramp, 0 to 1: the square root of its share of the largest, so one huge
+ * topic does not wash the rest grey. 0 is always the coldest, the largest always the hottest, and a
+ * larger number is never cooler.
+ */
+export function heatOf(n: number, max: number): number {
+  if (!(n > 0) || !(max > 0)) return 0;
+  return Math.min(Math.sqrt(n / max), 1);
+}
+
+/** What waits on a topic: open questions, clashes and facts not yet confirmed. Undefined when not sent. */
+export function attentionOf(t: {
+  attention?: { open: number; clash: number; unconfirmed: number };
+}) {
+  const a = t.attention;
+  return a ? a.open + a.clash + a.unconfirmed : undefined;
+}
+
+/** Whole days since a date, never negative; undefined for no date or one that does not read. */
+export function ageDays(date: string | null | undefined, now: number): number | undefined {
+  if (!date) return undefined;
+  const t = Date.parse(date);
+  if (Number.isNaN(t)) return undefined;
+  return Math.max(0, Math.floor((now - t) / DAY));
+}
+
+/**
+ * A ramp's numbers: each placed thing's place on it (0 to 1, null where it has no number), each small
+ * dot's own, the glow, and the two ends of the legend (`max` is the largest waiting count for Dikkat,
+ * the oldest age in days for Yaş).
+ */
+export type Ramp = {
+  thing: (number | null)[];
+  /** A dot's own place on the ramp, or null for a dot with none (no date, fact not read): quiet grey. */
+  dot: Map<number, number | null>;
+  glow: boolean;
+  max: number;
+};
+
 /**
  * Yaş: the steps, newest first, with the token and class of each. The last is for a date that is
  * not there. A topic is dated by its newest fact (`latest_at`), a dot by its own (`learned_at`).
@@ -113,6 +183,8 @@ export function ageStep(date: string | null | undefined, now: number): number {
  */
 export type Paint = {
   view: Exclude<Colouring, "alan">;
+  /** Dikkat and Yaş: a smooth ramp in place of steps. `tokens`, `thing` and `dot` are then not read. */
+  ramp?: Ramp;
   tokens: readonly string[];
   /** Each placed thing's palette index. */
   thing: number[];
@@ -197,7 +269,13 @@ export function sourceStep(f: Pick<MapFact, "source" | "flags">): number {
   return f.flags.includes("hand") ? SOURCE_HAND : OTHER_SOURCE;
 }
 
-type PaintThing = { id: string; claims: number; latest_at: string | null; checked?: number };
+type PaintThing = {
+  id: string;
+  claims: number;
+  latest_at: string | null;
+  checked?: number;
+  attention?: { open: number; clash: number; unconfirmed: number };
+};
 
 /**
  * The paint of a view, or null for Alan. `things` are the summed things by id (for each placed
@@ -215,16 +293,44 @@ export function paint(
   if (view === "alan") return null;
   const of = (id: string) => things.get(id);
   const dot = new Map<number, number>();
+  const rampDot = new Map<number, number | null>();
   const hollow = new Set<number>();
-  if (view === "yas") {
-    for (const [d, f] of facts) dot.set(d, ageStep(f.learned_at, now));
-    for (const d of missing) dot.set(d, AGE_NONE);
+  if (view === "dikkat") {
+    const waiting = placed.things.map((t) => attentionOf(of(t.id) ?? {}));
+    const max = Math.max(0, ...waiting.map((n) => n ?? 0));
     return {
       view,
-      tokens: AGE_TOKENS,
-      thing: placed.things.map((t) => ageStep(of(t.id)?.latest_at, now)),
+      tokens: RAMP_TOKENS,
+      thing: placed.things.map(() => 0),
       dot,
       hollow,
+      ramp: {
+        thing: waiting.map((n) => (n === undefined ? null : heatOf(n, max))),
+        dot: rampDot,
+        glow: true,
+        max,
+      },
+    };
+  }
+  if (view === "yas") {
+    const ages = placed.things.map((t) => ageDays(of(t.id)?.latest_at, now));
+    const factAges = [...facts].map(([d, f]) => [d, ageDays(f.learned_at, now)] as const);
+    const max = Math.max(1, ...ages.map((n) => n ?? 0), ...factAges.map(([, n]) => n ?? 0));
+    // Same ramp as Dikkat: a day with no date has no colour of its own and stays quiet grey.
+    for (const [d, n] of factAges) rampDot.set(d, n === undefined ? null : heatOf(n, max));
+    for (const d of missing) rampDot.set(d, null);
+    return {
+      view,
+      tokens: RAMP_TOKENS,
+      thing: placed.things.map(() => 0),
+      dot,
+      hollow,
+      ramp: {
+        thing: ages.map((n) => (n === undefined ? null : heatOf(n, max))),
+        dot: rampDot,
+        glow: false,
+        max,
+      },
     };
   }
   if (view === "durum") {
@@ -303,4 +409,35 @@ export function legendCounts(
       if (!hidden.has(i)) bump(p.thing[i] ?? 0, t.rest > 0 ? t.rest : 1);
     });
   return [...n.entries()].sort((a, b) => a[0] - b[0]).map(([step, count]) => ({ step, n: count }));
+}
+
+/** The numbers behind a quick card's chips (the words are in keys.ts chipLine). `source` is a Kaynak step. */
+export type ChipData = { waiting?: number; days?: number; source?: number };
+
+/**
+ * A topic's or a fact's chips: what waits on the topic, the age of the fact (or of the topic's newest
+ * fact) and the fact's source (or the topic's most common one among the facts read). A chip with no
+ * value is left out.
+ */
+export function chipData(
+  thing: PaintThing | undefined,
+  fact: MapFact | undefined,
+  facts: Iterable<MapFact>,
+  now: number,
+): ChipData {
+  const out: ChipData = {};
+  const waiting = thing ? attentionOf(thing) : undefined;
+  if (waiting !== undefined) out.waiting = waiting;
+  const days = fact ? ageDays(fact.learned_at, now) : ageDays(thing?.latest_at, now);
+  if (days !== undefined) out.days = days;
+  const known = (f: MapFact) => f.source !== null || f.flags.includes("hand");
+  if (fact) {
+    if (known(fact)) out.source = sourceStep(fact);
+  } else {
+    const n = new Map<number, number>();
+    for (const f of facts) if (known(f)) n.set(sourceStep(f), (n.get(sourceStep(f)) ?? 0) + 1);
+    const top = [...n.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    if (top) out.source = top[0];
+  }
+  return out;
 }

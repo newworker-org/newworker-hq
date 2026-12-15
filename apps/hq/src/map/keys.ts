@@ -28,6 +28,7 @@ export const PICK_TOPIC = "Bir konu seçin";
 // The words of the one panel at the top right of the Map. HQ words: never in look.ts.
 export const VIEW_LINE = "Noktalar neye göre boyansın?";
 export const VIEW_SENTENCE = {
+  dikkat: "Neresinde ne kadar iş bekliyor.",
   alan: "Her alan kendi renginde.",
   durum: "Bilgiler ne kadar denetlendi.",
   yas: "Her konunun en yeni bilgisi ne zaman geldi.",
@@ -47,3 +48,43 @@ export const NO_TIES = "Bu Beyinde henüz bağ yok.";
 export const HOLES_SENTENCE = "Beynin henüz cevabını bilmediği sorular: boş halkalar.";
 export const TOPICS_SENTENCE = "Küçük noktaları gizler; çok büyük Beyinler için.";
 export const TOPICS_BIG = "Bu Beyin bu görünümle açıldı.";
+
+// Dikkat and Yaş are a ramp (B5): the legend bar's two ends, and the chips of the quick card.
+export const KEY_TODAY = "bugün";
+export const KEY_NO_DATE = "Tarihsiz";
+
+/** An age in days, in words: "bugün", "12 gün", "3 ay", "1 yıl". */
+export function ageText(days: number): string {
+  if (days < 1) return KEY_TODAY;
+  if (days < 30) return `${Math.floor(days)} gün`;
+  if (days < 365) return `${Math.floor(days / 30)} ay`;
+  return `${Math.floor(days / 365)} yıl`;
+}
+
+/** The two ends of the legend bar: Dikkat "0" to the most that waits, Yaş "bugün" to the oldest. */
+export function barEnds(view: "dikkat" | "yas", max: number): [string, string] {
+  return view === "dikkat" ? ["0", max.toLocaleString("tr-TR")] : [KEY_TODAY, ageText(max)];
+}
+
+/** What Kaynak calls a record kind (the words of SOURCE_STEPS). */
+export function sourceWord(kind: string | null | undefined): string | undefined {
+  switch (kind) {
+    case "file":
+      return SOURCE_STEPS[0];
+    case "web":
+      return SOURCE_STEPS[1];
+    case "meeting":
+    case "note":
+      return SOURCE_STEPS[2];
+  }
+  return undefined;
+}
+
+/** The chips of a quick card, only those that have a value: "Dikkat: 3 bekliyor · Yaş: 3 ay · Kaynak: Şirket belgesi". */
+export function chipLine(c: { waiting?: number; days?: number; source?: string }): string {
+  const out: string[] = [];
+  if (c.waiting !== undefined) out.push(`Dikkat: ${c.waiting.toLocaleString("tr-TR")} bekliyor`);
+  if (c.days !== undefined) out.push(`Yaş: ${ageText(c.days)}`);
+  if (c.source) out.push(`Kaynak: ${c.source}`);
+  return out.join(" · ");
+}

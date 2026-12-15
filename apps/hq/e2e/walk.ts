@@ -16,7 +16,7 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 import { factDots } from "../src/map/bind.js";
 import { place } from "../src/map/place.js";
-import { sampleMap } from "../src/map/sample.js";
+import { heatMap, sampleMap } from "../src/map/sample.js";
 import { summarise } from "../src/map/summarise.js";
 import { LIVE_ROOT, type LiveSample, liveSample } from "../src/research/live/samples.js";
 import * as sample from "../src/test/fixtures.js";
@@ -489,10 +489,10 @@ const b2Facts = () => {
     flags: n % 7 === 2 ? ["waiting"] : n % 11 === 3 ? ["clash"] : n % 13 === 5 ? ["hand"] : [],
   }));
 };
-/** The sample Map with dates of every age (so Yaş has its three steps and Tarihsiz). */
+/** The sample Map with dates of every age (so Yaş has its ramp and Tarihsiz) and with what waits on each topic (Dikkat, B5). */
 function b2Map() {
   const days = [3, 80, 300, 600, null, 20, 150, 400];
-  const things = sampleMap.things.map((t, i) => {
+  const things = heatMap.things.map((t, i) => {
     const d = days[i % days.length] ?? null;
     return { ...t, latest_at: d === null ? null : new Date(now - d * 86_400_000).toISOString() };
   });
@@ -627,6 +627,41 @@ const B5_STATES: State[] = [
 ];
 
 const B2_STATES: State[] = [
+  // B5: the heat map. Dikkat is the default, so the first picture needs no choice.
+  {
+    name: "b5-dikkat",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await shot("b5-dikkat");
+    },
+  },
+  {
+    name: "b5-yas",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await b2Pick(page, "Yaş");
+      await page.keyboard.press("Escape");
+      await wait(page, 600);
+      await shot("b5-yas");
+    },
+  },
+  {
+    name: "b5-chips",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Topic(page);
+      await shot("b5-chips");
+    },
+  },
+  {
+    name: "b5-panel",
+    run: async ({ page, shot }) => {
+      await b2Open(page, `${base}/brains/${SLUG}`);
+      await b2Panel(page);
+      await shot("b5-panel");
+    },
+  },
   {
     name: "b2-rest",
     run: async ({ page, shot }) => {

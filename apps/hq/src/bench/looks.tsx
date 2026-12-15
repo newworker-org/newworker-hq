@@ -22,7 +22,7 @@ const AREAS = [1, 2, 3, 4, 5, 6];
 
 export function LooksSample({ state }: { state: LooksState }) {
   const [look, setLook] = useState<Colouring>(
-    state === "gorunum" ? "yas" : state === "kaynak" ? "kaynak" : "alan",
+    state === "gorunum" ? "dikkat" : state === "kaynak" ? "kaynak" : "alan",
   );
   const [filters, setFilters] = useState<Filters>(FILTERS);
   const [layers, setLayers] = useState<Layers>(
@@ -46,6 +46,7 @@ export function LooksSample({ state }: { state: LooksState }) {
           value={look}
           onPick={setLook}
           hasC2={state !== "c2-yok"}
+          hasAttention
           hasTopic={false}
           areaColours={AREAS}
           filters={filters}

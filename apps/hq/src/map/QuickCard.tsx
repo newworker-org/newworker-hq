@@ -17,6 +17,8 @@ import { Button } from "../ui/parts/Button.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import { NeedsMark } from "../waiting/Item.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { chipLine, SOURCE_STEPS, sourceWord } from "./keys.js";
+import type { ChipData } from "./look.js";
 import type { Placed } from "./place.js";
 import { restWord } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
@@ -100,7 +102,19 @@ type Props = {
   view: MapView;
   /** Every topic, listed or only counted as an area's rest: the Map head's own number. */
   topics: number;
+  /** What waits, how old, where from: the chips of a topic or a fact (B5). */
+  chips?: ChipData;
 };
+
+/** The chips as one line of words; nothing when there is no value. */
+function Chips({ chips, source }: { chips: ChipData | undefined; source?: string }) {
+  const line = chipLine({
+    ...chips,
+    source: chips?.source !== undefined ? SOURCE_STEPS[chips.source] : source,
+  });
+  if (!line) return null;
+  return <p className="mt-2 text-num text-grey-6">{line}</p>;
+}
 
 export function QuickCard({
   map,
@@ -114,6 +128,7 @@ export function QuickCard({
   onArea,
   view,
   topics,
+  chips,
 }: Props) {
   const panel = usePanel();
   const [company, setCompany] = useState(false);
@@ -220,6 +235,7 @@ export function QuickCard({
         onSheet={onSheet}
         topicLine={<TopicLine placed={placed} thing={ti} onSelect={onSelect} />}
         ties={ties}
+        chips={chips}
       />
     );
   } else if (thing) {
@@ -242,6 +258,7 @@ export function QuickCard({
             </span>
           )}
         </p>
+        <Chips chips={chips} />
         {topic?.lead && (
           <p className="mt-2 line-clamp-2 text-name text-grey-6">{wholeSentences(topic.lead)}</p>
         )}
@@ -348,6 +365,7 @@ function FactCard({
   onSheet,
   topicLine,
   ties,
+  chips,
 }: {
   slug: string;
   fact: FactRef;
@@ -357,6 +375,7 @@ function FactCard({
   onSheet(): void;
   topicLine: React.ReactNode;
   ties: React.ReactNode;
+  chips: ChipData | undefined;
 }) {
   const panel = usePanel();
   const navigate = useNavigate();
@@ -432,6 +451,7 @@ function FactCard({
           Kaynak: {sheet.source.title}
         </p>
       )}
+      <Chips chips={chips} source={sourceWord(sheet?.source?.kind)} />
       <div className="mt-2">{topicLine}</div>
       {clash && (
         <p className="mt-2 flex items-center gap-2 text-name text-paper">

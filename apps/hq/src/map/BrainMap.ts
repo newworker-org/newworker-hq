@@ -24,7 +24,7 @@ import { AREA_FILL, pick as colourClass } from "./colours.js";
 import { cut, type Dot, fitLabels, LABEL_H, thingLabelShown, type Want } from "./labels.js";
 import { drawnLines, halves, linkColours } from "./links.js";
 import { litLines } from "./lit.js";
-import { LAYERS, type Layers, type Paint } from "./look.js";
+import { LAYERS, type Layers, type Paint, rampAt } from "./look.js";
 import type { Placed, Vec } from "./place.js";
 import { glide, glideStart, level, spin, spinning, start, turnBy } from "./turn.js";
 
@@ -143,6 +143,7 @@ export function createBrainMap(
   let layers: Layers = { ...LAYERS };
   let painted: Paint | null = null;
   let palette: [number, number, number][] = [];
+  const NO_HEAT = tok("--nw-grey-5");
   let show: Show = SHOW_ALL;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -195,6 +196,78 @@ export function createBrainMap(
   tipText.setAttribute("y", "3");
   tip.append(tipBox, tipText);
   overlay.append(gPlates, gLabels, marker, tip);
+
+  // The glow under hot topics (Dikkat only): soft light on its own layer under the canvas, so it is
+  // behind every dot and name. Gradients allowed here only: esad 15 Dec 2026 3:25 PM, Görünüm heat map.
+  const glowSvg = document.createElementNS(SVGNS, "svg");
+  glowSvg.setAttribute("aria-hidden", "true");
+  glowSvg.setAttribute("class", "pointer-events-none absolute inset-0 size-full");
+  canvas.before(glowSvg);
+  const GLOW_STEPS = 6;
+  /** Topics cooler than this share of the ramp give no light. */
+  const GLOW_FROM = 0.3;
+  let glows: { el: SVGCircleElement; thing: number; t: number }[] = [];
+  function setGlow() {
+    glowSvg.replaceChildren();
+    glows = [];
+    const ramp = painted?.ramp;
+    if (!D || !ramp?.glow) return;
+    const defs = document.createElementNS(SVGNS, "defs");
+    for (let k = 0; k < GLOW_STEPS; k++) {
+      const g = document.createElementNS(SVGNS, "radialGradient");
+      g.setAttribute("id", `nw-glow-${k}`);
+      const [r, gr, b] = rampAt(palette, GLOW_FROM + ((1 - GLOW_FROM) * (k + 0.5)) / GLOW_STEPS);
+      const hex = (x: number) =>
+        Math.round(x * 255)
+          .toString(16)
+          .padStart(2, "0");
+      const colour = ["#", hex(r), hex(gr), hex(b)].join("");
+      for (const [off, op] of [
+        ["0", "1"],
+        ["0.4", "0.45"],
+        ["1", "0"],
+      ] as const) {
+        const stop = document.createElementNS(SVGNS, "stop");
+        stop.setAttribute("offset", off);
+        stop.setAttribute("stop-color", colour);
+        stop.setAttribute("stop-opacity", op);
+        g.append(stop);
+      }
+      defs.append(g);
+    }
+    glowSvg.append(defs);
+    D.things.forEach((_, i) => {
+      const t = ramp.thing[i];
+      if (t === null || t === undefined || t < GLOW_FROM) return;
+      const el = document.createElementNS(SVGNS, "circle");
+      const k = Math.min(
+        GLOW_STEPS - 1,
+        Math.floor(((t - GLOW_FROM) / (1 - GLOW_FROM)) * GLOW_STEPS),
+      );
+      el.setAttribute("fill", `url(#nw-glow-${k})`);
+      el.setAttribute("opacity", (0.16 + 0.44 * t).toFixed(2));
+      el.setAttribute("visibility", "hidden");
+      glowSvg.append(el);
+      glows.push({ el, thing: i, t });
+    });
+  }
+  /** Each frame: the light stands under its topic's ball, the hotter the larger. */
+  function drawGlow() {
+    if (!D) return;
+    for (const g of glows) {
+      const th = D.things[g.thing];
+      const o = th && !show.hide.has(g.thing) ? project(at(th.dot)) : null;
+      if (!th || !o) {
+        g.el.setAttribute("visibility", "hidden");
+        continue;
+      }
+      const ball = Math.max(th.r * (height() / (2 * o.w * TAN)), 8);
+      g.el.setAttribute("cx", o.x.toFixed(1));
+      g.el.setAttribute("cy", o.y.toFixed(1));
+      g.el.setAttribute("r", (ball * (1.5 + 1.6 * g.t) + 6).toFixed(1));
+      g.el.setAttribute("visibility", "visible");
+    }
+  }
 
   let D: Placed | null = null;
   /** The person moved the view (wheel, pinch, a zoom button): new data and a new size keep it. */
@@ -251,6 +324,7 @@ export function createBrainMap(
     const a = D?.dots.area[dot] ?? -1;
     if (a < 0) return -1;
     if (!painted) return a;
+    if (painted.ramp) return 0;
     const th = D?.dots.thing[dot] ?? -1;
     const step = painted.dot.get(dot) ?? (th >= 0 ? painted.thing[th] : undefined);
     return step ?? palette.length - 1;
@@ -259,6 +333,13 @@ export function createBrainMap(
     a < 0 ? PAPER : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
   const colourOf = (dot: number): [number, number, number] => {
     const a = D?.dots.area[dot] ?? -1;
+    if (painted?.ramp && a >= 0) {
+      // Dikkat and Yaş: a smooth ramp over the stops, a dot's own number over its topic's.
+      const th = D?.dots.thing[dot] ?? -1;
+      const own = painted.ramp.dot.get(dot);
+      const t = own !== undefined ? own : th >= 0 ? (painted.ramp.thing[th] ?? null) : null;
+      return t === null ? NO_HEAT : rampAt(palette, t);
+    }
     if (painted && a >= 0) return palette[groupOf(dot)] ?? LINK_GREY;
     return areaColour(a);
   };
@@ -284,6 +365,7 @@ export function createBrainMap(
     ren.setPixelRatio(dpr);
     ren.setSize(w, h, false);
     overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    glowSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
     cam.aspect = w / h;
     if (V.padL) cam.setViewOffset(w, h, -V.padL / 2, 0, w, h);
     else cam.clearViewOffset();
@@ -394,6 +476,7 @@ export function createBrainMap(
     V.lit = null;
     V.hl = null;
     applyLook();
+    setGlow();
     // The first load comes in from a little further. A later one (new facts while a file is read) keeps the view
     // where it stands: no jump back, no zoom out. An untouched view glides to the new size of the Brain.
     const first = !loadedOnce;
@@ -983,6 +1066,7 @@ export function createBrainMap(
       marker.setAttribute("visibility", "visible");
     } else marker.setAttribute("visibility", "hidden");
     drawLabels(now);
+    drawGlow();
     ren.render(scene, cam);
   }
   frame = requestAnimationFrame(tick);
@@ -1089,6 +1173,7 @@ export function createBrainMap(
       painted = nextPaint;
       palette = (nextPaint?.tokens ?? []).map((name) => tok(name));
       applyLook();
+      setGlow();
       labT = 0;
     },
     setPadLeft(px: number) {
@@ -1113,6 +1198,7 @@ export function createBrainMap(
       mL.dispose();
       ren.dispose();
       overlay.replaceChildren();
+      glowSvg.remove();
     },
   };
 }

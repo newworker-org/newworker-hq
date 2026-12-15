@@ -763,6 +763,9 @@ export const mapReply = z.object({
       latest_at: moment.nullable(),
       // Contract line C2 (10 Dec 2026), optional: its live facts whose trust is checked or confirmed (the Güven view).
       checked: count.optional(),
+      // Contract line B-S5, optional: what waits on this topic, for the Map's Dikkat colouring (open questions, clashes,
+      // facts not yet confirmed). An older server leaves it out and the Map does not offer Dikkat.
+      attention: z.object({ open: count, clash: count, unconfirmed: count }).optional(),
     }),
   ),
   ties: z.array(z.object({ a: id, b: id, n: count.min(1) }).refine((t) => t.a < t.b)),

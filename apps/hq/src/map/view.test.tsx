@@ -362,8 +362,8 @@ describe("Görünüm and Katmanlar", () => {
     expect(
       within(colours)
         .getAllByRole("radio")
-        .map((m) => m.textContent?.match(/^(Alan|Durum|Yaş|Kaynak)/)?.[0]),
-    ).toEqual(["Alan", "Durum", "Yaş", "Kaynak"]);
+        .map((m) => m.textContent?.match(/^(Dikkat|Alan|Durum|Yaş|Kaynak)/)?.[0]),
+    ).toEqual(["Dikkat", "Alan", "Durum", "Yaş", "Kaynak"]);
     expect(
       (await screen.findAllByRole("radio", { name: /^(Yok|Büyükler|Hepsi)$/ })).map(
         (m) => m.textContent,

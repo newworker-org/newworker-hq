@@ -21,20 +21,22 @@ import type { MapHandle, Show } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BORDER, pick } from "./colours.js";
 import { dropTaken, useDropAsked } from "./dropLight.js";
-import { AGE_WORDS, NO_SOURCE, PICK_TOPIC, SOURCE_STEPS, STATE_STEPS, VIEW_LINE } from "./keys.js";
+import { NO_SOURCE, PICK_TOPIC, SOURCE_STEPS, STATE_STEPS, VIEW_LINE } from "./keys.js";
 import { changedCount, LookPanel } from "./LookPanels.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
-  AGE_BG,
+  COLOURING,
   COLOURING_WORD,
   COLOURINGS,
   type Colouring,
+  chipData,
   FILTERS,
   type Filters,
   hiddenThings,
   LAYERS,
   type Layers,
   legendCounts,
+  NEEDS_ATTENTION,
   NEEDS_C2,
   paint,
   SOURCE_BG,
@@ -47,6 +49,7 @@ import {
 import { type Light, MapSearch } from "./MapSearch.js";
 import { forView, type Placed, place } from "./place.js";
 import { type FactRef, topicFacts as factsOf, moreFactsQuery, QuickCard } from "./QuickCard.js";
+import { RampKey } from "./RampKey.js";
 import { candidatesOf, summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
@@ -187,8 +190,13 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
   };
   // Durum and Kaynak are offered only when the Map read carries contract line C2 (`checked`).
   const hasC2 = whole.things.some((t) => t.checked !== undefined);
-  const offered = COLOURINGS.filter((c) => hasC2 || !NEEDS_C2.includes(c));
-  const look: Colouring = offered.includes(colouring) ? colouring : "alan";
+  // Dikkat only when the Map read carries contract line B-S5 (`attention`); else the default is Alan.
+  const hasAttention = whole.things.some((t) => t.attention !== undefined);
+  const offered = COLOURINGS.filter(
+    (c) => (hasC2 || !NEEDS_C2.includes(c)) && (hasAttention || !NEEDS_ATTENTION.includes(c)),
+  );
+  const firstLook: Colouring = offered.includes(COLOURING) ? COLOURING : "alan";
+  const look: Colouring = offered.includes(colouring) ? colouring : firstLook;
   const byFact = look !== "alan";
 
   // A small dot is one fact of its topic and keeps its own card; only a dot of a ball that stands
@@ -351,6 +359,18 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
     () => paint(look, placed, byId, coloured, Date.now(), missing),
     [look, placed, byId, coloured, missing],
   );
+  // The chips of the quick card: what waits, how old, where from (look.ts chipData).
+  const chips = useMemo(() => {
+    const th = selected > 0 ? placed.things[placed.dots.thing[selected] ?? -1] : undefined;
+    if (!th || th.rest > 0 || (placed.dots.hole[selected] ?? -1) >= 0) return undefined;
+    const isFact = bound.has(selected);
+    return chipData(
+      byId.get(th.id),
+      isFact ? coloured.get(selected) : undefined,
+      coloured.values(),
+      Date.now(),
+    );
+  }, [selected, placed, byId, bound, coloured]);
   const hiddenIdx = useMemo(
     () => hiddenThings(filters, placed, byId, Date.now()),
     [filters, placed, byId],
@@ -544,7 +564,7 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
   const [cleared, setCleared] = useState(0);
   // Sıfırla: Renk to Alan, nothing cut away, the legend open to all, the default layers.
   const resetLook = () => {
-    if (look !== "alan") setColouring("alan");
+    if (look !== firstLook) setColouring(firstLook);
     setGroup(null);
     setFilters(FILTERS);
     if (changedCount(layers) > 0 || layers.topicsOnly !== big) {
@@ -767,6 +787,7 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
                 value={look}
                 onPick={setColouring}
                 hasC2={hasC2}
+                hasAttention={hasAttention}
                 hasTopic={realTopic !== undefined}
                 areaColours={placed.areas.map((a) => a.colour)}
                 filters={filters}
@@ -796,6 +817,7 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
                 dot={selected}
                 fact={bound.get(selected)}
                 topic={realTopic ? topicFacts : undefined}
+                chips={chips}
                 onSelect={(d) => select(d, true)}
                 onClose={() => select(-1)}
                 onSheet={() => setSheet(true)}
@@ -863,17 +885,21 @@ export function BrainMapView({ map: whole, view, end, live, noSor }: Props) {
           aria-label="Renk"
           className="absolute right-gutter bottom-3 left-gutter z-10 flex flex-wrap gap-x-4 gap-y-1 text-num text-grey-5"
         >
-          {look === "kaynak" && !realTopic ? (
+          {painted?.ramp && (look === "dikkat" || look === "yas") ? (
+            <RampKey
+              view={look}
+              max={painted.ramp.max}
+              undated={painted.ramp.thing.filter((t) => t === null).length}
+            />
+          ) : look === "kaynak" && !realTopic ? (
             <li>{PICK_TOPIC}</li>
           ) : keyNote ? (
             <li>{keyNote}</li>
           ) : (
             <>
               {legend.map(({ step, n }) => {
-                const words: readonly string[] =
-                  look === "durum" ? STATE_STEPS : look === "yas" ? AGE_WORDS : SOURCE_STEPS;
-                const bgs: readonly string[] =
-                  look === "durum" ? STATE_BG : look === "yas" ? AGE_BG : SOURCE_BG;
+                const words: readonly string[] = look === "durum" ? STATE_STEPS : SOURCE_STEPS;
+                const bgs: readonly string[] = look === "durum" ? STATE_BG : SOURCE_BG;
                 const on = group === step;
                 return (
                   <li key={step}>

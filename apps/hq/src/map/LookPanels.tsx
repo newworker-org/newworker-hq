@@ -23,7 +23,6 @@ import {
   VIEW_SENTENCE,
 } from "./keys.js";
 import {
-  AGE_BG,
   COLOURING_WORD,
   COLOURINGS,
   type Colouring,
@@ -32,7 +31,9 @@ import {
   LAYERS,
   type Layers,
   type Names,
+  NEEDS_ATTENTION,
   NEEDS_C2,
+  RAMP_BG,
   SOURCE_BG,
   STATE_BG,
 } from "./look.js";
@@ -58,12 +59,14 @@ function ColourBlock({
   value,
   onPick,
   hasC2,
+  hasAttention,
   hasTopic,
   areaColours,
 }: {
   value: Colouring;
   onPick: (c: Colouring) => void;
   hasC2: boolean;
+  hasAttention: boolean;
   hasTopic: boolean;
   /** The colours (1 to 7) of this Brain's areas, largest first. */
   areaColours: number[];
@@ -71,13 +74,15 @@ function ColourBlock({
   const swatches: Record<Colouring, readonly string[]> = {
     alan: areaColours.slice(0, 4).map((c) => AREA_BG[Math.min(Math.max(c, 1), 7) - 1] as string),
     durum: STATE_BG.slice(0, 5),
-    yas: AGE_BG,
+    dikkat: RAMP_BG,
+    yas: RAMP_BG,
     kaynak: SOURCE_BG,
   };
   return (
     <div role="radiogroup" aria-label={BLOCK_COLOUR} onKeyDown={arrows} className="grid">
       {COLOURINGS.map((c) => {
-        const off = NEEDS_C2.includes(c) && !hasC2;
+        const off =
+          (NEEDS_C2.includes(c) && !hasC2) || (NEEDS_ATTENTION.includes(c) && !hasAttention);
         const chosen = value === c;
         const noTopic = c === "kaynak" && !hasTopic;
         const sentence = off
@@ -179,6 +184,7 @@ export function LookPanel({
   value,
   onPick,
   hasC2,
+  hasAttention,
   hasTopic,
   areaColours,
   filters,
@@ -194,6 +200,7 @@ export function LookPanel({
   value: Colouring;
   onPick: (c: Colouring) => void;
   hasC2: boolean;
+  hasAttention: boolean;
   hasTopic: boolean;
   areaColours: number[];
   filters: Filters;
@@ -217,6 +224,7 @@ export function LookPanel({
           value={value}
           onPick={onPick}
           hasC2={hasC2}
+          hasAttention={hasAttention}
           hasTopic={hasTopic}
           areaColours={areaColours}
         />
@@ -322,7 +330,12 @@ function LayersBlock({
 }
 
 /** How many choices differ from the default (the small count on the button): layers, filters and a colouring. */
-export const changedCount = (l: Layers, f: Filters = FILTERS, colouring: Colouring = "alan") =>
+export const changedCount = (
+  l: Layers,
+  f: Filters = FILTERS,
+  colouring: Colouring = "alan",
+  base: Colouring = "alan",
+) =>
   (Object.keys(LAYERS) as (keyof Layers)[]).filter((k) => l[k] !== LAYERS[k]).length +
   (Object.keys(FILTERS) as (keyof Filters)[]).filter((k) => f[k] !== FILTERS[k]).length +
-  (colouring !== "alan" ? 1 : 0);
+  (colouring !== base ? 1 : 0);

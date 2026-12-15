@@ -187,3 +187,18 @@ function build(): MapReply {
 }
 
 export const sampleMap: MapReply = build();
+
+/**
+ * The same Map with contract line B-S5: what waits on each topic (open questions, clashes, facts not yet
+ * confirmed), a few hot ones, many quiet, some none. The pictures of Görünüm use it; `sampleMap` has none, so
+ * the tests that name the old default keep it.
+ */
+export const heatMap: MapReply = {
+  ...sampleMap,
+  things: sampleMap.things.map((t, i) => {
+    const w = [0, 1, 2, 0, 7, 1, 0, 3, 14, 0, 2, 5, 0, 1, 24, 0, 4, 0, 9, 2][i % 20] as number;
+    const open = Math.ceil(w / 2);
+    const clash = Math.floor(w / 4);
+    return { ...t, attention: { open, clash, unconfirmed: w - open - clash } };
+  }),
+};
