@@ -5,7 +5,7 @@ import { type BrainCard, brainReply, privacyReply } from "@hq/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, signedIn } from "../test/open.js";
+import { headingIs, open, openCard, signedIn } from "../test/open.js";
 
 const cust: BrainCard = {
   ...sample.brains[4],
@@ -53,7 +53,7 @@ const bar = () => screen.getByRole("banner");
 async function openWindow(more: ReturnType<typeof server>) {
   const app = open("/brains/ornek-tekstil", replies(more));
   await headingIs("Örnek Tekstil");
-  await app.user.click(within(bar()).getByRole("button", { name: /Örnek Tekstil: şirket kartı/ }));
+  await openCard(app.user);
   const win = await screen.findByRole("dialog", { name: "Örnek Tekstil" });
   await within(win).findByRole("region", { name: "Kim" });
   return { ...app, win };

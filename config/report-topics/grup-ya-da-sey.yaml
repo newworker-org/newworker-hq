@@ -1,0 +1,15 @@
+# Report topic: Grup ya da tek şey. Read by services/access/src/work/report-topics.ts (strict; an unknown key is refused).
+# The words come from the reports proposal of 13 Dec 2026 (the topics table). No runtime use yet.
+key: grup-ya-da-sey
+name: Grup ya da tek şey
+question: "Bu tek grup ya da şey hakkında ne biliyoruz?"
+style: profil
+scope: [group, thing]
+blocks:
+  - {kind: figures, min: 0}
+  - {kind: timeline, min: 3}
+  - {kind: links, min: 3}
+figures: []
+sees: area
+shareable: true
+written: [on_ask, new_facts_20]

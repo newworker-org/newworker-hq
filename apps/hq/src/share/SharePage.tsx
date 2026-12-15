@@ -162,7 +162,7 @@ export function Read({
 }: {
   data: ProspectPage;
   onSeen?: Tell;
-  /** The link and its code, held in memory: with them the page has its Beyne sor bar. */
+  /** The link and its code, held in memory: with them the page has its Beyne sor button. */
   ask?: { token: string; code: string };
 }) {
   const { report, card, map } = data;
@@ -195,7 +195,7 @@ export function Read({
       </header>
       <main
         ref={main}
-        className={`mx-auto max-w-[1100px] px-gutter ${ask && data.ask?.on !== false ? "pb-36" : "pb-16"}`}
+        className={`mx-auto max-w-[1100px] px-gutter ${ask && data.ask?.on !== false ? "pb-[calc(var(--spacing-gutter)+3rem)]" : "pb-16"}`}
       >
         <div className="pb-12">
           <h1 className="text-title font-medium">{map.brain.name}</h1>

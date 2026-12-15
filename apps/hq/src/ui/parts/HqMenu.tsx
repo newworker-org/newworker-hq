@@ -1,16 +1,17 @@
-// HQ ⌄ and the HQ menu (screen book sitting 1, A1.2 and A2): the one way out and across, the same on
-// every page. The word HQ (16/500) and a down arrow: paper at the HQ, grey-5 inside a Brain and paper
-// on hover. A press, or ↓ on the focused button, opens the menu under it: 360 wide, at most 560 high,
+// The scope switch and its picker (screen book sitting 1, A1.2 and A2; one switch since sheet 01 of
+// 14 Dec): the one way out and across, the same on every page. "Bütün Beyinler ⌄" at the HQ; inside a
+// Brain its square, its name and the arrow (16/500, paper). A press, or ↓ on the focused button, opens the menu under it: 360 wide, at most 560 high,
 // grey-1, a 1 px grey-3 edge. A search field (40, "Beyin ya da sayfa ara") holds the focus; the rows
 // (hqMenuRows.ts) scroll; the foot (48) is "+ Yeni Beyin". ↑ ↓ move, Enter opens, Esc closes and gives
-// the focus back to HQ ⌄, Tab or a press outside closes. Opens and closes in 180 from its top edge.
+// the focus back to the switch, Tab or a press outside closes. Opens and closes in 180 from its top edge.
 
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
-import { BrainSquare10 } from "./BrainButton.js";
+import { BrainSquare10, PhaseTrack } from "./BrainButton.js";
 import { choosable, type MenuRow } from "./hqMenuRows.js";
 import { PublicTag } from "./PublicTag.js";
+import type { Colour } from "./Swatch.js";
 import { look, press, type State, stateAttrs } from "./state.js";
 
 /** What a choice is: a row, or the foot. */
@@ -31,20 +32,23 @@ function Health({ word }: { word: "izle" | "zayif" | null | undefined }) {
 }
 
 function RowBody({ row }: { row: MenuRow }): ReactNode {
-  if (row.type === "page") {
-    const p = row.page;
+  if (row.type === "card") {
+    const b = row.brain;
     return (
       <>
-        <Icon name={p.icon} className={row.current ? "text-paper" : "text-grey-5"} />
-        <span className="min-w-0 flex-1 truncate">{p.name}</span>
-        {p.waiting !== undefined && p.waiting !== null && p.waiting !== 0 && (
-          <span className="flex-none text-num text-grey-5">
-            <b className="font-medium text-yellow">{p.waiting}</b> bekliyor
-          </span>
-        )}
-        {p.count !== undefined && (
-          <span className="flex-none text-num text-grey-5">{p.count.toLocaleString("tr-TR")}</span>
-        )}
+        <span className="mx-[3px]">
+          <BrainSquare10 colour={b.colour} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{b.ours ? "newworker" : b.name}</span>
+        <span className="flex-none text-num text-grey-5">Şirket kartı</span>
+      </>
+    );
+  }
+  if (row.type === "hq") {
+    return (
+      <>
+        <Icon name="brains" className={row.current ? "text-paper" : "text-grey-5"} />
+        <span className="min-w-0 flex-1 truncate">Bütün Beyinler</span>
       </>
     );
   }
@@ -137,7 +141,7 @@ export function HqMenuPanel({
         ref={list}
         id={`${id}-list`}
         role="listbox"
-        aria-label="HQ"
+        aria-label="Beyin seç"
         className="min-h-0 flex-[1_1_auto] overflow-auto overscroll-contain pb-2 [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
       >
         {none && loading && (
@@ -173,16 +177,17 @@ export function HqMenuPanel({
               </div>
             );
           const isHi = row === hi;
+          const here = row.type !== "card" && row.current;
           return (
             // biome-ignore lint/a11y/useFocusableInteractive: the field keeps the focus and the keys (aria-activedescendant); a press is the pointer's way
             <div
               key={row.id}
               role="option"
               aria-selected={isHi}
-              aria-current={row.current ? "page" : undefined}
+              aria-current={here ? "page" : undefined}
               {...optionAttrs(row)}
               className={`${ROW} ${look.motion} prs:bg-grey-3 ${
-                row.current
+                here
                   ? "border-paper bg-grey-2 text-paper"
                   : `border-transparent hover:bg-grey-2 hover:text-paper ${isHi ? "bg-grey-2 text-paper" : "text-grey-6"}`
               }`}
@@ -208,9 +213,22 @@ export function HqMenuPanel({
   );
 }
 
-/** The word HQ and its arrow. */
-export function HqButton({
-  current,
+/** What the switch names inside a Brain: its square and its name. */
+export type ScopeBrain = {
+  name: string;
+  colour: Colour | null;
+  ours: boolean;
+  /** 0 to 5 on the road, null for none: drawn as the six squares, no words. */
+  phase?: number | null;
+  /** The phase's word, read aloud only. */
+  word?: string;
+  /** Every ask of the phase is met: the current square is yellow. */
+  ready?: boolean;
+};
+
+/** The one switch: "Bütün Beyinler" at the HQ, the Brain's square and name inside one, then the arrow. */
+export function ScopeButton({
+  brain,
   open,
   onPress,
   buttonRef,
@@ -218,8 +236,8 @@ export function HqButton({
   force,
   controls,
 }: {
-  /** At the HQ the word is paper; inside a Brain grey-5. */
-  current: boolean;
+  /** The Brain you are in; null at the HQ. */
+  brain: ScopeBrain | null;
   open: boolean;
   onPress?: () => void;
   buttonRef?: React.Ref<HTMLButtonElement>;
@@ -227,12 +245,14 @@ export function HqButton({
   force?: State;
   controls?: string;
 }) {
+  const name = brain ? (brain.ours ? "newworker" : brain.name) : "Bütün Beyinler";
   return (
     <button
       ref={buttonRef}
       type="button"
-      data-part="hq-button"
-      aria-label="HQ"
+      data-part="scope-button"
+      aria-label={name}
+      title={brain ? "Beyin seç" : undefined}
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
@@ -240,24 +260,40 @@ export function HqButton({
       onPointerDown={press.onPointerDown}
       onClick={onPress}
       onKeyDown={onKeyDown}
-      className={`ml-1 flex h-8 flex-none cursor-pointer items-center gap-1 px-2 text-lead font-medium whitespace-nowrap hov:bg-grey-2 hov:text-paper prs:bg-grey-3 aria-expanded:bg-grey-2 aria-expanded:text-paper ${look.motion} ${look.focus} -outline-offset-2 ${current ? "text-paper" : "text-grey-5"}`}
+      className={`ml-1 flex h-8 min-w-0 flex-[0_1_auto] cursor-pointer items-center gap-2 px-2 text-lead font-medium whitespace-nowrap text-paper hov:bg-grey-2 prs:bg-grey-3 aria-expanded:bg-grey-2 ${look.motion} ${look.focus} -outline-offset-2`}
     >
-      HQ
+      {brain && <BrainSquare10 colour={brain.colour} />}
+      <span data-brain-name="" className="min-w-0 max-w-[240px] truncate">
+        {name}
+      </span>
+      {brain && !brain.ours && brain.phase != null && (
+        <>
+          <PhaseTrack at={brain.phase} ready={!!brain.ready} />
+          <span data-phase="" className="sr-only">
+            {`${brain.word ?? ""}${brain.ready ? " · geçebilir" : ""}`}
+          </span>
+        </>
+      )}
+      {brain?.ours && (
+        <span data-phase="" className="sr-only">
+          Bizim Beyin
+        </span>
+      )}
       <Icon
         name="down"
-        className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+        className={`flex-none transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
       />
     </button>
   );
 }
 
 /**
- * HQ ⌄ with its menu. `rows(text)` gives the rows for what is typed; `onGo` acts on a choice (the
+ * The switch with its menu. `rows(text)` gives the rows for what is typed; `onGo` acts on a choice (the
  * caller navigates). `defaultOpen` and `defaultText` are for the bench.
  */
 export function HqMenu({
   rows: rowsFor,
-  current,
+  brain = null,
   onGo,
   onOpenChange,
   defaultOpen = false,
@@ -266,7 +302,8 @@ export function HqMenu({
   loading = false,
 }: {
   rows: (text: string) => MenuRow[];
-  current: boolean;
+  /** The Brain you are in, for the switch's label; null at the HQ. */
+  brain?: ScopeBrain | null;
   onGo: (c: MenuChoice) => void | Promise<unknown>;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
@@ -323,7 +360,7 @@ export function HqMenu({
 
   function go(c: MenuChoice) {
     close(false);
-    // The field is about to leave: the focus goes to HQ ⌄ now, so it is never on the page's body.
+    // The field is about to leave: the focus goes to the switch now, so it is never on the page's body.
     button.current?.focus({ preventScroll: true });
     const done = onGo(c);
     // Once the move has settled, the new page's heading takes it (if the page has one, and the focus
@@ -358,9 +395,9 @@ export function HqMenu({
 
   return (
     <div ref={wrap} className="relative flex flex-none items-center">
-      <HqButton
+      <ScopeButton
         buttonRef={button}
-        current={current}
+        brain={brain}
         open={open}
         controls={`${id}-list`}
         onPress={() => (open ? close(false) : show())}

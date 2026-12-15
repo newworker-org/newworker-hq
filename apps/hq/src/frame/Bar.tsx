@@ -1,6 +1,7 @@
 // The top bar (screen book sitting 1, A1): 48 high, three zones, the same at 1,536 and 2,570 wide.
-//   left    the mark (home to the HQ's Bugün, tip "HQ · Bugün"); HQ ⌄, the HQ menu (A2); inside a Brain a
-//           slash and the Brain button (frame/BrainOpen.tsx); on a public Brain the Dış Beyin chip
+//   left    the mark (home to the HQ's Bugün, tip "HQ · Bugün"); the one scope switch: "Bütün Beyinler ⌄"
+//           at the HQ, the Brain's square and name inside one (A2, sheet 01 of 14 Dec); on a public Brain
+//           the Dış Beyin chip
 //   middle  the place's tabs, centred on the screen; if they would touch a side zone, centred between
 //           the zones. The 2 px line slides to the new tab in 180
 //   right   "N bekliyor" (the number yellow; inside a Brain that Brain's only), Biz | Onlar on a
@@ -8,7 +9,7 @@
 // Under it, inside a Brain that is not ours and not in Onlar, the Brain line: 2 px in the Brain's
 // colour, drawn left to right in 320 when the Brain is entered. The dashed band is gone; the page
 // gains its height.
-// Onlar shows the frame as the company's people see it: no mark link, no HQ ⌄, no slash, the name
+// Onlar shows the frame as the company's people see it: no mark link, no switch, the name
 // only, their tabs, no Brain line, no count.
 // Under 1,100 px the count goes into the menu (≡); under 760 px the tabs take a second row.
 
@@ -17,22 +18,23 @@ import { isClosedLife } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { brainQuery, brainsQuery, queueQuery, reportListQuery } from "../api/queries.js";
+import { brainQuery, brainsQuery, reportListQuery } from "../api/queries.js";
 import { NEW_BRAIN_EVENT } from "../research/newBrainEvent.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
 import { Icon } from "../shell/icons.js";
 import { Mark } from "../ui/bits.js";
 import { BrainLine } from "../ui/parts/BrainButton.js";
-import { HqMenu, type MenuChoice } from "../ui/parts/HqMenu.js";
-import { type MenuBrain, type MenuPage, menuRows } from "../ui/parts/hqMenuRows.js";
+import { HqMenu, type MenuChoice, type ScopeBrain } from "../ui/parts/HqMenu.js";
+import { type MenuBrain, menuRows } from "../ui/parts/hqMenuRows.js";
 import { publicOf } from "../ui/parts/PublicTag.js";
 import { colourOf } from "../ui/parts/Swatch.js";
-import { LiveBrainButton, LiveDisChip, type OpenBrain } from "./BrainOpen.js";
-import { Counts, useCountParts, waitingCount } from "./Counts.js";
-import { frameKind, PHASE_LIST, PHASE_WORD } from "./kind.js";
+import { LiveBrainButton, LiveDisChip, type OpenBrain, useScopeBrain } from "./BrainOpen.js";
+import { askBrainWindow } from "./BrainWindow.js";
+import { Counts, useCountParts } from "./Counts.js";
+import { type FrameKind, frameKind, PHASE_LIST, PHASE_WORD } from "./kind.js";
 import { opened, useRecent } from "./recent.js";
-import { activeTab, type Scope, scopeSlug, tabsFor, type View } from "./scope.js";
+import { activeTab, keepTab, type Scope, scopeSlug, tabsFor, type View } from "./scope.js";
 import { Tabs } from "./Tabs.js";
 import { useView } from "./View.js";
 
@@ -156,15 +158,6 @@ export function MarkBox({ link }: { link: boolean }) {
   );
 }
 
-/** The slash between HQ ⌄ and the Brain. */
-export function Slash() {
-  return (
-    <span aria-hidden="true" className="mx-1 flex-none text-lead text-grey-4">
-      /
-    </span>
-  );
-}
-
 /** A Brain as a row of the HQ menu. */
 export function menuBrain(b: BrainCard): MenuBrain {
   const own = b.kind === "own";
@@ -182,40 +175,60 @@ export function menuBrain(b: BrainCard): MenuBrain {
   };
 }
 
-/** The HQ's pages for the menu, from the HQ's tabs. */
-export function menuPages(waiting: number | string | null, brains: number | undefined): MenuPage[] {
-  const icon: Record<string, MenuPage["icon"]> = {
-    "/today": "today",
-    "/brains": "brains",
-    "/live": "history",
-    "/measure": "measure",
-  };
-  return tabsFor({ type: "hq" }, "our").map((t) => ({
-    name: t.name,
-    to: t.to,
-    icon: icon[t.to] ?? "today",
-    ...(t.to === "/today" ? { waiting } : {}),
-    ...(t.to === "/brains" && brains !== undefined ? { count: brains } : {}),
-  }));
+/** The scope switch as the app reads it: the Brains are asked once the menu opens. */
+function LiveHqMenu(props: {
+  brain: BrainCard | null;
+  path: string;
+  kind: FrameKind;
+  onOpenBrain?: OpenBrain | undefined;
+}) {
+  // The hook of the Brain's phase cannot be asked at the HQ, so each level has its own caller.
+  return props.brain ? (
+    <InBrainMenu {...props} brain={props.brain} />
+  ) : (
+    <ScopeMenu {...props} scopeBrain={null} />
+  );
 }
 
-/** HQ ⌄ as the app reads it: the Brains and the HQ's count are asked once the menu opens. */
-function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
+function InBrainMenu(props: {
+  brain: BrainCard;
+  path: string;
+  kind: FrameKind;
+  onOpenBrain?: OpenBrain | undefined;
+}) {
+  const scopeBrain = useScopeBrain(props.brain);
+  return <ScopeMenu {...props} scopeBrain={scopeBrain} />;
+}
+
+function ScopeMenu({
+  brain,
+  scopeBrain,
+  path,
+  kind,
+  onOpenBrain,
+}: {
+  brain: BrainCard | null;
+  scopeBrain: ScopeBrain | null;
+  path: string;
+  kind: FrameKind;
+  onOpenBrain?: OpenBrain | undefined;
+}) {
   const navigate = useNavigate();
   const [asked, setAsked] = useState(false);
   const brainsRead = useQuery({ ...brainsQuery, enabled: asked });
   const brains = brainsRead.data?.brains;
-  // At the HQ the bar's own count is the HQ's: one read. Inside a Brain the HQ's is asked on opening.
-  const queue = useQuery({ ...queueQuery({}), enabled: asked }).data;
   const recent = useRecent();
   const live = (brains ?? []).filter((b) => !isClosedLife(b.life));
+  // The Brain you are in leads the list even when the list has not come or has closed it.
+  const here = brain ? menuBrain(brain) : null;
+  const menuBrains = live.map(menuBrain);
+  if (here && !menuBrains.some((b) => b.slug === here.slug)) menuBrains.push(here);
   const rows = (text: string) =>
     menuRows({
-      pages: menuPages(queue ? waitingCount(queue) : null, brains ? live.length : undefined),
-      brains: live.map(menuBrain),
+      brains: menuBrains,
       recent,
       text,
-      here: slug ? { brain: slug } : { page: path.replace(/\/+$/, "") || "/" },
+      here: brain ? { brain: brain.slug } : "hq",
       phaseWords: PHASE_LIST.map((p) => PHASE_WORD[p]),
     });
   function go(c: MenuChoice) {
@@ -225,15 +238,27 @@ function LiveHqMenu({ slug, path }: { slug: string | null; path: string }) {
       window.dispatchEvent(new Event(NEW_BRAIN_EVENT));
       return moved;
     }
-    if (c.type === "page") return navigate({ to: c.page.to });
-    if (c.type === "brain")
-      return navigate({ to: "/brains/$slug", params: { slug: c.brain.slug } });
+    if (c.type === "card") {
+      if (onOpenBrain) onOpenBrain(c.brain.slug, "kart");
+      else askBrainWindow(c.brain.slug, "kart");
+      return undefined;
+    }
+    if (c.type === "hq") return navigate({ to: keepTab(path, { type: "hq" }) });
+    if (c.type === "brain") {
+      const card = live.find((b) => b.slug === c.brain.slug);
+      const target: Scope = {
+        type: "brain",
+        slug: c.brain.slug,
+        kind: card ? frameKind(card) : kind,
+      };
+      return navigate({ to: keepTab(path, target) });
+    }
     return undefined;
   }
   return (
     <HqMenu
       rows={rows}
-      current={slug === null}
+      brain={scopeBrain}
       onGo={go}
       onOpenChange={(o) => o && setAsked(true)}
       loading={asked && brainsRead.isPending}
@@ -308,9 +333,10 @@ export function Bar({
     <>
       {lead}
       <MarkBox link={!their} />
-      {!their && <LiveHqMenu slug={slug} path={path} />}
-      {slug && !their && <Slash />}
-      {brain && <LiveBrainButton brain={brain} their={their} onOpenBrain={onOpenBrain} />}
+      {!their && (!slug || brain) && (
+        <LiveHqMenu brain={brain} path={path} kind={kind} onOpenBrain={onOpenBrain} />
+      )}
+      {brain && <LiveBrainButton brain={brain} their={their} />}
       {brain && kind === "public" && <LiveDisChip key={brain.slug} brain={brain} />}
     </>
   );

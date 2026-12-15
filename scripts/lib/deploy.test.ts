@@ -538,6 +538,17 @@ describe("the Worker's settings file", () => {
     expect(template).toContain(`"workers_dev": false`);
   });
 
+  it("the Worker runs next to the database in Frankfurt, and the deploy keeps that", () => {
+    expect(template).toContain(`"placement": { "region": "aws:eu-central-1" }`);
+    const text = deployConfig(template, {
+      hyperdriveId: ID,
+      guestHyperdriveId: GUEST_ID,
+      teamDomain: "ornek.cloudflareaccess.com",
+      audience: "ornek-aud",
+    });
+    expect(text).toContain(`"placement": { "region": "aws:eu-central-1" }`);
+  });
+
   it("the deploy fills in the id and the two Access values, and changes nothing else", () => {
     const text = deployConfig(template, {
       hyperdriveId: ID,

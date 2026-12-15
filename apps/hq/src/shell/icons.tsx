@@ -7,7 +7,6 @@ import {
   ArrowUp,
   Bookmark,
   CalendarDays,
-  ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,
@@ -61,7 +60,6 @@ const ICONS = {
   share: Share2,
   today: CalendarDays,
   brains: SquareSquare,
-  measure: ChartColumn,
 } as const;
 
 export function Icon({

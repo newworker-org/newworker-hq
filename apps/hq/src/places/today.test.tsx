@@ -5,7 +5,7 @@
 import { decideReply, queueLine, queueReply } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { open, type Replies, signedIn } from "../test/open.js";
+import { later, open, type Replies, signedIn } from "../test/open.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -74,6 +74,25 @@ describe("the new Bugün", () => {
     open("/today", queue([]));
     expect(await screen.findByText(/Sizi bekleyen bir şey yok\./)).toBeTruthy();
     expect(document.querySelector("[data-step-block]")).toBeNull();
+  });
+
+  it("draws the first page at once, its count with '+', while the later pages are still on the way", async () => {
+    const next = at(2);
+    const rest = later();
+    const SECOND = `GET /api/queue?state=open&before=${encodeURIComponent(next)}&before_id=${guid(1002)}&limit=50`;
+    open("/today", {
+      ...signedIn,
+      [FIRST]: [
+        200,
+        queueReply.parse({ items: [score(1), score(2)], next, next_id: guid(1002), total: 3 }),
+      ],
+      [SECOND]: rest.reply,
+    });
+    await waitFor(() => expect(card(1)).not.toBeNull());
+    expect(screen.getByText(/şey sizi bekliyor/).textContent).toMatch(/2\+ şey sizi bekliyor/);
+    rest.answer(200, queueReply.parse({ items: [score(3)], next: null, next_id: null, total: 3 }));
+    await waitFor(() => expect(card(3)).not.toBeNull());
+    expect(screen.getByText(/şey sizi bekliyor/).textContent).toMatch(/3 şey sizi bekliyor/);
   });
 
   it("stands the four steps in their order, each with its count, and the head counts them all", async () => {

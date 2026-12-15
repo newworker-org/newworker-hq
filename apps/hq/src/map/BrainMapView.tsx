@@ -16,38 +16,32 @@ import type { LiveState } from "../research/live/useLiveRound.js";
 import { Button } from "../ui/parts/Button.js";
 import { PickPanel } from "../ui/parts/PickPanel.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
-import type { MapHandle } from "./BrainMap.js";
+import type { MapHandle, Show } from "./BrainMap.js";
 import { bind, factDots } from "./bind.js";
 import { AREA_BORDER, pick } from "./colours.js";
 import { dropTaken, useDropAsked } from "./dropLight.js";
-import {
-  FACT_TRUST_STEPS,
-  LAYERS_LINE,
-  NO_SOURCE,
-  NOT_LOADED,
-  PICK_TOPIC,
-  SOURCE_STEPS,
-  VIEW_LINE,
-} from "./keys.js";
-import { changedCount, LayersPanel, ViewPanel } from "./LookPanels.js";
+import { AGE_WORDS, NO_SOURCE, PICK_TOPIC, SOURCE_STEPS, STATE_STEPS, VIEW_LINE } from "./keys.js";
+import { changedCount, LookPanel } from "./LookPanels.js";
 import { MANY_TOPICS, REST_LINKS } from "./links.js";
 import {
+  AGE_BG,
   COLOURING_WORD,
   COLOURINGS,
   type Colouring,
-  FRESH_BG,
-  FRESH_STEPS,
+  FILTERS,
+  type Filters,
+  hiddenThings,
   LAYERS,
   type Layers,
+  legendCounts,
   NEEDS_C2,
   paint,
   SOURCE_BG,
+  STATE_BG,
   saveColouring,
   savedColouring,
   savedLayers,
   saveLayers,
-  TRUST_BG,
-  TRUST_STEPS,
 } from "./look.js";
 import { type Light, MapSearch } from "./MapSearch.js";
 import { forView, type Placed, place } from "./place.js";
@@ -180,15 +174,19 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     setLayersState(keep);
     saveLayers(keep);
   };
+  // YALNIZ GÖSTER takes things away; the legend's pressed entry leaves only its group. Neither is kept.
+  const [filters, setFilters] = useState<Filters>(FILTERS);
+  const [group, setGroup] = useState<number | null>(null);
   const setColouring = (next: Colouring) => {
     setColouringState(next);
     saveColouring(next);
+    setGroup(null);
   };
-  // Güven and Kaynak are offered only when the Map read carries contract line C2 (`checked`).
+  // Durum and Kaynak are offered only when the Map read carries contract line C2 (`checked`).
   const hasC2 = whole.things.some((t) => t.checked !== undefined);
   const offered = COLOURINGS.filter((c) => hasC2 || !NEEDS_C2.includes(c));
   const look: Colouring = offered.includes(colouring) ? colouring : "alan";
-  const byFact = look === "güven" || look === "kaynak";
+  const byFact = look !== "alan";
 
   // A small dot is one fact of its topic and keeps its own card; only a dot of a ball that stands
   // for many topics (a rest ball) gives the card to the ball.
@@ -219,7 +217,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   // The pages after the first are read only when the pressed small dot lies past them.
   const pressedAt = realTopic ? factDots(placed, topicIndex).indexOf(selected) : -1;
   const after = first?.claims_next ?? null;
-  // Güven and Kaynak colour every small dot of the topic, so they read all its pages.
+  // Durum, Yaş and Kaynak colour every small dot of the topic, so they read all its pages.
   const wantMore =
     after !== null && first !== undefined && (byFact || pressedAt >= first.claims.length);
   const moreRead = useQuery({
@@ -235,7 +233,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
         : new Map<number, FactRef>(),
     [placed, topicIndex, realTopic, topicFacts],
   );
-  // Güven and Kaynak: the topic's facts with trust and source. A dot keeps the fact the sheet's
+  // Durum, Yaş and Kaynak: the topic's facts with trust, date and source. A dot keeps the fact the sheet's
   // order gave it (the card's fact); its colour is that same fact's, found by id.
   const wanted = useMemo(() => [...bound.values()].map((f) => f.id), [bound]);
   const factsRead = useQuery({
@@ -350,9 +348,27 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     () => paint(look, placed, byId, coloured, Date.now(), missing),
     [look, placed, byId, coloured, missing],
   );
+  const hiddenIdx = useMemo(
+    () => hiddenThings(filters, placed, byId, Date.now()),
+    [filters, placed, byId],
+  );
+  const show = useMemo<Show>(() => ({ hide: hiddenIdx, group }), [hiddenIdx, group]);
   useEffect(() => {
-    handle?.setLook(layers, painted);
-  }, [handle, layers, painted]);
+    handle?.setLook(layers, painted, show);
+  }, [handle, layers, painted, show]);
+  // The legend at the foot: the colours of the chosen Renk, a count of topics each (or of the chosen
+  // topic's dots, once its facts are read). The pressed entry stays listed so a second press shows all.
+  const legend = useMemo(() => {
+    if (!painted) return [];
+    const dots = realTopic ? factDots(placed, topicIndex) : [];
+    const counts = legendCounts(painted, placed, realTopic ? topicIndex : -1, dots, hiddenIdx);
+    if (group !== null && !counts.some((c) => c.step === group)) counts.push({ step: group, n: 0 });
+    return counts.sort((a, b) => a.step - b.step);
+  }, [painted, placed, realTopic, topicIndex, hiddenIdx, group]);
+  const oldCount = useMemo(
+    () => placed.things.length - hiddenThings({ old: true }, placed, byId, Date.now()).size,
+    [placed, byId],
+  );
 
   // The groups panel keeps its room on the left at desk width.
   // The live sites list (R2.2) takes the same room while a round runs.
@@ -523,6 +539,17 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
   // first look and layers, the whole Brain in view, level. What lies on top (a window, a panel, a menu, the
   // thing sheet) takes its own Esc first.
   const [cleared, setCleared] = useState(0);
+  // Sıfırla: Renk to Alan, nothing cut away, the legend open to all, the default layers.
+  const resetLook = () => {
+    if (look !== "alan") setColouring("alan");
+    setGroup(null);
+    setFilters(FILTERS);
+    if (changedCount(layers) > 0 || layers.topicsOnly !== big) {
+      setTopicsHere(null);
+      setLayersState(LAYERS);
+      saveLayers(LAYERS);
+    }
+  };
   const resetAll = useRef<() => void>(() => {});
   resetAll.current = () => {
     setSelected(-1);
@@ -533,12 +560,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     setTool(null);
     setLitHost(null);
     setCleared((n) => n + 1);
-    if (look !== "alan") setColouring("alan");
-    if (changedCount(layers) > 0 || layers.topicsOnly !== big) {
-      setTopicsHere(null);
-      setLayersState(LAYERS);
-      saveLayers(LAYERS);
-    }
+    resetLook();
     if (handle) {
       handle.hover(null);
       handle.setLit(null);
@@ -552,6 +574,15 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
     )
       document.activeElement.blur();
   };
+  // Esc closes the top thing first: an open menu (its own Esc), then the panel, then a chosen thing. With
+  // nothing open it puts the whole look back (resetAll). One handler, so the order lives in one place.
+  const escOnce = useRef<() => void>(() => {});
+  escOnce.current = () => {
+    if (document.querySelector("[role='menu'],[role='listbox']")) return;
+    if (tool !== null) setTool(null);
+    else if (selected >= 0) select(-1);
+    else resetAll.current();
+  };
   useEffect(() => {
     if (sheet) return;
     const esc = (e: KeyboardEvent) => {
@@ -560,7 +591,7 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
       const t = e.target;
       if (t instanceof Element && t !== document.body && !wrap.current?.contains(t)) return;
       if (document.querySelector("[role='dialog'][aria-modal='true']")) return;
-      resetAll.current();
+      escOnce.current();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
@@ -717,43 +748,33 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
             <i aria-hidden="true" className="mx-0.5 h-5 w-px bg-grey-3" />
             <PickPanel
               open={tool === "look"}
-              onOpenChange={(o) => setTool(o ? "look" : (p) => (p === "look" ? null : p))}
+              onOpenChange={(o) => setTool(o ? "look" : null)}
               title="Görünüm"
               line={VIEW_LINE}
               label={
                 <span>
                   Görünüm: <span className="text-paper">{COLOURING_WORD[look]}</span>
+                  {changedCount(layers, filters) > 0 && (
+                    <span className="text-paper"> · {changedCount(layers, filters)}</span>
+                  )}
                 </span>
               }
             >
-              <ViewPanel
+              <LookPanel
                 value={look}
                 onPick={setColouring}
                 hasC2={hasC2}
                 hasTopic={realTopic !== undefined}
                 areaColours={placed.areas.map((a) => a.colour)}
-              />
-            </PickPanel>
-            <PickPanel
-              open={tool === "layers"}
-              onOpenChange={(o) => setTool(o ? "layers" : (p) => (p === "layers" ? null : p))}
-              title="Katmanlar"
-              line={LAYERS_LINE}
-              label={
-                <span>
-                  Katmanlar
-                  {changedCount(layers) > 0 && (
-                    <span className="text-paper"> · {changedCount(layers)}</span>
-                  )}
-                </span>
-              }
-            >
-              <LayersPanel
+                filters={filters}
+                onFilters={setFilters}
+                oldCount={oldCount}
                 layers={layers}
-                onChange={setLayers}
+                onLayers={setLayers}
                 ties={placed.ties.length}
                 holes={map.total.holes}
                 big={big}
+                onReset={resetLook}
               />
             </PickPanel>
           </div>
@@ -815,87 +836,54 @@ export function BrainMapView({ map: whole, view, end, live }: Props) {
 
       {/* Past 300 links, only the strongest are drawn at rest, and the key says so (part 13). */}
       {layers.ties && placed.ties.length > REST_LINKS && (
-        <p
-          className={`absolute left-gutter z-10 text-num text-grey-5 ${look !== "alan" ? "bottom-[72px]" : "bottom-12"}`}
-        >
+        <p className="absolute bottom-12 left-gutter z-10 text-num text-grey-5">
           {fmt(REST_LINKS)} / {fmt(Math.max(map.total.ties, placed.ties.length))} bağ gösteriliyor
         </p>
       )}
 
-      {/* The key of Güven, Tazelik and Kaynak, over the size chart: what each shade means. */}
-      {look === "güven" && (
+      {/* The size chart under the Map: each area with its count, and Bilinmeyen. The live foot takes its place. */}
+      {!liveOn && !leaving && look !== "alan" && (
         <ul
-          aria-label="Güven"
-          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
+          aria-label="Renk"
+          className="absolute right-gutter bottom-3 left-gutter z-10 flex flex-wrap gap-x-4 gap-y-1 text-num text-grey-5"
         >
-          {keyNote ? (
+          {look === "kaynak" && !realTopic ? (
+            <li>{PICK_TOPIC}</li>
+          ) : keyNote ? (
             <li>{keyNote}</li>
           ) : (
-            (coloured.size > 0
-              ? FACT_TRUST_STEPS
-              : TRUST_STEPS.map((word, i) => [i, word] as const).filter(
-                  ([i]) => i < 3 || painted?.thing.includes(3),
-                )
-            ).map(([i, step]) => (
-              <li key={step} className="flex items-center gap-1.5">
-                <i aria-hidden="true" className={`size-2 ${TRUST_BG[i]}`} />
-                {step}
-              </li>
-            ))
-          )}
-          {!keyNote && missing.length > 0 && (
-            <li className="flex items-center gap-1.5">
-              <i aria-hidden="true" className="size-2 bg-grey-4" />
-              {NOT_LOADED}
-            </li>
-          )}
-        </ul>
-      )}
-      {look === "kaynak" && (
-        <ul
-          aria-label="Kaynak"
-          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
-        >
-          {!realTopic || keyNote ? (
-            <li>{keyNote ?? PICK_TOPIC}</li>
-          ) : (
             <>
-              {SOURCE_STEPS.map((step, i) => (
-                <li key={step} className="flex items-center gap-1.5">
-                  <i aria-hidden="true" className={`size-2 ${SOURCE_BG[i]}`} />
-                  {step}
-                </li>
-              ))}
-              <li className="flex items-center gap-1.5">
-                <i aria-hidden="true" className="size-2 border border-grey-6" />
-                {NO_SOURCE}
-              </li>
-              {missing.length > 0 && (
+              {legend.map(({ step, n }) => {
+                const words: readonly string[] =
+                  look === "durum" ? STATE_STEPS : look === "yas" ? AGE_WORDS : SOURCE_STEPS;
+                const bgs: readonly string[] =
+                  look === "durum" ? STATE_BG : look === "yas" ? AGE_BG : SOURCE_BG;
+                const on = group === step;
+                return (
+                  <li key={step}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setGroup(on ? null : step)}
+                      className={`flex cursor-pointer items-center gap-1.5 outline-none hov:text-paper kfoc:outline-2 kfoc:outline-offset-2 kfoc:outline-solid kfoc:outline-paper ${on ? "text-paper underline" : ""}`}
+                    >
+                      <i aria-hidden="true" className={`size-2 ${bgs[step] ?? "bg-grey-4"}`} />
+                      {words[step]} <b className="num font-medium text-paper">{fmt(n)}</b>
+                    </button>
+                  </li>
+                );
+              })}
+              {look === "kaynak" && painted && painted.hollow.size > 0 && (
                 <li className="flex items-center gap-1.5">
-                  <i aria-hidden="true" className="size-2 bg-grey-4" />
-                  {NOT_LOADED}
+                  <i aria-hidden="true" className="size-2 border border-grey-6" />
+                  {NO_SOURCE}
                 </li>
               )}
             </>
           )}
         </ul>
       )}
-      {look === "tazelik" && (
-        <ul
-          aria-label="Tazelik"
-          className="absolute bottom-12 left-gutter z-10 flex gap-4 text-num text-grey-5"
-        >
-          {FRESH_STEPS.map((step, i) => (
-            <li key={step} className="flex items-center gap-1.5">
-              <i aria-hidden="true" className={`size-2 ${FRESH_BG[i]}`} />
-              {step}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {/* The size chart under the Map: each area with its count, and Bilinmeyen. The live foot takes its place. */}
-      {!liveOn && !leaving && (
+      {!liveOn && !leaving && look === "alan" && (
         <ul
           aria-label="Büyüklük"
           className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"

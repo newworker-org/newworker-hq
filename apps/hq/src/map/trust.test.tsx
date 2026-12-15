@@ -1,4 +1,4 @@
-// Güven and Kaynak in the Map's Görünüm (W4.4). jsdom has no WebGL, so the drawing part is a
+// Durum, Yaş and Kaynak in the Map's Görünüm (W4.4, B2). jsdom has no WebGL, so the drawing part is a
 // stand-in that keeps the last paint it was given; a colour is read as the token the paint names.
 
 import { type MapFact, thingSheet } from "@hq/contracts";
@@ -15,6 +15,7 @@ import { sampleMap } from "./sample.js";
 const drawn = vi.hoisted(() => ({
   events: null as MapEvents | null,
   paint: undefined as Paint | null | undefined,
+  show: undefined as { group: number | null } | undefined,
   // The page has handed the drawing its dots (load), which also clears any selection.
   ready: false,
 }));
@@ -32,8 +33,9 @@ vi.mock("./BrainMap.js", () => ({
       focus: () => {},
       zoom: () => {},
       setTurn: () => {},
-      setLook: (_l: unknown, paint: Paint | null) => {
+      setLook: (_l: unknown, paint: Paint | null, show?: { group: number | null }) => {
         drawn.paint = paint;
+        drawn.show = show;
       },
       get turning() {
         return true;
@@ -73,15 +75,20 @@ const sheet = thingSheet.parse({
   claims_next: null,
 });
 const TRUSTS = ["confirmed", "checked", "draft"] as const;
-const SOURCES = [null, { kind: "web", origin: "crawl" }, { kind: "notice", origin: "lookup" }];
+const SOURCES = [null, { kind: "file", origin: "upload" }, { kind: "notice", origin: "lookup" }];
 // The facts read is newest first, not the sheet's order: a dot finds its fact by id.
 const facts: MapFact[] = Array.from({ length: N }, (_, n) => ({
   id: uuid(5000 + n),
   kind: "fact" as const,
   trust: TRUSTS[n % 3] as MapFact["trust"],
   source: SOURCES[n % 3] ?? null,
-  learned_at: "2026-12-09T10:00:00+03:00",
-  flags: [],
+  // Dot 0 is new, 1 half a year old, 2 older; the second of each three waits for an answer.
+  learned_at: [
+    "2026-12-09T10:00:00+03:00",
+    "2026-07-01T10:00:00+03:00",
+    "2025-01-01T10:00:00+03:00",
+  ][n % 3] as string,
+  flags: n % 3 === 1 ? ["waiting" as const] : [],
 })).reverse();
 
 function openMap(more: Replies = {}) {
@@ -102,6 +109,11 @@ async function pickView(user: ReturnType<typeof open>["user"], name: string) {
   await user.click(await screen.findByRole("radio", { name: new RegExp(`^${name}`) }));
   await user.keyboard("{Escape}");
 }
+const legend = () => screen.getByRole("list", { name: "Renk" });
+const entries = () =>
+  within(legend())
+    .getAllByRole("listitem")
+    .map((l) => l.textContent);
 const tokenOfThing = (p: Paint, i: number) => p.tokens[p.thing[i] as number];
 const tokenOfDot = (p: Paint, d: number) => p.tokens[p.dot.get(d) as number];
 
@@ -109,17 +121,30 @@ beforeEach(() => {
   localStorage.clear();
   drawn.events = null;
   drawn.paint = undefined;
+  drawn.show = undefined;
   drawn.ready = false;
 });
 
-describe("Güven and Kaynak", () => {
-  it("are both in the menu, in the order of part 12", async () => {
+describe("Durum, Yaş and Kaynak", () => {
+  it("are all in the menu, in the order of part 12", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
     await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
-    expect(
-      (await screen.findAllByRole("radio")).map((m) => m.getAttribute("aria-disabled") ?? "ok"),
-    ).toEqual(["ok", "ok", "ok", "ok"]);
+    const rows = within(await screen.findByRole("radiogroup", { name: "Renk" })).getAllByRole(
+      "radio",
+    );
+    expect(rows.map((m) => m.textContent?.match(/^(Alan|Durum|Yaş|Kaynak)/)?.[0])).toEqual([
+      "Alan",
+      "Durum",
+      "Yaş",
+      "Kaynak",
+    ]);
+    expect(rows.map((m) => m.getAttribute("aria-disabled") ?? "ok")).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+    ]);
   });
 
   it("are not drawn when the Map read has no checked counts (a control that does nothing)", async () => {
@@ -130,39 +155,57 @@ describe("Güven and Kaynak", () => {
       await waitFor(() => expect(drawn.ready).toBe(true));
       await user.click(screen.getByRole("button", { name: /^Görünüm/ }));
       expect(
-        (await screen.findAllByRole("radio")).map((m) => m.getAttribute("aria-disabled") ?? "ok"),
+        within(await screen.findByRole("radiogroup", { name: "Renk" }))
+          .getAllByRole("radio")
+          .map((m) => m.getAttribute("aria-disabled") ?? "ok"),
       ).toEqual(["ok", "true", "ok", "true"]);
     } finally {
       sampleMap.things = was;
     }
   });
 
-  it("change the key at the foot with the view", async () => {
+  it("the foot is the legend: Alan keeps the areas, the others the colours with a count each", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
-    expect(screen.queryByRole("list", { name: "Güven" })).toBeNull();
-    await pickView(user, "Güven");
-    const trust = await screen.findByRole("list", { name: "Güven" });
-    expect(
-      within(trust)
-        .getAllByRole("listitem")
-        .map((l) => l.textContent),
-    ).toEqual(["Çoğu denetlendi", "Bir kısmı denetlendi", "Azı denetlendi"]);
+    expect(screen.queryByRole("list", { name: "Renk" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Büyüklük" })).toBeTruthy();
+    await pickView(user, "Durum");
+    expect(screen.queryByRole("list", { name: "Büyüklük" })).toBeNull();
+    const text = entries();
+    expect(text.length).toBeGreaterThanOrEqual(2);
+    // Topics at rest: Denetlendi and AI yazdı, each with its number; they add up to every topic.
+    expect(text.every((t) => /^(Denetlendi|AI yazdı|Sayı yok) \d/.test(t ?? ""))).toBe(true);
+    const sum = text.reduce((n, t) => n + Number(t?.match(/(\d+)$/)?.[1]), 0);
+    expect(sum).toBe(placed.things.reduce((n, t) => n + (t.rest > 0 ? t.rest : 1), 0));
     await pickView(user, "Kaynak");
-    expect(screen.queryByRole("list", { name: "Güven" })).toBeNull();
-    expect((await screen.findByRole("list", { name: "Kaynak" })).textContent).toBe(
-      "Bir konu seçin",
-    );
-    await pickView(user, "Tazelik");
-    expect(screen.queryByRole("list", { name: "Kaynak" })).toBeNull();
-    expect(screen.getByRole("list", { name: "Tazelik" })).toBeTruthy();
+    expect(entries()).toEqual(["Bir konu seçin"]);
+    await pickView(user, "Yaş");
+    expect(
+      entries().every((t) => /^(Son 30 gün|6 aya kadar|6 aydan eski|Tarihsiz) \d/.test(t ?? "")),
+    ).toBe(true);
+    await pickView(user, "Alan");
+    expect(screen.queryByRole("list", { name: "Renk" })).toBeNull();
   });
 
-  it("Güven at rest: a topic with none checked and one with all checked are clearly apart", async () => {
+  it("a press on a legend entry shows only that group; a second press shows all", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
-    await pickView(user, "Güven");
-    await waitFor(() => expect(drawn.paint?.view).toBe("güven"));
+    await pickView(user, "Durum");
+    const first = within(legend()).getAllByRole("button")[0] as HTMLElement;
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    await user.click(first);
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(drawn.show?.group).not.toBeNull());
+    await user.click(first);
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(drawn.show?.group).toBeNull());
+  });
+
+  it("Durum at rest: a topic with none checked and one with all checked are clearly apart", async () => {
+    const { user } = openMap();
+    await waitFor(() => expect(drawn.ready).toBe(true));
+    await pickView(user, "Durum");
+    await waitFor(() => expect(drawn.paint?.view).toBe("durum"));
     const p = drawn.paint as Paint;
     const at = (pred: (t: (typeof sampleMap.things)[number]) => boolean) => {
       const t = sampleMap.things.find((x) => x.claims > 0 && pred(x));
@@ -172,33 +215,40 @@ describe("Güven and Kaynak", () => {
     const all = at((t) => t.checked === t.claims);
     expect(none).toBeGreaterThanOrEqual(0);
     expect(all).toBeGreaterThanOrEqual(0);
-    expect(tokenOfThing(p, all)).toBe("--nw-paper");
-    expect(tokenOfThing(p, none)).toBe("--nw-grey-3");
-    // Never the signal colours.
-    expect(p.tokens).not.toContain("--nw-yellow");
-    expect(p.tokens).not.toContain("--nw-risk");
+    expect(tokenOfThing(p, all)).toBe("--nw-data-1");
+    expect(tokenOfThing(p, none)).toBe("--nw-data-3");
   });
 
-  it("Güven with a topic selected: each dot takes its own fact's trust; checked and confirmed share the top", async () => {
+  it("Durum with a topic selected: each dot takes its own fact's state; a waiting fact is yellow", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
-    await pickView(user, "Güven");
+    await pickView(user, "Durum");
     drawn.events?.select(kimya.dot);
     await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
     const p = drawn.paint as Paint;
     expect([0, 1, 2].map((n) => tokenOfDot(p, dots[n] as number))).toEqual([
-      "--nw-paper",
-      "--nw-paper",
-      "--nw-grey-3",
+      "--nw-data-5",
+      "--nw-yellow",
+      "--nw-data-3",
     ]);
-    const key = screen.getByRole("list", { name: "Güven" });
-    expect(
-      within(key)
-        .getAllByRole("listitem")
-        .map((l) => l.textContent),
-    ).toEqual(["Denetlendi", "Onaysız", "Yüklenmedi"]);
-    // The sheet gave 200 of the topic's dots their facts: the rest are grey-4 and named, never a trust step.
+    // Counts are the dots', and the dots the sheet did not give a fact are named, never a step.
+    expect(entries().join("|")).toContain("Yüklenmedi");
+    expect(entries().join("|")).toContain("Onaylı");
     expect(tokenOfDot(p, dots[N] as number)).toBe("--nw-grey-4");
+  });
+
+  it("Yaş with a topic selected: each dot by its own date", async () => {
+    const { user } = openMap();
+    await waitFor(() => expect(drawn.ready).toBe(true));
+    await pickView(user, "Yaş");
+    drawn.events?.select(kimya.dot);
+    await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
+    const p = drawn.paint as Paint;
+    expect([0, 1, 2].map((n) => tokenOfDot(p, dots[n] as number))).toEqual([
+      "--nw-data-5",
+      "--nw-data-1",
+      "--nw-data-2",
+    ]);
   });
 
   it("reads the facts page by page until every bound fact is found", async () => {
@@ -212,7 +262,7 @@ describe("Güven and Kaynak", () => {
       ],
     });
     await waitFor(() => expect(drawn.ready).toBe(true));
-    await pickView(user, "Güven");
+    await pickView(user, "Durum");
     drawn.events?.select(kimya.dot);
     // The oldest facts (the sheet's first dots) are on the second page; once all are found it stops.
     await waitFor(() => expect(drawn.paint?.dot.size).toBe(dots.length));
@@ -225,7 +275,7 @@ describe("Güven and Kaynak", () => {
       [`${base}/map/things/${kimya.id}/facts`]: [200, { facts: [], next: "BBBB3" }],
     });
     await waitFor(() => expect(drawn.ready).toBe(true));
-    await pickView(user, "Güven");
+    await pickView(user, "Durum");
     drawn.events?.select(kimya.dot);
     await waitFor(() => expect(count(`${base}/map/things/${kimya.id}/facts`)).toBe(1));
     await new Promise((r) => setTimeout(r, 50));
@@ -238,15 +288,11 @@ describe("Güven and Kaynak", () => {
     await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Kaynak");
     drawn.events?.select(kimya.dot);
-    await waitFor(() =>
-      expect(screen.getByRole("list", { name: "Kaynak" }).textContent).toBe("Okunuyor"),
-    );
+    await waitFor(() => expect(legend().textContent).toBe("Okunuyor"));
     slow.answer(500, { error: "internal" });
-    await waitFor(() =>
-      expect(screen.getByRole("list", { name: "Kaynak" }).textContent).toBe("Okunamadı"),
-    );
-    await pickView(user, "Güven");
-    expect(screen.getByRole("list", { name: "Güven" }).textContent).toBe("Okunamadı");
+    await waitFor(() => expect(legend().textContent).toBe("Okunamadı"));
+    await pickView(user, "Durum");
+    expect(legend().textContent).toBe("Okunamadı");
     expect(drawn.paint?.dot.size).toBe(0);
   });
 
@@ -267,13 +313,13 @@ describe("Güven and Kaynak", () => {
     expect(tokenOfDot(p, d2)).toBe("--nw-grey-6");
     expect(p.hollow.has(d0)).toBe(true);
     expect(p.hollow.has(d1) || p.hollow.has(d2)).toBe(false);
-    const key = screen.getByRole("list", { name: "Kaynak" });
-    expect(key.textContent).toContain("Web sayfası");
-    expect(key.textContent).toContain("Diğer");
-    expect(key.textContent).toContain("Kaynak yok");
+    const key = legend().textContent ?? "";
+    expect(key).toContain("Şirket belgesi");
+    expect(key).toContain("Diğer");
+    expect(key).toContain("Kaynak yok");
   });
 
-  it("the choice survives a reload", async () => {
+  it("the choice survives a reload, and an old saved Güven reads as Durum", async () => {
     const { user } = openMap();
     await waitFor(() => expect(drawn.ready).toBe(true));
     await pickView(user, "Kaynak");
@@ -282,6 +328,11 @@ describe("Güven and Kaynak", () => {
     drawn.paint = undefined;
     openMap();
     await waitFor(() => expect(drawn.paint?.view).toBe("kaynak"));
-    expect(screen.getByRole("list", { name: "Kaynak" })).toBeTruthy();
+    expect(legend()).toBeTruthy();
+    cleanup();
+    drawn.paint = undefined;
+    localStorage.setItem("hq.map.colouring", JSON.stringify("güven"));
+    openMap();
+    await waitFor(() => expect(drawn.paint?.view).toBe("durum"));
   });
 });
