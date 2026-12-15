@@ -13,7 +13,7 @@ import { typingIn } from "../shell/keys.js";
 import { usePanel } from "../shell/panel.js";
 import { ZoneButton } from "../shell/ZoneButton.js";
 import { H1, Mark, Tip } from "../ui/bits.js";
-import { COLUMN, Field } from "./Field.js";
+import { COLUMN, Field, PAGE_COLUMN, useBrainName } from "./Field.js";
 import { dayOf, dayWord } from "./format.js";
 import { HistoryList } from "./History.js";
 import { useAsk, WHOLE_TURNS } from "./store.js";
@@ -83,7 +83,7 @@ function Header({ size }: { size: "panel" | "page" }) {
           icon="grow"
           onClick={() => {
             panel.close();
-            void navigate({ to: "/ask" });
+            void navigate({ to: "/sor" });
           }}
         />
         <ZoneButton zone="side" />
@@ -93,13 +93,37 @@ function Header({ size }: { size: "panel" | "page" }) {
   );
 }
 
-function Empty() {
+function Empty({ size }: { size: "panel" | "page" }) {
   const ask = useAsk();
+  const name = useBrainName();
   if (ask.loading) {
     return (
       <p role="status" className="num text-grey-5">
         Yükleniyor
       </p>
+    );
+  }
+  if (size === "page") {
+    // The chat page: the Brain's name, then up to three questions to ask with one press. The store has no
+    // starters for a Brain that holds nothing yet: then the name stands alone with its sentence.
+    const rows = ask.starters.slice(0, 3).map((s) => s.text);
+    return (
+      <div data-empty="" className="my-auto flex flex-col gap-6">
+        <p className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{name}</p>
+        {ask.brainEmpty ? (
+          <p className="text-name text-grey-6">Beyin henüz boş. Kaynak ekleyin.</p>
+        ) : (
+          rows.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              <QuestionRows
+                questions={rows}
+                closed={ask.asking !== "ok"}
+                onPick={(text) => ask.send(text)}
+              />
+            </div>
+          )
+        )}
+      </div>
     );
   }
   if (ask.starters.length === 0 && !ask.brainEmpty) return null;
@@ -148,9 +172,11 @@ export function QuestionRows({
 function Turns({
   flagFor,
   setFlagFor,
+  chat,
 }: {
   flagFor: string | null;
   setFlagFor: (id: string | null) => void;
+  chat: boolean;
 }) {
   const ask = useAsk();
   const days = new Set(ask.turns.map((t) => dayOf(t.answer.asked_at)));
@@ -183,6 +209,7 @@ function Turns({
         <Turn
           key={answer.id}
           turn={turn}
+          chat={chat}
           flagOpen={flagFor === answer.id}
           setFlagOpen={(open) => setFlagFor(open ? answer.id : null)}
         />
@@ -334,13 +361,15 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
       >
         {/* One centred column (his 3 Dec 8:53 PM): the question, the answer and the field share
             its edges, 760 px with 16 px sides as the field's. Margin notes hang outside it. */}
-        <div className={`${COLUMN} flex min-h-full flex-col gap-8 pt-8 pb-3`}>
+        <div
+          className={`${size === "page" ? PAGE_COLUMN : COLUMN} flex min-h-full flex-col gap-8 pt-8 pb-3`}
+        >
           {empty ? (
-            <Empty />
+            <Empty size={size} />
           ) : ask.live ? (
             <>
               <Lines />
-              <Turns flagFor={flagFor} setFlagFor={setFlagFor} />
+              <Turns flagFor={flagFor} setFlagFor={setFlagFor} chat={size === "page"} />
             </>
           ) : (
             <>
@@ -356,13 +385,16 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
                   Daha eski {ask.older} soru
                 </button>
               )}
-              <Turns flagFor={flagFor} setFlagFor={setFlagFor} />
+              <Turns flagFor={flagFor} setFlagFor={setFlagFor} chat={size === "page"} />
             </>
           )}
         </div>
       </div>
       {ask.notice !== null && (
-        <p role="status" className="mx-auto w-full max-w-[760px] px-4 text-name text-grey-6">
+        <p
+          role="status"
+          className={`mx-auto w-full px-4 text-name text-grey-6 ${size === "page" ? "max-w-[720px]" : "max-w-[760px]"}`}
+        >
           {ask.notice}
         </p>
       )}

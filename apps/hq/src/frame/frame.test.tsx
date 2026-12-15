@@ -79,7 +79,7 @@ describe("the tabs follow the scope", () => {
   it("the HQ: the mark, Bütün Beyinler ⌄, then Bugün, Beyinler, Geçmiş, Kurallar; no Brain name, no line, no phase", async () => {
     open("/today", replies);
     await headingIs("Bugün");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Sohbetler", "Geçmiş", "Kurallar"]);
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     // The mark goes to the HQ's Bugün; HQ ⌄ is the one menu of pages and Brains (A1, A2).
     const mark = banner().getByRole("link", { name: "HQ · Bugün" });
@@ -106,6 +106,7 @@ describe("the tabs follow the scope", () => {
     expect(tabs()).toEqual([
       "Bugün",
       "Harita",
+      "Sohbetler",
       "Raporlar",
       "Ekipler",
       "Geçmiş",
@@ -145,7 +146,7 @@ describe("the tabs follow the scope", () => {
     await user.click(screen.getByRole("option", { name: "Bütün Beyinler" }));
     await headingIs("Bugün");
     expect(router.state.location.pathname).toBe("/today");
-    expect(tabs()).toEqual(["Bugün", "Beyinler", "Geçmiş", "Kurallar"]);
+    expect(tabs()).toEqual(["Bugün", "Beyinler", "Sohbetler", "Geçmiş", "Kurallar"]);
     await user.click(banner().getByRole("link", { name: "Geçmiş" }));
     await headingIs("Geçmiş");
     await user.click(banner().getByRole("link", { name: "HQ · Bugün" }));
@@ -220,6 +221,7 @@ describe("the tabs follow the scope", () => {
     expect(tabs()).toEqual([
       "Bugün",
       "Harita",
+      "Sohbetler",
       "Raporlar",
       "Ekipler",
       "Geçmiş",
@@ -259,12 +261,25 @@ describe("the tabs follow the scope", () => {
     expect(tabs()).toEqual([
       "Bugün",
       "Harita",
+      "Sohbetler",
       "Raporlar",
       "Ekipler",
       "Geçmiş",
       "Kurallar",
       "Ayarlar",
     ]);
+  });
+
+  it("on Sohbetler in Biz, switching to Onlar (which has no such tab) lands on the Map", async () => {
+    const { user, router } = open("/brains/ornek-tekstil/sor?ask=empty", replies);
+    await waitFor(() =>
+      expect(banner().getByRole("link", { name: "Sohbetler" }).getAttribute("aria-current")).toBe(
+        "page",
+      ),
+    );
+    await user.click(banner().getByRole("button", { name: "Onlar" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/brains/ornek-tekstil"));
+    expect(tabs()).not.toContain("Sohbetler");
   });
 
   it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
@@ -285,7 +300,7 @@ describe("the tabs follow the scope", () => {
   it("a public Brain: Bugün, Harita and Raporlar, the phase, the chip (no link made in this visit: no time left), no copy, no Biz / Onlar, no money", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(tabs()).toEqual(["Bugün", "Harita", "Raporlar", "Geçmiş", "Ayarlar"]);
+    expect(tabs()).toEqual(["Bugün", "Harita", "Sohbetler", "Raporlar", "Geçmiş", "Ayarlar"]);
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("Görüşüldü");
     // The six-phase track: one passed, the current one, four coming.
     const steps = [...bar().querySelectorAll("[data-track] i")].map((i) =>

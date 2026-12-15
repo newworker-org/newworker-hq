@@ -179,7 +179,7 @@ describe("the frame", () => {
     },
   );
 
-  it("the bar's row of places is the HQ's four (Ölçüm is gone; Ekipler, Dosyalar and Raporlar wait for their pages), at 48 px; search and the person on the right", async () => {
+  it("the bar's row of places is the HQ's five (Ölçüm is gone; Ekipler, Dosyalar and Raporlar wait for their pages), at 48 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");
@@ -187,6 +187,7 @@ describe("the frame", () => {
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
+      ["Sohbetler", "/sor"],
       ["Geçmiş", "/live"],
       ["Kurallar", "/rules"],
     ]);

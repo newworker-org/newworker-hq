@@ -2,7 +2,7 @@
 // are too. Brains are "Beyin 1, 2, ..." by age and files "dosya 1, 2, ...". The printer picks fixed fields of a row
 // and prints each through `num` or `code`, so a name, a title or a text put in a row never reaches a line.
 
-import type { FileRaw, ProofStage } from "../data/proof.js";
+import type { FailRaw, FileRaw, LowRaw, ProofStage } from "../data/proof.js";
 import { PROOF_STAGES } from "../data/proof.js";
 
 export type FileNumbers = {
@@ -17,6 +17,12 @@ export type FileNumbers = {
   facts: { total: number; live: number; proposed: number; rejected: number };
   cards: Record<string, number>;
   reasons: Record<string, number>;
+  /** The held facts that carry low_confidence, by cause: the four add up to reasons.low_confidence. */
+  low: LowRaw;
+  /** Steps that ended failed, by worker, verb and reason (codes). */
+  fails: FailRaw[];
+  /** Tasks that ended failed, by stage. Only stages with one are named. */
+  failedTasks: Record<string, number>;
   usd: number;
 };
 
@@ -43,12 +49,36 @@ export function byCode(m: Record<string, number>): Record<string, number> {
   return out;
 }
 
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Failed steps with every word passed through `code`, and rows that fold to the same three codes added up. */
+export function failList(rows: FailRaw[]): FailRaw[] {
+  const out = new Map<string, FailRaw>();
+  for (const r of rows) {
+    const row = {
+      worker: code(r.worker),
+      verb: code(r.verb),
+      reason: code(r.reason),
+      n: count(r.n),
+    };
+    const key = `${row.worker} ${row.verb} ${row.reason}`;
+    const had = out.get(key);
+    if (had) had.n += row.n;
+    else out.set(key, row);
+  }
+  return [...out.values()].sort((a, b) =>
+    `${a.worker} ${a.verb} ${a.reason}`.localeCompare(`${b.worker} ${b.verb} ${b.reason}`),
+  );
+}
+
 export function fileNumbers(raw: FileRaw, brain: number, file: number): FileNumbers {
   const doneMin = {} as Record<ProofStage, number | null>;
+  const failedTasks: Record<string, number> = {};
   for (const [name] of PROOF_STAGES) {
     const s = raw.stages[name];
     // A stage is done when it ran and none of its tasks is open.
     doneMin[name] = s.tasks > 0 && s.open === 0 ? minutes(raw.kept, s.last) : null;
+    if (count(s.failed) > 0) failedTasks[name] = count(s.failed);
   }
   return {
     brain,
@@ -60,6 +90,14 @@ export function fileNumbers(raw: FileRaw, brain: number, file: number): FileNumb
     facts: raw.facts,
     cards: byCode(raw.cards),
     reasons: byCode(raw.reasons),
+    low: {
+      not_sure: count(raw.low.not_sure),
+      file_date: count(raw.low.file_date),
+      both: count(raw.low.both),
+      other: count(raw.low.other),
+    },
+    fails: failList(raw.fails),
+    failedTasks,
     usd: Math.round(raw.usd * 1e6) / 1e6,
   };
 }
@@ -80,6 +118,11 @@ export type Totals = {
   cardsPerFile: number | null;
   usdPerFile: number | null;
   stages: Record<string, { median: number | null; worst: number | null }>;
+  /** Held facts by reason, the low-confidence ones by cause, and the failed steps and tasks, over all the files. */
+  reasons: Record<string, number>;
+  low: LowRaw;
+  fails: FailRaw[];
+  failedTasks: Record<string, number>;
 };
 
 export function totals(rows: FileNumbers[]): Totals {
@@ -98,6 +141,17 @@ export function totals(rows: FileNumbers[]): Totals {
     const xs = present(rows.map(pick));
     stages[name] = { median: median(xs), worst: xs.length ? Math.max(...xs) : null };
   }
+  const reasons: Record<string, number> = {};
+  const failedTasks: Record<string, number> = {};
+  const low: LowRaw = { not_sure: 0, file_date: 0, both: 0, other: 0 };
+  for (const r of rows) {
+    for (const [k, v] of Object.entries(r.reasons)) reasons[k] = (reasons[k] ?? 0) + v;
+    for (const [k, v] of Object.entries(r.failedTasks)) failedTasks[k] = (failedTasks[k] ?? 0) + v;
+    low.not_sure += r.low.not_sure;
+    low.file_date += r.low.file_date;
+    low.both += r.low.both;
+    low.other += r.low.other;
+  }
   return {
     files: rows.length,
     facts,
@@ -105,6 +159,10 @@ export function totals(rows: FileNumbers[]): Totals {
     cardsPerFile: rows.length ? cards / rows.length : null,
     usdPerFile: rows.length ? usd / rows.length : null,
     stages,
+    reasons,
+    low,
+    fails: failList(rows.flatMap((r) => r.fails)),
+    failedTasks,
   };
 }
 
@@ -113,6 +171,16 @@ const list = (m: Record<string, number>) =>
     .map(([k, n]) => `${code(k)} ${num(n)}`)
     .sort()
     .join(", ") || "none";
+
+/** "Checker not sure 3, date from the file 16, both 1, neither 0": the causes of low confidence, in fixed words. */
+export const lowText = (l: LowRaw): string =>
+  `Checker not sure ${num(l.not_sure)}, date from the file ${num(l.file_date)}, both ${num(l.both)}, neither ${num(l.other)}`;
+
+/** "sorter not_judged bad_reply 1; ...", or "none". Codes and counts only. */
+export const failText = (fs: FailRaw[]): string =>
+  failList(fs)
+    .map((f) => `${f.worker} ${f.verb} ${f.reason} ${num(f.n)}`)
+    .join("; ") || "none";
 
 export function fileLine(r: FileNumbers): string {
   const stages = [
@@ -126,6 +194,8 @@ export function fileLine(r: FileNumbers): string {
     `  minutes after kept: ${stages}`,
     `  facts ${num(r.facts.total)} (live ${num(r.facts.live)}, held ${num(r.facts.proposed)}, rejected ${num(r.facts.rejected)})`,
     `  cards: ${list(r.cards)}; held facts by reason: ${list(r.reasons)}`,
+    `  low confidence by cause: ${lowText(r.low)}`,
+    `  failed steps (worker verb reason): ${failText(r.fails)}; failed tasks: ${list(r.failedTasks)}`,
     `  usd ${num(r.usd, 4)}`,
   ].join("\n");
 }
@@ -140,6 +210,11 @@ export function totalLines(t: Totals): string[] {
       `  minutes after kept, ${code(name)}: median ${num(v.median, 1)}, worst ${num(v.worst, 1)}`,
     );
   }
+  out.push(
+    `  held facts by reason: ${list(t.reasons)}`,
+    `  low confidence by cause: ${lowText(t.low)}`,
+    `  failed steps (worker verb reason): ${failText(t.fails)}; failed tasks: ${list(t.failedTasks)}`,
+  );
   return out;
 }
 

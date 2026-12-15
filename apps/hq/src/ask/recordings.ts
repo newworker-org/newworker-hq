@@ -647,7 +647,46 @@ export function smokeA3(): Turn {
   };
 }
 
+/** The chat page's list with `count` chats, from today back through the week into older months (sheet 02). */
+function chats(count: number): Recording {
+  const rec = single(`chats-${count}`, threeTurns());
+  const days = [
+    "2026-12-03",
+    "2026-12-02",
+    "2026-12-01",
+    "2026-11-29",
+    "2026-11-20",
+    "2026-11-04",
+    "2026-10-15",
+    "2026-09-30",
+    "2026-08-12",
+  ];
+  const asks = [
+    "Sözleşme ne zaman bitiyor?",
+    "Ödeme vadesi kaç gün?",
+    "Hangi ürünlerde iade var?",
+    "Birim fiyat neydi?",
+    "Bildirimler nasıl yapılıyor?",
+    "Teslim süresi nedir?",
+  ];
+  rec.conversations = Array.from({ length: count }, (_, i) =>
+    i === 0
+      ? (rec.conversations[0] as Conversation)
+      : line(
+          3000 + i,
+          `${asks[i % asks.length]} (${i})`,
+          days[Math.floor((i * days.length) / count)] ?? "2026-08-12",
+          1,
+        ),
+  );
+  return rec;
+}
+
 const RECORDINGS: Record<string, () => Recording> = {
+  "turns-1": () => single("turns-1", [threeTurns()[0] as Turn]),
+  "chats-0": () => ({ ...base("chats-0") }),
+  "chats-5": () => chats(5),
+  "chats-60": () => chats(60),
   empty: () => ({ ...base("empty") }),
   "brain-empty": () => ({ ...base("brain-empty"), brainEmpty: true, starters: [] }),
   loading: () => history({ ...base("loading"), loading: true, conversations: [], turns: {} }),
