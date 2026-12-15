@@ -518,6 +518,7 @@ Every shape is in `api.ts`. New error code: `409 too_late` (an undo after its 30
 - A set is applied and undone in pages of 500 lines, each page one piece of work. A fix has at most 2,000 lines.
 - A `fix` proposal is approved in Bekleyen, not on a page of its own: it is a `queue_item` of kind `approve` with `payload { change_set_id }` and `points_at.type = 'change_set'`. `POST /api/queue/:id/decide` with `approve` does what `POST changes/:id/approve` does (and `dismiss`, what `POST changes/:id/dismiss` does), in one piece of work with closing the item. A `remove_file` is applied at once by the person's own action and has no item.
 - A set is approved once and undone once. An undo is taken for 30 days after it was applied (`undo_until`); after that, `409 too_late`.
+- **Change set kinds** (`CHANGE_SET_KINDS`): `fix`, `remove_file`, `replace_file`, `resort_file` and, since 0092 (line E14), `release_rule`. A `release_rule` set is made by code, not by a person (`made_by` empty), is `applied` when it is written, and has lines with action `release`. Its undo is the same call, `POST changes/:id/undo`, by a founder or an engineer (`data.md`, "The re-sort pass").
 
 ## Phase 6: contract PR 3 (migrations 0024 to 0027)
 
