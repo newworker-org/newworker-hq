@@ -137,6 +137,7 @@ import {
 import { hiddenOf, madeByUs, memberPlace } from "./face.js";
 import * as fileActions from "./file-actions.js";
 import { readForLevel, writeLevel } from "./file-level.js";
+import { fileTree, type TreeAsk } from "./file-lines.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
@@ -949,6 +950,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => replaceWordPassages(tx, brainId, recordIds)),
     writeLink: (brainId: string, link: NewLink) => work(pool, (tx) => writeLink(tx, brainId, link)),
     brainBySlug: (slug: string) => work(pool, (tx) => brainBySlug(tx, slug)),
+    /** D-F1: one folder of the files page (src/data/file-lines.ts). Null: the cursor names no file. */
+    fileTree: (brainId: string, ask: TreeAsk) => work(pool, (tx) => fileTree(tx, brainId, ask)),
 
     seenBefore: (brainId: string, sha256: string) =>
       work(pool, (tx) => seenBefore(tx, brainId, sha256)),
