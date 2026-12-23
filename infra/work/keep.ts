@@ -99,14 +99,24 @@ export function awakeMs(env: Record<string, unknown>): number {
   return minutes * 60_000;
 }
 
-/** Starts the loop when it is not running, and keeps it up for the next while. */
+/** HQ_PAUSED "on": no container is started, and a running one is stopped (docs/deploy.md, "The pause"). */
+export function isPaused(env: Record<string, unknown>): boolean {
+  return env.HQ_PAUSED === "on";
+}
+
+/** Starts the loop when it is not running, and keeps it up for the next while. Paused: stops it instead. */
 export async function keepRunning(
   state: StateLike,
   env: Record<string, unknown>,
   gates: Gates,
-): Promise<"started" | "running"> {
+): Promise<"started" | "running" | "paused"> {
   const container = state.container;
   if (!container) throw new Error("This Durable Object has no container (wrangler.jsonc).");
+  if (isPaused(env)) {
+    // SIGTERM: the loop gives its tasks back, then ends. Each later call asks again while it still runs.
+    if (container.running) container.signal(15);
+    return "paused";
+  }
   const awake = awakeMs(env);
   let did: "started" | "running" = "running";
   if (!container.running) {

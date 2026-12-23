@@ -69,7 +69,14 @@
 
   // The loop's settings that are not secret. The Worker passes only the names in
   // keep.ts LOOP_SETTINGS.
-  "vars": { "HQ_WORK_SLOTS": "3", "WORK_AWAKE_MINUTES": "10", "R2_BUCKET": "hq-files" },
+  // HQ_PAUSED "on" since 23 Dec 2026 (esad: stop every Cloudflare spend): the timer starts nothing and stops what still
+  // runs. "off" and a deploy bring it back (docs/deploy.md, "The pause").
+  "vars": {
+    "HQ_PAUSED": "on",
+    "HQ_WORK_SLOTS": "3",
+    "WORK_AWAKE_MINUTES": "10",
+    "R2_BUCKET": "hq-files"
+  },
 
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
 

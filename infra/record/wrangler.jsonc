@@ -59,7 +59,10 @@
 
   // The runner's settings that are not secret (.env.example lists each one). The Worker
   // passes only the names in keep.ts RUNNER_SETTINGS.
+  // HQ_PAUSED "on" since 23 Dec 2026 (esad: stop every Cloudflare spend): the timer starts nothing and stops what still
+  // runs. "off" and a deploy bring it back (docs/deploy.md, "The pause").
   "vars": {
+    "HQ_PAUSED": "on",
     "HQ_ENV": "production",
     "R2_BUCKET": "hq-files",
     "HQ_WORKERS_DIR": "/app/workers",

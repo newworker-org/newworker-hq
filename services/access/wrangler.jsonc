@@ -67,7 +67,9 @@
   // The wake timer: every 5 minutes, every day, it asks the database whether the loop or the file
   // reader has work due or running, and wakes the one that has (src/worker-start.ts). It catches
   // a missed press, a task one side made for the other, and a task whose time has come.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // No timer while the HQ is paused (docs/deploy.md, "The pause"). An empty list removes the timer that is live; it was
+  // ["*/5 * * * *"].
+  "triggers": { "crons": [] },
 
   // Run the Worker next to the database (Neon in Frankfurt, aws eu-central-1). Each API call makes
   // 12 to 25 statements one after another; near the person each took 35-100 ms, here 1-3 ms.

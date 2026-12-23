@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // host.ts takes WorkerEntrypoint from the Workers runtime, which wrangler supplies.
@@ -327,5 +329,25 @@ describe("the keep door", () => {
       loop,
     );
     expect(answer.status).toBe(502);
+  });
+});
+
+describe("the pause (HQ_PAUSED)", () => {
+  it("starts nothing, and asks a running container to stop", async () => {
+    const asleep = fakeContainer(false);
+    expect(await keepRunning(asleep, { ...ENV, HQ_PAUSED: "on" }, gates)).toBe("paused");
+    expect(asleep.calls.start).toEqual([]);
+    expect(asleep.calls.signals).toEqual([]);
+
+    const awake = fakeContainer(true);
+    expect(await keepRunning(awake, { ...ENV, HQ_PAUSED: "on" }, gates)).toBe("paused");
+    expect(awake.calls.signals).toEqual([15]);
+    // Its time is not made longer.
+    expect(awake.calls.timeout).toEqual([]);
+  });
+
+  it("is on in production", () => {
+    const text = readFileSync(join(import.meta.dirname, "wrangler.jsonc"), "utf8");
+    expect(text.slice(0, text.indexOf('\n  "env": {'))).toContain('"HQ_PAUSED": "on"');
   });
 });
