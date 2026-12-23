@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import host, { RecordRunner } from "./host.js";
 import { awakeMs, type ContainerLike, keepRunning, RUNNER_SETTINGS, runnerEnv } from "./keep.js";
@@ -18,7 +20,13 @@ const VARS = {
 const ENV = { ...SECRETS, ...VARS };
 
 function fakeContainer(running: boolean) {
-  const calls: { start: Record<string, string>[]; internet: boolean[]; timeout: number[] } = {
+  const calls: {
+    start: Record<string, string>[];
+    internet: boolean[];
+    timeout: number[];
+    signals: number[];
+  } = {
+    signals: [],
     start: [],
     internet: [],
     timeout: [],
@@ -31,6 +39,9 @@ function fakeContainer(running: boolean) {
     },
     async setInactivityTimeout(ms) {
       calls.timeout.push(ms);
+    },
+    signal(signo) {
+      calls.signals.push(signo);
     },
   };
   return { container, calls };
@@ -201,6 +212,7 @@ describe("each call of the Cron Trigger", () => {
       async setInactivityTimeout() {
         await new Promise((r) => setTimeout(r, 5));
       },
+      signal() {},
     };
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const object = new RecordRunner({ container }, ENV as never);
@@ -215,5 +227,25 @@ describe("each call of the Cron Trigger", () => {
     ]);
     expect(starts).toHaveLength(1);
     log.mockRestore();
+  });
+});
+
+describe("the pause (HQ_PAUSED)", () => {
+  it("starts nothing, and asks a running container to stop", async () => {
+    const asleep = fakeContainer(false);
+    expect(await keepRunning(asleep, { ...ENV, HQ_PAUSED: "on" })).toBe("paused");
+    expect(asleep.calls.start).toEqual([]);
+    expect(asleep.calls.signals).toEqual([]);
+
+    const awake = fakeContainer(true);
+    expect(await keepRunning(awake, { ...ENV, HQ_PAUSED: "on" })).toBe("paused");
+    expect(awake.calls.signals).toEqual([15]);
+    // Its time is not made longer.
+    expect(awake.calls.timeout).toEqual([]);
+  });
+
+  it("is on in production", () => {
+    const text = readFileSync(join(import.meta.dirname, "wrangler.jsonc"), "utf8");
+    expect(text.slice(0, text.indexOf('\n  "env": {'))).toContain('"HQ_PAUSED": "on"');
   });
 });

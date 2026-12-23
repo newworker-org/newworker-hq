@@ -178,10 +178,10 @@ describe("one check", () => {
   });
 });
 
-it("the watcher's clock runs day and night, and it binds the HQ of its own environment", () => {
+it("the watcher's clock is off in production while the HQ is paused, and it binds the HQ of its own environment", () => {
   const text = readFileSync(join(import.meta.dirname, "wrangler.jsonc"), "utf8");
   expect([...text.matchAll(/"crons": \[([^\]]*)\]/g)].map((m) => m[1])).toEqual([
-    '"*/5 * * * *"',
+    "",
     '"*/5 * * * *"',
   ]);
   expect(text).toContain('{ "binding": "HQ", "service": "hq-access" }');

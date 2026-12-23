@@ -624,6 +624,25 @@ character that is not plain ASCII, stops the deploy and names `HQ_SERPER_KEY`, n
 Not needed: no new R2 key, no new password, no change in Cloudflare Access (`hq-work` has no
 address).
 
+### The pause
+
+Since 23 Dec 2026 production is paused, on esad's word to stop every Cloudflare spend. The four
+containers of `hq-work` and `hq-record` are what cost money: they ran day and night.
+
+- `HQ_PAUSED` is `"on"` in `infra/work/wrangler.jsonc` and `infra/record/wrangler.jsonc`: no timer
+  and no press starts a container, and one that still runs is asked to stop every 5 minutes.
+- The timers of `hq-access` and `hq-watch` are off (`"crons": []`). They read the database every 5
+  minutes, so it can sleep now too. No alarm e-mail is sent while they are off.
+- The HQ page still opens. An upload, a question or a research round waits until the pause ends.
+- Nothing is deleted: the database, the files in R2, the secrets and the settings stay.
+
+To apply it without the database (the normal deploy stops at the migrations when Neon refuses
+connections): Actions, "pause", "Run workflow" (`.github/workflows/pause.yml`). With "look_only" it
+only prints the HQ's containers and timers.
+
+To end it: set both `HQ_PAUSED` to `"off"`, put `["*/5 * * * *"]` back in `services/access/wrangler.jsonc`
+and `infra/watch/wrangler.jsonc`, change the tests that name the pause, and merge.
+
 ### The testing window: every day, all hours
 
 From 2026-12-11 the timers of `hq-work` and `hq-record` in production run every 5 minutes, day

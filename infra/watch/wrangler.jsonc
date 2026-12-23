@@ -18,7 +18,9 @@
   "compatibility_date": "2026-11-20",
   "workers_dev": false,
   "preview_urls": false,
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // No timer while the HQ is paused (docs/deploy.md, "The pause"). An empty list removes the timer that is live; it was
+  // ["*/5 * * * *"].
+  "triggers": { "crons": [] },
   // The HQ itself: the access Worker, called on its health address only.
   "services": [{ "binding": "HQ", "service": "hq-access" }],
   "send_email": [{ "name": "EMAIL" }],

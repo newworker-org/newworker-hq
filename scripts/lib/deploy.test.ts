@@ -1048,9 +1048,9 @@ describe("the press wake's order (task G7E)", () => {
     expect(production).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record" }');
     expect(staging).toContain('{ "binding": "WORK_WAKE", "service": "hq-work-staging" }');
     expect(staging).toContain('{ "binding": "RECORD_WAKE", "service": "hq-record-staging" }');
-    for (const part of [production, staging]) {
-      expect(part).toContain('"triggers": { "crons": ["*/5 * * * *"] }');
-    }
+    // Production has no timer while the HQ is paused (docs/deploy.md, "The pause").
+    expect(production).toContain('"triggers": { "crons": [] }');
+    expect(staging).toContain('"triggers": { "crons": ["*/5 * * * *"] }');
   });
 });
 

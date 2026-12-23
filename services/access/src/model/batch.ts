@@ -257,7 +257,9 @@ export function createBatchLane(deps: BatchLaneDeps) {
         ? { tokensCacheWrite: null, tokensCacheWrite1h: null }
         : { tokensCacheWrite: tokens.cacheWrite5m, tokensCacheWrite1h: tokens.cacheWrite1h }),
       costUsd,
-      ms: row.sent_at ? at.getTime() - row.sent_at.getTime() : null,
+      // sent_at is the database's clock and `at` is ours. When ours is behind, 0: a negative time means nothing, and
+      // one of more than 24.8 days does not fit the column, so the reply was lost.
+      ms: row.sent_at ? Math.max(0, at.getTime() - row.sent_at.getTime()) : null,
       error: flags.length === 0 ? null : flags.join("; ").slice(0, 500),
       at,
     };

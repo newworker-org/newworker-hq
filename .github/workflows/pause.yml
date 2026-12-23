@@ -1,0 +1,88 @@
+# Applies the pause (docs/deploy.md, "The pause") without the database. The normal deploy starts with the migrations,
+# so it cannot apply the pause while Neon refuses connections. By hand, from main: Actions, "pause", "Run workflow".
+#
+# It puts up the small Workers hq-record and hq-work with HQ_PAUSED "on" (no image is built, secrets are kept), which
+# stop their containers at the next 5-minute timer, and removes the timers of hq-access and hq-watch.
+# With "look_only" it changes nothing and prints what is there. It deletes no data. The repository is public, so it
+# prints the HQ's own names only, and other things on the account as a count.
+name: pause
+
+on:
+  workflow_dispatch:
+    inputs:
+      look_only:
+        description: "Only print the HQ's containers and timers. Changes nothing."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  pause:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Stop unless the pause is on in the settings
+        if: ${{ !inputs.look_only }}
+        run: |
+          for file in infra/work/wrangler.jsonc infra/record/wrangler.jsonc; do
+            grep -q '"HQ_PAUSED": "on"' "$file" || { echo "$file does not say HQ_PAUSED on. Nothing was changed."; exit 1; }
+          done
+
+      - name: The file reader and the worker loop, paused
+        if: ${{ !inputs.look_only }}
+        run: |
+          for part in record work; do
+            pnpm --filter @hq/access exec wrangler deploy --config "../../infra/$part/wrangler.jsonc" --env= --containers-rollout=none
+          done
+
+      - name: The timers of the HQ page and the watcher, off
+        if: ${{ !inputs.look_only }}
+        run: |
+          # The settings name the built page's folder, and wrangler wants it to be there. Nothing is uploaded.
+          mkdir -p apps/hq/dist
+          pnpm --filter @hq/access exec wrangler triggers deploy --config wrangler.jsonc --env=
+          pnpm --filter @hq/access exec wrangler triggers deploy --config ../../infra/watch/wrangler.jsonc --env=
+
+      # After a pause, the timer has to come round once before the containers are asked to stop.
+      - name: Wait for the next timer
+        if: ${{ !inputs.look_only }}
+        run: sleep 420
+
+      - name: What is there now
+        if: ${{ !cancelled() }}
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          ask() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$1"; }
+          refused='if .success then . else error("refused, code \(.errors[0].code // "unknown")") end'
+          echo "Containers"
+          ask containers/applications | jq -r "$refused"' | .result
+            | (.[] | select(.name | startswith("hq-")) | "  \(.name): \(.instances // "?") wanted, health \(.health.instances // {} | tojson)"),
+              "  others on the account: \([.[] | select(.name | startswith("hq-") | not)] | length)"' || true
+          echo "Workers and their timers"
+          ask workers/scripts > scripts.json
+          jq -r "$refused"' | "  others on the account: \([.result[] | select(.id | startswith("hq-") | not)] | length)"' scripts.json || true
+          for name in $(jq -r '.result[]?.id | select(startswith("hq-"))' scripts.json); do
+            echo "  $name: $(ask "workers/scripts/$name/schedules" | jq -c '[.result.schedules[]?.cron]')"
+          done
