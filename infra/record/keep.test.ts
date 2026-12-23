@@ -212,6 +212,7 @@ describe("each call of the Cron Trigger", () => {
       async setInactivityTimeout() {
         await new Promise((r) => setTimeout(r, 5));
       },
+      signal() {},
     };
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const object = new RecordRunner({ container }, ENV as never);

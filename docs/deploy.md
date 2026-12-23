@@ -636,6 +636,10 @@ containers of `hq-work` and `hq-record` are what cost money: they ran day and ni
 - The HQ page still opens. An upload, a question or a research round waits until the pause ends.
 - Nothing is deleted: the database, the files in R2, the secrets and the settings stay.
 
+To apply it without the database (the normal deploy stops at the migrations when Neon refuses
+connections): Actions, "pause", "Run workflow" (`.github/workflows/pause.yml`). With "look_only" it
+only prints the HQ's containers and timers.
+
 To end it: set both `HQ_PAUSED` to `"off"`, put `["*/5 * * * *"]` back in `services/access/wrangler.jsonc`
 and `infra/watch/wrangler.jsonc`, change the tests that name the pause, and merge.
 
