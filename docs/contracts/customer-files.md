@@ -2,7 +2,7 @@
 
 How a customer, a team and the work on a case get into the database, and how a case gets out. The tables are in [data.md](data.md), "A customer and its cases". The forms are in `services/access/src/customer/forms.ts`: every object is strict, so a field nobody knows is a fault.
 
-**Real files never go into this repository.** It is public, and a team's questions, signals and weights are what we sell. The invented supplier team in `services/access/test/fixtures/customer/` shows every part of every form, with a comment beside each. Read it first.
+**Real files never go into this repository.** It is public, and a team's questions, signals and weights are what we sell. The invented supplier team in `services/access/test/fixtures/customer/` shows every part of every form, with a comment beside each. Read it first. The team beside it, `ornek-yer`, has another job and runs on the same tables and the same code.
 
 | Form | File | Who writes it | Command |
 | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ A person or a product that is no longer in the file stays in the database: end i
 
 - One folder is one version, written once. The same content is the same version with the same id everywhere. New work uses the newest version. A version that does not know a state or a mode one of the cases has is refused.
 - **No erase reaches a version.** No person's name may stand in the folder. Code cannot tell a name, so the command only reminds.
-- A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label only.
+- A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label first.
 - `job` names a routing job, never a model.
 - `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
 
@@ -117,7 +117,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 - Load the customer first. People stand in the file by id only.
 - `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused.
-- **An erase does not reach a written file.** After one, write the case again and delete older files by hand.
+- **An erase does not reach a written file.** See "The two erases".
 
 ## The page of a case
 
@@ -132,3 +132,23 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 - **Last the history,** every step with its time and who did it.
 
 The page holds a customer's work. It is written outside this repository only, and only over an older page of the same case. The words around the team's own are Turkish.
+
+## The two erases
+
+Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which no service holds. Only one of ours can do them (`--by ours:<id>`), and there is no way back.
+
+**A person out of a case:** `pnpm case:erase-person <case> <label> [--name <name>]… --by ours:<id>`
+
+- Every claim with the label loses its words, its value, its quote, its page's address and title, and where it looked. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
+- Then the name is looked for in every other text of the case: the claims without the label, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name comes from the claims that answer a question for a person's name. If none does, give it with `--name`.
+- **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending. A part of the name alone, such as a surname, may be a plain word, so it is only reported with the claim's number. Read it, and run the command again with `--name` for that word.
+- The log gets a line for the erase, with the label, and one for each row it changed. No name.
+- A score is not made again. Points that rested on an emptied claim go at the next one, and the writer's lines on it leave the page at once.
+- The case's own name, address and fields, and the team's versions are not changed. If the name stands there, the command says so.
+
+**A customer with everything it has:** `pnpm customer:erase <customer id> [--short <its short name>] --by ours:<id>`
+
+- Without `--short` it counts the rows and erases nothing. With it, the customer must be `ended` first (`customer.yaml`, then `customer:load`).
+- Every row goes, the log too. So the lines the command prints are the only record that it was done, when and by whom: keep them. Our own people stay.
+
+**By hand after both:** delete the written cases, their pages and, for a customer, its folder. The database provider's own history holds the old rows until its window ends.

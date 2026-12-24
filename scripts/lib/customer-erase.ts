@@ -1,0 +1,332 @@
+// The two erases of a customer's data (docs/contracts/customer-files.md, "The two erases"): a person out of one case, and a
+// customer with everything it has. They sign in as the owner of the tables and step into hq_maint, the erase right of
+// migration 0093, which no service holds: it may empty the few columns that hold words, and delete. Nothing else can
+// change a claim.
+//
+// They print numbers, keys and counts, never a name.
+
+import { parseArgs } from "node:util";
+import type pg from "pg";
+import {
+  blankAddress,
+  blankName,
+  hasName,
+  hasPartOf,
+} from "../../services/access/src/customer/person-name.js";
+import { withClient } from "./db.js";
+
+const USAGE = `usage:
+  pnpm case:erase-person <case> <label> [--name <name>]... --by ours:<id>
+  pnpm customer:erase <customer id> [--short <its short name>] --by ours:<id>
+<label> is the one the person's claims carry, such as p1. A name has three letters or more`;
+
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Not done, and nothing changed. */
+class Refused extends Error {}
+
+/** One piece of work of one of us, or nothing of it. */
+function erasing<T>(url: string, who: string, run: (c: pg.Client) => Promise<T>): Promise<T> {
+  return withClient(url, async (client) => {
+    await client.query("begin");
+    try {
+      await client.query(
+        "select set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', $1, true)",
+        [who],
+      );
+      const ours = await client.query(
+        "select from person where id = split_part($1, ':', 2)::uuid and role <> 'customer'",
+        [who],
+      );
+      if (ours.rowCount !== 1) throw new Refused("--by names nobody of ours");
+      const done = await run(client);
+      await client.query("commit");
+      return done;
+    } catch (cause) {
+      await client.query("rollback");
+      throw cause;
+    }
+  });
+}
+
+// ---------- a person ----------
+type Words = Record<string, unknown>;
+type Row = Words & { id: string; sub: string; no: number | null };
+
+/**
+ * Where a person's name may stand in a case without a label. "read" gives each row with its words, "write" puts them back:
+ * $1 the row, $2 the answer's own key (empty elsewhere), then the columns in their order.
+ */
+const PLACES = [
+  {
+    object: "claim",
+    columns: ["text", "value", "quote", "basis", "source_title", "source_address", "looked_at"],
+    read: `select id::text, '' as sub, no, text, value, quote, basis, source_title, source_address, looked_at
+             from case_claim where case_id = $1 and erased_at is null order by no`,
+    write: `update case_claim set text = $3, value = $4, quote = $5, basis = $6, source_title = $7, source_address = $8, looked_at = $9
+             where id = $1 and $2 = ''`,
+  },
+  {
+    object: "check",
+    columns: ["saw"],
+    read: "select id::text, '' as sub, null::int as no, saw from case_claim_check where case_id = $1",
+    write: "update case_claim_check set saw = $3 where id = $1 and $2 = ''",
+  },
+  {
+    object: "score",
+    columns: ["why"],
+    read: "select score_id::text as id, kind || '/' || key as sub, null::int as no, why from case_score_answer where case_id = $1",
+    write: "update case_score_answer set why = $3 where score_id = $1 and kind || '/' || key = $2",
+  },
+  {
+    object: "state",
+    columns: ["next_step", "reason"],
+    read: "select id::text, '' as sub, null::int as no, next_step, reason from case_state where case_id = $1",
+    write: "update case_state set next_step = $3, reason = $4 where id = $1 and $2 = ''",
+  },
+] as const;
+
+type Looked = { address: string; opened: string }[];
+/** One column without the names. An address loses its path, a text only the name. */
+function without(column: string, value: unknown, names: readonly string[]): unknown {
+  if (value === null) return null;
+  const every = (blank: (text: string, name: string) => string, text: string) =>
+    names.reduce(blank, text);
+  if (column === "source_address") return every(blankAddress, String(value));
+  if (column === "looked_at")
+    return JSON.stringify(
+      (value as Looked).map((l) => ({ ...l, address: every(blankAddress, l.address) })),
+    );
+  return every(blankName, String(value));
+}
+const written = (value: unknown) =>
+  typeof value === "object" && value !== null ? JSON.stringify(value) : value;
+
+type Person = { caseId: string; label: string; names: string[]; who: string };
+
+async function erasePerson(url: string, { caseId, label, names: typed, who }: Person) {
+  return erasing(url, who, async (client) => {
+    const rows = async <T extends pg.QueryResultRow>(sql: string, values: unknown[]) =>
+      (await client.query<T>(sql, values)).rows;
+    const [c] = await rows<{ customer: string; no: number; name: string; own: string }>(
+      `select customer_id::text as customer, no, name, concat_ws(' ', name, other_names::text, address, fields::text) as own
+         from customer_case where id = $1 for update`,
+      [caseId],
+    );
+    if (!c) throw new Refused("There is no such case");
+    // The names stand in the claims themselves: the answers to the questions that ask for a person's name.
+    const known = await rows<{ name: string }>(
+      `select distinct c.value as name from case_claim c join team_version v on v.id = c.version_id
+        where c.case_id = $1 and c.about_person = $2 and c.value is not null and exists (
+              select from jsonb_array_elements(v.file -> 'team' -> 'questions') q
+               where q ->> 'key' = c.question and q ->> 'about' = 'person' and q ->> 'answer' = 'name')`,
+      [caseId, label],
+    );
+    const names = [...known.map((k) => k.name), ...typed];
+    const versions = await rows<{ n: number; file: string }>(
+      `select v.n, v.file::text as file from team_version v
+        where v.product_id = (select product_id from customer_case where id = $1) order by v.n`,
+      [caseId],
+    );
+
+    await client.query("set local role hq_maint");
+    const line = (object: string, id: string, result: string | null = null) =>
+      client.query(
+        `insert into customer_log (customer_id, case_id, act, object, object_id, result) values ($1, $2, 'erased', $3, $4, $5)`,
+        [c.customer, caseId, object, id, result],
+      );
+    await line("case", caseId, label);
+
+    // By the label: every word of the claim, what the checker saw, and why an answer that rested on it was given.
+    const emptied = await rows<{ id: string; no: number }>(
+      `update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, source_address = null,
+              source_title = null, erased_at = clock_timestamp()
+        where case_id = $1 and about_person = $2 and erased_at is null returning id::text, no`,
+      [caseId, label],
+    );
+    if (emptied.length === 0 && typed.length === 0)
+      throw new Refused(
+        `Nobody in this case carries the label ${label} any more. To look for a name: --name <name>`,
+      );
+    const ids = emptied.map((e) => e.id);
+    const saw = await rows<{ id: string }>(
+      "update case_claim_check set saw = null where claim_id = any($1::uuid[]) and saw is not null returning id::text",
+      [ids],
+    );
+    const why = await rows<{ id: string }>(
+      `update case_score_answer a set why = null where a.why is not null and exists (
+              select from case_score_claim s where s.score_id = a.score_id and s.kind = a.kind and s.key = a.key and s.claim_id = any($1::uuid[]))
+       returning a.score_id::text as id`,
+      [ids],
+    );
+    const changed = new Map<string, Set<string>>([
+      ["check", new Set(saw.map((r) => r.id))],
+      ["score", new Set(why.map((r) => r.id))],
+    ]);
+
+    // By the name: every other text of the case.
+    const found = { claims: [] as number[], others: 0 };
+    const parts = { claims: [] as number[], others: 0 };
+    for (const { object, columns, read, write } of PLACES)
+      for (const row of await rows<Row>(read, [caseId])) {
+        const before = columns.map((k) => written(row[k]));
+        const after = columns.map((k) => without(k, row[k], names));
+        const add = (to: typeof found) => {
+          if (row.no === null) to.others += 1;
+          else to.claims.push(row.no);
+        };
+        if (after.some((x, i) => x !== before[i])) {
+          await client.query(write, [row.id, row.sub, ...after]);
+          changed.set(object, (changed.get(object) ?? new Set()).add(row.id));
+          add(found);
+        }
+        const text = after.filter((x) => x !== null).join("\n");
+        if (names.some((n) => hasPartOf(text, n, c.name))) add(parts);
+      }
+    for (const [object, all] of changed) for (const id of all) await line(object, id);
+
+    return {
+      ...{ no: c.no, label, emptied: emptied.map((e) => e.no).toSorted((a, b) => a - b) },
+      ...{ looked: names.length > 0, found, parts },
+      own: names.some((n) => hasName(c.own, n)),
+      versions: versions.filter((v) => names.some((n) => hasName(v.file, n))).map((v) => v.n),
+    };
+  });
+}
+
+/** "claims 1, 3 and of 2 other texts" */
+function placesOf({ claims, others }: { claims: number[]; others: number }, joint: string): string {
+  return [
+    claims.length > 0 && `claim${claims.length === 1 ? "" : "s"} ${claims.join(", ")}`,
+    others > 0 && `${others} other text${others === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(joint);
+}
+
+function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
+  const [found, parts] = [placesOf(p.found, " and of "), placesOf(p.parts, " and in ")];
+  const lines = [
+    `case ${p.no}: what we hold about ${p.label} is erased`,
+    `claims emptied: ${p.emptied.join(", ") || "none"}`,
+  ];
+  if (!p.looked)
+    lines.push(
+      "No claim gives this person's name, so no other text was looked through. If you know it, run this again with --name",
+    );
+  else
+    lines.push(found ? `the name was also taken out of ${found}` : "the name stood nowhere else");
+  if (parts)
+    lines.push(
+      `a part of the name stands in ${parts}. Read ${p.parts.claims.length + p.parts.others === 1 ? "it" : "them"}, and run this again with --name for each word that has to go`,
+    );
+  if (p.own)
+    lines.push(
+      "STILL THERE: the case's own name, address or fields hold the name. This changes none",
+    );
+  if (p.versions.length > 0)
+    lines.push(
+      `STILL THERE: the team's version ${p.versions.join(", ")} holds the name, and a version is never changed`,
+    );
+  lines.push(
+    "Now by hand: write the case and make its page again, and delete every older file of both",
+    "Points that rested on an emptied claim go at the next score",
+  );
+  return lines;
+}
+
+// ---------- a customer ----------
+/** Every table with a customer's rows, those that point to another before it. */
+const TABLES = [
+  ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
+  ...["case_claim_check", "case_claim_tie", "case_claim", "customer_case", "team_version"],
+  ...["customer_duty", "customer_product", "customer_person", "customer_short_name", "customer"],
+];
+
+function eraseCustomer(url: string, id: string, short: string | undefined, who: string) {
+  return erasing(url, who, async (client) => {
+    const [c] = (
+      await client.query<{ state: string; short: string | null }>(
+        `select c.state, (select s.short from customer_short_name s where s.customer_id = c.id and s.until is null) as short
+           from customer c where c.id = $1 for update`,
+        [id],
+      )
+    ).rows;
+    if (!c) throw new Refused("There is no such customer");
+    if (short !== undefined && short !== c.short)
+      throw new Refused("This is not its short name. Nothing was erased");
+    if (short !== undefined && c.state !== "ended")
+      throw new Refused(
+        `The customer is ${c.state}. Only one that has ended is erased: write "state: ended" in customer.yaml and load it`,
+      );
+    await client.query("set local role hq_maint");
+    const rows: [string, number][] = [];
+    for (const t of TABLES) {
+      const at = `${client.escapeIdentifier(t)} where ${t === "customer" ? "id" : "customer_id"} = $1`;
+      const sql =
+        short === undefined ? `select count(*)::int as n from ${at}` : `delete from ${at}`;
+      const done = await client.query<{ n: number }>(sql, [id]);
+      rows.push([t, short === undefined ? (done.rows[0]?.n ?? 0) : (done.rowCount ?? 0)]);
+    }
+    return { erased: short !== undefined, rows };
+  });
+}
+
+// ---------- the commands ----------
+export async function eraseCommand(
+  args: readonly string[],
+  url: string,
+  say: (line: string) => void,
+): Promise<number> {
+  const typed = read(args);
+  if (!typed) {
+    say(USAGE);
+    return 2;
+  }
+  const { what, id, label, names, short, who } = typed;
+  try {
+    if (what === "person") {
+      const lines = saysPerson(await erasePerson(url, { caseId: id, label, names, who }));
+      for (const l of lines) say(l);
+      return 0;
+    }
+    const { erased, rows } = await eraseCustomer(url, id, short, who);
+    say(`customer ${id}, ${erased ? "rows erased" : "rows it has"}`);
+    for (const [table, n] of rows) say(`  ${table}: ${n}`);
+    if (erased) {
+      say(`erased ${new Date().toISOString()} by ${who}. Keep these lines: the log went with it`);
+      say("Now by hand: delete its folder, its written cases and their pages");
+    } else say("Nothing was erased. To erase all of it, type its short name: --short");
+    return 0;
+  } catch (cause) {
+    if (!(cause instanceof Refused)) throw cause;
+    say(cause.message);
+    return 1;
+  }
+}
+
+function read([what, ...rest]: readonly string[]) {
+  const text = { type: "string" } as const;
+  try {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      options: { by: text, short: text, name: { type: "string", multiple: true } },
+      allowPositionals: true,
+    });
+    const { by: who = "", short, name: names = [] } = values;
+    const [id = "", label = "", ...more] = positionals;
+    const isPerson = what === "person";
+    const right =
+      ID.test(id) &&
+      more.length === 0 &&
+      ID.test(who.replace(/^ours:/, "")) &&
+      who.startsWith("ours:") &&
+      (isPerson
+        ? /^p[0-9]{1,3}$/.test(label) && short === undefined
+        : what === "customer" && label === "" && names.length === 0) &&
+      names.every((n) => (n.match(/\p{L}/gu) ?? []).length >= 3);
+    return right ? { what, id, label, names, short, who } : null;
+  } catch {
+    return null;
+  }
+}

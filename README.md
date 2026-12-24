@@ -225,6 +225,8 @@ A customer that bought only an agent team has no Brain. Its team, its cases and 
 | `pnpm case:show <case>` | Where a case stands |
 | `pnpm case:write <case> <file>`, `pnpm case:read <file> --by <who>` | Write a whole case to a file outside the repository, and put it into another database. Reading signs in as the owner |
 | `pnpm case:page <written case> <html file> --customer <folder>` | Make the page of a written case, to look at. No database |
+| `pnpm case:erase-person <case> <label> [--name <name>] --by <who>` | Erase a person from a case, for good. Signs in as the owner |
+| `pnpm customer:erase <customer id> [--short <its short name>] --by <who>` | Count a customer's rows, or erase all of them, for good. Signs in as the owner |
 
 ### Model calls
 

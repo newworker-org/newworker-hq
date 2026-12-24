@@ -115,6 +115,9 @@ describe("a writer's file", () => {
       expect(said).not.toMatch(/ki[sş]i/i);
     }
     expect(check((f) => (line(f).text = "Örnek bir kişiyle konuşalım."), there)).toEqual([]);
+    // The label also stands on a claim whose page names somebody. Its value is no name then.
+    there[0] = carrier(1, "owner", { value: "holding", aboutPerson: "p1" });
+    expect(check(undefined, there)).toEqual([]);
   });
 });
 

@@ -57,7 +57,10 @@ export function readingFaults(
   const parts = new Map(team.file_parts.map((p) => [p.key, p.name]));
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));
   // Whom a claim names stands on the page once, in the claim itself, where an erase finds it.
-  const named = claims.filter((c) => c.aboutPerson !== null && c.value !== null);
+  const whose = team.questions.filter((q) => q.about === "person" && q.answer === "name");
+  const named = claims.filter(
+    (c) => c.aboutPerson !== null && c.value !== null && whose.some((q) => q.key === c.question),
+  );
 
   const seen = new Set<string>();
   for (const l of file.lines) {
