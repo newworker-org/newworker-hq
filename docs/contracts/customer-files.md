@@ -56,6 +56,8 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 | `cannot_open` | the checker could not open any of its pages |
 | `too_old` | the page was read, or the event happened, too long ago |
 
+- **A "yes" to a stop rule is the one exception.** It loses only the claim that fell and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
+- An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
 - What a person said is proof, does not get old, and is never replaced by an agent's answer.
 - A claim nobody has checked yet counts. The score says how many of its claims are checked.
@@ -75,6 +77,8 @@ What it leads to, in this order:
 - The quick score moves the case at once. The finished file waits until every claim behind the points is checked.
 - A finished file is taken only while the case is in a state of the kind `working`.
 - A score moves a case that is new, working, resting or waiting for an answer. When a case waits for a decision or an outsider, or a person closed it, only a person moves it.
+- A score that leads to the state the case is in already changes nothing after a check or an answer. After new work the state starts again, with a new day for its next step.
+- A case that a stop rule closed names the claim it stands on. When that claim falls and another still stands, it stays closed and names the other one.
 - A case that a stop rule closed opens again when the rule no longer holds, for example after the checker turned its claim down.
 - An open state always has a next step, a day and an owner. If nobody on the customer's side answers for the topic, it is our person for daily work.
 

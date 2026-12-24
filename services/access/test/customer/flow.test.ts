@@ -20,13 +20,14 @@ const now = (state: string, more: Partial<Now> = {}): Now => ({
   state,
   because: "opened",
   asks: null,
+  stop: null,
   ...more,
 });
 const next = (
   stage: "card" | "file",
   s: Scored,
   from: Now,
-  more: { mode?: string; unchecked?: number } = {},
+  more: { mode?: string; unchecked?: number; newWork?: boolean } = {},
 ) =>
   nextState({
     team: version().team,
@@ -35,6 +36,7 @@ const next = (
     scored: s,
     now: from,
     unchecked: more.unchecked ?? 0,
+    newWork: more.newWork ?? false,
   });
 
 describe("after the quick score", () => {
@@ -105,9 +107,25 @@ describe("a score never moves a case a person has in hand", () => {
 });
 
 describe("the same place twice", () => {
-  it("makes no new stay", () => {
+  it("makes no new stay after a check or an answer", () => {
     expect(next("card", scored("under_line"), now("later", { because: "under_line" }))).toEqual({
       stays: "same",
+    });
+  });
+
+  it("starts again after new work, so it gets a new day", () => {
+    const from = now("later", { because: "under_line" });
+    expect(next("card", scored("under_line"), from, { newWork: true })).toEqual({
+      move: { state: "later", because: "under_line", result: null, stop: null },
+    });
+  });
+
+  it("a stopped case names the claim that stands when the one before it fell", () => {
+    const from = now("closed", { because: "stopped", stop: { rule: "bankrupt", claim: "a" } });
+    expect(next("card", scored("stopped"), from)).toEqual({ stays: "same" });
+    const stop = { rule: "bankrupt", claim: "b" };
+    expect(next("card", scored("stopped", { stop }), from)).toMatchObject({
+      move: { state: "closed", stop },
     });
   });
 

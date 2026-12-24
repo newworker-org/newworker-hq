@@ -65,7 +65,11 @@ const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from
 
 export const isPerson = (who: string) => who.startsWith("theirs:") || who.startsWith("ours:");
 
-/** Why no claim of these stands behind an answer, or the ones that do. */
+/**
+ * Why no claim of these stands behind an answer, or the ones that do. One claim that fell takes the answer with it: the
+ * agent gave it on all of them. Only the yes to a stop rule stays while one of its claims stands, because a case that
+ * should have stopped must not go on through the weakest of its proofs.
+ */
 function standing(
   said: Said,
   claims: readonly ClaimFact[],
@@ -75,8 +79,11 @@ function standing(
 ): { stand: ClaimFact[]; why: HeldBack | null } {
   const mine = claims.filter((c) => said.claims.includes(c.id) && !c.erased);
   const no = (why: HeldBack) => ({ stand: [], why });
-  if (mine.some((c) => c.verdict === "does_not_hold")) return no("failed_check");
-  const sourced = mine.filter((c) => c.mark === "sourced");
+  const upright = mine.filter((c) => c.verdict !== "does_not_hold");
+  const fell = upright.length < mine.length;
+  if (fell && said.said !== "yes") return no("failed_check");
+  const sourced = upright.filter((c) => c.mark === "sourced");
+  if (fell && sourced.length === 0) return no("failed_check");
   if (sourced.length === 0) return no(mine.some((c) => c.mark === "guess") ? "guess" : "no_claim");
   const opened = sourced.filter((c) => c.verdict !== "cannot_open");
   if (opened.length === 0) return no("cannot_open");

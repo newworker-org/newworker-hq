@@ -109,6 +109,7 @@ describe("the whole way of one case", () => {
 
     const card = await good("case:add", id, join(FIXTURES, "claims.json"));
     expect(card).toMatch(/65 proven, 100 possible, the line is 60/);
+    expect(card).not.toMatch(/stop rule/);
     expect(card).toMatch(/state: reading/);
     expect(card).toMatch(/a = 1, b = 2, c = 3, d = 4, e = 5/);
 
@@ -152,6 +153,22 @@ describe("the whole way of one case", () => {
     expect(status).toBe(1);
     expect(out).toMatch(/repository is public/);
     expect(existsSync(inside)).toBe(false);
+  });
+
+  it("says which stop rule nobody could answer, for the one who decides", async () => {
+    const opened = await good(
+      ...["case:open", "--product", ids.product, "--mode", "list", "--by", by],
+      ...["--name", "Örnek Cam", "--address", "https://ornek-cam.example"],
+    );
+    const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
+    const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    handed.stops = [];
+    const open = join(dir, "open.json");
+    writeFileSync(open, JSON.stringify(handed));
+    await good("case:add", other, open);
+    expect(await good("case:show", other)).toMatch(
+      /Nobody could answer the stop rule "bankrupt": whoever decides must know/,
+    );
   });
 
   it("nothing a command printed names the case, the customer, a person or an address", () => {

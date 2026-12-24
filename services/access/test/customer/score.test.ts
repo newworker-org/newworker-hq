@@ -283,6 +283,38 @@ describe("stop rules", () => {
     }
   });
 
+  it("a yes still stops the case while one sourced claim behind it stands, and names that one", () => {
+    const two = [...all, rule("bankrupt", "yes", ["b", "c"])];
+    const s = run(two, [claim("a"), claim("b", { verdict: "does_not_hold" }), claim("c")]);
+    expect(s).toMatchObject({ outcome: "stopped", stop: { rule: "bankrupt", claim: "c" } });
+    expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "yes", heldBack: null });
+
+    const none = run(two, [
+      claim("a"),
+      claim("b", { verdict: "does_not_hold" }),
+      claim("c", { verdict: "does_not_hold" }),
+    ]);
+    expect(none).toMatchObject({ outcome: "passed", stop: null });
+    expect(lineOf(none, "bankrupt")).toMatchObject({ answer: "unknown", heldBack: "failed_check" });
+    const guess = run(two, [
+      claim("a"),
+      claim("b", { verdict: "does_not_hold" }),
+      claim("c", { mark: "guess" }),
+    ]);
+    expect(lineOf(guess, "bankrupt")).toMatchObject({
+      answer: "unknown",
+      heldBack: "failed_check",
+    });
+  });
+
+  it("a no to a rule falls with one failed claim, like points do", () => {
+    const s = run(
+      [...all, rule("bankrupt", "no", ["b", "c"])],
+      [claim("a"), claim("b", { verdict: "does_not_hold" }), claim("c")],
+    );
+    expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "unknown", heldBack: "failed_check" });
+  });
+
   it("a rule that is off, or has no word for this mode, has no line and stops nothing", () => {
     const off = run([...all, rule("too_small", "yes", ["a"])], [claim("a")]);
     expect(off.outcome).toBe("passed");
