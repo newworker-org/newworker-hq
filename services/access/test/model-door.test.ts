@@ -4,8 +4,12 @@
 // helpers the wrapper reads a request and a reply with.
 
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import Anthropic from "@anthropic-ai/sdk";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -13,6 +17,7 @@ import {
   anthropicProvider,
   BETAS,
   CALL_TIMEOUT_MS,
+  ownFetch,
   ownHeaders,
   withoutKey,
 } from "../src/model/anthropic.js";
@@ -192,6 +197,15 @@ describe("the real provider, against a fetch that stays in this process", () => 
     expect(printed).toEqual([]);
   });
 
+  /**
+   * The signal a fetch is given, as it is. Not `new Request(input, init).signal`: that one goes quiet once its
+   * Request is cleaned up from memory (see ownFetch in src/model/anthropic.ts).
+   */
+  function signalOf(init: RequestInit | undefined): AbortSignal {
+    if (!init?.signal) throw new Error("the fetch was given no signal");
+    return init.signal;
+  }
+
   /** A fetch that answers both calls and keeps the headers of each request. */
   function headersSeen() {
     const seen: Headers[] = [];
@@ -228,8 +242,8 @@ describe("the real provider, against a fetch that stays in this process", () => 
 
   it("a stop cuts a call on its way: the signal reaches the fetch, and the call fails with no status", async () => {
     let reached: AbortSignal | null = null;
-    const fake: typeof fetch = (input, init) => {
-      const signal = new Request(input, init).signal;
+    const fake: typeof fetch = (_input, init) => {
+      const signal = signalOf(init);
       reached = signal;
       // Never answers; ends only when the signal fires.
       return new Promise((_ok, fail) => {
@@ -436,9 +450,9 @@ describe("the real provider, against a fetch that stays in this process", () => 
 
   it("a call that runs past its time is sent once, never again: it may still be billed", async () => {
     let sent = 0;
-    const slow: typeof fetch = async (input, init) => {
+    const slow: typeof fetch = async (_input, init) => {
       sent += 1;
-      const signal = new Request(input, init).signal;
+      const signal = signalOf(init);
       await new Promise((resolve, reject) => {
         const t = setTimeout(resolve, 500);
         signal.addEventListener("abort", () => {
@@ -453,6 +467,42 @@ describe("the real provider, against a fetch that stays in this process", () => 
     expect(failed).toBeInstanceOf(Error);
     expect(refusedByProvider(failed)).toBe(false);
     expect(sent).toBe(1);
+  });
+
+  // CI, 23 Dec 2026: the test above went red once. Memory had been cleaned up while its call was on the way, and the
+  // abort at 50 ms reached nobody. The signal of a Request built from another Request follows it only while the first
+  // one is in memory, and nothing kept it there. So the limit and the stop were lost for real calls too.
+  it("a stop still reaches a real fetch after memory was cleaned up while the call was on its way", async () => {
+    setFlagsFromString("--expose-gc");
+    const collect = runInNewContext("gc") as () => void;
+    const server = createServer((request, response) => {
+      request.resume();
+      setTimeout(() => response.end("{}"), 1_000); // too late, unless the stop is lost
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const send = ownFetch(fetch, "ornek-key", []);
+      const calls = Array.from({ length: 5 }, async () => {
+        const stop = new AbortController();
+        const going = send(`http://127.0.0.1:${port}/`, {
+          method: "POST",
+          body: "{}",
+          signal: stop.signal,
+        }).then(
+          () => "answered",
+          (cause: unknown) => (cause as Error).name,
+        );
+        await new Promise((r) => setTimeout(r, 100));
+        collect();
+        stop.abort();
+        return going;
+      });
+      expect(await Promise.all(calls)).toEqual(Array(5).fill("AbortError"));
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it("a call may take 10 minutes: a 16,000-token answer from a slow model", () => {

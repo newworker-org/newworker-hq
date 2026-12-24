@@ -86,17 +86,20 @@ export class OwnFetchError extends Error {
 /**
  * The fetch the SDK is given: the request with our own headers only (ownHeaders), sent by `send`. A throw while
  * the request is built is ours, not the network's: it comes out as an OwnFetchError.
+ *
+ * `send` gets the caller's own signal, never the one of a Request made here. A Request made from another follows
+ * that one's signal only while it is in memory. Once Node had cleaned it up, the time limit and the stop no longer
+ * reached the call: it ran on, and was billed (CI, 23 Dec 2026).
  */
 export function ownFetch(send: typeof fetch, key: string, betas: readonly string[]): typeof fetch {
   return (input, init) => {
-    let built: Request;
+    let headers: Headers;
     try {
-      const request = new Request(input, init);
-      built = new Request(request, { headers: ownHeaders(request.headers, key, betas) });
+      headers = ownHeaders(new Request(input, init).headers, key, betas);
     } catch (cause) {
       return Promise.reject(new OwnFetchError(cause));
     }
-    return send(built);
+    return send(input, { ...init, headers });
   };
 }
 
