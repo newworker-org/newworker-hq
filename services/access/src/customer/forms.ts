@@ -324,6 +324,8 @@ const handedClaim = z.strictObject({
   quote: line(2000).nullable().optional(),
   basis: line(2000).nullable().optional(),
   looked_at: looked.nullable().optional(),
+  /** What was typed into a search, word for word. */
+  searched: z.array(line(200)).min(1).max(20).nullable().optional(),
   about_person: z
     .string()
     .regex(/^p[0-9]{1,3}$/)

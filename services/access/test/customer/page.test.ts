@@ -385,6 +385,20 @@ describe("a claim", () => {
     expect(opened(page(), "Satın alma görüşmelerini")).toContain("Neye dayanıyor");
   });
 
+  it("one click shows what was searched for, and nothing of it stands there before", () => {
+    const change: Change = {
+      claims: (f) => {
+        const d = f.claims[3];
+        if (d) d.searched = ["Örnek Ambalaj fabrika", "Örnek Ambalaj <tesis>"];
+      },
+    };
+    expect(opened(page(change), "Tesis sayısı bulunamadı.")).toMatch(
+      /Aranan sözler\nÖrnek Ambalaj fabrika\nÖrnek Ambalaj <tesis>\n/,
+    );
+    expect(closed(page(change))).not.toContain("Aranan");
+    expect(opened(page(), "Örnek Ambalaj cam kavanoz")).not.toContain("Aranan");
+  });
+
   it("that contradicts another shows it, and a tie reads right from both ends", () => {
     const html = page({
       written: (w) => {

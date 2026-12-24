@@ -73,6 +73,7 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 - **A "yes" to a stop rule is the one exception.** It loses only the claim that fell or was replaced, and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
+- `searched` holds what was typed into a search, word for word: up to 20 lines, on any claim, beside `looked_at`. The page of a case shows them under the claim ("Aranan sözler"), so somebody else can search again. The score does not read them.
 - What a person said is proof, does not get old, and is never replaced by an agent's answer.
 - A claim nobody has checked yet counts. The score says how many of its claims are checked.
 
@@ -161,8 +162,8 @@ Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which 
 
 **A person out of a case:** `pnpm case:erase-person <case> <label> [--name <name>]… --by ours:<id>`
 
-- Every claim with the label loses its words, its value, its quote, its page's address and title, and where it looked. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
-- Then the name is looked for in every other text of the case: the claims without the label, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
+- Every claim with the label loses its words, its value, its quote, its page's address and title, where it looked and what it searched for. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
+- Then the name is looked for in every other text of the case: the claims without the label and what they searched for, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
 - **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending, and as one word in an e-mail or an account.
 - **A part of the name alone,** such as a surname with an ending or in an e-mail, may be a plain word or somebody else. So it is only reported, with the claim's number. Read it, and run the command again with `--name` for that word. A part with a small letter is reported apart, because it mostly is a plain word. "Nowhere else in this case" is said only when neither stands anywhere.
 - **It works in one case.** Labels belong to a case. It says which other cases of this customer hold the name, and each is erased by the same command.

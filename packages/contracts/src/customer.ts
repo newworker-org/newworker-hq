@@ -227,6 +227,8 @@ export const caseClaim = z.object({
   quote: line(2000).nullable(),
   basis: line(2000).nullable(),
   looked_at: z.array(z.unknown()).min(1).nullable(), // each one a lookedAt: the database holds the form
+  /** What was typed into a search for it (0096). */
+  searched: z.array(line(200)).min(1).max(20).nullable(),
   about_person: text.nullable(),
   /** The lines of the customer's profile it rests on, by key. Only a line of the writer has them. */
   profile_lines: z
@@ -431,11 +433,12 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (((profile_lines IS NULL) OR ((mark = 'guess'::text) AND (array_to_string(profile_lines, ','::text, ''::text) ~ '^[a-z][a-z0-9_-]{0,59}(,[a-z][a-z0-9_-]{0,59})*$'::text))))",
     "CHECK ((question ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK (((char_length(quote) >= 1) AND (char_length(quote) <= 2000)))",
+    'CHECK (((jsonb_typeof(searched) = \'array\'::text) AND ((jsonb_array_length(searched) >= 1) AND (jsonb_array_length(searched) <= 20)) AND (NOT jsonb_path_exists(searched, \'$[*]?((@.type() != "string" || !(@ like_regex "^.{1,200}$" flag "s")) || !(@ like_regex "[^[:space:]]"))\'::jsonpath))))',
     "CHECK (((source_address ~ '^https?://'::text) AND (char_length(source_address) <= 2000)))",
     "CHECK (((char_length(source_title) >= 1) AND (char_length(source_title) <= 500)))",
     "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 2000)))",
     "CHECK (((char_length(value) >= 1) AND (char_length(value) <= 200)))",
-    "CHECK (\nCASE\n    WHEN (erased_at IS NOT NULL) THEN ((text IS NULL) AND (value IS NULL) AND (quote IS NULL) AND (basis IS NULL) AND (looked_at IS NULL) AND (source_address IS NULL) AND (source_title IS NULL) AND (about_person IS NOT NULL))\n    WHEN (text IS NULL) THEN false\n    WHEN (mark = 'guess'::text) THEN ((basis IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN (mark = 'unknown'::text) THEN ((looked_at IS NOT NULL) AND (value IS NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN absent THEN ((looked_at IS NOT NULL) AND (read_at IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL) AND (NOT jsonb_path_exists(looked_at, '$[*]?(@.\"opened\" != \"content\")'::jsonpath)))\n    WHEN ((who ~~ 'agent:%'::text) OR (who ~~ 'rule:%'::text)) THEN ((source_address IS NOT NULL) AND (source_title IS NOT NULL) AND (quote IS NOT NULL) AND (read_at IS NOT NULL))\n    ELSE true\nEND)",
+    "CHECK (\nCASE\n    WHEN (erased_at IS NOT NULL) THEN ((text IS NULL) AND (value IS NULL) AND (quote IS NULL) AND (basis IS NULL) AND (looked_at IS NULL) AND (searched IS NULL) AND (source_address IS NULL) AND (source_title IS NULL) AND (about_person IS NOT NULL))\n    WHEN (text IS NULL) THEN false\n    WHEN (mark = 'guess'::text) THEN ((basis IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN (mark = 'unknown'::text) THEN ((looked_at IS NOT NULL) AND (value IS NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN absent THEN ((looked_at IS NOT NULL) AND (read_at IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL) AND (NOT jsonb_path_exists(looked_at, '$[*]?(@.\"opened\" != \"content\")'::jsonpath)))\n    WHEN ((who ~~ 'agent:%'::text) OR (who ~~ 'rule:%'::text)) THEN ((source_address IS NOT NULL) AND (source_title IS NOT NULL) AND (quote IS NOT NULL) AND (read_at IS NOT NULL))\n    ELSE true\nEND)",
   ],
   case_claim_check: [
     "CHECK (((who ~~ 'agent:%'::text) = (model IS NOT NULL)))",

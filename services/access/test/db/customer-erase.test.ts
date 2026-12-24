@@ -74,7 +74,7 @@ async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
   const quote = `Satış müdürümüz ${NAME}`;
   Object.assign(e ?? {}, {
     ...{ mark: "sourced", text: `Satışı ${NAME} yürütüyor.`, value: NAME, basis: null },
-    ...{ source, quote },
+    ...{ source, quote, searched: ["Örnek Ambalaj satış müdürü", NAME] },
   });
   Object.assign(a ?? {}, {
     quote: `${NAME.toLocaleUpperCase("tr")}: Örnek Holding çatısı altındayız.`,
@@ -83,6 +83,7 @@ async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
   Object.assign(c ?? {}, {
     text: "Sayın Kişioğlu ile ilgili kayıt da yok.",
     looked_at: [{ address: "https://ornek-kayit.example/ara?q=ornek+kisioglu", opened: "content" }],
+    searched: [`${NAME} konkordato`, "Örnek Ambalaj konkordato"],
   });
   for (const s of file.signals) if (s.signal === "steady") s.why = `${NAME} de doğruluyor.`;
   for (const s of file.signals) if (s.signal === "recent_change") s.claims = ["b", "e"];
@@ -117,6 +118,8 @@ describe("a person erased from a case", () => {
     // The claim's row stays, with its question and its place in the score. Its words are gone.
     expect(five).toMatchObject({ no: 5, question: "buyer", text: null, value: null, quote: null });
     expect(five).toMatchObject({ source_address: null, source_title: null, about_person: "p1" });
+    expect(five.searched).toBeNull();
+    expect(three.searched).toEqual(["[…] konkordato", "Örnek Ambalaj konkordato"]);
     expect(one.quote).toBe("[…]: Örnek Holding çatısı altındayız.");
     expect(one.source_address).toBe("https://ornek-dergi.example/");
     expect(three.looked_at).toEqual([

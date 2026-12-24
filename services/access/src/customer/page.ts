@@ -60,6 +60,7 @@ export const writtenCase = z.object({
       quote: maybe,
       basis: maybe,
       looked_at: z.array(z.object({ address: text, opened: text })).nullable(),
+      searched: z.array(text).nullable().default(null),
       about_person: maybe.default(null),
       profile_lines: z.array(text).nullable().default(null),
       version_id: maybe.default(null),
@@ -316,6 +317,11 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
           row("Olay", `${nameIn(team.events, c.event)}, ${day(c.happened_on)}`),
         c.basis !== null &&
           row(isReading(c.question) ? "Neden böyle düşünüyoruz" : "Neye dayanıyor", c.basis),
+        c.searched !== null &&
+          row(
+            "Aranan sözler",
+            c.searched.map((s) => html`<p>${s}</p>`),
+          ),
         pages(c) !== undefined && row("Bakılan yerler", pages(c)),
         isPersons(c) && row("Kim söyledi", `${person(c.who)}, ${dayOf(c.at)}`),
         check && row(person(check.who), [`${CHECKED[check.verdict]}. `, check.saw]),

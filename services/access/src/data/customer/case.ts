@@ -382,8 +382,8 @@ export async function addClaim(
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into case_claim (customer_id, case_id, no, question, mark, text, value, absent, event, happened_on, source_address,
-                             source_title, source_date, read_at, quote, basis, looked_at, about_person, test, model, version_id, profile_lines)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22)
+                             source_title, source_date, read_at, quote, basis, looked_at, searched, about_person, test, model, version_id, profile_lines)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19, $20, $21, $22, $23)
      returning id::text`,
     [
       tx.customerId,
@@ -403,6 +403,7 @@ export async function addClaim(
       c.quote ?? null,
       c.basis ?? null,
       c.looked_at ? JSON.stringify(c.looked_at) : null,
+      c.searched ? JSON.stringify(c.searched) : null,
       c.about_person ?? null,
       c.test ?? false,
       model,

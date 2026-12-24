@@ -52,7 +52,12 @@ export function sampleCase(change: Change = {}): WrittenCase {
     ...c,
     ...{ id: key, no: i + 1, source_address: source?.address ?? null, read_at: c.read_at ?? null },
     ...{ source_title: source?.title ?? null, source_date: source?.date ?? null },
-    ...{ looked_at: c.looked_at ?? null, who: "agent:researcher", at: at(10) },
+    ...{
+      looked_at: c.looked_at ?? null,
+      searched: c.searched ?? null,
+      who: "agent:researcher",
+      at: at(10),
+    },
   }));
   const { told } = change;
   if (told)
@@ -70,6 +75,7 @@ export function sampleCase(change: Change = {}): WrittenCase {
         absent: false,
         test: told.test ?? false,
         looked_at: null,
+        searched: null,
         read_at: null,
       },
       ...{ source_address: null, source_title: null, source_date: null },
