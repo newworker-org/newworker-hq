@@ -69,6 +69,7 @@ async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
     who: made.by,
   });
   const file: ClaimsFile = claimsFile.parse(json("claims.json"));
+  if (of) file.case = "Örnek Ambalaj";
   const [a, , c, , e] = file.claims;
   const source = { address: "https://ornek-dergi.example/ornek-kisioglu", title: NAME, date: null };
   const quote = `Satış müdürümüz ${NAME}`;
@@ -90,6 +91,7 @@ async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
   more(file);
   await db.addClaims({ caseId: id, file, sha256: sha() });
   const checks = checksFile.parse(json("checks.json"));
+  checks.case = file.case;
   const [first] = checks.checks;
   for (const k of checks.checks) k.verdict = "holds";
   if (first) checks.checks.push({ ...first, claim: 5, saw: `Sayfada ${NAME} yazıyor.` });
@@ -292,7 +294,9 @@ describe("a person erased from a case", () => {
       ...{ productId, mode: "list", name: "Örnek Kişioğlu Ltd.", who: by },
       address: "https://ornek-baska.example",
     });
-    await db.addClaims({ caseId: id, file: claimsFile.parse(json("claims.json")), sha256: sha() });
+    const file = claimsFile.parse(json("claims.json"));
+    file.case = "https://ornek-baska.example";
+    await db.addClaims({ caseId: id, file, sha256: sha() });
     const { out } = await run("person", id, "p1", "--name", NAME, "--by", by);
     expect(out).toMatch(/the case's own name, address or fields hold the name/);
   });

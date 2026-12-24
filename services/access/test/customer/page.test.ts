@@ -771,6 +771,21 @@ describe("a closed case", () => {
   });
 });
 
+describe("the team's versions", () => {
+  it("the one loaded last speaks, whatever its number is in the database the case was read into", () => {
+    const text = seen({
+      written: (w) => {
+        const [now] = w.versions;
+        if (!now) return;
+        const file = structuredClone(now.file);
+        for (const p of file.team.file_parts) p.name = `Eski ${p.name}`;
+        w.versions.push({ ...now, id: "v0", n: 2, at: "2026-12-20T08:00:00+00:00", file });
+      },
+    });
+    expect(text).not.toContain("Eski ");
+  });
+});
+
 describe("text from outside", () => {
   it("stays text, and only a web address becomes a link", () => {
     const html = page({

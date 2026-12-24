@@ -952,6 +952,53 @@ describe("the writer's file", () => {
   });
 });
 
+describe("whose file it is", () => {
+  const site = "https://ornek-cam.example/hakkimizda";
+  const other = (file: { case: string }) => (file.case = "https://ornek-cam.example");
+  const reading = () => readingFile.parse(json("reading.json"));
+
+  it("a file that names another case is refused, whoever wrote it, and nothing of it is saved", async () => {
+    const { caseId } = await withFile();
+    const lines = () => count("customer_log where case_id = $1", caseId);
+    const before = await lines();
+    const sent = { caseId, sha256: sha() };
+    const ofAnother = /another case/;
+    expect(await refusal(db.addClaims({ ...sent, file: claims(other) }))).toMatch(ofAnother);
+    expect(await refusal(db.addChecks({ ...sent, file: checks(other) }))).toMatch(ofAnother);
+    const theirs = reading();
+    other(theirs);
+    expect(await refusal(db.addReading({ ...sent, file: theirs }))).toMatch(ofAnother);
+    expect(await lines()).toBe(before);
+  });
+
+  it("any page of the case's site will do, and its name where it has no site", async () => {
+    const { customer } = await withTeam();
+    const opened = { productId: productOf(customer), mode: "list", who: ours(customer) };
+    const cam = await db.openCase({ ...opened, name: "Örnek Cam", address: site });
+    const page = claims((f) => (f.case = "http://www.ornek-cam.example/"));
+    await db.addClaims({ caseId: cam.id, file: page, sha256: sha() });
+
+    const boya = await db.openCase({ ...opened, name: "Örnek Boya", address: null });
+    const named = (name: string) => claims((f) => (f.case = name));
+    const add = (name: string) =>
+      db.addClaims({ caseId: boya.id, file: named(name), sha256: sha() });
+    expect(await refusal(add("Örnek Cam"))).toMatch(/another case/);
+    expect(await refusal(add("https://ornek-boya.example"))).toMatch(/another case/);
+    await add("örnek boya");
+  });
+
+  it("one checker's file says one thing about a claim", async () => {
+    const { caseId } = await withFile();
+    const twice = checks((f) => {
+      const [first] = f.checks;
+      if (first) f.checks.push({ ...first, verdict: "does_not_hold" });
+    });
+    expect(await refusal(db.addChecks({ caseId, file: twice, sha256: sha() }))).toMatch(
+      /claim 1 is checked twice/,
+    );
+  });
+});
+
 describe("moving a case by hand", () => {
   it("goes where the file allows, with the state's own next step unless one is given", async () => {
     const { customer, caseId } = await withCase();
@@ -1073,6 +1120,54 @@ describe("a case written out and read back", () => {
       await other.drop();
     }
   }, 60_000);
+
+  it("takes the next free numbers where a case and a version have its own, and says so", async () => {
+    const { customer, caseId } = await full();
+    const written = await db.writeOut(caseId);
+    const other = await createScratchDatabase(OWNER_URL);
+    try {
+      await migrate(other.url);
+      await ensureLogins(other.url);
+      const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
+      try {
+        const far = customers(there, { now: () => NOW });
+        const who = ours(customer);
+        const opened = { productId: productOf(customer), mode: "list", address: null, who };
+        await inHq(customer.ours, other.url);
+        await far.load(customer, who);
+        // Loaded after the versions the case has used, so it stays the newest here.
+        const version = versionOf(customer, (v) => (v.team.limits.line = 70));
+        await far.loadTeam({ productId: opened.productId, folder: "2026-12-27-1", version, who });
+        expect(await far.openCase({ ...opened, name: "Örnek Cam" })).toMatchObject({ no: 1 });
+
+        expect(await readBack(other.url, written, who)).toMatchObject({ no: 2, was: 1 });
+        const [then, now] = [written, await far.writeOut(caseId)].map((t) => JSON.parse(t));
+        expect(now.case).toEqual({ ...then.case, no: 2 });
+        const numbers = [2, 3];
+        expect(now.versions).toEqual(
+          then.versions.map((v: object, i: number) => ({ ...v, n: numbers[i] })),
+        );
+        expect({ ...now, case: 0, versions: 0 }).toEqual({ ...then, case: 0, versions: 0 });
+
+        const next = await far.openCase({ ...opened, name: "Örnek Boya" });
+        expect(next.no).toBe(3);
+        const { versions } = JSON.parse(await far.writeOut(next.id));
+        expect(versions).toMatchObject([{ n: 1, folder: "2026-12-27-1" }]);
+      } finally {
+        await there.end();
+      }
+    } finally {
+      await other.drop();
+    }
+  }, 60_000);
+
+  it("a second case of the same site is refused in words", async () => {
+    const { customer, caseId } = await full();
+    const written = (await db.writeOut(caseId)).replaceAll(caseId, randomUUID());
+    await expect(readBack(OWNER_URL, written, ours(customer))).rejects.toThrow(
+      /This site has a case already: case 1/,
+    );
+  });
 
   it("a second look at the same case writes the same text, and nothing of another customer is in it", async () => {
     const a = await full();

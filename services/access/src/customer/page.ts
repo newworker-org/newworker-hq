@@ -26,6 +26,7 @@ export const writtenCase = z.object({
       z.object({
         id: text,
         n: z.number(),
+        at: text,
         folder: text,
         file: z.custom<VersionFile>(
           (f) => teamFile.safeParse((f as VersionFile | null)?.team).success,
@@ -233,7 +234,8 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
   const now = w.states.findLast((s) => s.until === null) ?? w.states.at(-1);
   const score = w.scores.at(-1);
   const versionOf = (id: string | undefined) => w.versions.find((v) => v.id === id);
-  const newest = w.versions.reduce((a, b) => (b.n > a.n ? b : a));
+  // The one loaded last. A version's number is only its place in the database it stands in.
+  const newest = w.versions.reduce((a, b) => (Date.parse(b.at) >= Date.parse(a.at) ? b : a));
   // The score speaks with the file it was made with. Everything else uses the newest.
   const scored = (versionOf(score?.version_id) ?? newest).file;
   const { team } = newest.file;

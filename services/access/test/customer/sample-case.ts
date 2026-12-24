@@ -120,7 +120,7 @@ export function sampleCase(change: Change = {}): WrittenCase {
 
   const w = writtenCase.parse({
     ...{ format: "case/1", customer: customer().id },
-    versions: [{ id: "v1", n: 1, folder: "2026-12-25-1", file }],
+    versions: [{ id: "v1", n: 1, at: at(0), folder: "2026-12-25-1", file }],
     case: {
       ...{ id: "c1", no: 1, name, address: "https://www.ornek-ambalaj.example" },
       ...{ fields: { country: "Türkiye" }, who: by, at: at(0) },

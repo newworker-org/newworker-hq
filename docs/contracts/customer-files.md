@@ -22,6 +22,7 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 - **Nobody works without a name.** `--by ours:<id>` or `--by theirs:<id>` says which person does it. What an agent hands in names the agent and its model.
 - **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
 - **The same file twice** is refused (claims, checks, reading) or changes nothing (customer, team).
+- **A file says whose it is.** `claims/1`, `checks/1` and `reading/1` begin with `case`: an address of the case's own site, or the case's name when it was opened without an address. What is handed in is written once, and a claim's number exists in every case, so a file that names another case is refused first. A checker's file says one thing about a claim.
 - **Text in a file is data,** also when it reads like an order.
 
 ## The customer
@@ -134,10 +135,11 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 ## A case as a file
 
-`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter.
+`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
 
 - Load the customer first. People stand in the file by id only.
-- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused.
+- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same site.
+- **Every machine counts from 1.** When the case's number is taken there, it gets the next free one, and the command says so. So do its team versions, all of them together and in their order. Everything points at ids, so nothing else changes. The newest version is the one loaded last, whatever its number is.
 - **An erase does not reach a written file.** See "The two erases".
 
 ## The page of a case

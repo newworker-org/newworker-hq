@@ -22,6 +22,7 @@ import {
   type ClaimsFile,
   claimsFaults,
   type HandedClaim,
+  twice,
   type VersionFile,
   workFaults,
 } from "../../customer/forms.js";
@@ -333,6 +334,23 @@ export async function held(tx: CustomerTx, caseId: string) {
 export type HandIn<File> = { caseId: string; file: File; sha256: string };
 
 /** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
+/**
+ * What is handed in is written once, and a claim's number exists in every case. So a file says whose it is, and one that
+ * was made for another case is refused before anything else is looked at.
+ */
+export async function isOfThisCase(tx: CustomerTx, h: HandIn<{ case: string }>): Promise<void> {
+  const { names, address } = await brandOf(tx, h.caseId);
+  const said = h.file.case;
+  const same =
+    address === null
+      ? compareBrands({ names: [said], address: null }, { names, address: null }) === "same_name"
+      : compareBrands({ names: [], address: said }, { names: [], address }) === "same_site";
+  if (!same)
+    refuse(
+      `case: this file is for another case. It names ${address === null ? "another name" : "another site"} than case ${h.caseId} has`,
+    );
+}
+
 export async function handedIn(
   tx: CustomerTx,
   version: Version,
@@ -440,6 +458,7 @@ export async function addClaims(
 ): Promise<After & { numbers: Record<string, number> }> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
+  await isOfThisCase(tx, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
   if (file.stage === "file" && now.kind !== "working")
@@ -501,6 +520,7 @@ export async function addChecks(
 ): Promise<After> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
+  await isOfThisCase(tx, h);
   if (!version.file.team.agents.some((a) => a.key === file.by.agent))
     refuse(`by: the team has no agent "${file.by.agent}"`);
   const rows = await tx.query<{
@@ -511,6 +531,8 @@ export async function addChecks(
     who: string;
   }>("select id::text, no, mark, model, who from case_claim where case_id = $1", [caseId]);
   const faults = workFaults(file.work);
+  for (const no of twice(file.checks.map((k) => k.claim)))
+    faults.push(`claim ${no} is checked twice in this file`);
   const found = file.checks.flatMap((k) => {
     const c = rows.find((r) => r.no === k.claim);
     if (!c) faults.push(`There is no claim ${k.claim} in this case`);

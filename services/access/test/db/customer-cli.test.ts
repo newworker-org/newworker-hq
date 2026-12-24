@@ -221,11 +221,13 @@ describe("the whole way of one case", () => {
     );
     const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
     const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    handed.case = "https://ornek-cam.example";
     handed.stops = [];
     const open = join(dir, "open.json");
     writeFileSync(open, JSON.stringify(handed));
     await good("case:add", other, open);
     const checks = JSON.parse(readFileSync(join(FIXTURES, "checks.json"), "utf8"));
+    checks.case = handed.case;
     for (const c of checks.checks) c.verdict = c.claim === 3 ? "cannot_open" : "holds";
     writeFileSync(open, JSON.stringify(checks));
     expect(await good("case:check", other, open)).toMatch(
@@ -257,6 +259,7 @@ describe("the whole way of one case", () => {
     );
     const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
     const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    handed.case = "https://ornek-seramik.example";
     for (const s of handed.signals) if (s.signal === "steady") s.answer = "half";
     handed.stops = [];
     const half = join(dir, "half.json");
