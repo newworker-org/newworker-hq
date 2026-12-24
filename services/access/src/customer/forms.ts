@@ -186,6 +186,8 @@ export const teamFile = z.strictObject({
       opening: z.array(z.strictObject({ key, name: line(60), ask: line(500) })).default([]),
       /** The claims that answer these say whom to talk to. */
       contact: z.strictObject({ name: line(60), questions: z.array(key).min(1) }).optional(),
+      /** The stop rules whose answer a reader looks for first. A no is shown as well, with its reason. */
+      rules: z.strictObject({ name: line(60), rules: z.array(key).min(1) }).optional(),
     })
     .optional(),
   questions: z
@@ -499,12 +501,17 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   }
 
   // the front of the page
-  const { opening = [], contact } = team.front ?? {};
+  const { opening = [], contact, rules: first } = team.front ?? {};
   for (const k of twice(opening.map((o) => o.key))) say(`front.opening: "${k}" stands twice`);
   for (const o of opening)
     if (keys(team.file_parts).has(o.key))
       say(`front.opening: "${o.key}" is a part of the file already`);
   for (const q of contact?.questions ?? []) known("front.contact", q, team.questions, "question");
+  for (const r of first?.rules ?? []) {
+    known("front.rules", r, team.stop_rules, "stop rule");
+    if (team.stop_rules.some((x) => x.key === r && !x.active))
+      say(`front.rules: "${r}" is switched off`);
+  }
 
   // questions
   const fed = new Set(team.questions.flatMap((q) => q.feeds));

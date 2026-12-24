@@ -53,6 +53,7 @@ front:                       # what stands under the verdict on a case's page. L
     - {key: idea, name: Önerimiz, ask: Bu tedarikçiyle şimdi neyi konuşmalı ve neden?}
     - {key: first_words, name: Telefonda ilk cümle, ask: Görüşmeyi hangi cümleyle açarız?}
   contact: {name: Kimi arayalım, questions: [buyer]}         # the claims that answer these. No name found: it says so
+  rules: {name: Ayakta mı, rules: [bankrupt]}               # these stop rules' answers, a no as well, with their reason
 
 questions:
   - key: owner

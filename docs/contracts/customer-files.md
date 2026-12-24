@@ -38,7 +38,7 @@ A person or a product that is no longer in the file stays in the database: end i
 - `job` names a routing job, never a model.
 - `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
 
-- `front` says what stands under the verdict on the page of a case: `opening`, the lines the writer writes, and `contact`, the questions whose claims say whom to talk to. A team may leave it out.
+- `front` says what stands under the verdict on the page of a case: `opening`, the lines the writer writes, `contact`, the questions whose claims say whom to talk to, and `rules`, the stop rules whose answer a reader looks for first. A no is shown there as well, with its reason. A team may leave each of them out.
 
 ## The score
 
@@ -123,9 +123,9 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 `case:page` makes one HTML file from a written case and the customer's folder, which holds the names of the people. It needs no database, asks nobody for anything, and has no script. It is an export to look at, and says so: not the live system.
 
-- **First the answer:** the team's word for how the score ended, the points against the line, and the question when one answer is missing. Then the writer's opening, why now, whom to talk to, and the next step with its day and its owner. A case that is stopped or closed shows no opening and nobody to call.
+- **First the answer:** the team's word for how the score ended, the points against the line, and the question when one answer is missing. Then the writer's opening, why now, the stop rules of `front.rules`, whom to talk to, and the next step with its day and its owner. A case that is stopped or closed shows no opening and nobody to call.
 - **No name found** is said where the name would stand.
-- **What nobody could find out about a stop rule stands above the score.** Whoever decides has to see it.
+- **What nobody could find out about a stop rule stands above the score.** Whoever decides has to see it, with why it stayed open.
 - **Then the score,** each part with its points. They add up to the total on the page. A missing fact says "unknown", an answer that was held back says why, a rule that is switched off says so.
 - **Then the file,** in the order of `file_parts`. A part begins with the writer's line, and its claims open together on one click. Without a line the claims stand there themselves. A claim opens on a click and shows its page, the words on it, both days and what the checker saw. A claim nobody has checked, a guess, a test answer and a contradiction are marked where they stand. What was not found, what fell in its check and what an earlier look said wait behind their own click.
 - **The day of an event is printed from its field,** `happened_on`, before the claim's text. So the text doesn't repeat it.

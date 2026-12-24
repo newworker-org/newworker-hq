@@ -58,7 +58,7 @@ describe("before anything is opened", () => {
       "Dışa aktarım, canlı sistem değil",
       "Örnek Ambalaj",
       "Değerlendirin",
-      "65 puan kanıtlı, sınır 60. Bilinmeyenlerin hepsi tutarsa en çok 100.",
+      "65 puan kanıtlı, sınır 60. Cevabı bilinmeyen sorular en çok 35 puan daha getirebilir.",
       "Neden şimdi",
       "01.12.2026",
       "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
@@ -87,10 +87,30 @@ describe("before anything is opened", () => {
     expect(html).toContain('href="https://ornek-haber.example/kavanoz-zammi" target="_blank"');
   });
 
-  it("a stop rule nobody could answer is said above the score", () => {
-    const text = closed(page({ claims: noRule }));
-    inOrder(text, "“İflas etmiş”: bu durdurma kuralına cevap bulunamadı", "Puan\n");
+  it("a stop rule nobody could answer is said above the score, with why", () => {
+    const change: Change = {
+      claims: (f) => {
+        f.stops = [{ rule: "bankrupt", answer: "unknown", claims: [], why: "Kayıt açılmadı." }];
+      },
+      version: (v) => delete v.team.front?.rules,
+    };
+    const text = closed(page(change));
+    inOrder(
+      text,
+      "“İflas etmiş”: bu durdurma kuralına cevap bulunamadı",
+      "Kayıt açılmadı.",
+      "Puan\n",
+    );
     expect(closed(page())).not.toMatch(/cevap bulunamadı/);
+  });
+
+  it("the rules the team wants to see first stand under its own words, whatever their answer", () => {
+    const html = page();
+    inOrder(closed(html), "Neden şimdi", "Ayakta mı", "İflas kaydı yok.", "Sıradaki adım");
+    inOrder(opened(html, "İflas kaydı yok."), "Kesinleşmiş bir iflas kararı varsa.");
+    const text = closed(page({ claims: noRule }));
+    inOrder(text, "Ayakta mı", "İflas etmiş", "bilinmiyor", "Sıradaki adım");
+    expect(text).not.toContain("cevap bulunamadı");
   });
 
   it("no team word, no key of ours and no empty value is left standing", () => {
@@ -145,7 +165,7 @@ describe("the score", () => {
       "Önce tek cevap",
       "Sizden tek cevap",
       "Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?",
-      "Cevap tam puan getirirse 45 + 15 = 60 olur.",
+      "Cevabınız “Dörtte birden fazla” ise puan 60 olur ve sınırı geçer.",
     );
   });
 
@@ -170,6 +190,10 @@ describe("the score", () => {
 });
 
 describe("a claim", () => {
+  it("a mark after a sentence stands in brackets for whoever hears or copies the page", () => {
+    const guess = page().replace(/<[^>]*>/g, "");
+    expect(guess).toMatch(/genel müdür yürütüyor olabilir\. \(tahmin\)/);
+  });
   const second: Change = {
     checks: (f) => {
       f.checks = f.checks.slice(1);
@@ -251,7 +275,7 @@ describe("a claim", () => {
 
 describe("a rule that code answered from the customer's list", () => {
   it("not on it: it waits with the other answered rules, with the list and its day", () => {
-    expect(closed(page())).toContain("Durdurma kuralları: 2’si geçerli değil, 1’i kapalı");
+    expect(closed(page())).toContain("Diğer durdurma kuralları: 1’i geçerli değil, 1’i kapalı");
     expect(seen()).toContain("Aranmayacaklar listenize bakıldı (25.12.2026): 1 ad var, bu ad yok.");
   });
 
