@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import type { Names } from "../data/customer/look.js";
-import { isPerson, placesOf } from "./current.js";
+import { isPerson, lostGround, placesOf } from "./current.js";
 import { type Signal, type StopRule, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, raw, write } from "./html.js";
 import { CSS, FORMS } from "./page-look.js";
@@ -280,22 +280,24 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     w.ties
       .filter((t) => t.from_claim === c.id && t.kind === "rests_on")
       .map((t) => claims.get(t.to_claim) ?? null);
-  /** A guess was held against the claims under it: when one of them fell, was replaced or erased, its "holds" is gone too. */
+  /** A guess was held against the claims under it: when anything below them goes, its "holds" is gone too. */
   const lostCheck = (c: Claim) =>
-    c.mark === "guess" &&
-    checkOf(c)?.verdict === "holds" &&
-    under(c).some((b) => !b || b.erased_at !== null || fell(b) || !current.has(b.id));
+    c.mark === "guess" && checkOf(c)?.verdict === "holds" && lost.has(c.id);
   /** Somebody else should look at it, and nobody has. A person's word and what nobody found need no second look. */
   const unchecked = (c: Claim) =>
     c.mark !== "unknown" && !isPersons(c) && c.erased_at === null && (!checkOf(c) || lostCheck(c));
   const questions = new Map(team.questions.map((q) => [q.key, q]));
+  const looked = w.claims.map((c) => ({
+    ...{ ...c, verdict: checkOf(c)?.verdict ?? null, erased: c.erased_at !== null },
+  }));
   const places = placesOf(
-    w.claims.map((c) => ({ ...c, verdict: checkOf(c)?.verdict ?? null })),
+    looked,
     w.ties,
     w.log.filter((l) => l.act === "handed_in").map((l) => l.at),
   );
   /** The claims no later one took the place of, or may take it of. */
   const current = new Set(w.claims.filter((c) => places.get(c.id) === "stands").map((c) => c.id));
+  const lost = lostGround(looked, w.ties, places);
 
   const marksOf = (c: Claim): Part[] => [
     c.mark === "guess" && tag(isReading(c.question) ? "yorumumuz" : "tahmin"),
@@ -415,7 +417,8 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     const stands = under(newest).every((c) => {
       if (!c) return false;
       const verdict = checkOf(c)?.verdict ?? null;
-      return !whyNot({ ...c, verdict, erased: c.erased_at !== null, current: current.has(c.id) });
+      const on = { current: current.has(c.id), grounded: !lost.has(c.id) };
+      return !whyNot({ ...c, ...on, verdict, erased: c.erased_at !== null });
     });
     return stands ? newest : null;
   };
@@ -795,7 +798,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       c.erased_at === null &&
       !fell(c),
   );
-  const looked = w.claims.some((c) => front?.contact?.questions.includes(c.question));
+  const searched = w.claims.some((c) => front?.contact?.questions.includes(c.question));
   // Three lines: our advice, the person, and the way the advice names. All else about them waits behind one click.
   const advice = people.findLast((c) => c.mark === "guess");
   const found = people.filter((c) => c.mark === "sourced");
@@ -816,7 +819,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     goesOn &&
     front?.contact &&
     label(`${front.contact.name}${question ? ", bu cevaptan sonra" : ""}`, [
-      !whom && html`<p>${looked ? "Bir kişinin adı bulunamadı." : "Henüz bakılmadı."}</p>`,
+      !whom && html`<p>${searched ? "Bir kişinin adı bulunamadı." : "Henüz bakılmadı."}</p>`,
       shown.map((c) => claim(c)),
       more.length > 0 &&
         fold(

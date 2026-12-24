@@ -1140,6 +1140,20 @@ describe("the writer's file", () => {
     expect(await count("case_claim where case_id = $1", caseId)).toBe(10);
   });
 
+  it("a new line on a guess whose own ground fell is refused", async () => {
+    const { caseId } = await withCase();
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    await verdict(caseId, "holds", 1, 2, 3, 5);
+    const onGuess = reading(
+      (f) => (f.lines = f.lines.slice(0, 1).map((l) => ({ ...l, claims: [2, 5] }))),
+    );
+    await db.addReading({ caseId, file: onGuess, sha256: sha() });
+    await verdict(caseId, "does_not_hold", 1);
+    expect(await refusal(db.addReading({ caseId, file: onGuess, sha256: sha() }))).toMatch(
+      /idea: claim 5 does not stand: what it rests on doesn't stand any more/,
+    );
+  });
+
   it("the same file twice, and a closed case, are refused", async () => {
     const { customer, caseId } = await checkedCase();
     const same = { caseId, file: reading(), sha256: sha() };

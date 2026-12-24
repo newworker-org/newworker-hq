@@ -2,7 +2,7 @@
 // holds, not when it is handed in.
 
 import { describe, expect, it } from "vitest";
-import { placesOf } from "../../src/customer/current.js";
+import { lostGround, placesOf } from "../../src/customer/current.js";
 
 const [first, second, third] = [
   "2026-12-25T08:00:00.1+00:00",
@@ -65,5 +65,52 @@ describe("a later claim takes the place of an earlier one", () => {
     const one = c("p", first, null, { who: "theirs:1", value: "yes" });
     expect(places([one, c("q", second, null, { who: "ours:2", value: "no" })]).p).toBe("gone");
     expect(places([one, c("x", second, "holds")]).p).toBe("stands");
+  });
+});
+
+describe("what rests on other claims", () => {
+  const on = (...pairs: [string, string][]) => pairs.map(([from, to]) => tie(from, to, "rests_on"));
+  const lost = (
+    changed: Record<string, object>,
+    ties = on(["line", "guess"], ["guess", "fact"], ["other", "far"]),
+  ) => {
+    const claims = ["fact", "guess", "line", "far", "other"].map((id) => ({
+      ...c(id, first, "holds", { question: id, erased: false, ...changed[id] }),
+      erased: "erased" in (changed[id] ?? {}),
+    }));
+    return [...lostGround(claims, ties, placesOf(claims, [], [first]))].toSorted();
+  };
+
+  it("loses its ground when anything below it goes, however many steps down", () => {
+    expect(lost({})).toEqual([]);
+    expect(lost({ fact: { verdict: "does_not_hold" } })).toEqual(["guess", "line"]);
+    expect(lost({ guess: { verdict: "does_not_hold" } })).toEqual(["line"]);
+    expect(lost({ fact: { erased: true } })).toEqual(["guess", "line"]);
+    // It was in the case, and an erase of everything took it.
+    expect(lost({}, on(["line", "guess"], ["guess", "nobody"]))).toEqual(["guess", "line"]);
+  });
+
+  it("loses it when a later claim took, or may take, the place of one below", () => {
+    const claims = [
+      { ...c("a", first, "holds"), erased: false },
+      { ...c("x", second), erased: false },
+      ...["guess", "line"].map((id) => ({
+        ...c(id, first, "holds", { question: id }),
+        erased: false,
+      })),
+    ];
+    const ties = on(["line", "guess"], ["guess", "a"]);
+    const of = (verdict: Verdict) => {
+      const now = claims.map((k) => (k.id === "x" ? { ...k, verdict } : k));
+      return lostGround(now, ties, placesOf(now, [], [first, second])).size;
+    };
+    expect([of(null), of("holds"), of("does_not_hold")]).toEqual([2, 2, 0]);
+  });
+
+  it("two that rest on each other end the walk", () => {
+    expect(lost({}, on(["line", "guess"], ["guess", "line"]))).toEqual([]);
+    const fell = { fact: { verdict: "does_not_hold" } };
+    const round = on(["line", "guess"], ["guess", "line"], ["guess", "fact"]);
+    expect(lost(fell, round)).toEqual(["guess", "line"]);
   });
 });

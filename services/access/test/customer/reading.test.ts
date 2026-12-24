@@ -13,7 +13,7 @@ import { json, version } from "./sample.js";
 
 const carrier = (no: number, question: string, change: Partial<Carrier> = {}): Carrier => ({
   ...{ no, question, mark: "sourced", who: "agent:researcher", verdict: "holds" },
-  ...{ erased: false, current: true, value: null, aboutPerson: null, words: "" },
+  ...{ erased: false, current: true, grounded: true, value: null, aboutPerson: null, words: "" },
   ...change,
 });
 const claims = () => [
@@ -92,6 +92,11 @@ describe("a writer's file", () => {
     ["nobody has checked", { verdict: null }, /claim 2 .*nobody has checked/],
     ["was erased", { erased: true }, /claim 2 .*erased/],
     ["a later look replaced", { current: false }, /claim 2 .*a later claim took its place/],
+    [
+      "rests on something that fell",
+      { mark: "guess", grounded: false },
+      /claim 2 does not stand: what it rests on doesn't stand any more/,
+    ],
     ["is the writer's own", { question: "reading_who", mark: "guess" }, /claim 2 .*writer's own/],
   ])("a claim that %s carries no line", (_, change, fault) => {
     const there = claims().map((c) => (c.no === 2 ? { ...c, ...change } : c));

@@ -893,6 +893,29 @@ describe("what the writer says", () => {
     inOrder(words(html.slice(html.indexOf("Kim</h3>"))), "Önceki yorumumuz", "Karşınızda küçük");
   });
 
+  it("is taken back too when the ground falls two steps below it, and the guess between says so", () => {
+    const onGuess: Change = {
+      reading: (f) => {
+        for (const l of f.lines) if (l.about === "idea") l.claims = [2, 5];
+      },
+    };
+    expect(closed(page(onGuess))).toContain("Yıllık fiyatı şimdi bağlayalım");
+    // The guess about who buys (5) rests on the owner's own page (1). That one falls.
+    const html = page({
+      ...onGuess,
+      written: (w) => {
+        w.checks.push({ ...w.checks[0], claim_id: "a", verdict: "does_not_hold" } as never);
+      },
+    });
+    expect(closed(html)).not.toContain("Yıllık fiyatı şimdi bağlayalım");
+    inOrder(closed(html), "Önerimiz", "Geri çekildi: dayandığı bir bilgi artık geçerli değil.");
+    expect(closed(html)).toContain("Yeni kavanoz fiyatınızı");
+    inOrder(
+      opened(html, "Satın alma görüşmelerini", "first"),
+      "dayandığı bir bilgi artık geçerli değil",
+    );
+  });
+
   it("a line that fell in its own check is taken back, and says why inside", () => {
     const html = page({
       ...written,

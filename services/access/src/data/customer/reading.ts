@@ -1,6 +1,7 @@
 // The writer's file: what a case means for the customer, saved as guesses that rest on its claims (docs/contracts/
 // customer-files.md, "The reading"). Nothing is scored again and no case moves: a line gives no point.
 
+import { lostGround } from "../../customer/current.js";
 import type { ReadingFile } from "../../customer/forms.js";
 import { type Carrier, isReading, READING, readingFaults } from "../../customer/reading.js";
 import {
@@ -16,7 +17,7 @@ import {
 } from "./case.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
-type Row = Omit<Carrier, "current"> & { id: string };
+type Row = Omit<Carrier, "current" | "grounded"> & { id: string };
 
 export async function addReading(
   tx: CustomerTx,
@@ -67,6 +68,14 @@ async function carriers(tx: CustomerTx, caseId: string): Promise<(Carrier & { id
        from case_claim c where c.case_id = $1 order by c.no`,
     [caseId],
   );
+  const ties = await tx.query<{ from_claim: string; to_claim: string; kind: string }>(
+    "select from_claim::text, to_claim::text, kind from case_claim_tie where case_id = $1",
+    [caseId],
+  );
   const places = await claimPlaces(tx, caseId);
-  return claims.map((c) => ({ ...c, current: places.get(c.id) === "stands" }));
+  const lost = lostGround(claims, ties, places);
+  return claims.map((c) => ({
+    ...c,
+    ...{ current: places.get(c.id) === "stands", grounded: !lost.has(c.id) },
+  }));
 }
