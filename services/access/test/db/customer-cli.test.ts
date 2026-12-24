@@ -147,12 +147,46 @@ describe("the whole way of one case", () => {
     expect(await run("case:write", id, file)).toMatchObject({ status: 1 });
   });
 
-  it("is never written into the repository", async () => {
-    const inside = join(REPO, "services", "ornek-case.json");
-    const { status, out } = await run("case:write", id, inside);
-    expect(status).toBe(1);
-    expect(out).toMatch(/repository is public/);
-    expect(existsSync(inside)).toBe(false);
+  it("has a page, made from the written file and the customer's folder without a database", async () => {
+    await good("case:write", id, join(dir, "for-page.json"));
+    const lines: string[] = [];
+    const page = join(dir, "page.html");
+    const args = ["case:page", join(dir, "for-page.json"), page, "--customer", dir];
+    expect(await customerCommand(args, {}, (l) => lines.push(l))).toBe(0);
+    said.push(...lines);
+    const html = readFileSync(page, "utf8");
+    expect(html).toContain("<h1>Örnek Ambalaj</h1>");
+    expect(html).toContain("65 puan kanıtlı");
+    // HQ's own colours and fonts stand in it, and nothing is fetched.
+    expect(html).toMatch(/--nw-paper: #/);
+    expect(html).toContain("@font-face");
+    expect(html).not.toMatch(/<script|<link|@import|url\((?!data:)/);
+    // Its own older page is written over, any other file is not.
+    expect((await run(...args)).status).toBe(0);
+    writeFileSync(page, html.replaceAll(id, randomUUID()));
+    expect((await run(...args)).out).toMatch(/another file with this name/);
+  });
+
+  it("no page is made from a file that is no case, or with another customer's folder", async () => {
+    const page = join(dir, "none.html");
+    const from = (file: string, folder: string) =>
+      run("case:page", file, page, "--customer", folder);
+    expect((await from(join(FIXTURES, "claims.json"), dir)).out).toMatch(/format/);
+    expect((await from(join(dir, "for-page.json"), FIXTURES)).out).toMatch(/another customer/);
+    expect(existsSync(page)).toBe(false);
+  });
+
+  it("is never written into the repository, and neither is its page", async () => {
+    const inside = join(REPO, "services", "ornek-case");
+    for (const args of [
+      ["case:write", id, `${inside}.json`],
+      ["case:page", join(dir, "for-page.json"), `${inside}.html`, "--customer", dir],
+    ]) {
+      const { status, out } = await run(...args);
+      expect(status).toBe(1);
+      expect(out).toMatch(/repository is public/);
+    }
+    expect(existsSync(`${inside}.json`) || existsSync(`${inside}.html`)).toBe(false);
   });
 
   it("says which stop rule nobody could answer, for the one who decides", async () => {

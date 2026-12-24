@@ -12,6 +12,8 @@
 //                  [--reason <words>] --by <who>
 //   pnpm case:show <case>                                     where it stands
 //   pnpm case:write <case> <file>                             the whole case as one file, never inside this repository
+//   pnpm case:page <written case> <html file> --customer <folder>
+//                                                             its page, to look at. No database
 //   (pnpm case:read <file> --by <who> puts it back: scripts/case-read.ts, as the owner)
 //
 // <who> is ours:<id> or theirs:<id>: the person who does it. What an agent hands in names the agent itself.
@@ -27,7 +29,9 @@ import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
 import { readCustomer, readFile, readTeam } from "../customer/folder.js";
 import { checksFile, claimsFile, type Read } from "../customer/forms.js";
+import { casePage, writtenCase } from "../customer/page.js";
 import { type After, customers, Refused } from "../data/customer/index.js";
+import { fontFaceCss } from "../deck/fonts.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { Clock } from "../platform/types.js";
 
@@ -43,6 +47,7 @@ const USAGE = `usage: pnpm <command>
   case:move <case> --to <state> [--next <step>] [--on <day>] [--owner <who>] [--result <key>] [--rule <key>] [--reason <words>] --by <who>
   case:show <case>
   case:write <case> <file>
+  case:page <written case> <html file> --customer <folder>
 <who> is ours:<id> or theirs:<id>`;
 
 /** Typed wrong. */
@@ -64,6 +69,7 @@ function read(args: readonly string[]) {
       address: text,
       about: text,
       answer: text,
+      customer: text,
     },
     ...{
       text,
@@ -102,6 +108,7 @@ const COMMANDS: Readonly<Record<string, { files: number; takes: string[] }>> = {
   },
   "case:show": { files: 1, takes: [] },
   "case:write": { files: 2, takes: [] },
+  "case:page": { files: 2, takes: ["customer!"] },
 };
 
 const WHO_TYPED = /^(ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -123,7 +130,7 @@ function checkTyped(command: string, { values, positionals }: Typed): void {
     throw new Usage("--owner is ours:<id>, theirs:<id> or agent:<key>");
   if (values.on !== undefined && !z.iso.date().safeParse(values.on).success)
     throw new Usage("--on is a day such as 2026-12-31");
-  const id = command.startsWith("case:") ? positionals[0] : undefined;
+  const id = command.startsWith("case:") && command !== "case:page" ? positionals[0] : undefined;
   for (const x of [id, values.product])
     if (x !== undefined && !z.guid().safeParse(x).success) throw new Usage(`${x} is not an id`);
 }
@@ -158,21 +165,15 @@ function standing(s: After): string[] {
   return lines;
 }
 
-/** The whole case into a file: outside the repository, and over an older file of the same case only. */
-function keep(path: string, id: string, text: string): void {
+/** Writes a file of a case: outside the repository, and over an older one of the same case only. */
+function keep(path: string, text: string, isSame: (there: string) => boolean): void {
   const inside = !relative(REPO_ROOT, resolve(path)).startsWith("..");
   if (inside)
     throw new Refused([
       "This repository is public, and a case holds a customer's work. Choose a place outside it",
     ]);
-  if (existsSync(path)) {
-    let there: unknown = null;
-    try {
-      there = JSON.parse(readFileSync(path, "utf8"))?.case?.id;
-    } catch {}
-    if (there !== id)
-      throw new Refused(["There is another file with this name. Nothing was written"]);
-  }
+  if (existsSync(path) && !isSame(readFileSync(path, "utf8")))
+    throw new Refused(["There is another file with this name. Nothing was written"]);
   writeFileSync(path, text);
   if (readFileSync(path, "utf8") !== text)
     throw new Error("The file does not hold what was written");
@@ -189,6 +190,7 @@ export async function customerCommand(
     const typed = read(rest);
     checkTyped(command, typed);
     if (command === "team:check") return checkTeam(typed.positionals[0] ?? "", say);
+    if (command === "case:page") return makePage(typed, say);
     const url = env.ACCESS_DATABASE_URL?.trim();
     if (!url)
       throw new Usage(
@@ -220,6 +222,24 @@ function checkTeam(path: string, say: Say): number {
     `ok: 100 points in ${team.score.length} parts and ${signals} signals, ${team.questions.length} questions, ${team.stop_rules.filter((r) => r.active).length} of ${team.stop_rules.length} stop rules on, ${team.states.length} states`,
   );
   say(NO_NAMES);
+  return 0;
+}
+
+/** The page of a written case. HQ's own tokens are read from its style sheet, so no colour is written twice. */
+function makePage({ positionals: [file = "", path = ""], values }: Typed, say: Say): number {
+  const w = need(readFile(file, writtenCase));
+  const customer = need(readCustomer(values.customer ?? ""));
+  if (customer.id !== w.customer) throw new Refused(["This folder is of another customer"]);
+  const css = readFileSync(join(REPO_ROOT, "apps", "hq", "src", "index.css"), "utf8");
+  const tokens = /:root \{[^}]*\}/.exec(css)?.[0];
+  if (!tokens) throw new Error("apps/hq/src/index.css has no :root with the tokens");
+  const mark = `<meta name="case" content="${w.case.id}">`;
+  keep(path, casePage(w, customer, { tokens, fonts: fontFaceCss() }), (there) =>
+    there.includes(mark),
+  );
+  say(
+    `case ${w.case.no}, ${w.case.id}: its page is written. It holds a customer's work: do not publish it`,
+  );
   return 0;
 }
 
@@ -280,7 +300,13 @@ async function runIn(
     }
     case "case:write": {
       const text = await db.writeOut(first);
-      keep(second, first, text);
+      keep(second, text, (there) => {
+        try {
+          return JSON.parse(there)?.case?.id === first;
+        } catch {
+          return false;
+        }
+      });
       const c = JSON.parse(text);
       return [
         `case ${c.case.no}, ${first}: ${c.claims.length} claims, ${c.checks.length} checks, ${c.scores.length} scores, ${c.states.length} states, ${c.log.length} log lines, ${c.versions.length} team versions`,

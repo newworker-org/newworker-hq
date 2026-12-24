@@ -41,6 +41,7 @@
     "case:move": "tsx services/access/src/cli/customer.ts case:move",
     "case:show": "tsx services/access/src/cli/customer.ts case:show",
     "case:write": "tsx services/access/src/cli/customer.ts case:write",
+    "case:page": "tsx services/access/src/cli/customer.ts case:page",
     "case:read": "tsx scripts/case-read.ts",
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "file:title-facts": "tsx services/access/src/cli/title-facts.ts",

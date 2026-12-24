@@ -209,8 +209,8 @@ async function fitsTheCases(tx: CustomerTx, { productId, version: { team } }: Ne
 
 /** The newest version of a product's team. New work always uses it. */
 export async function newestVersion(tx: CustomerTx, productId: string) {
-  const rows = await tx.query<{ id: string; n: number; file: VersionFile }>(
-    "select id::text, n, file from team_version where product_id = $1 order by n desc limit 1",
+  const rows = await tx.query<{ id: string; n: number; folder: string; file: VersionFile }>(
+    "select id::text, n, folder, file from team_version where product_id = $1 order by n desc limit 1",
     [productId],
   );
   return rows[0] ?? refuse("This product has no team yet: load one with pnpm team:load");

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { VersionFile } from "../../src/customer/forms.js";
+import type { Brand } from "../../src/customer/listed.js";
 import { type ClaimFact, merge, type Said, score } from "../../src/customer/score.js";
 import { version } from "./sample.js";
 
@@ -17,6 +18,7 @@ const claim = (id: string, more: Partial<ClaimFact> = {}): ClaimFact => ({
   who: "agent:researcher",
   test: false,
   erased: false,
+  value: null,
   verdict: null,
   ...more,
 });
@@ -34,9 +36,12 @@ const rule = (key: string, said: Said["said"], claims: string[] = []): Said => (
 const run = (
   said: Said[],
   claims: ClaimFact[],
-  more: { mode?: string; version?: VersionFile } = {},
+  more: { mode?: string; version?: VersionFile; brand?: Brand } = {},
 ) =>
-  score({ version: more.version ?? version(), mode: more.mode ?? "list", day: DAY, claims, said });
+  score({
+    ...{ version: more.version ?? version(), mode: more.mode ?? "list", day: DAY, claims, said },
+    ...{ brand: more.brand ?? { names: ["Örnek Ambalaj"], address: null }, versionDay: DAY },
+  });
 const lineOf = (s: ReturnType<typeof run>, key: string) => {
   const found = s.answers.find((a) => a.key === key);
   if (!found) throw new Error(`no line for ${key}`);
@@ -355,5 +360,74 @@ describe("a new hand-in beside the answers before it", () => {
     expect(merge([persons], [signal("our_share", "unknown")], claims)).toEqual([persons]);
     const changed = signal("our_share", "none", ["p"]);
     expect(merge([persons], [changed], claims)).toEqual([changed]);
+  });
+});
+
+describe("a stop rule that code answers from the customer's list", () => {
+  // The invented profile has one name on it: Örnek Teneke.
+  const KEY = "never_contact";
+  const brand = (...names: string[]) => ({ brand: { names, address: null } });
+  const person = claim("p", { question: KEY, who: "theirs:x" });
+
+  it("not on it: a plain no without a claim, whatever an agent said before", () => {
+    const s = run([rule(KEY, "yes", ["a"])], [claim("a")]);
+    expect(lineOf(s, KEY)).toMatchObject({ said: "no", answer: "no", heldBack: null, claims: [] });
+    expect(lineOf(s, KEY).why).toMatch(/25\.12\.2026.*bu ad yok/);
+    expect(s.outcome).toBe("under_line");
+  });
+
+  it("the same name stops the case, and the stop stands on no claim", () => {
+    const s = run([], [], brand("Örnek Teneke"));
+    expect(lineOf(s, KEY)).toMatchObject({ answer: "yes" });
+    expect(s).toMatchObject({ outcome: "stopped", stop: { rule: KEY, claim: null } });
+  });
+
+  it("the list is the customer's own word: where it stops, an answer about this one case does not lift it", () => {
+    const s = run([rule(KEY, "no", ["p"])], [person], brand("Örnek Teneke"));
+    expect(s.outcome).toBe("stopped");
+  });
+
+  it("where the rule only asks, the same name asks, and a person's no lets it go on", () => {
+    const one = { mode: "one", ...brand("Örnek Teneke") };
+    expect(run([], [], one)).toMatchObject({ outcome: "one_answer", asks: KEY });
+    const s = run([rule(KEY, "no", ["p"])], [person], one);
+    expect(s.outcome).toBe("under_line");
+    expect(lineOf(s, KEY)).toMatchObject({ answer: "no", claims: ["p"] });
+  });
+
+  it("a similar name asks a person, also where the rule would stop", () => {
+    const near = brand("Örnek Teneke Sanayi A.Ş.");
+    const s = run([], [], near);
+    expect(s).toMatchObject({ outcome: "one_answer", asks: KEY, stop: null });
+    expect(lineOf(s, KEY)).toMatchObject({ said: "unknown", answer: "unknown" });
+    expect(lineOf(s, KEY).why).toContain("Örnek Teneke");
+    expect(run([rule(KEY, "no", ["p"])], [person], near).outcome).toBe("under_line");
+    expect(run([rule(KEY, "yes", ["p"])], [person], near)).toMatchObject({
+      outcome: "stopped",
+      stop: { rule: KEY, claim: "p" },
+    });
+    // They do not know either: it is not asked again, and whoever decides sees it.
+    const unknown = run([rule(KEY, "unknown", ["p"])], [person], near);
+    expect(unknown.outcome).toBe("under_line");
+    expect(lineOf(unknown, KEY)).toMatchObject({ answer: "unknown", claims: ["p"] });
+  });
+
+  it("another rule that stops comes before the question about a similar name", () => {
+    const s = run(
+      [rule("bankrupt", "yes", ["a"])],
+      [claim("a")],
+      brand("Örnek Teneke Sanayi A.Ş."),
+    );
+    expect(s).toMatchObject({ outcome: "stopped", stop: { rule: "bankrupt", claim: "a" } });
+  });
+
+  it("the names research found count too: the values of the questions the rule names", () => {
+    const owner = (more: Partial<ClaimFact> = {}) =>
+      run([], [claim("a", { question: "owner", value: "Örnek Teneke", ...more })]);
+    expect(owner().stop).toEqual({ rule: KEY, claim: null });
+    expect(owner({ question: "changed" }).stop).toBeNull();
+    expect(owner({ verdict: "does_not_hold" }).stop).toBeNull();
+    // A guess is no name to stop on, but enough to ask.
+    expect(owner({ mark: "guess" })).toMatchObject({ outcome: "one_answer", asks: KEY });
   });
 });

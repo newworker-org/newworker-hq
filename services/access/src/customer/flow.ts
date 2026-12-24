@@ -11,7 +11,7 @@ export type Now = {
   because: Outcome | "opened" | "person";
   /** What the score behind this state asked the customer. */
   asks: string | null;
-  /** For a case a stop rule closed: the rule, and the claim it stands on. */
+  /** For a case a stop rule closed: the rule, and the claim it stands on, if any. */
   stop: Scored["stop"];
 };
 
@@ -19,7 +19,7 @@ export type Move = {
   state: string;
   because: Outcome;
   result: string | null;
-  stop: { rule: string; claim: string } | null;
+  stop: Scored["stop"];
 };
 
 /** Why a score moved nothing: a claim waits for the checker, a person has the case in hand, or a check or an answer left it where it was. */

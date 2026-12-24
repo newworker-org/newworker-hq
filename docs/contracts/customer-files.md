@@ -11,7 +11,7 @@ How a customer, a team and the work on a case get into the database, and how a c
 | `profile/1` | `profile.yaml` in the same folder | we, confirmed by the customer | with the team |
 | `claims/1` | JSON | the researcher | `pnpm case:add <case> <file>` |
 | `checks/1` | JSON | the checker | `pnpm case:check <case> <file>` |
-| `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>` |
+| `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>`, `pnpm case:page <file> <html file> --customer <folder>` |
 
 The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`.
 
@@ -35,6 +35,7 @@ A person or a product that is no longer in the file stays in the database: end i
 - **No erase reaches a version.** No person's name may stand in the folder. Code cannot tell a name, so the command only reminds.
 - A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label only.
 - `job` names a routing job, never a model.
+- `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
 
 ## The score
 
@@ -62,10 +63,21 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 - What a person said is proof, does not get old, and is never replaced by an agent's answer.
 - A claim nobody has checked yet counts. The score says how many of its claims are checked.
 
+### A rule answered from a list
+
+Nobody can prove from a web page that a brand is not on a customer's own list. So a stop rule may name a list of `profile.yaml`: `list: never_contact` or `list: clients`. Then code answers it at every score, no question feeds it, and an agent's file that answers it is refused.
+
+- **What is looked for:** the case's name, its other names and its web address. `names_from` adds questions whose claims' values are names, such as the owner's. A claim that fell in its check does not count, and a guess can ask but never stop.
+- **The same name or the same address is a yes.** Names are compared without large letters, accents and marks: "ÖRNEK-TENEKE" is "Örnek Teneke". Where the rule says `stop`, only taking the name off the list lifts it. Where it says `ask`, the person's answer decides.
+- **A similar name asks a person,** also where the rule says `stop`: all words of one stand in the other, it is the same written as one word, or one letter is off.
+- **Anything else is a plain no,** also with an empty list. The answer names the list and its day, and stands without a claim.
+- **A person's move looks at the list of today,** without a new score. A case whose name is on it now goes no further, and a name close to it is asked about first. Setting it aside, closing it and asking the customer stay open.
+- Otherwise a changed list reaches a case at its next score. Loading a team scores nothing again.
+
 What it leads to, in this order:
 
 1. A stop rule holds and says `stop` in this mode, or a person said yes to it: **stopped**.
-2. A stop rule holds and says `ask`: **one_answer**, about the rule. A person's no lets the case go on.
+2. A stop rule holds and says `ask`, or the name is close to one on a list: **one_answer**, about the rule. A person's no lets the case go on.
 3. Proven reaches the line: **passed**.
 4. Proven and what only the customer can answer reach the line: **one_answer**, about the signal with the most points. One question at a time. A customer who does not know is not asked again.
 5. Otherwise **under_line**.
@@ -78,9 +90,13 @@ What it leads to, in this order:
 - A finished file is taken only while the case is in a state of the kind `working`.
 - A score moves a case that is new, working, resting or waiting for an answer. When a case waits for a decision or an outsider, or a person closed it, only a person moves it.
 - A score that leads to the state the case is in already changes nothing after a check or an answer. After new work the state starts again, with a new day for its next step.
-- A case that a stop rule closed names the claim it stands on. When that claim falls and another still stands, it stays closed and names the other one.
+- A case that a stop rule closed names the claim it stands on, unless code found the name on a list. When that claim falls and another still stands, it stays closed and names the other one.
 - A case that a stop rule closed opens again when the rule no longer holds, for example after the checker turned its claim down.
 - An open state always has a next step, a day and an owner. If nobody on the customer's side answers for the topic, it is our person for daily work.
+
+## A second look
+
+A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click.
 
 ## A case as a file
 
@@ -89,3 +105,15 @@ What it leads to, in this order:
 - Load the customer first. People stand in the file by id only.
 - `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused.
 - **An erase does not reach a written file.** After one, write the case again and delete older files by hand.
+
+## The page of a case
+
+`case:page` makes one HTML file from a written case and the customer's folder, which holds the names of the people. It needs no database, asks nobody for anything, and has no script. It is an export to look at, and says so: not the live system.
+
+- **First the answer:** the team's word for how the score ended, the points against the line, why now, the next step with its day and its owner. When one answer is missing, the question stands there.
+- **What nobody could find out about a stop rule stands above the score.** Whoever decides has to see it.
+- **Then the score,** each part with its points. They add up to the total on the page. A missing fact says "unknown", an answer that was held back says why, a rule that is switched off says so.
+- **Then the file,** in the order of `file_parts`. A claim opens on a click and shows its page, the words on it, both days and what the checker saw. A claim nobody has checked, a guess, a test answer and a contradiction are marked where they stand. What was not found, what fell in its check and what an earlier look said wait behind their own click.
+- **Last the history,** every step with its time and who did it.
+
+The page holds a customer's work. It is written outside this repository only, and only over an older page of the same case. The words around the team's own are Turkish.

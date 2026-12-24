@@ -224,6 +224,7 @@ A customer that bought only an agent team has no Brain. Its team, its cases and 
 | `pnpm case:move <case> --to <state> --by <who>` | Move a case by hand. Closing also needs `--result` |
 | `pnpm case:show <case>` | Where a case stands |
 | `pnpm case:write <case> <file>`, `pnpm case:read <file> --by <who>` | Write a whole case to a file outside the repository, and put it into another database. Reading signs in as the owner |
+| `pnpm case:page <written case> <html file> --customer <folder>` | Make the page of a written case, to look at. No database |
 
 ### Model calls
 
