@@ -1,0 +1,36 @@
+// The test copy (docs/test-copy.md): one Worker, one container behind it. It lives in a Cloudflare account of its own.
+// This file names nothing of the live HQ, and names.test.ts fails when it does.
+//
+// No account number, no address and no secret stand here. The job (.github/workflows/test-copy.yml) hands over the
+// secrets, the sign-in's two values and DEPLOY when it deploys.
+//
+// Read on 2026-12-24: developers.cloudflare.com/workers/wrangler/configuration/#durable_object-scheduling-policy
+{
+  "$schema": "../../services/access/node_modules/wrangler/config-schema.json",
+  "name": "hq-test",
+  "main": "host.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // hq-test.<the account's name>.workers.dev. The sign-in in front of it is there before this Worker is.
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "containers": [
+    {
+      "class_name": "TestCopy",
+      // The Durable Object starts and stops the container itself, so a deploy never cuts a running job (keep.ts). It
+      // also gives the size. No timer anywhere: a sleeping copy costs nothing.
+      "scheduling_policy": "durable_object",
+      "images": { "hq": { "dockerfile": "./Dockerfile", "build_context": "../.." } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "COPY", "class_name": "TestCopy" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestCopy"] }],
+
+  // "production" is the way of running (Cloudflare Access in front, no sign-in for a laptop), not the live HQ.
+  "vars": { "HQ_ENV": "production", "HQ_WORK_SLOTS": "3" },
+
+  // Off: Cloudflare would write the address of every visit, and an address may hold a name.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

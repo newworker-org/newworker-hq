@@ -1,4 +1,5 @@
 // The types of bundle.mjs, for its test.
 export const DEFAULT_OUT: string;
-export function faultOf(file: string, text: string): string | null;
-export function bundle(out?: string): Promise<number>;
+export const SERVER: string;
+export function faultOf(file: string, text: string, entry?: string): string | null;
+export function bundle(out?: string, entry?: string): Promise<number>;

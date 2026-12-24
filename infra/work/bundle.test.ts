@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bundle, faultOf } from "./bundle.mjs";
+import { bundle, faultOf, SERVER } from "./bundle.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "services", "access", "src");
@@ -53,6 +53,25 @@ describe("the loop's bundle", () => {
       rmSync(join(app, ".env"));
     }
   });
+});
+
+// The page and its API as one file, for the test copy's image (infra/test/Dockerfile).
+describe("the server's bundle", () => {
+  it("starts with node alone, reads config/ and workers/ from its own root, and asks for its settings", async () => {
+    const server = join(app, "services", "access", "dist", "cli", "server.mjs");
+    await bundle(server, SERVER);
+    cpSync(join(ROOT, "workers"), join(app, "workers"), { recursive: true });
+    const start = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [server], {
+        ...{ cwd: tmpdir(), env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" },
+        timeout: 20_000,
+      });
+    expect(start({}).stderr).toContain("ACCESS_DATABASE_URL is not set.");
+    // Every file of config/ is read before the database is asked, and nobody answers on port 1.
+    const out = start({ ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" });
+    expect(out.stderr).toMatch(/will not start.*ECONNREFUSED/s);
+    expect(out.status).toBe(1);
+  }, 60_000);
 });
 
 describe("what the bundle refuses", () => {

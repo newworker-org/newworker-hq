@@ -12,7 +12,9 @@ import { guardedFetch } from "./identity/guard-node.js";
 import { mailFromSettings } from "./mail/index.js";
 import { readMonthZone } from "./model/month-zone.js";
 import { realProvider } from "./model/real.js";
+import { busyServer } from "./platform/busy.js";
 import { copiesDir, nodePlatform, storageDir } from "./platform/node.js";
+import { REPO_ROOT } from "./platform/root.js";
 import { readHouseRules } from "./rules/house-file.js";
 import { readSerperKey, readWebSearchConfig } from "./search/config.js";
 import { readMailSettings, readModelSettings, readSettings, SettingsError } from "./settings.js";
@@ -20,8 +22,6 @@ import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 import { readResearchConfig } from "./work/research-config.js";
 import { readThingsConfig } from "./work/things-config.js";
-
-const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
 function stop(why: string): never {
   console.error(`The access service will not start. ${why}`);
@@ -126,9 +126,15 @@ const server = serve({ fetch: buildApp(platform).fetch, port }, (info) => {
   );
 });
 
+// Only in the test copy's container (infra/test): the port on which its Worker asks whether a job runs.
+const busyPort = Number(process.env.HQ_BUSY_PORT || 0);
+const busy =
+  busyPort > 0 ? busyServer(busyPort, createData(platform.db).dueWork, platform.log) : undefined;
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     server.close();
+    busy?.close();
     void Promise.all([platform.db.end(), platform.guestDb?.end()]).finally(() => process.exit(0));
   });
 }

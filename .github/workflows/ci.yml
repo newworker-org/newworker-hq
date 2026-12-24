@@ -200,7 +200,7 @@ jobs:
   # One answer for the whole check: green when every part that ran passed, and a part the pull
   # request could not touch was skipped. Red when any part failed or was cancelled.
   check:
-    needs: [parts, lint, unit-ts, unit-py, db, record-image, work-image, pictures]
+    needs: [parts, lint, unit-ts, unit-py, db, record-image, work-image, test-image, pictures]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -253,6 +253,41 @@ jobs:
             console.log('pdf bytes:', pdf.length);
           "
           echo "cold start and print, ms: $(( ($(date +%s%N) - start) / 1000000 ))"
+
+  # The test copy's image (infra/test/Dockerfile, docs/test-copy.md), built the same way. Then it is started with a fresh
+  # database, as the Worker in front starts it: its page, its sign-in, its browser, and how it stops (numbers only).
+  test-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16 # as in the job "db"
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      # A throwaway database inside this job. Not a secret.
+      DATABASE_URL: postgres://hq:hq@localhost:54329/hq
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the test copy's image
+        run: docker build --tag hq-test-check --file - . < infra/test/Dockerfile
+      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
+      - run: pnpm with-db bash infra/test/try-image.sh hq-test-check
 
   # The screen book's frozen pictures (design/screen-book/sitting-1/, scripts/screen-book.ts): every
   # state of the ruled sitting 1 at 1536 and 2570 wide, compared with its committed baseline. Fonts
