@@ -40,11 +40,23 @@ const line = (f: ReadingFile, i = 0) => f.lines[i] as ReadingFile["lines"][numbe
 describe("a writer's file", () => {
   it("the example is right", () => expect(check()).toEqual([]));
 
+  it("times are moments, whatever their zone", () => {
+    const ended = check((f) => {
+      f.work.ended_at = "2026-12-25T07:34:00Z";
+    });
+    expect(ended).toEqual([]);
+  });
+
   it.each<[string, (f: ReadingFile) => void, RegExp]>([
     ["an agent the team has not", (f) => (f.by.agent = "x"), /no agent "x"/],
     [
       "work that ended before it began",
       (f) => (f.work.ended_at = "2026-12-25T09:00:00+03:00"),
+      /ended before/,
+    ],
+    [
+      "work that ended before it began, in two time zones",
+      (f) => (f.work.ended_at = "2026-12-25T11:00:00+04:00"),
       /ended before/,
     ],
     ["a line about nothing we show", (f) => (line(f).about = "x"), /"x" is no opening line and no/],

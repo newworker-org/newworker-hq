@@ -59,8 +59,13 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 | `guess` | it rests on guesses alone |
 | `cannot_open` | the checker could not open any of its pages |
 | `too_old` | the page was read, or the event happened, too long ago |
+| `replaced` | a later claim took the place of one of its claims, and nobody has answered it again since |
+| `not_yet` | the event is still ahead. Nothing has happened, so nothing is fresh |
 
-- **A "yes" to a stop rule is the one exception.** It loses only the claim that fell and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
+- **An answer stands on claims that answer its own questions.** `feeds` in the team's file says which questions those are. A file whose answer names any other claim is refused.
+- **Work lies in the past.** Its end comes after its start, a page was read before that end, and the end is not later than today on the customer's calendar. Times are compared as moments, so two time zones may stand in one file.
+
+- **A "yes" to a stop rule is the one exception.** It loses only the claim that fell or was replaced, and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
 - What a person said is proof, does not get old, and is never replaced by an agent's answer.
@@ -70,9 +75,10 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 
 Nobody can prove from a web page that a brand is not on a customer's own list. So a stop rule may name a list of `profile.yaml`: `list: never_contact` or `list: clients`. Then code answers it at every score, no question feeds it, and an agent's file that answers it is refused.
 
-- **What is looked for:** the case's name, its other names and its web address. `names_from` adds questions whose claims' values are names, such as the owner's. A claim that fell in its check does not count, and a guess can ask but never stop.
-- **The same name or the same address is a yes.** Names are compared without large letters, accents and marks: "ÖRNEK-TENEKE" is "Örnek Teneke". Where the rule says `stop`, only taking the name off the list lifts it. Where it says `ask`, the person's answer decides.
-- **A similar name asks a person,** also where the rule says `stop`: all words of one stand in the other, it is the same written as one word, or one letter is off.
+- **What is looked for:** the case's name, its other names and its site. `names_from` adds questions whose claims' values are names, such as the owner's. A claim that fell in its check or was replaced does not count, and a guess can ask but never stop.
+- **The same name or the same site is a yes.** Names are compared without large letters, accents and marks: "ÖRNEK-TENEKE" is "Örnek Teneke". A site is the same on any of its pages: `/tr`, `/index.html` and `?utm_source=x` change nothing. Only on a site that holds many brands, a market or a network, the whole address counts (`services/access/src/customer/site.ts` lists them). Where the rule says `stop`, only taking the name off the list lifts it. Where it says `ask`, the person's answer decides.
+- **A similar one asks a person,** also where the rule says `stop`. A name is similar when all words of one stand in the other, also with an ending ("Teneke", "Tenekecilik") or as an initial ("Ö. Teneke"), when it is the same written as one word, or when one letter is off. A site is similar when one lies under the other (`shop.ornek.example`), or when its own word is the same without the hyphen or with another ending.
+- The address on the list is the brand's own site. The page where the name was found says nothing about the brand.
 - **Anything else is a plain no,** also with an empty list. The answer names the list and its day, and stands without a claim.
 - **A person's move looks at the list of today,** without a new score. A case whose name is on it now goes no further, and a name close to it is asked about first. Setting it aside, closing it and asking the customer stay open.
 - Otherwise a changed list reaches a case at its next score. Loading a team scores nothing again.
@@ -97,9 +103,15 @@ What it leads to, in this order:
 - A case that a stop rule closed opens again when the rule no longer holds, for example after the checker turned its claim down.
 - An open state always has a next step, a day and an owner. If nobody on the customer's side answers for the topic, it is our person for daily work.
 
+## Opening a case
+
+A case is a brand, so a second one for the same brand is found before it opens, by the comparison of the lists above. The same site is refused: another brand of that site is opened without an address. The same name, or a similar name or site, is asked about: `--same-name` says that it is another brand.
+
 ## A second look
 
 A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click.
+
+A claim that was replaced holds nothing any more: no points, no place under "why now", no name to look for on a list. An answer that stood on it is unknown until a file answers it again. What a person said is never corrected by an agent: the file may only say that the two conflict.
 
 ## The reading
 

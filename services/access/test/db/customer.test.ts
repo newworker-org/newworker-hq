@@ -256,7 +256,7 @@ describe("opening a case", () => {
     expect(customer.id).toMatch(/-/);
   });
 
-  it("the same address is refused, however it is written; the same name is asked about", async () => {
+  it("a second case for the same site is refused, whatever page of it; one like it is asked about", async () => {
     const { customer } = await withCase();
     const open = (name: string, address: string | null, sameName = false) =>
       db.openCase({
@@ -267,12 +267,21 @@ describe("opening a case", () => {
         sameName,
         who: ours(customer),
       });
-    expect(await refusal(open("Başka", "http://www.Ornek-Ambalaj.example/"))).toMatch(
-      /address.*case 1/,
-    );
+    for (const page of ["", "tr", "index.html", "?utm_source=x"])
+      expect(await refusal(open("Başka", `http://www.Ornek-Ambalaj.example/${page}`))).toMatch(
+        /site.*case 1/,
+      );
     expect(await refusal(open("ÖRNEK AMBALAJ", null))).toMatch(/name.*case 1/);
+    for (const [name, address] of [
+      ["Örnek Ambalajcılık Sanayi", null],
+      ["Başka", "https://shop.ornek-ambalaj.example"],
+    ] as const)
+      expect(await refusal(open(name, address))).toMatch(/like.*case 1[\s\S]*--same-name/);
     expect(await open("ÖRNEK AMBALAJ", null, true)).toMatchObject({ no: 2 });
-    expect(await open("Örnek Cam", null)).toMatchObject({ no: 3 });
+    expect(await open("Başka", "https://shop.ornek-ambalaj.example", true)).toMatchObject({
+      no: 3,
+    });
+    expect(await open("Örnek Cam", null)).toMatchObject({ no: 4 });
   });
 
   it("a mode, a field or a host the team does not know is refused", async () => {
@@ -356,6 +365,34 @@ describe("a researcher's hand-in", () => {
     await db.addClaims(once);
     expect(await refusal(db.addClaims(once))).toMatch(/handed in already/);
     expect(await count("case_claim where case_id = $1", caseId)).toBe(5);
+  });
+
+  it("work that ended tomorrow is refused, on the customer's calendar, whoever hands it in", async () => {
+    const { caseId } = await withCase();
+    const work = { started_at: "2026-12-25T10:00:00+03:00", ended_at: "2026-12-25T21:00:00Z" };
+    const later = <F extends { work: ClaimsFile["work"] }>(file: F) => ({
+      ...{ caseId, sha256: sha() },
+      file: { ...file, work: { ...file.work, ...work } },
+    });
+    const tomorrow = /ended on 2026-12-26, and today is 2026-12-25/;
+    expect(await refusal(db.addClaims(later(claims())))).toMatch(tomorrow);
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    expect(await refusal(db.addChecks(later(checks())))).toMatch(tomorrow);
+    const held = checks((f) => {
+      for (const c of f.checks) c.verdict = "holds";
+    });
+    await db.addChecks({ caseId, file: held, sha256: sha() });
+    const reading = readingFile.parse(json("reading.json"));
+    expect(await refusal(db.addReading(later(reading)))).toMatch(tomorrow);
+  });
+
+  it("a checker's work that ended before it began is refused in words, in any time zone", async () => {
+    const { caseId } = await withCase();
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const file = checks((f) => {
+      f.work.ended_at = "2026-12-25T11:00:00+04:00";
+    });
+    expect(await refusal(db.addChecks({ caseId, file, sha256: sha() }))).toMatch(/ended before/);
   });
 
   it("a file with a fault saves nothing", async () => {
@@ -569,17 +606,18 @@ describe("a stop rule", () => {
     const { caseId } = await withCase("list");
     const file = claims((f) => {
       broke(f);
-      for (const s of f.stops) s.claims = ["a", "c"];
+      for (const c of f.claims.filter((x) => x.key === "c")) f.claims.push({ ...c, key: "f" });
+      for (const s of f.stops) s.claims = ["c", "f"];
     });
-    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject({ stopClaim: 1 });
+    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject({ stopClaim: 3 });
     const fell = checks((f) => {
-      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 1, verdict: "does_not_hold" }));
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 3, verdict: "does_not_hold" }));
     });
     expect(await db.addChecks({ caseId, file: fell, sha256: sha() })).toMatchObject({
       state: "closed",
       because: "stopped",
       stopRule: "bankrupt",
-      stopClaim: 3,
+      stopClaim: 6,
     });
   });
 
@@ -736,6 +774,69 @@ describe("a later hand-in", () => {
     });
     expect(await refusal(db.addClaims({ caseId, file: none, sha256: sha() }))).toMatch(
       /no claim 99 in this case/,
+    );
+  });
+});
+
+describe("a corrected fact", () => {
+  /** A file that says one thing: the claim with this key, changed, in the place of the case's claim "of". */
+  const correction = (key: string, of: number, change: (c: ClaimsFile["claims"][number]) => void) =>
+    claims((f) => {
+      f.claims = f.claims.filter((c) => c.key === key);
+      for (const c of f.claims) change(c);
+      f.ties = [{ from: key, to: of, kind: "corrects" }];
+      f.signals = [];
+      f.stops = [];
+    });
+  const answersOf = (caseId: string) =>
+    owner(
+      `select a.key, a.said, a.answer, a.held_back, a.proven from case_score_answer a join case_score s on s.id = a.score_id
+        where a.case_id = $1 and a.key = 'recent_change' order by s.n`,
+      [caseId],
+    );
+
+  it("takes its points along until the signal is answered again", async () => {
+    const { caseId } = await withCase();
+    const first = await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    expect(first.score).toMatchObject({ proven: 65, outcome: "passed" });
+    const file = correction("b", 2, (c) => {
+      Object.assign(c, { text: "Zam başka bir üründeydi.", event: null, happened_on: null });
+    });
+    const after = await db.addClaims({ caseId, file, sha256: sha() });
+    expect(after.score).toMatchObject({ proven: 40, possible: 100 });
+    const said = { key: "recent_change", said: "full" };
+    expect(await answersOf(caseId)).toEqual([
+      { ...said, answer: "full", held_back: null, proven: 25 },
+      { ...said, answer: "unknown", held_back: "replaced", proven: 0 },
+    ]);
+    const again = await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    expect(again.score).toMatchObject({ proven: 65, outcome: "passed" });
+  });
+
+  it("takes the name along that stood on the customer's list", async () => {
+    const { caseId } = await withCase("one");
+    const named = claims((f) => {
+      for (const c of f.claims) if (c.key === "a") c.value = "Örnek Teneke";
+    });
+    expect((await db.addClaims({ caseId, file: named, sha256: sha() })).score?.asks).toBe(
+      "never_contact",
+    );
+    const file = correction("a", 1, (c) => {
+      c.value = "Örnek Holding";
+    });
+    expect((await db.addClaims({ caseId, file, sha256: sha() })).score?.asks).not.toBe(
+      "never_contact",
+    );
+  });
+
+  it("is never what a person said, when an agent wants to correct it", async () => {
+    const { customer, caseId } = await withCase();
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const who = theirs(customer);
+    await db.answer({ caseId, key: "our_share", answer: "full", text: "Yarısı bizim.", who });
+    const file = correction("a", 6, () => {});
+    expect(await refusal(db.addClaims({ caseId, file, sha256: sha() }))).toMatch(
+      /ties: a person said claim 6, so no agent corrects it/,
     );
   });
 });

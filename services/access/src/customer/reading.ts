@@ -2,7 +2,7 @@
 // line for a part of the file. It is saved as a guess that rests on claims, so it brings no fact of its own, gives no point
 // and falls with the claims it names. Pure.
 
-import type { ReadingFile, VersionFile } from "./forms.js";
+import { type ReadingFile, type VersionFile, workFaults } from "./forms.js";
 import { hasName } from "./person-name.js";
 
 /** A line of the writer is a claim about this question and the key it is about. No question of a team may begin so. */
@@ -48,11 +48,10 @@ export function readingFaults(
   { team, profile }: VersionFile,
   claims: readonly Carrier[],
 ): string[] {
-  const faults: string[] = [];
+  const faults = workFaults(file.work);
   const say = (text: string) => faults.push(text);
   if (!team.agents.some((a) => a.key === file.by.agent))
     say(`by: the team has no agent "${file.by.agent}"`);
-  if (file.work.ended_at < file.work.started_at) say("work: it ended before it started");
   const opening = (team.front?.opening ?? []).map((o) => o.key);
   const parts = new Map(team.file_parts.map((p) => [p.key, p.name]));
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));

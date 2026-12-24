@@ -8,6 +8,7 @@ import type {
   CASE_STATE_BECAUSE,
   CASE_STATE_KINDS,
 } from "@hq/contracts";
+import { currentIds } from "../../customer/current.js";
 import {
   type Now,
   nextState,
@@ -22,19 +23,21 @@ import {
   claimsFaults,
   type HandedClaim,
   type VersionFile,
+  workFaults,
 } from "../../customer/forms.js";
-import { addressKey, type Brand } from "../../customer/listed.js";
+import { type Brand, compareBrands } from "../../customer/listed.js";
 import {
   answerFromList,
   type ClaimFact,
   type HeldBack,
+  isPerson,
   merge,
   type Outcome,
   type Said,
   score,
 } from "../../customer/score.js";
+import { siteOf } from "../../customer/site.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
-import { nameText } from "../../work/name-fold.js";
 import { newestVersion } from "./customer.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
@@ -108,7 +111,7 @@ export type NewCase = {
   address: string | null;
   otherNames?: string[];
   fields?: Record<string, string>;
-  /** Yes, it is another one with the same name. */
+  /** Yes, it is another one than the case with this name, or one like it. */
   sameName?: boolean;
   who: string;
 };
@@ -131,19 +134,23 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
     c.address === null ? null : (normalise(c.address) ?? refuse("That is not a web address"));
   if (url && onNeverList(url.hostname, team.closed_hosts))
     refuse(`${url.hostname} is closed to us: give the brand's own address, or none`);
-  const others = await tx.query<{ no: number; id: string; names: string[]; key: string | null }>(
-    `select no, id::text, name || other_names as names, address_key as key from customer_case where product_id = $1 order by no`,
+  const others = await tx.query<{ no: number; id: string } & Brand>(
+    "select no, id::text, name || other_names as names, address from customer_case where product_id = $1 order by no",
     [c.productId],
   );
-  const mineAt = addressKey(c.address);
-  const twin = mineAt !== null && others.find((o) => o.key === mineAt);
-  if (twin) refuse(`This address has a case already: case ${twin.no}, ${twin.id}`);
-  const mine = [c.name, ...(c.otherNames ?? [])].map(nameText);
-  const namesake = others.find((o) => o.names.some((n) => mine.includes(nameText(n))));
-  if (namesake && !c.sameName)
+  const mine = { names: [c.name, ...(c.otherNames ?? [])], address: c.address };
+  const near = others.map((o) => ({ ...o, is: compareBrands(o, mine) }));
+  const twin = near.find((o) => o.is === "same_site");
+  if (twin)
     refuse(
-      `This name has a case already: case ${namesake.no}, ${namesake.id}`,
-      "If it is another one with the same name, run it again with --same-name",
+      `This site has a case already: case ${twin.no}, ${twin.id}`,
+      "If it is another brand of the same site, open it without an address",
+    );
+  const like = near.find((o) => o.is === "same_name") ?? near.find((o) => o.is === "similar");
+  if (like && !c.sameName)
+    refuse(
+      `${like.is === "same_name" ? "This name has a case already" : "A brand like this one has a case already"}: case ${like.no}, ${like.id}`,
+      "If it is another one, run it again with --same-name",
     );
 
   const rows = await tx.query<{ id: string }>(
@@ -155,7 +162,7 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
       (others.at(-1)?.no ?? 0) + 1,
       c.name,
       url && keyOf(url),
-      mineAt,
+      siteOf(c.address)?.key ?? null,
       c.otherNames ?? [],
       JSON.stringify(c.fields ?? {}),
       c.mode,
@@ -316,14 +323,20 @@ export async function handedIn(
   version: Version,
   h: HandIn<{ work: ClaimsFile["work"] }>,
   what: string,
+  today: string,
 ): Promise<void> {
+  const { work } = h.file;
+  const [ended] = await tx.query<{ day: string }>(
+    "select to_char($1::timestamptz at time zone time_zone, 'YYYY-MM-DD') as day from customer",
+    [work.ended_at],
+  );
+  if (ended && ended.day > today) refuse(`work: it ended on ${ended.day}, and today is ${today}`);
   const mark = `${what}/${h.sha256.slice(0, 16)}`;
   const twice = await tx.query(
     "select 1 from customer_log where case_id = $1 and act = 'handed_in' and result = $2",
     [h.caseId, mark],
   );
   if (twice.length > 0) refuse("This file was handed in already");
-  const { work } = h.file;
   await tx.query(
     `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd)
      values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6)`,
@@ -417,17 +430,22 @@ export async function addClaims(
     [caseId],
   );
   const faults = claimsFaults(file, version.file, new Set(answered.map((a) => a.question)));
-  const there = await tx.query<{ id: string; no: number }>(
-    "select id::text, no from case_claim where case_id = $1 and no = any($2::int[])",
+  const there = await tx.query<{ id: string; no: number; who: string }>(
+    "select id::text, no, who from case_claim where case_id = $1 and no = any($2::int[])",
     [caseId, file.ties.map((t) => t.to).filter((to) => typeof to === "number")],
   );
   const before = new Map(there.map((c) => [c.no, c.id]));
   for (const { to } of file.ties)
     if (typeof to === "number" && !before.has(to))
       faults.push(`ties: there is no claim ${to} in this case`);
+  for (const { to, kind } of file.ties)
+    if (kind === "corrects" && there.some((c) => c.no === to && isPerson(c.who)))
+      faults.push(
+        `ties: a person said claim ${to}, so no agent corrects it. Say that they conflict`,
+      );
   if (faults.length > 0) refuse(...faults);
 
-  await handedIn(tx, version, h, file.stage);
+  await handedIn(tx, version, h, file.stage, today);
   const ids = new Map<string, string>();
   const numbers: Record<string, number> = {};
   let no = await lastClaim(tx, caseId);
@@ -470,7 +488,7 @@ export async function addChecks(
     model: string | null;
     who: string;
   }>("select id::text, no, mark, model, who from case_claim where case_id = $1", [caseId]);
-  const faults: string[] = [];
+  const faults = workFaults(file.work);
   const found = file.checks.flatMap((k) => {
     const c = rows.find((r) => r.no === k.claim);
     if (!c) faults.push(`There is no claim ${k.claim} in this case`);
@@ -486,7 +504,7 @@ export async function addChecks(
     return [];
   });
   if (faults.length > 0) refuse(...faults);
-  await handedIn(tx, version, h, "checks");
+  await handedIn(tx, version, h, "checks", today);
   for (const k of found)
     await tx.query(
       "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model) values ($1, $2, $3, $4, $5, $6)",
@@ -653,14 +671,37 @@ async function brandOf(tx: CustomerTx, caseId: string): Promise<Brand> {
   return rows[0] ?? refuse(`There is no such case: ${caseId}`);
 }
 
-function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
-  return tx.query<ClaimFact>(
+/** The claims of a case that no later one replaced. */
+export async function currentClaims(tx: CustomerTx, caseId: string): Promise<Set<string>> {
+  const claims = await tx.query<{ id: string; question: string; at: string }>(
+    "select id::text, question, to_json(at) #>> '{}' as at from case_claim where case_id = $1 order by no",
+    [caseId],
+  );
+  const ties = await tx.query<{ from_claim: string; to_claim: string; kind: string }>(
+    "select from_claim::text, to_claim::text, kind from case_claim_tie where case_id = $1",
+    [caseId],
+  );
+  const handed = await tx.query<{ at: string }>(
+    "select to_json(at) #>> '{}' as at from customer_log where case_id = $1 and act = 'handed_in' order by seq",
+    [caseId],
+  );
+  return currentIds(
+    claims,
+    ties,
+    handed.map((l) => l.at),
+  );
+}
+
+async function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
+  const claims = await tx.query<Omit<ClaimFact, "current">>(
     `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test, c.value,
             to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
        from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,
     [caseId],
   );
+  const current = await currentClaims(tx, caseId);
+  return claims.map((c) => ({ ...c, current: current.has(c.id) }));
 }
 
 /** The answers behind the newest score, as they were handed in. */

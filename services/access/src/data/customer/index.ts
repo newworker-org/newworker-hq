@@ -51,7 +51,7 @@ export function customers(pool: DbPool, clock: Clock) {
       inCase(h.caseId, `agent:${h.file.by.agent}`, (tx, day) => cases.addChecks(tx, h, day)),
     /** A writer's file: what the claims that stand mean for the customer. The score stays as it is. */
     addReading: (h: cases.HandIn<ReadingFile>) =>
-      inCase(h.caseId, `agent:${h.file.by.agent}`, (tx) => addReading(tx, h)),
+      inCase(h.caseId, `agent:${h.file.by.agent}`, (tx, day) => addReading(tx, h, day)),
     /** A person's answer to a signal's question or a stop rule. */
     answer: (a: cases.PersonsAnswer) =>
       inCase(a.caseId, a.who, (tx, day) => cases.answer(tx, a, day)),

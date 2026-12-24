@@ -42,6 +42,8 @@ export const SCORE_HELD_BACK = [
   "failed_check",
   "cannot_open",
   "too_old",
+  "replaced",
+  "not_yet",
 ] as const;
 export const PAGE_OPENED = ["content", "refused", "empty"] as const;
 export const CUSTOMER_LOG_ACTS = [

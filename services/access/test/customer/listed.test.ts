@@ -21,6 +21,13 @@ describe("a brand on a list", () => {
     ["written as one word", "Örnek Teneke", "ÖrnekTeneke"],
     ["one letter off", "Örnek Teneke", "Örnek Tenek"],
     ["two letters changed places", "Örnek Teneke", "Örnek Tenkee"],
+    ["a trade made of the name", "Örnek Teneke", "Örnek Tenekecilik"],
+    ["the name with an ending", "Örnek Teneke", "Örnek Tenekeleri"],
+    ["the list's own name with the ending", "Örnek Tenekecilik", "Örnek Teneke"],
+    ["an ending that softens the last letter", "Örnek Kitap", "Örnek Kitabı"],
+    ["one word with an ending", "Teneke", "Tenekecilik A.Ş."],
+    ["an initial for a word", "Örnek Teneke", "Ö. Teneke"],
+    ["an initial on the list", "Ö. Teneke San. ve Tic. Ltd. Şti.", "Örnek Teneke"],
   ])("%s: a similar name", (_, listed, name) => {
     expect(findListed([entry(listed)], brand([name]))).toEqual({ how: "similar", name: listed });
   });
@@ -29,17 +36,67 @@ describe("a brand on a list", () => {
     ["one word in common", "Örnek Teneke", "Örnek Ambalaj"],
     ["a word inside a word", "Ar", "Arda Cam"],
     ["short names one letter apart", "Ada", "Oda"],
+    ["a longer word that only begins the same", "Mavi", "Mavişehir Cam"],
+    ["the letters of a company's form are no initials", "Örnek Teneke A.Ş.", "Örnek Ambalaj"],
+    ["only initials", "Ö. T.", "Örnek Teneke"],
   ])("%s: another brand", (_, listed, name) => {
     expect(findListed([entry(listed)], brand([name]))).toBeNull();
   });
 
-  it("the same address is the same brand, whatever its name", () => {
-    const list = [entry("Örnek Teneke", "http://www.ornek-teneke.example/")];
-    expect(findListed(list, brand(["Başka Ad"], "https://ornek-teneke.example"))).toEqual({
-      how: "same",
-      name: "Örnek Teneke",
-    });
-    expect(findListed(list, brand(["Başka Ad"], "https://ornek-cam.example"))).toBeNull();
+  const at = (listed: string, address: string) =>
+    findListed([entry("Örnek Teneke", listed)], brand(["Başka Ad"], address))?.how ?? null;
+
+  it.each<[string, string, string]>([
+    [
+      "with and without www and the last slash",
+      "http://www.ornek.example/",
+      "https://ornek.example",
+    ],
+    ["a page in another language", "https://ornek.example", "https://ornek.example/tr"],
+    ["its first file", "https://ornek.example", "https://ornek.example/index.html"],
+    ["where a visitor came from", "https://ornek.example", "https://ornek.example?utm_source=x"],
+    ["a page on the list", "https://ornek.example/hakkimizda", "https://ornek.example"],
+  ])("%s: the same site is the same brand, whatever its name", (_, listed, address) => {
+    expect(at(listed, address)).toBe("same");
+  });
+
+  it.each<[string, string, string]>([
+    ["a site under it", "https://ornek-teneke.example", "https://shop.ornek-teneke.example"],
+    ["two sites under one", "https://b2b.ornek-teneke.com.tr", "https://shop.ornek-teneke.com.tr"],
+    ["without the hyphen", "https://ornek-teneke.example", "https://ornekteneke.example"],
+    ["another ending", "https://ornek-teneke.com", "https://ornekteneke.com.tr/tr"],
+  ])("%s: a similar one, and a person is asked", (_, listed, address) => {
+    expect(at(listed, address)).toBe("similar");
+  });
+
+  it.each<[string, string, string]>([
+    ["another site", "https://ornek-teneke.example", "https://ornek-cam.example"],
+    [
+      "another company of the same country",
+      "https://ornek-teneke.com.tr",
+      "https://ornek-cam.com.tr",
+    ],
+    [
+      "two shops on one market",
+      "https://trendyol.com/magaza/a-1",
+      "https://www.trendyol.com/magaza/b-2",
+    ],
+    ["two accounts of one network", "https://instagram.com/ornek", "https://instagram.com/baska"],
+    ["two shops of one shop system", "https://ornek.myshopify.com", "https://baska.myshopify.com"],
+  ])("%s: another brand", (_, listed, address) => {
+    expect(at(listed, address)).toBeNull();
+  });
+
+  it("on a site of many brands the same page is the same brand", () => {
+    expect(at("https://trendyol.com/magaza/a-1", "https://www.trendyol.com/magaza/a-1/")).toBe(
+      "same",
+    );
+    expect(at("https://ornek.myshopify.com", "https://ornek.myshopify.com/tr")).toBe("same");
+  });
+
+  it("a long word that looks like nothing but endings is answered at once", () => {
+    const long = `ana${"na".repeat(90)}x`;
+    expect(findListed([entry("Ana Cam")], brand([`${long} Cam`]))).toBeNull();
   });
 
   it("every name counts, and the same one comes before a similar one", () => {
@@ -76,7 +133,7 @@ describe("what it says", () => {
         ...{ ...at, language: "tr", size: 3 },
         found: { how: "similar", name: "Örnek Teneke" },
       }),
-    ).toBe("Aranmayacaklar listenize bakıldı (25.12.2026): benzer bir ad var, “Örnek Teneke”.");
+    ).toBe("Aranmayacaklar listenize bakıldı (25.12.2026): “Örnek Teneke” buna benziyor.");
   });
 
   it("in English for a team of any other language", () => {

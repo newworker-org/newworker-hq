@@ -238,6 +238,18 @@ describe("a researcher's file", () => {
 
   it("the example is right", () => expect(check(good)).toEqual([]));
 
+  it.each<[string, string, string]>([
+    ["two hours apart on the clock, twelve minutes in truth", "2026-12-25T07:12:00Z", ""],
+    ["later on the clock, before the start in truth", "2026-12-25T10:30:00+04:00", "ended before"],
+  ])("times are moments: %s", (_, ended, fault) => {
+    const file = changed(good, (v) => {
+      v.work.ended_at = ended;
+      for (const c of v.claims) c.read_at = "2026-12-25T10:00:00+03:00";
+      if (fault) for (const c of v.claims) c.read_at = "2026-12-25T09:00:00+03:00";
+    });
+    expect(check(file).join("\n")).toMatch(fault ? /^work: it ended before it started$/ : /^$/);
+  });
+
   it("only a claim that names somebody needs the label", () => {
     const nobody = changed(good, (v) => {
       v.claims[4] = { ...v.claims[3], key: "e", question: "buyer" };
@@ -313,6 +325,26 @@ describe("a researcher's file", () => {
     ],
     ["a signal answered twice", (v) => v.signals.push(v.signals[0]), /"steady" stands twice/],
     ["a rule that is none", (v) => (v.stops[0].rule = "x"), /no stop rule "x"/],
+    [
+      "points on a claim that answers another question",
+      (v) => (v.signals[0].claims = ["a"]),
+      /signal steady: claim "a" answers "owner", which says nothing about it/,
+    ],
+    [
+      "one claim of two that answers another question",
+      (v) => (v.signals[0].claims = ["c", "b"]),
+      /signal steady: claim "b" answers "changed"/,
+    ],
+    [
+      "a stop rule on a claim that answers another question",
+      (v) => (v.stops[0].claims = ["a"]),
+      /stop bankrupt: claim "a" answers "owner"/,
+    ],
+    [
+      "a page read after the work ended",
+      (v) => (v.claims[0].read_at = "2026-12-25T10:12:01+03:00"),
+      /claim a: read_at is later than the end of the work/,
+    ],
     ["points given by the agent", (v) => (v.signals[0].points = 40), /points/],
     [
       "a claim about a person without a label",

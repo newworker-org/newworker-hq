@@ -30,6 +30,8 @@ export type ClaimFact = {
   value: string | null;
   /** The newest check, if there is one. */
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
+  /** Not replaced by a later claim (current.ts). */
+  current: boolean;
 };
 
 /** One answer as it was handed in: to a signal, or to a stop rule. */
@@ -70,8 +72,8 @@ const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from
 export const isPerson = (who: string) => who.startsWith("theirs:") || who.startsWith("ours:");
 
 /**
- * Why no claim of these stands behind an answer, or the ones that do. One claim that fell takes the answer with it: the
- * agent gave it on all of them. Only the yes to a stop rule stays while one of its claims stands, because a case that
+ * Why no claim of these stands behind an answer, or the ones that do. One claim that fell, or whose place a later one
+ * took, takes the answer with it: the agent gave it on all of them. Only the yes to a stop rule stays while one of its claims stands, because a case that
  * should have stopped must not go on through the weakest of its proofs.
  */
 function standing(
@@ -81,8 +83,11 @@ function standing(
   day: string,
   events: readonly string[] | null,
 ): { stand: ClaimFact[]; why: HeldBack | null } {
-  const mine = claims.filter((c) => said.claims.includes(c.id) && !c.erased);
+  const named = claims.filter((c) => said.claims.includes(c.id) && !c.erased);
   const no = (why: HeldBack) => ({ stand: [], why });
+  const mine = named.filter((c) => c.current);
+  if (mine.length < named.length && (said.said !== "yes" || mine.length === 0))
+    return no("replaced");
   const upright = mine.filter((c) => c.verdict !== "does_not_hold");
   const fell = upright.length < mine.length;
   if (fell && said.said !== "yes") return no("failed_check");
@@ -103,9 +108,12 @@ function standing(
   // A signal about something that happened: the event itself must be fresh, not only the page.
   const happened = young.filter((c) => c.event !== null && events.includes(c.event));
   if (happened.length === 0) return no("no_claim");
-  const fresh = happened.filter((c) => {
+  // Days are written year first, so as text they stand in their order.
+  const past = happened.filter((c) => c.happenedOn !== null && c.happenedOn <= day);
+  if (past.length === 0) return no("not_yet");
+  const fresh = past.filter((c) => {
     const days = team.events.find((e) => e.key === c.event)?.fresh_days ?? 0;
-    return c.happenedOn !== null && daysFrom(c.happenedOn, day) <= days;
+    return daysFrom(c.happenedOn ?? "", day) <= days;
   });
   return fresh.length > 0 ? { stand: fresh, why: null } : no("too_old");
 }
@@ -120,6 +128,7 @@ function listed(
     claims.flatMap((c) =>
       rule.names_from?.includes(c.question) &&
       c.mark === mark &&
+      c.current &&
       !c.erased &&
       c.verdict !== "does_not_hold" &&
       c.value !== null
