@@ -3,9 +3,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REPO_ROOT } from "./platform/root.js";
 import { stuckMinutesFromText, type Team, teamsFromText } from "./teams.js";
-
-const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
 /** The workers that have a card: the files of workers/, by name. */
 export function cardNames(folder: string = join(REPO_ROOT, "workers")): Set<string> {

@@ -1,6 +1,20 @@
 # The test copy
 
-A small second copy of the HQ for the customer research team: one container, one Worker called `hq-test`, one database of its own. It lives in a Cloudflare account of its own, so nothing in it can reach the live HQ. It is not built yet. This page grows with it.
+A small second copy of the HQ for the customer research team: one container, one Worker called `hq-test`, one database of its own. It lives in a Cloudflare account of its own, so nothing in it can reach the live HQ. The container and its Worker are built and tried on a machine. The job that puts them online comes next.
+
+## When it is awake, and when it sleeps
+
+Awake costs money, so nothing keeps it awake but a person who uses it or a job that runs. The code is `infra/test/keep.ts`.
+
+- **Opening a page wakes it.** That took about 2 seconds on a machine with half a processor. The first visit after a deploy may take longer, because Cloudflare has to fetch the image.
+- **It sleeps after 15 minutes without use**, unless a job runs or waits. A forgotten open tab does not count as use: what a page asks for by itself neither wakes it nor keeps it up.
+- **A job is never cut by a deploy.** The new version starts when a person opens a page and no job runs.
+- **A job that hangs ends 6 hours after the last use.**
+- **Nothing wakes it by the clock.** Work that comes due while it sleeps starts with the next visit. Daily work belongs to a later group, and needs a clock then.
+- **Its own disk is empty after each sleep.** Everything that must last is in the database.
+- **A stranger cannot wake it.** Cloudflare Access asks for the sign-in first, and the Worker checks Access's signature once more before it starts anything.
+
+To try the image on a machine with docker: `docker build --tag hq-test --file infra/test/Dockerfile .`, then `pnpm with-db bash infra/test/try-image.sh hq-test`.
 
 ## The five keys
 

@@ -20,3 +20,9 @@
 !packages/contracts/src
 !infra/work/bundle.mjs
 !config
+# infra/test/Dockerfile (the test copy): the page's source, built inside, and the container's first process.
+!tsconfig.base.json
+!apps/hq
+apps/hq/node_modules
+apps/hq/dist
+!infra/test/start.mjs
