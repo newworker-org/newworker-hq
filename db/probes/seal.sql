@@ -6046,7 +6046,9 @@ insert into customer_product (id, customer_id, product) values
 insert into team_version (id, customer_id, product_id, team, n, folder, sha256, file)
 select v, c, p, 'ornek-tedarik', 1, '2026-12-25-1', repeat('a', 64),
        '{"team":{"states":[{"key":"new","kind":"new"},{"key":"to_decide","kind":"waiting","waits_for":"customer","asks":"decision"},{"key":"closed","kind":"closed"}],
-         "results":[{"key":"kept","kind":"good"},{"key":"stopped","kind":"stopped"}]}}'
+         "results":[{"key":"kept","kind":"good"},{"key":"stopped","kind":"stopped"}], "limits":{"line":60},
+         "score":[{"key":"safe","signals":[{"key":"steady","full":{"points":60},"half":{"points":30}}]},{"key":"urgency","signals":[{"key":"our_share","full":{"points":40}}]}],
+         "stop_rules":[{"key":"bankrupt","active":true,"modes":{"research":"stop"}}]}}'
   from (values ('00000000-0000-0000-0000-0000000093a3'::uuid, '00000000-0000-0000-0000-0000000093a0'::uuid, '00000000-0000-0000-0000-0000000093a2'::uuid),
                ('00000000-0000-0000-0000-0000000093b3', '00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b2')) x (v, c, p);
 insert into customer_case (id, customer_id, product_id, no, name, address, address_key, mode, version_id) values
@@ -6139,13 +6141,14 @@ select pg_temp.same('p783 with A named, nothing is written into B and nothing of
     $q$insert into customer_short_name (short, customer_id) values ('ornek-yeni', '00000000-0000-0000-0000-0000000093a0')$q$]) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093c0', $q$insert into customer (id, name) values ('00000000-0000-0000-0000-0000000093c0', 'Örnek Yeni')$q$),
   '42501 0 1 42501 1');
-select pg_temp.same('p784 short names are the one door before a customer is named, for our own work only: seen without a customer, not with a session, not by the other logins; a name once used is never free',
+select pg_temp.same('p784 short names are the one door before a customer is named, for our own work only: seen without a customer, only one''s own with one, not with a session, not by the other logins; a name once used is never free',
   pg_temp.cust('', $q$select string_agg(short, ',' order by short) from customer_short_name where short like 'ornek-%'$q$) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093b0', $q$select string_agg(short, ',' order by short) from customer_short_name$q$) || ' ' ||
   pg_temp.cust('', 'select count(*) from customer_short_name', session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
   pg_temp.cust('', 'select count(*) from customer_short_name', 'hq_ingest') || ' ' ||
   pg_temp.cust('', 'select count(*) from customer_short_name', 'hq_share') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093b0', $q$insert into customer_short_name (short, customer_id) values ('ornek-mutfak', '00000000-0000-0000-0000-0000000093b0')$q$),
-  'ornek-boya,ornek-mutfak 0 42501 42501 23505');
+  'ornek-boya,ornek-mutfak ornek-boya 0 42501 42501 23505');
 select pg_temp.same('p785 no row of A points at a row of B: a case at B''s product, a duty at B''s person, a claim at B''s case, a state at B''s version, a check at B''s claim',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$insert into customer_case (customer_id, product_id, no, name, mode, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093b2', 2, 'Örnek', 'list', '00000000-0000-0000-0000-0000000093b3')$q$,
@@ -6188,7 +6191,7 @@ select pg_temp.same('p788 who and when are the database''s: a writer''s own are 
      values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', '00000000-0000-0000-0000-0000000093a5', 'conflicts', 'rule:forged', '2020-01-01') returning who)
      select who from n$q$, read_back => 'on'),
   'agent:researcher true 42501 23502 23503 23503 1 agent:researcher');
-select pg_temp.same('p789 what a claim must carry: a source with its words, a guess its basis, an unknown where it looked and no value, a thing not there every page opened with content; a person''s own answer needs no page',
+select pg_temp.same('p789 what a claim must carry: a source with its words, a guess its basis, an unknown where it looked and no value, a thing not there every page opened with content, a search its words; a person''s own answer needs no page',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'sourced', 'Örnek', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, source_address, source_title, read_at, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'sourced', 'Örnek', 'https://ornek.example', 'Örnek', now(), 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
@@ -6197,7 +6200,11 @@ select pg_temp.same('p789 what a claim must carry: a source with its words, a gu
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, value, looked_at, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'unknown', 'Örnek', 'no', '[{"address":"https://ornek.example","opened":"content"}]', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
     $q$insert into case_claim (customer_id, case_id, no, question, mark, absent, text, looked_at, read_at, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'sourced', true, 'Örnek', '[{"address":"https://ornek.example","opened":"content"},{"address":"https://ornek.example/2","opened":"refused"}]', now(), 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, looked_at, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'unknown', 'Örnek', '["https://ornek.example"]', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
-    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '00000000-0000-0000-0000-0000000093a3')$q$]) || ' ' ||
+    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '00000000-0000-0000-0000-0000000093a3')$q$,
+    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, searched, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '[]', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
+    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, searched, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '["Örnek", " "]', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
+    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, searched, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '["Örnek", 7]', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
+    $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, searched, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'guess', 'Örnek', 'Örnek', '{"a": "Örnek"}', 'm', '00000000-0000-0000-0000-0000000093a3')$q$]) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim (customer_id, case_id, no, question, mark, absent, text, looked_at, read_at, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'sourced', true, 'Örnek', '[{"address":"https://ornek.example","opened":"content"}]', now(), 'm', '00000000-0000-0000-0000-0000000093a3')$q$) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim (customer_id, case_id, no, question, mark, text, value, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 9, 'q', 'sourced', 'Örnek', 'yes', '00000000-0000-0000-0000-0000000093a3')$q$, who => 'theirs:00000000-0000-0000-0000-0000000093a1'),
   '23514 1 1');
@@ -6207,7 +6214,7 @@ create function pg_temp.cust_state(state text, extra text default '') returns te
     values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', %L, 'resting', %s, 'person', '00000000-0000-0000-0000-0000000093a3', %s)$q$, state,
     case when state = 'closed' then 'null, null, null' else $w$'x', current_date, 'agent:researcher'$w$ end, coalesce(nullif(extra, ''), 'null, null'))
 $$;
-select pg_temp.same('p790 a state is one of the version''s, its kind comes from there, it ends the one before it; a closed one has a result; no decision is asked while a claim behind the score is unchecked; a case always stands somewhere',
+select pg_temp.same('p790 a state is one of the version''s, its kind comes from there, it ends the one before it and nothing else does; a closed one has a result; no decision is asked while a claim behind the score is unchecked; a case always stands somewhere',
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_state('nowhere')) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_state('closed')) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_state('closed', $w$'stopped', null$w$)) || ' ' ||
@@ -6221,22 +6228,43 @@ select pg_temp.same('p790 a state is one of the version''s, its kind comes from 
         <> 'new/-/-/false to_decide/customer/decision/true' then raise exception 'wrong rows' using errcode = 'P0001'; end if;
    end $d$$q$) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', 'update case_state set until = clock_timestamp()') || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$do $d$ begin
+     $q$ || pg_temp.cust_state('closed', $w$'kept', null$w$) || $q$;
+     update case_state set until = now() + interval '10 years' where state = 'new';
+   end $d$$q$) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into customer_case (customer_id, product_id, no, name, mode, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a2', 2, 'Örnek', 'list', '00000000-0000-0000-0000-0000000093a3')$q$),
-  '23514 23514 23514 closed/good 23514 0 23514 23514');
-select pg_temp.same('p791 a score is the sum of its signals, a second case with the same address is refused, a checker is never the model or the agent that wrote the claim, and a held-back answer counts as unknown',
+  '23514 23514 23514 closed/good 23514 0 42501 42501 23514');
+create function pg_temp.cust_score(proven int, possible int, outcome text, steady text, share text, line int default 60) returns text language sql as $$
+  select format($q$with z as (insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome)
+       values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 2, '00000000-0000-0000-0000-0000000093a3', 'card', current_date, %s, %s, %s, %L) returning id)
+     insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, proven, possible)
+     select '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', z.id, 'signal', v.* from z, (values ('steady', %s), ('our_share', %s)) v returning 'taken'$q$,
+    proven, possible, line, outcome, steady, share)
+$$;
+select pg_temp.same('p791 a score is the sum of its signals and each has the team file''s part and points (unknown proves nothing, none gives nothing), its line and outcome fit, a second case with the same address is refused, a checker is never the model or the agent that wrote the claim, and a held-back answer counts as unknown',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 2, '00000000-0000-0000-0000-0000000093a3', 'card', current_date, 70, 100, 60, 'passed')$q$,
     $q$insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, proven, possible) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a7', 'signal', 'late', 'safe', 'full', 'full', 10, 10)$q$,
     $q$insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, held_back) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a7', 'signal', 'late', 'safe', 'full', 'full', 'guess')$q$]) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_score(60, 100, 'passed', $w$'safe', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$)) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    pg_temp.cust_score(60, 100, 'passed', $w$'other', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$),
+    pg_temp.cust_score(61, 100, 'passed', $w$'safe', 'full', 'full', 61, 61$w$, $w$'urgency', 'unknown', 'unknown', 0, 39$w$),
+    pg_temp.cust_score(60, 100, 'passed', $w$'safe', 'unknown', 'unknown', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$),
+    pg_temp.cust_score(60, 60, 'passed', $w$'safe', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 0$w$),
+    pg_temp.cust_score(20, 60, 'under_line', $w$'safe', 'none', 'none', 20, 20$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$),
+    pg_temp.cust_score(30, 70, 'passed', $w$'safe', 'half', 'half', 30, 30$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$),
+    pg_temp.cust_score(30, 70, 'passed', $w$'safe', 'half', 'half', 30, 30$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$, 30),
+    pg_temp.cust_score(60, 100, 'stopped', $w$'safe', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$)]) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into customer_case (customer_id, product_id, no, name, address, address_key, mode, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a2', 2, 'Örnek', 'https://ornek-ambalaj.example/x', 'ornek-ambalaj.example', 'list', '00000000-0000-0000-0000-0000000093a3')$q$) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', 'holds', 'ornek-model-1')$q$, who => 'agent:checker') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', 'holds', 'ornek-model-2')$q$),
-  '23514 23505 23514 23514');
+  '23514 taken 23514 23505 23514 23514');
 select pg_temp.same('p792 the erase right alone empties the words of a claim about a person and writes its line; it cannot change what the claim says otherwise, and the services cannot erase',
-  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$with e as (update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, source_address = null, source_title = null, erased_at = now()
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$with e as (update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, searched = null, source_address = null, source_title = null, erased_at = now()
      where about_person = 'p1' and customer_id = '00000000-0000-0000-0000-0000000093a0' returning id) select count(*) from e$q$, 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$do $d$ begin
-     update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, source_address = null, source_title = null, erased_at = now() where id = '00000000-0000-0000-0000-0000000093a5';
+     update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, searched = null, source_address = null, source_title = null, erased_at = now() where id = '00000000-0000-0000-0000-0000000093a5';
      if (select count(*) from customer_log where act = 'erased' and object = 'claim' and object_id = '00000000-0000-0000-0000-0000000093a5' and who = 'ours:00000000-0000-0000-0000-000000009301') <> 1 then raise exception 'no line' using errcode = 'P0001'; end if;
    end $d$$q$, 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[$q$update case_claim set mark = 'guess'$q$, $q$update case_score set proven = 100$q$, $q$update case_claim_check set verdict = 'holds'$q$, $q$update customer_log set who = 'rule:x'$q$], 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||

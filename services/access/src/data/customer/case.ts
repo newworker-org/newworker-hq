@@ -22,6 +22,7 @@ import {
   type ClaimsFile,
   claimsFaults,
   type HandedClaim,
+  twice,
   type VersionFile,
   workFaults,
 } from "../../customer/forms.js";
@@ -333,6 +334,23 @@ export async function held(tx: CustomerTx, caseId: string) {
 export type HandIn<File> = { caseId: string; file: File; sha256: string };
 
 /** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
+/**
+ * What is handed in is written once, and a claim's number exists in every case. So a file says whose it is, and one that
+ * was made for another case is refused before anything else is looked at.
+ */
+export async function isOfThisCase(tx: CustomerTx, h: HandIn<{ case: string }>): Promise<void> {
+  const { names, address } = await brandOf(tx, h.caseId);
+  const said = h.file.case;
+  const same =
+    address === null
+      ? compareBrands({ names: [said], address: null }, { names, address: null }) === "same_name"
+      : compareBrands({ names: [], address: said }, { names: [], address }) === "same_site";
+  if (!same)
+    refuse(
+      `case: this file is for another case. It names ${address === null ? "another name" : "another site"} than case ${h.caseId} has`,
+    );
+}
+
 export async function handedIn(
   tx: CustomerTx,
   version: Version,
@@ -382,8 +400,8 @@ export async function addClaim(
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into case_claim (customer_id, case_id, no, question, mark, text, value, absent, event, happened_on, source_address,
-                             source_title, source_date, read_at, quote, basis, looked_at, about_person, test, model, version_id, profile_lines)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22)
+                             source_title, source_date, read_at, quote, basis, looked_at, searched, about_person, test, model, version_id, profile_lines)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19, $20, $21, $22, $23)
      returning id::text`,
     [
       tx.customerId,
@@ -403,6 +421,7 @@ export async function addClaim(
       c.quote ?? null,
       c.basis ?? null,
       c.looked_at ? JSON.stringify(c.looked_at) : null,
+      c.searched ? JSON.stringify(c.searched) : null,
       c.about_person ?? null,
       c.test ?? false,
       model,
@@ -439,6 +458,7 @@ export async function addClaims(
 ): Promise<After & { numbers: Record<string, number> }> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
+  await isOfThisCase(tx, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
   if (file.stage === "file" && now.kind !== "working")
@@ -500,6 +520,7 @@ export async function addChecks(
 ): Promise<After> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
+  await isOfThisCase(tx, h);
   if (!version.file.team.agents.some((a) => a.key === file.by.agent))
     refuse(`by: the team has no agent "${file.by.agent}"`);
   const rows = await tx.query<{
@@ -508,14 +529,31 @@ export async function addChecks(
     mark: string;
     model: string | null;
     who: string;
-  }>("select id::text, no, mark, model, who from case_claim where case_id = $1", [caseId]);
+    rests: boolean;
+  }>(
+    `select c.id::text, c.no, c.mark, c.model, c.who,
+            exists (select from case_claim_tie t where t.from_claim = c.id and t.kind = 'rests_on') as rests
+       from case_claim c where c.case_id = $1`,
+    [caseId],
+  );
   const faults = workFaults(file.work);
+  for (const no of twice(file.checks.map((k) => k.claim)))
+    faults.push(`claim ${no} is checked twice in this file`);
   const found = file.checks.flatMap((k) => {
     const c = rows.find((r) => r.no === k.claim);
     if (!c) faults.push(`There is no claim ${k.claim} in this case`);
-    else if (c.mark !== "sourced" || c.model === null)
+    else if (c.model === null)
+      faults.push(`claim ${k.claim}: a person said it, so there is no page to open`);
+    else if (c.mark === "unknown")
+      faults.push(`claim ${k.claim}: it is marked unknown, so there is nothing to check`);
+    // A guess is checked against the claims it names, and those are always there to read. No page is opened for it.
+    else if (c.mark === "guess" && !c.rests)
       faults.push(
-        `claim ${k.claim}: ${c.mark === "sourced" ? "a person said it" : `it is marked ${c.mark}`}, so there is no page to open`,
+        `claim ${k.claim}: it is a guess that names no claim it rests on, so nothing can check it`,
+      );
+    else if (c.mark === "guess" && k.verdict === "cannot_open")
+      faults.push(
+        `claim ${k.claim}: it is a guess and has no page to open: it holds or it does not`,
       );
     else if (c.model === file.by.model || c.who === `agent:${file.by.agent}`)
       faults.push(

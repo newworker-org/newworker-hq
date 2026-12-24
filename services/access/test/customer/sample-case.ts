@@ -41,6 +41,8 @@ export function sampleCase(change: Change = {}): WrittenCase {
   change.claims?.(handed);
   const looked = checksFile.parse(json("checks.json"));
   for (const c of looked.checks) c.verdict = "holds";
+  // The guess is checked too: against the claim it rests on.
+  looked.checks.push({ claim: 5, verdict: "holds", saw: "Sayfada adı geçen tek yönetici o." });
   change.checks?.(looked);
   const { ours, people } = customer();
   const by = `ours:${ours[0]?.id}`;
@@ -52,7 +54,12 @@ export function sampleCase(change: Change = {}): WrittenCase {
     ...c,
     ...{ id: key, no: i + 1, source_address: source?.address ?? null, read_at: c.read_at ?? null },
     ...{ source_title: source?.title ?? null, source_date: source?.date ?? null },
-    ...{ looked_at: c.looked_at ?? null, who: "agent:researcher", at: at(10) },
+    ...{
+      looked_at: c.looked_at ?? null,
+      searched: c.searched ?? null,
+      who: "agent:researcher",
+      at: at(10),
+    },
   }));
   const { told } = change;
   if (told)
@@ -70,6 +77,7 @@ export function sampleCase(change: Change = {}): WrittenCase {
         absent: false,
         test: told.test ?? false,
         looked_at: null,
+        searched: null,
         read_at: null,
       },
       ...{ source_address: null, source_title: null, source_date: null },
@@ -114,12 +122,13 @@ export function sampleCase(change: Change = {}): WrittenCase {
 
   const w = writtenCase.parse({
     ...{ format: "case/1", customer: customer().id },
-    versions: [{ id: "v1", n: 1, folder: "2026-12-25-1", file }],
+    versions: [{ id: "v1", n: 1, at: at(0), folder: "2026-12-25-1", file }],
     case: {
       ...{ id: "c1", no: 1, name, address: "https://www.ornek-ambalaj.example" },
       ...{ fields: { country: "Türkiye" }, who: by, at: at(0) },
     },
-    ...{ claims, checks, ties: [] },
+    ...{ claims, checks },
+    ties: handed.ties.map((t) => ({ from_claim: t.from, to_claim: `${t.to}`, kind: t.kind })),
     scores: [{ ...id, ...s, id: "s1", n: 1, version_id: "v1" }],
     answers: s.answers.map((a) => ({ ...id, ...a, held_back: a.heldBack })),
     answer_claims: s.answers.flatMap((a) => a.claims.map((c) => ({ ...id, ...a, claim_id: c }))),

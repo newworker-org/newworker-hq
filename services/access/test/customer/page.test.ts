@@ -363,10 +363,48 @@ describe("a claim", () => {
       f.checks = f.checks.slice(1);
     },
   };
+  it("a guess that holds stays a guess, and the check says what it was held against", () => {
+    const html = page();
+    expect(closed(html)).toMatch(/genel müdür yürütüyor olabilir\.\n\(\ntahmin\n\)/);
+    inOrder(
+      opened(html, "Satın alma görüşmelerini"),
+      "Dayandığı bilgilerden çıkıyor.",
+      "Sayfada adı geçen tek yönetici o.",
+      "Dayanağı",
+      "cam kavanoz üretiyor",
+    );
+    expect(opened(html, "Satın alma görüşmelerini").split("Dayanağı")[0]).not.toMatch(/Doğruladı/);
+  });
+
+  it("a guess nobody has checked is marked like any other claim", () => {
+    const html = page({ checks: (f) => (f.checks = f.checks.filter((c) => c.claim !== 5)) });
+    inOrder(closed(html), "1 bilgiyi henüz kimse denetlemedi", "tahmin", "denetlenmedi");
+    expect(opened(html, "Satın alma görüşmelerini")).toContain("Bunu henüz kimse denetlemedi.");
+  });
+
+  it("a guess loses its check when a claim under it falls, and gets it back with that claim", () => {
+    const after = (...verdicts: string[]) =>
+      page({
+        written: (w) => {
+          const [first] = w.checks;
+          for (const verdict of verdicts)
+            w.checks.push({ ...first, claim_id: "a", verdict } as never);
+        },
+      });
+    const html = after("does_not_hold");
+    inOrder(closed(html), "1 bilgiyi henüz kimse denetlemedi", "tahmin", "denetlenmedi");
+    const inside = opened(html, "Satın alma görüşmelerini");
+    expect(inside).toContain(
+      "Denetçi uygun bulmuştu, ama dayandığı bir bilgi artık geçerli değil. Yeniden denetlenmedi.",
+    );
+    expect(inside).not.toContain("Dayandığı bilgilerden çıkıyor");
+    expect(closed(after("does_not_hold", "holds"))).not.toMatch(/denetlenmedi|denetlemedi/);
+  });
+
   it("from a page that nobody has checked is marked, and counted over the file", () => {
     const text = closed(page(second));
     inOrder(text, "1 bilgiyi henüz kimse denetlemedi", "cam kavanoz üretiyor", "denetlenmedi");
-    // Every sourced claim is checked, the guess and the unknown have no page to check.
+    // Every sourced claim and the guess are checked. What nobody found has nothing to check.
     expect(closed(page())).not.toMatch(/denetlenmedi|denetlemedi/);
   });
 
@@ -383,6 +421,20 @@ describe("a claim", () => {
     expect(closed(page())).toMatch(/genel müdür yürütüyor olabilir\.\n(\S*\n)?tahmin/);
     expect(closed(page())).toContain("Bulamadığımız bir bilgi");
     expect(opened(page(), "Satın alma görüşmelerini")).toContain("Neye dayanıyor");
+  });
+
+  it("one click shows what was searched for, and nothing of it stands there before", () => {
+    const change: Change = {
+      claims: (f) => {
+        const d = f.claims[3];
+        if (d) d.searched = ["Örnek Ambalaj fabrika", "Örnek Ambalaj <tesis>"];
+      },
+    };
+    expect(opened(page(change), "Tesis sayısı bulunamadı.")).toMatch(
+      /Aranan sözler\nÖrnek Ambalaj fabrika\nÖrnek Ambalaj <tesis>\n/,
+    );
+    expect(closed(page(change))).not.toContain("Aranan");
+    expect(opened(page(), "Örnek Ambalaj cam kavanoz")).not.toContain("Aranan");
   });
 
   it("that contradicts another shows it, and a tie reads right from both ends", () => {
@@ -607,6 +659,25 @@ describe("what the writer says", () => {
     inOrder(text, "Kim\n", "tahmin", "Önceki yorumumuz");
   });
 
+  it("a line that fell in its own check is taken back, and says why inside", () => {
+    const html = page({
+      ...written,
+      written: (w) => {
+        const [first] = w.checks;
+        for (const about of ["idea", "who"]) {
+          const line = w.claims.find((c) => c.question === `reading_${about}`);
+          const saw = "Dayandığı cümlelerin hiçbirinde ay yok.";
+          w.checks.push({ ...first, claim_id: line?.id, verdict: "does_not_hold", saw } as never);
+        }
+      },
+    });
+    const text = closed(html);
+    expect(text).not.toMatch(/Karşınızda küçük|Yıllık fiyatı şimdi/);
+    inOrder(text, "Önerimiz", "Geri çekildi: denetçi doğrulamadı.", "Puan\n");
+    inOrder(text, "Kim\n", "Önceki yorumumuz");
+    expect(opened(html, "Karşınızda küçük")).toContain("Dayandığı cümlelerin hiçbirinde ay yok.");
+  });
+
   it("a later file of the writer takes the place of the earlier one", () => {
     const text = closed(
       page({
@@ -663,7 +734,7 @@ describe("the history", () => {
   it("shows when the work was done, as its file says, and what it led to", () => {
     const text = opened(page({ reading: () => {} }), "Geçmiş");
     inOrder(text, "25.12.2026 10:12", "Araştırmacı", "5 bilgi yazdı, 12 dakika");
-    inOrder(text, "Denetçi", "3 bilgi denetledi, 6 dakika. Puan 65 oldu");
+    inOrder(text, "Denetçi", "4 bilgi denetledi, 6 dakika. Puan 65 oldu");
     expect(text).not.toMatch(/Sistem|Durum:|satır var|Ekibin ayarı/);
   });
 
@@ -754,6 +825,21 @@ describe("a closed case", () => {
     );
     inOrder(text, "Durduruldu", "İflas etmiş", "Puan\n");
     expect(text).not.toContain("Sıradaki adım");
+  });
+});
+
+describe("the team's versions", () => {
+  it("the one loaded last speaks, whatever its number is in the database the case was read into", () => {
+    const text = seen({
+      written: (w) => {
+        const [now] = w.versions;
+        if (!now) return;
+        const file = structuredClone(now.file);
+        for (const p of file.team.file_parts) p.name = `Eski ${p.name}`;
+        w.versions.push({ ...now, id: "v0", n: 2, at: "2026-12-20T08:00:00+00:00", file });
+      },
+    });
+    expect(text).not.toContain("Eski ");
   });
 });
 

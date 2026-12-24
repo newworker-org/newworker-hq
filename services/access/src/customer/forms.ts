@@ -304,6 +304,8 @@ const agentWork = z.strictObject({
   cost_usd: z.number().min(0).nullable().default(null),
 });
 const by = z.strictObject({ agent: key, model: line(100) });
+/** Whose file it is: an address of the case's own site, or its name when it was opened without one. */
+const ofCase = line(500);
 const claimKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
 const looked = z.array(z.strictObject({ address: web(), opened: z.enum(PAGE_OPENED) })).min(1);
 
@@ -324,6 +326,8 @@ const handedClaim = z.strictObject({
   quote: line(2000).nullable().optional(),
   basis: line(2000).nullable().optional(),
   looked_at: looked.nullable().optional(),
+  /** What was typed into a search, word for word. */
+  searched: z.array(line(200)).min(1).max(20).nullable().optional(),
   about_person: z
     .string()
     .regex(/^p[0-9]{1,3}$/)
@@ -335,6 +339,7 @@ export type HandedClaim = z.infer<typeof handedClaim>;
 
 export const claimsFile = z.strictObject({
   format: z.literal("claims/1"),
+  case: ofCase,
   by,
   work: agentWork,
   stage: z.enum(SCORE_STAGES),
@@ -373,6 +378,7 @@ export type ClaimsFile = z.infer<typeof claimsFile>;
 
 export const checksFile = z.strictObject({
   format: z.literal("checks/1"),
+  case: ofCase,
   by,
   work: agentWork,
   checks: z
@@ -393,6 +399,7 @@ export type ChecksFile = z.infer<typeof checksFile>;
 // ---------- reading/1 ----------
 export const readingFile = z.strictObject({
   format: z.literal("reading/1"),
+  case: ofCase,
   by,
   work: agentWork,
   lines: z
@@ -428,7 +435,7 @@ export function readForm<S extends z.ZodType>(form: S, content: unknown): Read<z
   };
 }
 
-const twice = (keys: readonly string[]) => [
+export const twice = <T>(keys: readonly T[]): T[] => [
   ...new Set(keys.filter((k, i) => keys.indexOf(k) !== i)),
 ];
 

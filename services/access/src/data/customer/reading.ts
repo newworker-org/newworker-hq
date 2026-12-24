@@ -10,6 +10,7 @@ import {
   type HandIn,
   handedIn,
   held,
+  isOfThisCase,
   type Stands,
   stands,
 } from "./case.js";
@@ -24,6 +25,7 @@ export async function addReading(
 ): Promise<Stands & { numbers: Record<string, number>; without: string[] }> {
   const { file, caseId } = h;
   const { version } = await held(tx, caseId);
+  await isOfThisCase(tx, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
 

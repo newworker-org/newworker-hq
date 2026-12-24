@@ -524,18 +524,18 @@ describe("the checker", () => {
     expect(held).toEqual([{ said: "full", answer: "unknown", held_back: "failed_check" }]);
   });
 
-  it("the model that wrote a claim cannot check it, and only a sourced claim is checked", async () => {
+  it("the model that wrote a claim cannot check it, and what nobody found has nothing to check", async () => {
     const { caseId } = await withFile();
     const same = second();
     same.by.model = claims().by.model;
     expect(await refusal(db.addChecks({ caseId, file: same, sha256: sha() }))).toMatch(
       /same model/,
     );
-    const guess = checks((f) => {
-      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 5 }));
+    const unknown = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 4 }));
     });
-    expect(await refusal(db.addChecks({ caseId, file: guess, sha256: sha() }))).toMatch(
-      /claim 5.*guess/,
+    expect(await refusal(db.addChecks({ caseId, file: unknown, sha256: sha() }))).toMatch(
+      /claim 4.*unknown/,
     );
     const none = checks((f) => {
       f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 99 }));
@@ -543,6 +543,32 @@ describe("the checker", () => {
     expect(await refusal(db.addChecks({ caseId, file: none, sha256: sha() }))).toMatch(
       /no claim 99/,
     );
+  });
+
+  it("a guess is checked against what it rests on: it holds or it does not, and no page is missing", async () => {
+    const { caseId } = await withFile();
+    const guess = (verdict: "holds" | "does_not_hold" | "cannot_open", claim = 5) =>
+      checks((f) => {
+        f.checks = [{ claim, verdict, saw: "Dayandığı cümlede satın alma geçmiyor." }];
+      });
+    const add = (verdict: Parameters<typeof guess>[0]) =>
+      db.addChecks({ caseId, file: guess(verdict), sha256: sha() });
+    expect(await refusal(add("cannot_open"))).toMatch(
+      /claim 5: it is a guess and has no page to open: it holds or it does not/,
+    );
+    const alone = await withFile("list", (f) => (f.ties = []));
+    expect(
+      await refusal(
+        db.addChecks({ caseId: alone.caseId, file: guess("holds", 10), sha256: sha() }),
+      ),
+    ).toMatch(/claim 10: it is a guess that names no claim it rests on, so nothing can check it/);
+    const before = await db.stands(caseId);
+    const after = await add("does_not_hold");
+    expect(after.score).toMatchObject({
+      proven: before.score?.proven,
+      possible: before.score?.possible,
+    });
+    expect(after.state).toBe(before.state);
   });
 });
 
@@ -928,6 +954,26 @@ describe("the writer's file", () => {
     ]);
   });
 
+  it("its lines are checked like any guess, and that moves no point and no state", async () => {
+    const { caseId } = await checkedCase();
+    await db.addReading({ caseId, file: reading(), sha256: sha() });
+    const before = await db.stands(caseId);
+    const looked = checks((f) => {
+      f.checks = [
+        { claim: 11, verdict: "does_not_hold", saw: "Dayandığı cümlelerin hiçbirinde ay yok." },
+        { claim: 12, verdict: "holds", saw: "Fiyat artışı dayandığı cümlede var." },
+      ];
+    });
+    const after = await db.addChecks({ caseId, file: looked, sha256: sha() });
+    expect(after.state).toBe(before.state);
+    expect(after.score).toMatchObject({
+      proven: before.score?.proven,
+      possible: before.score?.possible,
+      outcome: before.score?.outcome,
+    });
+    expect(await count("case_claim_check where case_id = $1", caseId)).toBeGreaterThan(2);
+  });
+
   it("waits for the check, and a line on a claim that fell or was replaced is refused", async () => {
     const { caseId } = await withFile();
     const add = (change?: (f: ReadingFile) => void) =>
@@ -949,6 +995,53 @@ describe("the writer's file", () => {
     expect(await refusal(db.addReading(same))).toMatch(/handed in already/);
     await db.move({ caseId, to: "closed", result: "kept", who: ours(customer) });
     expect(await refusal(db.addReading({ ...same, sha256: sha() }))).toMatch(/closed/);
+  });
+});
+
+describe("whose file it is", () => {
+  const site = "https://ornek-cam.example/hakkimizda";
+  const other = (file: { case: string }) => (file.case = "https://ornek-cam.example");
+  const reading = () => readingFile.parse(json("reading.json"));
+
+  it("a file that names another case is refused, whoever wrote it, and nothing of it is saved", async () => {
+    const { caseId } = await withFile();
+    const lines = () => count("customer_log where case_id = $1", caseId);
+    const before = await lines();
+    const sent = { caseId, sha256: sha() };
+    const ofAnother = /another case/;
+    expect(await refusal(db.addClaims({ ...sent, file: claims(other) }))).toMatch(ofAnother);
+    expect(await refusal(db.addChecks({ ...sent, file: checks(other) }))).toMatch(ofAnother);
+    const theirs = reading();
+    other(theirs);
+    expect(await refusal(db.addReading({ ...sent, file: theirs }))).toMatch(ofAnother);
+    expect(await lines()).toBe(before);
+  });
+
+  it("any page of the case's site will do, and its name where it has no site", async () => {
+    const { customer } = await withTeam();
+    const opened = { productId: productOf(customer), mode: "list", who: ours(customer) };
+    const cam = await db.openCase({ ...opened, name: "Örnek Cam", address: site });
+    const page = claims((f) => (f.case = "http://www.ornek-cam.example/"));
+    await db.addClaims({ caseId: cam.id, file: page, sha256: sha() });
+
+    const boya = await db.openCase({ ...opened, name: "Örnek Boya", address: null });
+    const named = (name: string) => claims((f) => (f.case = name));
+    const add = (name: string) =>
+      db.addClaims({ caseId: boya.id, file: named(name), sha256: sha() });
+    expect(await refusal(add("Örnek Cam"))).toMatch(/another case/);
+    expect(await refusal(add("https://ornek-boya.example"))).toMatch(/another case/);
+    await add("örnek boya");
+  });
+
+  it("one checker's file says one thing about a claim", async () => {
+    const { caseId } = await withFile();
+    const twice = checks((f) => {
+      const [first] = f.checks;
+      if (first) f.checks.push({ ...first, verdict: "does_not_hold" });
+    });
+    expect(await refusal(db.addChecks({ caseId, file: twice, sha256: sha() }))).toMatch(
+      /claim 1 is checked twice/,
+    );
   });
 });
 
@@ -1073,6 +1166,54 @@ describe("a case written out and read back", () => {
       await other.drop();
     }
   }, 60_000);
+
+  it("takes the next free numbers where a case and a version have its own, and says so", async () => {
+    const { customer, caseId } = await full();
+    const written = await db.writeOut(caseId);
+    const other = await createScratchDatabase(OWNER_URL);
+    try {
+      await migrate(other.url);
+      await ensureLogins(other.url);
+      const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
+      try {
+        const far = customers(there, { now: () => NOW });
+        const who = ours(customer);
+        const opened = { productId: productOf(customer), mode: "list", address: null, who };
+        await inHq(customer.ours, other.url);
+        await far.load(customer, who);
+        // Loaded after the versions the case has used, so it stays the newest here.
+        const version = versionOf(customer, (v) => (v.team.limits.line = 70));
+        await far.loadTeam({ productId: opened.productId, folder: "2026-12-27-1", version, who });
+        expect(await far.openCase({ ...opened, name: "Örnek Cam" })).toMatchObject({ no: 1 });
+
+        expect(await readBack(other.url, written, who)).toMatchObject({ no: 2, was: 1 });
+        const [then, now] = [written, await far.writeOut(caseId)].map((t) => JSON.parse(t));
+        expect(now.case).toEqual({ ...then.case, no: 2 });
+        const numbers = [2, 3];
+        expect(now.versions).toEqual(
+          then.versions.map((v: object, i: number) => ({ ...v, n: numbers[i] })),
+        );
+        expect({ ...now, case: 0, versions: 0 }).toEqual({ ...then, case: 0, versions: 0 });
+
+        const next = await far.openCase({ ...opened, name: "Örnek Boya" });
+        expect(next.no).toBe(3);
+        const { versions } = JSON.parse(await far.writeOut(next.id));
+        expect(versions).toMatchObject([{ n: 1, folder: "2026-12-27-1" }]);
+      } finally {
+        await there.end();
+      }
+    } finally {
+      await other.drop();
+    }
+  }, 60_000);
+
+  it("a second case of the same site is refused in words", async () => {
+    const { customer, caseId } = await full();
+    const written = (await db.writeOut(caseId)).replaceAll(caseId, randomUUID());
+    await expect(readBack(OWNER_URL, written, ours(customer))).rejects.toThrow(
+      /This site has a case already: case 1/,
+    );
+  });
 
   it("a second look at the same case writes the same text, and nothing of another customer is in it", async () => {
     const a = await full();

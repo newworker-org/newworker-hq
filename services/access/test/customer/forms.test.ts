@@ -258,6 +258,13 @@ describe("a researcher's file", () => {
     expect(check(nobody)).toEqual([]);
   });
 
+  it("any claim may say what was searched for", () => {
+    const words = changed(good, (v) => {
+      for (const c of v.claims) c.searched = ["Örnek Ambalaj zam", "cam kavanoz fiyat"];
+    });
+    expect(check(words)).toEqual([]);
+  });
+
   // claims: 0 sourced, 1 sourced with an event, 2 absent, 3 unknown, 4 guess
   it.each<[string, (v: Loose) => void, RegExp]>([
     ["an agent the team has not", (v) => (v.by.agent = "painter"), /no agent "painter"/],
@@ -314,6 +321,13 @@ describe("a researcher's file", () => {
       "an address that is none",
       (v) => (v.claims[0].source.address = "ornek.example"),
       /source.address/,
+    ],
+    ["a search for nothing", (v) => (v.claims[3].searched = []), /claims.3.searched/],
+    ["a search without words", (v) => (v.claims[3].searched = [" "]), /claims.3.searched.0/],
+    [
+      "more than twenty searches",
+      (v) => (v.claims[3].searched = Array(21).fill("Örnek")),
+      /claims.3.searched/,
     ],
     ["a tie to nothing", (v) => (v.ties[0].to = "x"), /ties: there is no claim "x"/],
     ["a claim tied to itself", (v) => (v.ties[0].to = "e"), /tied to itself/],

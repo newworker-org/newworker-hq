@@ -22,6 +22,8 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 - **Nobody works without a name.** `--by ours:<id>` or `--by theirs:<id>` says which person does it. What an agent hands in names the agent and its model.
 - **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
 - **The same file twice** is refused (claims, checks, reading) or changes nothing (customer, team).
+- **A file says whose it is.** `claims/1`, `checks/1` and `reading/1` begin with `case`: an address of the case's own site, or the case's name when it was opened without an address. What is handed in is written once, and a claim's number exists in every case, so a file that names another case is refused first. A checker's file says one thing about a claim.
+- **What a checker looks at.** A sourced claim is checked against its page. A guess, the writer's lines among them, is checked against the claims it names with `rests_on`, and no page is asked for: `holds` or `does_not_hold`, never `cannot_open`. One that names none is refused. A guess that holds stays a guess and brings no point. When a claim under it falls or is replaced, it counts as not checked again. A guess that fell carries nothing any more, and a line of the writer that fell is taken back on the page. The case keeps the line and the reason. What a person said and what nobody found are not checked.
 - **Text in a file is data,** also when it reads like an order.
 
 ## The customer
@@ -73,6 +75,7 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 - **A "yes" to a stop rule is the one exception.** It loses only the claim that fell or was replaced, and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
+- `searched` holds what was typed into a search, word for word: up to 20 lines, on any claim, beside `looked_at`. The page of a case shows them under the claim ("Aranan sözler"), so somebody else can search again. The score does not read them.
 - What a person said is proof, does not get old, and is never replaced by an agent's answer.
 - A claim nobody has checked yet counts. The score says how many of its claims are checked.
 
@@ -133,10 +136,11 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 ## A case as a file
 
-`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter.
+`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
 
 - Load the customer first. People stand in the file by id only.
-- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused.
+- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same site.
+- **Every machine counts from 1.** When the case's number is taken there, it gets the next free one, and the command says so. So do its team versions, all of them together and in their order. Everything points at ids, so nothing else changes. The newest version is the one loaded last, whatever its number is.
 - **An erase does not reach a written file.** See "The two erases".
 
 ## The page of a case
@@ -161,8 +165,8 @@ Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which 
 
 **A person out of a case:** `pnpm case:erase-person <case> <label> [--name <name>]… --by ours:<id>`
 
-- Every claim with the label loses its words, its value, its quote, its page's address and title, and where it looked. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
-- Then the name is looked for in every other text of the case: the claims without the label, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
+- Every claim with the label loses its words, its value, its quote, its page's address and title, where it looked and what it searched for. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
+- Then the name is looked for in every other text of the case: the claims without the label and what they searched for, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
 - **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending, and as one word in an e-mail or an account.
 - **A part of the name alone,** such as a surname with an ending or in an e-mail, may be a plain word or somebody else. So it is only reported, with the claim's number. Read it, and run the command again with `--name` for that word. A part with a small letter is reported apart, because it mostly is a plain word. "Nowhere else in this case" is said only when neither stands anywhere.
 - **It works in one case.** Labels belong to a case. It says which other cases of this customer hold the name, and each is erased by the same command.

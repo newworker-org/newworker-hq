@@ -62,10 +62,19 @@ type Row = Words & { id: string; sub: string; no: number | null };
 const PLACES = [
   {
     object: "claim",
-    columns: ["text", "value", "quote", "basis", "source_title", "source_address", "looked_at"],
-    read: `select id::text, '' as sub, no, text, value, quote, basis, source_title, source_address, looked_at
+    columns: [
+      "text",
+      "value",
+      "quote",
+      "basis",
+      "source_title",
+      "source_address",
+      "looked_at",
+      "searched",
+    ],
+    read: `select id::text, '' as sub, no, text, value, quote, basis, source_title, source_address, looked_at, searched
              from case_claim where case_id = $1 and erased_at is null order by no`,
-    write: `update case_claim set text = $3, value = $4, quote = $5, basis = $6, source_title = $7, source_address = $8, looked_at = $9
+    write: `update case_claim set text = $3, value = $4, quote = $5, basis = $6, source_title = $7, source_address = $8, looked_at = $9, searched = $10
              where id = $1 and $2 = ''`,
   },
   {
@@ -99,6 +108,8 @@ function without(column: string, value: unknown, names: readonly string[]): unkn
     return JSON.stringify(
       (value as Looked).map((l) => ({ ...l, address: every(blankAddress, l.address) })),
     );
+  if (column === "searched")
+    return JSON.stringify((value as string[]).map((words) => every(blankName, words)));
   return every(blankName, String(value));
 }
 const written = (value: unknown) =>
@@ -152,8 +163,8 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
 
     // By the label: every word of the claim, what the checker saw, and why an answer that rested on it was given.
     const emptied = await rows<{ id: string; no: number }>(
-      `update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, source_address = null,
-              source_title = null, erased_at = clock_timestamp()
+      `update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, searched = null,
+              source_address = null, source_title = null, erased_at = clock_timestamp()
         where case_id = $1 and about_person = $2 and erased_at is null returning id::text, no`,
       [caseId, label],
     );

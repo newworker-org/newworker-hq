@@ -1,5 +1,6 @@
 {
   "format": "claims/1",
+  "case": "https://ornek-ambalaj.example",
   "by": { "agent": "researcher", "model": "ornek-model-a" },
   "work": {
     "started_at": "2026-12-25T10:00:00+03:00",
@@ -56,6 +57,7 @@
       "question": "second_plant",
       "mark": "unknown",
       "text": "Tesis sayısı bulunamadı.",
+      "searched": ["Örnek Ambalaj fabrika", "Örnek Ambalaj üretim tesisi"],
       "looked_at": [
         { "address": "https://ornek-ambalaj.example/hakkimizda", "opened": "content" },
         { "address": "https://ornek-ambalaj.example/iletisim", "opened": "refused" }

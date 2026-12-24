@@ -17,7 +17,7 @@ export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> 
               'format', $2::text,
               'customer', c.customer_id,
               'product', c.product_id,
-              'versions', (select json_agg(v order by v.n) from team_version v where v.id in
+              'versions', (select json_agg(v order by v.at, v.id) from team_version v where v.id in
                              (select c.version_id union select version_id from case_claim where case_id = c.id
                               union select version_id from case_score where case_id = c.id union select version_id from case_state where case_id = c.id
                               union select version_id from customer_log where case_id = c.id)),

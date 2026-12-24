@@ -35,8 +35,8 @@ export function whyNot(c: Omit<Carrier, "no" | "value" | "aboutPerson" | "words"
   if (c.erased) return "it was erased";
   if (isReading(c.question)) return "it is the writer's own";
   if (!c.current) return "a later claim took its place";
-  if (c.mark !== "sourced" || /^(ours|theirs):/.test(c.who) || c.verdict === "holds") return null;
   if (c.verdict === "does_not_hold") return "it fell in its check";
+  if (c.mark !== "sourced" || /^(ours|theirs):/.test(c.who) || c.verdict === "holds") return null;
   return c.verdict === "cannot_open"
     ? "the checker could not open its page"
     : "nobody has checked it";

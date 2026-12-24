@@ -1,5 +1,6 @@
 {
   "format": "checks/1",
+  "case": "https://ornek-ambalaj.example",
   "by": { "agent": "checker", "model": "ornek-model-b" },
   "work": {
     "started_at": "2026-12-25T10:20:00+03:00",

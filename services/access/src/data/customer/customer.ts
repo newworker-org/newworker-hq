@@ -82,22 +82,23 @@ export function load(pool: DbPool, file: CustomerFile, who: string, today: strin
 
 /** The short name in use. An old one stays in the table, so nobody else gets it and it still leads here. */
 async function shortName(tx: CustomerTx, short: string): Promise<boolean> {
-  const rows = await tx.query<{ customer: string; open: boolean }>(
-    "select customer_id::text as customer, until is null as open from customer_short_name where short = $1",
+  const mine = await tx.query<{ open: boolean }>(
+    "select until is null as open from customer_short_name where short = $1",
     [short],
   );
-  if (rows[0] && rows[0].customer !== tx.customerId) refuse(`short: the short name is taken`);
-  if (rows[0]?.open) return false;
+  if (mine[0]?.open) return false;
   await tx.query(
     "update customer_short_name set until = now() where customer_id = $1 and until is null",
     [tx.customerId],
   );
-  // One that comes back into use goes on as the row it was.
-  await tx.query(
-    `insert into customer_short_name (short, customer_id) values ($1, $2)
-     on conflict (short) do update set until = null`,
+  // One that comes back into use goes on as the row it was. Another customer's is not seen here, only that it is there.
+  const now = await tx.query(
+    mine.length > 0
+      ? "update customer_short_name set until = null where customer_id = $2 and short = $1 returning short"
+      : "insert into customer_short_name (short, customer_id) values ($1, $2) on conflict (short) do nothing returning short",
     [short, tx.customerId],
   );
+  if (now.length === 0) refuse("short: the short name is taken");
   return true;
 }
 
@@ -209,10 +210,13 @@ async function fitsTheCases(tx: CustomerTx, { productId, version: { team } }: Ne
   if (faults.length > 0) refuse(...faults);
 }
 
-/** The newest version of a product's team. New work always uses it. */
+/**
+ * The newest version of a product's team: the one loaded last, here or where a case that was read back came from. Its
+ * number is only its place in this database. New work always uses it.
+ */
 export async function newestVersion(tx: CustomerTx, productId: string) {
   const rows = await tx.query<{ id: string; n: number; folder: string; file: VersionFile }>(
-    "select id::text, n, folder, file from team_version where product_id = $1 order by n desc limit 1",
+    "select id::text, n, folder, file from team_version where product_id = $1 order by at desc, n desc limit 1",
     [productId],
   );
   return rows[0] ?? refuse("This product has no team yet: load one with pnpm team:load");

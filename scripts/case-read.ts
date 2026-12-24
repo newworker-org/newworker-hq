@@ -21,6 +21,8 @@ if (!file || more.length > 0 || !/^ours:[0-9a-f-]{36}$/.test(values.by ?? "")) {
 try {
   const c = await readBack(databaseUrl(), readFileSync(file, "utf8"), values.by ?? "");
   console.log(`case ${c.no}, ${c.id}: ${c.lines} log lines, ${c.versions} team versions added`);
+  if (c.no !== c.was) console.log(`Number ${c.was} is taken here, so it is case ${c.no} now`);
+  if (c.renumbered) console.log("Its team versions got the next free numbers here as well");
 } catch (cause) {
   console.error(cause instanceof Error ? cause.message : String(cause));
   process.exit(1);

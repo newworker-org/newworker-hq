@@ -32,6 +32,7 @@ const page = (path: string) => ({ address: `https://ornek-ilan.example/${path}`,
 const place = (): ClaimsFile =>
   claimsFile.parse({
     format: "claims/1",
+    case: "https://ornek-han.example",
     by: { agent: "scout", model: "ornek-model-a" },
     ...{ work: { ...work, lookups: 3 }, stage: "card", depth: "quick" },
     claims: [
@@ -58,10 +59,13 @@ const place = (): ClaimsFile =>
 const looked = (): ChecksFile =>
   checksFile.parse({
     format: "checks/1",
+    case: "https://ornek-han.example",
     by: { agent: "auditor", model: "ornek-model-b" },
     work: { ...work, lookups: 1 },
     checks: [{ claim: 1, verdict: "does_not_hold", saw: "Sayfada 104 yazıyor." }],
   });
+
+const sample = json("claims.json") as object;
 
 describe("two teams with different jobs", () => {
   let customer: CustomerFile;
@@ -99,7 +103,7 @@ describe("two teams with different jobs", () => {
   });
 
   it("each case stands in its own team's state and is scored by its own points", async () => {
-    const supplier = claimsFile.parse(json("claims.json"));
+    const supplier = claimsFile.parse({ ...sample, case: "https://ornek-han.example" });
     expect(
       await db.addClaims({ caseId: cases.supplier, file: supplier, sha256: sha() }),
     ).toMatchObject({ no: 1, state: "reading", score: { proven: 65, line: 60 } });
@@ -119,7 +123,7 @@ describe("two teams with different jobs", () => {
   });
 
   it("one team's words mean nothing in the other's case", async () => {
-    const theirs = claimsFile.parse(json("claims.json"));
+    const theirs = claimsFile.parse({ ...sample, case: "https://ornek-han.example" });
     await expect(
       db.addClaims({ caseId: cases.place, file: theirs, sha256: sha() }),
     ).rejects.toThrow(/no agent "researcher"/);

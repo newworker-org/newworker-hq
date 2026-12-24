@@ -121,6 +121,11 @@ describe("an answer is held back to unknown", () => {
     ["its claims only say unknown", [claim("a", { mark: "unknown" })], "no_claim"],
     ["it rests on a guess", [claim("a", { mark: "guess" })], "guess"],
     [
+      "it rests on a guess that held in its check",
+      [claim("a", { mark: "guess", verdict: "holds" })],
+      "guess",
+    ],
+    [
       "the checker says the claim does not hold",
       [claim("a", { verdict: "does_not_hold" })],
       "failed_check",

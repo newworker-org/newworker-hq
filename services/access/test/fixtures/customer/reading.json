@@ -1,5 +1,6 @@
 {
   "format": "reading/1",
+  "case": "https://ornek-ambalaj.example",
   "by": { "agent": "writer", "model": "ornek-model-a" },
   "work": {
     "started_at": "2026-12-25T10:30:00+03:00",

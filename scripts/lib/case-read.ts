@@ -3,6 +3,9 @@
 // It signs in as the owner of the tables: no service may set a time in the log, and nobody else can say "this is read
 // back" (hq.customer_read_back, migration 0093). It only adds. A case that is here already is refused, never overwritten.
 // The one line it writes itself says who read the case back, and when.
+//
+// Every machine counts from 1, so a number can be taken here: of the case, or of a version it used. Then it gets the next
+// free one. A number is only a place in one database, and everything points at ids.
 
 import { z } from "zod";
 import { withClient } from "./db.js";
@@ -13,8 +16,8 @@ const written = z.strictObject({
   format: z.literal("case/1"),
   customer: id,
   product: id,
-  versions: z.array(row.and(z.object({ id }))).min(1),
-  case: row.and(z.object({ id, no: z.number() })),
+  versions: z.array(row.and(z.object({ id, n: z.number() }))).min(1),
+  case: row.and(z.object({ id, no: z.number(), address_key: z.string().nullable() })),
   claims: z.array(row),
   ties: z.array(row),
   checks: z.array(row),
@@ -35,6 +38,13 @@ const PARTS = [
   ["answer_claims", "case_score_claim"],
   ["states", "case_state"],
 ] as const;
+
+/** Their own numbers while all of them are free here. Otherwise the next free ones, in the same order. */
+function numbers(own: number[], taken: number[]): number[] {
+  if (!own.some((n) => taken.includes(n))) return own;
+  const last = taken.reduce((a, b) => Math.max(a, b), 0);
+  return own.map((_, i) => last + 1 + i);
+}
 
 export async function readBack(url: string, text: string, who: string) {
   const w = written.parse(JSON.parse(text));
@@ -60,13 +70,36 @@ export async function readBack(url: string, text: string, who: string) {
       if ((await there("select id from customer_case where id = $1", w.case.id)).length > 0)
         throw new Error(`Case ${w.case.id} is here already. Nothing was changed`);
 
-      const known = await there(
-        "select id from team_version where id = any($1::uuid[])",
-        w.versions.map((v) => v.id),
+      // Whoever opens a case or loads a team of this product now waits, so no number is given twice.
+      await client.query("select 1 from customer_product where id = $1 for update", [w.product]);
+      const cases = await client.query<{ id: string; no: number; address_key: string | null }>(
+        "select id, no, address_key from customer_case where product_id = $1",
+        [w.product],
       );
-      const versions = w.versions.filter((v) => !known.includes(v.id));
+      const twin = cases.rows.find(
+        (c) => c.address_key !== null && c.address_key === w.case.address_key,
+      );
+      if (twin)
+        throw new Error(
+          `This site has a case already: case ${twin.no}, ${twin.id}. Nothing was changed`,
+        );
+      const [no = w.case.no] = numbers(
+        [w.case.no],
+        cases.rows.map((c) => c.no),
+      );
+
+      const loaded = await client.query<{ id: string; n: number }>(
+        "select id, n from team_version where product_id = $1",
+        [w.product],
+      );
+      const added = w.versions.filter((v) => !loaded.rows.some((l) => l.id === v.id));
+      const ns = numbers(
+        added.map((v) => v.n),
+        loaded.rows.map((l) => l.n),
+      );
+      const versions = added.map((v, i) => ({ ...v, n: ns[i] }));
       await put("team_version", versions);
-      await put("customer_case", [w.case]);
+      await put("customer_case", [{ ...w.case, no }]);
       for (const [part, table] of PARTS) await put(table, w[part]);
       // Without "seq": the database gives each line its place, in the order of the file.
       await client.query(
@@ -87,7 +120,11 @@ export async function readBack(url: string, text: string, who: string) {
         [w.customer, w.case.id],
       );
       await client.query("commit");
-      return { id: w.case.id, no: w.case.no, versions: versions.length, lines: w.log.length };
+      return {
+        ...{ id: w.case.id, no, was: w.case.no },
+        ...{ versions: versions.length, renumbered: versions.some((v, i) => v.n !== added[i]?.n) },
+        lines: w.log.length,
+      };
     } catch (cause) {
       await client.query("rollback");
       throw cause;

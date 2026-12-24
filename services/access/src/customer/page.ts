@@ -26,6 +26,7 @@ export const writtenCase = z.object({
       z.object({
         id: text,
         n: z.number(),
+        at: text,
         folder: text,
         file: z.custom<VersionFile>(
           (f) => teamFile.safeParse((f as VersionFile | null)?.team).success,
@@ -60,6 +61,7 @@ export const writtenCase = z.object({
       quote: maybe,
       basis: maybe,
       looked_at: z.array(z.object({ address: text, opened: text })).nullable(),
+      searched: z.array(text).nullable().default(null),
       about_person: maybe.default(null),
       profile_lines: z.array(text).nullable().default(null),
       version_id: maybe.default(null),
@@ -168,6 +170,11 @@ const HELD_BACK: Record<HeldBack, string> = {
   replaced: "dayandığı bilginin yerini yenisi aldı",
   not_yet: "olayın günü henüz gelmedi",
 };
+/** Of a guess the checker says only whether it follows from what it rests on. It stays a guess. */
+const FOLLOWS: Record<string, string> = {
+  holds: "Dayandığı bilgilerden çıkıyor",
+  does_not_hold: "Dayandığı bilgilerden çıkmıyor",
+};
 const CHECKED: Record<string, string> = {
   holds: "Doğruladı",
   does_not_hold: "Doğrulayamadı",
@@ -232,7 +239,8 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
   const now = w.states.findLast((s) => s.until === null) ?? w.states.at(-1);
   const score = w.scores.at(-1);
   const versionOf = (id: string | undefined) => w.versions.find((v) => v.id === id);
-  const newest = w.versions.reduce((a, b) => (b.n > a.n ? b : a));
+  // The one loaded last. A version's number is only its place in the database it stands in.
+  const newest = w.versions.reduce((a, b) => (Date.parse(b.at) >= Date.parse(a.at) ? b : a));
   // The score speaks with the file it was made with. Everything else uses the newest.
   const scored = (versionOf(score?.version_id) ?? newest).file;
   const { team } = newest.file;
@@ -259,9 +267,19 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
   const claims = new Map(w.claims.map((c) => [c.id, c]));
   const checkOf = (c: Claim) => w.checks.findLast((k) => k.claim_id === c.id);
   const fell = (c: Claim) => checkOf(c)?.verdict === "does_not_hold";
-  /** A page stands behind it, and no checker has opened that page yet. */
+  /** The claims it rests on. One that is gone from the case is null. */
+  const under = (c: Claim) =>
+    w.ties
+      .filter((t) => t.from_claim === c.id && t.kind === "rests_on")
+      .map((t) => claims.get(t.to_claim) ?? null);
+  /** A guess was held against the claims under it: when one of them fell, was replaced or erased, its "holds" is gone too. */
+  const lostCheck = (c: Claim) =>
+    c.mark === "guess" &&
+    checkOf(c)?.verdict === "holds" &&
+    under(c).some((b) => !b || b.erased_at !== null || fell(b) || !current.has(b.id));
+  /** Somebody else should look at it, and nobody has. A person's word and what nobody found need no second look. */
   const unchecked = (c: Claim) =>
-    c.mark === "sourced" && !isPersons(c) && c.erased_at === null && !checkOf(c);
+    c.mark !== "unknown" && !isPersons(c) && c.erased_at === null && (!checkOf(c) || lostCheck(c));
   const questions = new Map(team.questions.map((q) => [q.key, q]));
   const current = currentIds(
     w.claims,
@@ -316,10 +334,28 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
           row("Olay", `${nameIn(team.events, c.event)}, ${day(c.happened_on)}`),
         c.basis !== null &&
           row(isReading(c.question) ? "Neden böyle düşünüyoruz" : "Neye dayanıyor", c.basis),
+        c.searched !== null &&
+          row(
+            "Aranan sözler",
+            c.searched.map((s) => html`<p>${s}</p>`),
+          ),
         pages(c) !== undefined && row("Bakılan yerler", pages(c)),
         isPersons(c) && row("Kim söyledi", `${person(c.who)}, ${dayOf(c.at)}`),
-        check && row(person(check.who), [`${CHECKED[check.verdict]}. `, check.saw]),
-        unchecked(c) && row("Denetim", "Bu sayfayı henüz kimse ikinci kez açmadı."),
+        check &&
+          !lostCheck(c) &&
+          row(person(check.who), [
+            `${(c.mark === "guess" ? FOLLOWS : CHECKED)[check.verdict]}. `,
+            check.saw,
+          ]),
+        unchecked(c) &&
+          row(
+            "Denetim",
+            lostCheck(c)
+              ? "Denetçi uygun bulmuştu, ama dayandığı bir bilgi artık geçerli değil. Yeniden denetlenmedi."
+              : c.mark === "guess"
+                ? "Bunu henüz kimse denetlemedi."
+                : "Bu sayfayı henüz kimse ikinci kez açmadı.",
+          ),
         [...tied].map(
           ([word, those]) => html`<dt>${word}</dt>${those.map((one) => html`<dd>${one}</dd>`)}`,
         ),
@@ -331,17 +367,16 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
 
   // ---- what the writer says ----
   const saysOn = (about: string) => w.claims.filter((c) => c.question === READING + about);
-  /** The newest line about this, while every claim it rests on still stands. */
+  /** The newest line about this, while it and every claim it rests on still stand. */
   const lineOn = (about: string) => {
     const newest = saysOn(about).at(-1);
-    const under = w.ties.filter((t) => t.from_claim === newest?.id && t.kind === "rests_on");
-    const stands = under.every((t) => {
-      const c = claims.get(t.to_claim);
+    if (!newest || newest.erased_at !== null || fell(newest)) return null;
+    const stands = under(newest).every((c) => {
       if (!c) return false;
       const verdict = checkOf(c)?.verdict ?? null;
       return !whyNot({ ...c, verdict, erased: c.erased_at !== null, current: current.has(c.id) });
     });
-    return newest && newest.erased_at === null && stands ? newest : null;
+    return stands ? newest : null;
   };
 
   // ---- the score ----
@@ -505,7 +540,8 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
   const sayings = (title: string, these: Claim[]) =>
     these.length > 0 &&
     html`<section><h3>${title}</h3>${these.map((c) => html`<p class="asked">${asked(c.question)}</p>${claim(c)}`)}</section>`;
-  const waiting = w.claims.filter(unchecked).length;
+  /** What a later look replaced needs no check any more. */
+  const waiting = w.claims.filter((c) => unchecked(c) && current.has(c.id)).length;
 
   // ---- the history ----
   // What agents and people did, when they did it. What the system does by itself stands behind the work it follows.
@@ -588,8 +624,10 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
   const opening = (goesOn ? (front?.opening ?? []) : []).map((o) => {
     const line = lineOn(o.key);
     if (line) return label(o.name, html`<div class="says">${claim(line)}</div>`);
-    const gone = html`<p class="gone">Geri çekildi: dayandığı bir bilgi artık geçerli değil.</p>`;
-    return saysOn(o.key).length > 0 && label(o.name, gone);
+    const newest = saysOn(o.key).at(-1);
+    const why =
+      newest && fell(newest) ? "denetçi doğrulamadı" : "dayandığı bir bilgi artık geçerli değil";
+    return newest && label(o.name, html`<p class="gone">Geri çekildi: ${why}.</p>`);
   });
   const people = w.claims.filter(
     (c) =>
