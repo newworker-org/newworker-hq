@@ -156,13 +156,18 @@ function standing(s: After): string[] {
       `${z.checked} of ${z.claims} claims behind the points are checked`,
     );
   }
+  if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
+  if (s.stays === "in_hand")
+    lines.push("A person has this case in hand, so the score did not move it");
+  const open = (z?.unknownSignals ?? []).map(
+    (u) =>
+      `${u.signal} (${u.open} points open${u.heldBack ? `, the answer was ${u.said}, held back: ${u.heldBack}` : ""})`,
+  );
+  if (open.length > 0) lines.push(`Unknown: ${open.join(", ")}`);
   for (const r of z?.unknownRules ?? [])
     lines.push(
       `Nobody could answer the stop rule "${r.rule}": whoever decides must know${r.heldBack ? ` (the answer was ${r.said}, held back: ${r.heldBack})` : ""}`,
     );
-  if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
-  if (s.stays === "in_hand")
-    lines.push("A person has this case in hand, so the score did not move it");
   return lines;
 }
 

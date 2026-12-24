@@ -74,6 +74,13 @@ export type Stands = {
     /** The active stop rules nobody could answer. They hold nothing up, so whoever decides has to see them. The one
      * the customer is asked about now is not among them. */
     unknownRules: { rule: string; said: Said["said"]; heldBack: HeldBack | null }[];
+    /** The signals without an answer that counts, with the points each could still bring. */
+    unknownSignals: {
+      signal: string;
+      open: number;
+      said: Said["said"];
+      heldBack: HeldBack | null;
+    }[];
   } | null;
 };
 /** After a hand-in: also why the new score moved nothing, when it did not. */
@@ -88,7 +95,9 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
                                       'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked,
                                       'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back) order by a.key), '[]')
                                                          from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
-                                                           and a.key is distinct from z.asks))
+                                                           and a.key is distinct from z.asks),
+                                      'unknownSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible, 'said', a.said, 'heldBack', a.held_back) order by a.possible desc, a.key), '[]')
+                                                           from case_score_answer a where a.score_id = z.id and a.kind = 'signal' and a.answer = 'unknown'))
                from case_score z,
                     lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked
                                from case_score_claim sc
@@ -338,8 +347,8 @@ export async function handedIn(
   );
   if (twice.length > 0) refuse("This file was handed in already");
   await tx.query(
-    `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd)
-     values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6)`,
+    `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd, ended_at)
+     values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6, $7)`,
     [
       tx.customerId,
       h.caseId,
@@ -347,11 +356,16 @@ export async function handedIn(
       version.id,
       Date.parse(work.ended_at) - Date.parse(work.started_at),
       work.cost_usd,
+      work.ended_at,
     ],
   );
 }
 
-type NewClaim = Partial<HandedClaim> & Pick<HandedClaim, "question" | "mark" | "text">;
+type NewClaim = Partial<HandedClaim> &
+  Pick<HandedClaim, "question" | "mark" | "text"> & {
+    /** The lines of the customer's profile it rests on, by key. Only the writer names them. */
+    profile_lines?: string[] | null;
+  };
 
 export async function addClaim(
   tx: CustomerTx,
@@ -362,8 +376,8 @@ export async function addClaim(
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into case_claim (customer_id, case_id, no, question, mark, text, value, absent, event, happened_on, source_address,
-                             source_title, source_date, read_at, quote, basis, looked_at, about_person, test, model, version_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21)
+                             source_title, source_date, read_at, quote, basis, looked_at, about_person, test, model, version_id, profile_lines)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22)
      returning id::text`,
     [
       tx.customerId,
@@ -387,6 +401,7 @@ export async function addClaim(
       c.test ?? false,
       model,
       version.id,
+      c.profile_lines ?? null,
     ],
   );
   return rows[0]?.id ?? refuse("The claim was not written");

@@ -333,10 +333,11 @@ describe("a researcher's hand-in", () => {
       { who: "agent:researcher", act: "handed_in", object: "work", n: 1 },
     ]);
     const work = await owner(
-      "select ms::int, cost_usd::float from customer_log where case_id = $1 and object = 'work'",
+      "select ms::int, cost_usd::float, ended_at from customer_log where case_id = $1 and object = 'work'",
       [caseId],
     );
-    expect(work).toEqual([{ ms: 720_000, cost_usd: 0 }]);
+    const ended_at = new Date("2026-12-25T10:12:00+03:00");
+    expect(work).toEqual([{ ms: 720_000, cost_usd: 0, ended_at }]);
   });
 
   it("a second look with the same result gives a resting case a new day, a check does not", async () => {
@@ -859,9 +860,15 @@ describe("the writer's file", () => {
     const { caseId } = await checkedCase();
     const before = await db.stands(caseId);
     const { numbers, without, ...stands } = await db.addReading({
-      ...{ caseId, file: reading(), sha256: sha() },
+      ...{ caseId, sha256: sha() },
+      file: reading((f) => Object.assign(f.lines[2] ?? {}, { profile: ["main-goods"] })),
     });
     expect(stands).toEqual(before);
+    const from = await owner(
+      "select no, profile_lines from case_claim where case_id = $1 and profile_lines is not null",
+      [caseId],
+    );
+    expect(from).toEqual([{ no: 13, profile_lines: ["main-goods"] }]);
     expect(numbers).toEqual({ idea: 11, first_words: 12, who: 13 });
     expect(without).toEqual(["now", "money"]);
     const rows = await owner(

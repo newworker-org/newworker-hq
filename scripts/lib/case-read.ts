@@ -70,8 +70,8 @@ export async function readBack(url: string, text: string, who: string) {
       for (const [part, table] of PARTS) await put(table, w[part]);
       // Without "seq": the database gives each line its place, in the order of the file.
       await client.query(
-        `insert into customer_log (id, customer_id, at, who, act, object, object_id, case_id, result, source, version_id, run_id, ms, cost_usd, test, corrects)
-         select l.id, l.customer_id, l.at, l.who, l.act, l.object, l.object_id, l.case_id, l.result, l.source, l.version_id, l.run_id, l.ms, l.cost_usd, l.test, l.corrects
+        `insert into customer_log (id, customer_id, at, who, act, object, object_id, case_id, result, source, version_id, run_id, ms, cost_usd, test, corrects, ended_at)
+         select l.id, l.customer_id, l.at, l.who, l.act, l.object, l.object_id, l.case_id, l.result, l.source, l.version_id, l.run_id, l.ms, l.cost_usd, l.test, l.corrects, l.ended_at
            from rows from (json_populate_recordset(null::customer_log, $1::json)) with ordinality as l order by l.ordinality`,
         [JSON.stringify(w.log)],
       );

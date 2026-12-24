@@ -228,6 +228,11 @@ export const caseClaim = z.object({
   basis: line(2000).nullable(),
   looked_at: z.array(z.unknown()).min(1).nullable(), // each one a lookedAt: the database holds the form
   about_person: text.nullable(),
+  /** The lines of the customer's profile it rests on, by key. Only a line of the writer has them. */
+  profile_lines: z
+    .array(text.regex(/^[a-z][a-z0-9_-]{0,59}$/))
+    .min(1)
+    .nullable(),
   test: bool,
   model: line(100).nullable(),
   version_id: uuid,
@@ -350,6 +355,8 @@ export const customerLog = z.object({
   cost_usd: numeric.nullable(),
   test: bool,
   corrects: uuid.nullable(),
+  /** When the work was done, as its file says. "at" is when the file came in. */
+  ended_at: timestamp.nullable(),
 });
 
 export const customerTables = {
@@ -421,6 +428,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     'CHECK (((jsonb_typeof(looked_at) = \'array\'::text) AND (jsonb_array_length(looked_at) > 0) AND (NOT jsonb_path_exists(looked_at, \'$[*]?(!(@."address" like_regex "^https?://") || !((@."opened" == "content" || @."opened" == "refused") || @."opened" == "empty"))\'::jsonpath))))',
     "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
     "CHECK ((no > 0))",
+    "CHECK (((profile_lines IS NULL) OR ((mark = 'guess'::text) AND (array_to_string(profile_lines, ','::text, ''::text) ~ '^[a-z][a-z0-9_-]{0,59}(,[a-z][a-z0-9_-]{0,59})*$'::text))))",
     "CHECK ((question ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK (((char_length(quote) >= 1) AND (char_length(quote) <= 2000)))",
     "CHECK (((source_address ~ '^https?://'::text) AND (char_length(source_address) <= 2000)))",
@@ -482,6 +490,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
   customer_log: [
     "CHECK (((act = 'corrected'::text) = (corrects IS NOT NULL)))",
     "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK (((ended_at IS NULL) OR (act = 'handed_in'::text)))",
     "CHECK ((ms >= 0))",
     "CHECK ((result ~ '^[a-z0-9_/.-]{1,80}$'::text))",
     "CHECK ((who ~ '^((ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(agent|rule):[a-z][a-z0-9_]{0,39})$'::text))",

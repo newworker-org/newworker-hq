@@ -126,7 +126,11 @@ describe("the whole way of one case", () => {
     for (const c of checks.checks) Object.assign(c, { claim: c.claim + 5, verdict: "holds" });
     writeFileSync(checked, JSON.stringify(checks));
     expect(await good("case:check", id, checked)).toMatch(/state: to_decide/);
-    expect(await good("case:show", id)).toMatch(/state: to_decide/);
+    const shown = await good("case:show", id);
+    expect(shown).toMatch(/state: to_decide/);
+    expect(shown).toMatch(
+      /Unknown: backup_plant \(20 points open\), our_share \(15 points open\)$/m,
+    );
     await good(
       "case:move",
       id,
@@ -169,7 +173,9 @@ describe("the whole way of one case", () => {
     said.push(...lines);
     const html = readFileSync(page, "utf8");
     expect(html).toContain("<h1>Örnek Ambalaj</h1>");
-    expect(html).toContain("65 puan kanıtlı");
+    expect(html).toContain("Kanıtlayabildiğimiz puan 65");
+    // The file says when the work was done, and the page shows that hour.
+    expect(html).toMatch(/<time>25\.12\.2026 10:12<\/time>/);
     expect(html).toMatch(/Önerimiz<.*Yıllık fiyatı şimdi bağlayalım.*Neden şimdi</s);
     // HQ's own colours and fonts stand in it, and nothing is fetched.
     expect(html).toMatch(/--nw-paper: #/);
@@ -214,6 +220,12 @@ describe("the whole way of one case", () => {
     const open = join(dir, "open.json");
     writeFileSync(open, JSON.stringify(handed));
     await good("case:add", other, open);
+    const checks = JSON.parse(readFileSync(join(FIXTURES, "checks.json"), "utf8"));
+    for (const c of checks.checks) c.verdict = c.claim === 3 ? "cannot_open" : "holds";
+    writeFileSync(open, JSON.stringify(checks));
+    expect(await good("case:check", other, open)).toMatch(
+      /Unknown: steady \(40 points open, the answer was full, held back: cannot_open\)/,
+    );
     expect(await good("case:show", other)).toMatch(
       /Nobody could answer the stop rule "bankrupt": whoever decides must know/,
     );

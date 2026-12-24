@@ -38,7 +38,10 @@ export async function addReading(
     no += 1;
     numbers[l.about] = no;
     const { text, because: basis } = l;
-    const claim = { question: READING + l.about, mark: "guess" as const, text, basis };
+    const claim = {
+      ...{ question: READING + l.about, mark: "guess" as const, text, basis },
+      profile_lines: l.profile.length > 0 ? [...new Set(l.profile)] : null,
+    };
     const from = await addClaim(tx, { caseId, version }, no, claim, file.by.model);
     for (const on of new Set(l.claims))
       await addTie(tx, caseId, { from, to: claims.find((c) => c.no === on)?.id, kind: "rests_on" });

@@ -145,8 +145,14 @@ export function sampleCase(change: Change = {}): WrittenCase {
     log: [
       { who: by, at: at(0), act: "added", result: null, ms: null, cost_usd: null },
       ...[
-        { who: "agent:researcher", at: at(10), result: "file/1", ms: 720_000 },
-        { who: "agent:checker", at: at(20), result: "checks/2", ms: 360_000 },
+        {
+          ...{ who: "agent:researcher", at: at(10), result: "file/1", ms: 720_000 },
+          ended_at: handed.work.ended_at,
+        },
+        {
+          ...{ who: "agent:checker", at: at(20), result: "checks/2", ms: 360_000 },
+          ended_at: looked.work.ended_at,
+        },
       ].map((l) => ({ ...l, act: "handed_in", cost_usd: 0 })),
     ],
   });
@@ -160,14 +166,24 @@ export function sampleCase(change: Change = {}): WrittenCase {
 }
 
 /** The writer's lines in the written case, as the database keeps them: guesses that rest on claims. */
-export function write(w: WrittenCase, { lines }: ReadingFile, at: string): void {
+export function write(w: WrittenCase, { lines, work }: ReadingFile, at: string): void {
   const by = { who: "agent:writer", at };
   const like = w.claims.find((c) => c.mark === "guess");
   const [none, ids] = [w.claims.length, w.claims.map((c) => c.id)];
-  w.log.push({ ...by, act: "handed_in", result: "reading/1", ms: 240_000, cost_usd: 0 });
+  w.log.push({
+    ...by,
+    act: "handed_in",
+    result: "reading/1",
+    ms: 240_000,
+    cost_usd: 0,
+    ended_at: work?.ended_at ?? null,
+  });
   for (const [i, l] of lines.entries()) {
     const id = `w${none + i}`;
-    const words = { id, question: `reading_${l.about}`, text: l.text, basis: l.because };
+    const words = {
+      ...{ id, question: `reading_${l.about}`, text: l.text, basis: l.because },
+      ...{ profile_lines: l.profile ?? null, version_id: "v1" },
+    };
     w.claims.push({ ...like, ...by, ...words, about_person: null } as (typeof w.claims)[number]);
     for (const no of l.claims)
       w.ties.push({ from_claim: id, to_claim: ids[no - 1] ?? "", kind: "rests_on" });

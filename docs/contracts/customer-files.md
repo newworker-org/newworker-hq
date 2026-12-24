@@ -121,6 +121,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 - **It brings nothing new.** A number in it must stand in a claim it names, or in a line of `profile.yaml` it names in `profile`. No person's name stands in it: whom to call stands in the claim itself, where an erase finds it. Whether the sentence follows from its claims, only a reader can tell.
 - **It is marked as our reading and gives no point.** It is saved as a guess about the question `reading_<key>`, tied to its claims with `rests_on`, so no question of a team may begin with `reading_`. The score and the state stay as they are.
 - **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The newest line about a thing counts, never an older one in its place.
+- **The lines of `profile.yaml` it names are kept with it,** by key (`case_claim.profile_lines`). The page shows their words as "Sizin hakkınızda", with the address the profile gives.
 - A part with nothing to say is left out. The command names the parts that have no line.
 
 ## A case as a file
@@ -137,11 +138,13 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 - **First the answer:** the team's word for how the score ended, the points against the line, and the question when one answer is missing. Then the writer's opening, why now, the stop rules of `front.rules`, whom to talk to, and the next step with its day and its owner. A case that is stopped or closed shows no opening and nobody to call.
 - **No name found** is said where the name would stand.
-- **What nobody could find out about a stop rule stands above the score.** Whoever decides has to see it, with why it stayed open.
-- **Then the score,** each part with its points. They add up to the total on the page. A missing fact says "unknown", an answer that was held back says why, a rule that is switched off says so.
+- **Unknown is unknown everywhere.** A case nobody has looked at says so. A part in which nothing is known shows no 0. When nobody could answer whether something new happened, "why now" says that, not "nothing". What nobody could find out about a stop rule stands above the score, with why it stayed open. An answer that is held back never shows its old sentence as if it held.
+- **Then the score,** each part with its points, and beside the points the answer that gave them, in the team's own words for full, half or none. The question stands under it. They add up to the total on the page. An answer that was held back says why, a rule that is switched off says so.
+- **Every reason opens.** The claims behind the advice, "why now" and a stop rule open where they are named, with their page and their words.
+- **What a person said goes by who said it,** never by the question's key. "Sizin söyledikleriniz" holds the words of the customer's people, "newworker’ın ekledikleri" those of ours.
 - **Then the file,** in the order of `file_parts`. A part begins with the writer's line, and its claims open together on one click. Without a line the claims stand there themselves. A claim opens on a click and shows its page, the words on it, both days and what the checker saw. A claim nobody has checked, a guess, a test answer and a contradiction are marked where they stand. What was not found, what fell in its check and what an earlier look said wait behind their own click.
 - **The day of an event is printed from its field,** `happened_on`, before the claim's text. So the text doesn't repeat it.
-- **Last the history,** every step with its time and who did it.
+- **Last the history,** what agents and people did, at the hour the work was done. The file says that hour (`work.ended_at`), and the log keeps it beside the time the file came in. Where only the second one is known, the page says so. A rule's own step stands with the act that caused it.
 
 The page holds a customer's work. It is written outside this repository only, and only over an older page of the same case. The words around the team's own are Turkish.
 
