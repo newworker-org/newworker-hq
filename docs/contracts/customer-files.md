@@ -28,6 +28,8 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 
 Ids are fixed in the file, so a case finds its people and its team on every machine. Loading again brings the customer to what the file says. The short name and the product's word may change. The ids stay, and an old short name stays taken.
 
+**A file lets nobody into HQ.** `ours` names people HQ knows already, each with their id there. Someone HQ doesn't know is refused in one sentence, and nothing of the file is saved. Our people are added in HQ, by HQ's own way (`pnpm people:add`). The file gives such a person their name as it is written on a screen, never a role and never another e-mail.
+
 A person or a product that is no longer in the file stays in the database: end it with a date. A topic that is left out ends, because the list says who answers today.
 
 ## The team
@@ -155,8 +157,10 @@ Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which 
 **A person out of a case:** `pnpm case:erase-person <case> <label> [--name <name>]… --by ours:<id>`
 
 - Every claim with the label loses its words, its value, its quote, its page's address and title, and where it looked. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
-- Then the name is looked for in every other text of the case: the claims without the label, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name comes from the claims that answer a question for a person's name. If none does, give it with `--name`.
-- **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending. A part of the name alone, such as a surname, may be a plain word, so it is only reported with the claim's number. Read it, and run the command again with `--name` for that word.
+- Then the name is looked for in every other text of the case: the claims without the label, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
+- **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending, and as one word in an e-mail or an account.
+- **A part of the name alone,** such as a surname with an ending or in an e-mail, may be a plain word or somebody else. So it is only reported, with the claim's number. Read it, and run the command again with `--name` for that word. A part with a small letter is reported apart, because it mostly is a plain word. "Nowhere else in this case" is said only when neither stands anywhere.
+- **It works in one case.** Labels belong to a case. It says which other cases of this customer hold the name, and each is erased by the same command.
 - The log gets a line for the erase, with the label, and one for each row it changed. No name.
 - A score is not made again. Points that rested on an emptied claim go at the next one, and the writer's lines on it leave the page at once.
 - The case's own name, address and fields, and the team's versions are not changed. If the name stands there, the command says so.
@@ -165,5 +169,7 @@ Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which 
 
 - Without `--short` it counts the rows and erases nothing. With it, the customer must be `ended` first (`customer.yaml`, then `customer:load`).
 - Every row goes, the log too. So the lines the command prints are the only record that it was done, when and by whom: keep them. Our own people stay.
+
+**What the server remembers.** PostgreSQL keeps samples of each column's values for its planner, which only its own account can read. Both commands renew them at the end, so the old words go. A table with no row left keeps its last sample until it has rows again.
 
 **By hand after both:** delete the written cases, their pages and, for a customer, its folder. The database provider's own history holds the old rows until its window ends.

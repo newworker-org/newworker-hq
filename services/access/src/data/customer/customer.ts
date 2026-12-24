@@ -4,38 +4,40 @@ import { createHash } from "node:crypto";
 import type { CustomerFile, VersionFile } from "../../customer/forms.js";
 import { normalEmail } from "../../email.js";
 import type { DbPool } from "../../platform/types.js";
-import { work } from "../tx.js";
 import { type CustomerTx, inCustomer, refuse } from "./tx.js";
 
-/** Our own people are HQ's people, one list for every customer. Someone new gets the id the file gives them. */
-async function ourPeople(pool: DbPool, ours: CustomerFile["ours"]): Promise<void> {
-  await work(pool, async (tx) => {
-    for (const p of ours) {
-      const email = normalEmail(p.email) ?? refuse(`ours ${p.id}: the e-mail cannot be read`);
-      const rows = await tx.query<{ id: string; role: string }>(
-        "select id::text, role from person where id = $1 or email = $2",
-        [p.id, email],
+/**
+ * Our own people are HQ's people, one list for every customer. A file names them and lets nobody in: who is in that list
+ * may sign in to HQ. Of one who is there it gives the name, never the role or the e-mail. How many names changed.
+ */
+async function ourPeople(tx: CustomerTx, ours: CustomerFile["ours"]): Promise<number> {
+  let changed = 0;
+  for (const p of ours) {
+    const email = normalEmail(p.email) ?? refuse(`ours ${p.id}: the e-mail cannot be read`);
+    const rows = await tx.query<{ id: string; role: string; name: string }>(
+      "select id::text, role, name from person where id = $1 or email = $2",
+      [p.id, email],
+    );
+    const other = rows.find((r) => r.id !== p.id);
+    if (other)
+      refuse(`ours ${p.id}: HQ has this e-mail under the id ${other.id}. Put that id in the file`);
+    if (rows.length === 0)
+      refuse(
+        `ours ${p.id}: HQ does not know this person, and a file lets nobody in. Add them to HQ first (pnpm people:add)`,
       );
-      const other = rows.find((r) => r.id !== p.id);
-      if (other)
-        refuse(
-          `ours ${p.id}: HQ has this e-mail under the id ${other.id}. Put that id in the file`,
-        );
-      if (rows[0]?.role === "customer")
-        refuse(`ours ${p.id}: this is a customer's sign-in, not ours`);
-      if (rows.length === 0)
-        await tx.query(
-          "insert into person (id, email, name, role) values ($1, $2, $3, 'engineer')",
-          [p.id, email, p.name],
-        );
+    if (rows[0]?.role === "customer")
+      refuse(`ours ${p.id}: this is a customer's sign-in, not ours`);
+    if (rows[0]?.name !== p.name) {
+      await tx.query("update person set name = $2 where id = $1", [p.id, p.name]);
+      changed += 1;
     }
-  });
+  }
+  return changed;
 }
 
-export async function load(pool: DbPool, file: CustomerFile, who: string, today: string) {
-  await ourPeople(pool, file.ours);
+export function load(pool: DbPool, file: CustomerFile, who: string, today: string) {
   return inCustomer(pool, file.id, who, async (tx) => {
-    let changed = 0;
+    let changed = await ourPeople(tx, file.ours);
     const write = async (sql: string, values: unknown[]) => {
       changed += (await tx.query(`${sql} returning 1`, values)).length;
     };

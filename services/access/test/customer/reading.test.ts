@@ -118,6 +118,16 @@ describe("a writer's file", () => {
     expect(check(f([]), there, v).join()).toMatch(/idea: 40 stands in none/);
   });
 
+  it("a person's name is refused also when the claim answers a question for something else", () => {
+    const there = claims();
+    there[4] = carrier(5, "owner", { value: "Örnek Kişi, Satış Müdürü", aboutPerson: "p1" });
+    const said = (text: string) => check((f) => (line(f).text = text), there).join("\n");
+    expect(said("Önce Örnek Kişi’yi arayalım.")).toMatch(
+      /a person's name stands in it \(claim 5\)/,
+    );
+    expect(said("Önce satış müdürünü arayalım.")).toBe("");
+  });
+
   it("a person's name in it is refused, however it is written, and the fault does not say it", () => {
     const there = claims();
     there[4] = carrier(5, "buyer", { value: "Örnek Kişi", aboutPerson: "p1" });

@@ -4,6 +4,7 @@
 
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { withClient } from "../../../../scripts/lib/db.js";
 import { buildApp } from "../../src/app.js";
 import { createData } from "../../src/data/index.js";
 import { NEVER_LOAD_LIST } from "../../src/never-load-list.js";
@@ -162,6 +163,20 @@ export function cookieFrom(setCookie: string | null): string | null {
   const first = setCookie.split(";")[0] ?? "";
   const value = first.slice(first.indexOf("=") + 1);
   return value ? first : null;
+}
+
+/** Puts these people of ours into HQ with their ids. A customer's file names them, and lets nobody in. */
+export function inHq(
+  ours: readonly { id: string; email: string; name: string }[],
+  url = OWNER_URL,
+) {
+  return withClient(url, async (client) => {
+    for (const p of ours)
+      await client.query(
+        "insert into person (id, email, name, role) values ($1, $2, $3, 'engineer') on conflict do nothing",
+        [p.id, p.email, p.name],
+      );
+  });
 }
 
 /** A person, written as the service's own login would (pnpm people:add does the same). */

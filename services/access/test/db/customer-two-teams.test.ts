@@ -17,7 +17,7 @@ import { casePage, writtenCase } from "../../src/customer/page.js";
 import { customers } from "../../src/data/customer/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { FIXTURES, json, yaml } from "../customer/sample.js";
-import { ACCESS_URL, asOwner, unique } from "./support.js";
+import { ACCESS_URL, asOwner, inHq, unique } from "./support.js";
 
 const db = customers(
   nodePool(ACCESS_URL, () => {}),
@@ -81,6 +81,7 @@ describe("two teams with different jobs", () => {
     customer.products.push({ ...one, id: randomUUID() });
     [products.supplier = "", products.place = ""] = customer.products.map((p) => p.id);
     by = `ours:${customer.ours[0]?.id}`;
+    await inHq(customer.ours);
     await db.load(customer, by);
     for (const [name, folder] of [
       ["supplier", "ornek-tedarik"],
