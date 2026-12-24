@@ -507,8 +507,14 @@ describe("a call that fails", () => {
 describe("a call that may have been billed", () => {
   const JSON_TYPE = { "content-type": "application/json" };
 
-  /** The real provider. Counting answers 100 tokens; "messages" answers the call itself. */
-  function realModel(messages: (request: Request) => Promise<Response>, callTimeoutMs?: number) {
+  /**
+   * The real provider. Counting answers 100 tokens; "messages" answers the call itself. It gets the signal the
+   * fetch was given, not the Request's own: that one goes quiet once the Request is cleaned up from memory.
+   */
+  function realModel(
+    messages: (request: Request, signal: AbortSignal | null | undefined) => Promise<Response>,
+    callTimeoutMs?: number,
+  ) {
     const provider = anthropicProvider({
       apiKey: "ornek-key-123",
       ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
@@ -520,7 +526,7 @@ describe("a call that may have been billed", () => {
             headers: JSON_TYPE,
           });
         }
-        return messages(request);
+        return messages(request, init?.signal);
       },
     });
     return createModel({
@@ -560,9 +566,9 @@ describe("a call that may have been billed", () => {
   it("a timeout after the request was sent costs the whole hold", async () => {
     const taskId = await newTask();
     const answer = await realModel(
-      (request) =>
+      (_request, signal) =>
         new Promise<Response>((_, fail) => {
-          request.signal.addEventListener("abort", () =>
+          signal?.addEventListener("abort", () =>
             fail(new DOMException("The operation was aborted.", "AbortError")),
           );
         }),
