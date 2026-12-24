@@ -1,0 +1,182 @@
+// The commands for a customer and its cases, as a person or an agent types them (src/cli/customer.ts, scripts/case-read.ts).
+
+import { randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { customerCommand } from "../../src/cli/customer.js";
+import { FIXTURES } from "../customer/sample.js";
+import { ACCESS_URL, unique } from "./support.js";
+
+const REPO = join(import.meta.dirname, "..", "..", "..", "..");
+const NOW = new Date("2026-12-25T12:00:00Z");
+const dir = mkdtempSync(join(tmpdir(), "ornek-customer-"));
+afterAll(() => rmSync(dir, { recursive: true }));
+
+async function run(...args: string[]) {
+  const lines: string[] = [];
+  const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+  const status = await customerCommand(args, env, (l) => lines.push(l), { now: () => NOW });
+  return { status, out: lines.join("\n") };
+}
+const good = async (...args: string[]) => {
+  const { status, out } = await run(...args);
+  expect(status, out).toBe(0);
+  said.push(out);
+  return out;
+};
+/** Everything the good commands printed. */
+const said: string[] = [];
+
+const ids = { customer: "", ours: "", theirs: "", product: "" };
+const team = join(dir, "team", "2026-12-25-1");
+let by = "";
+beforeAll(() => {
+  let text = readFileSync(join(FIXTURES, "customer.yaml"), "utf8");
+  const found = [...new Set(text.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g))];
+  const fresh = found.map(() => randomUUID());
+  found.forEach((id, i) => {
+    text = text.replaceAll(id, fresh[i] ?? "");
+  });
+  [ids.customer = "", ids.ours = "", ids.theirs = "", ids.product = ""] = fresh;
+  by = `ours:${ids.ours}`;
+  const short = unique();
+  text = text
+    .replace("ornek-mutfak", short)
+    .replace("kurucu@ornek.example", `${short}@example.com`);
+  writeFileSync(join(dir, "customer.yaml"), text);
+  cpSync(join(FIXTURES, "ornek-tedarik", "2026-12-25-1"), team, { recursive: true });
+  const profile = join(team, "profile.yaml");
+  writeFileSync(
+    profile,
+    readFileSync(profile, "utf8").replace("customer: ornek-mutfak", `customer: ${short}`),
+  );
+});
+
+describe("a team's folder", () => {
+  it("is checked without a database, and every time says what no erase can reach", async () => {
+    const lines: string[] = [];
+    expect(await customerCommand(["team:check", team], {}, (l) => lines.push(l))).toBe(0);
+    expect(lines.join("\n")).toMatch(/100 points/);
+    expect(lines.join("\n")).toMatch(/no erase reaches it.*person's name/);
+  });
+
+  it.each<[string, (folder: string) => void, RegExp]>([
+    [
+      "a file nobody asked for",
+      (f) => writeFileSync(join(f, "notes.md"), "x"),
+      /notes.md: no agent/,
+    ],
+    ["a missing file", (f) => rmSync(join(f, "checker.md")), /checker.md is missing/],
+    [
+      "a file that is no YAML",
+      (f) => writeFileSync(join(f, "team.yaml"), "a: [1"),
+      /team.yaml, line \d/,
+    ],
+  ])("%s is a fault", async (_, change, fault) => {
+    const folder = join(dir, randomUUID(), "2026-12-25-1");
+    cpSync(team, folder, { recursive: true });
+    change(folder);
+    const { status, out } = await run("team:check", folder);
+    expect(status).toBe(1);
+    expect(out).toMatch(fault);
+  });
+
+  it("carries its day and a number as its name", async () => {
+    const folder = join(dir, "son-hali");
+    cpSync(team, folder, { recursive: true });
+    expect((await run("team:check", folder)).out).toMatch(/2026-12-25-1/);
+  });
+});
+
+describe("the whole way of one case", () => {
+  let id = "";
+  const file = join(dir, "case.json");
+
+  it("from the customer to the decision", async () => {
+    expect(await good("customer:load", dir, "--by", by)).toContain(ids.customer);
+    expect(await good("team:load", team, "--product", ids.product, "--by", by)).toMatch(
+      /version 1/,
+    );
+    const opened = await good(
+      ...["case:open", "--product", ids.product, "--mode", "list", "--by", by],
+      ...["--name", "Örnek Ambalaj", "--address", "https://ornek-ambalaj.example"],
+      ...["--field", "country=Türkiye"],
+    );
+    id = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
+    expect(opened).toMatch(/^case 1/);
+
+    const card = await good("case:add", id, join(FIXTURES, "claims.json"));
+    expect(card).toMatch(/65 proven, 100 possible, the line is 60/);
+    expect(card).toMatch(/state: reading/);
+    expect(card).toMatch(/a = 1, b = 2, c = 3, d = 4, e = 5/);
+
+    const finished = join(dir, "file.json");
+    writeFileSync(
+      finished,
+      readFileSync(join(FIXTURES, "claims.json"), "utf8").replace('"card"', '"file"'),
+    );
+    expect(await good("case:add", id, finished)).toMatch(
+      /0 of 2 .*checked.*\n.*waits for the checker/,
+    );
+    const checked = join(dir, "checks.json");
+    const checks = JSON.parse(readFileSync(join(FIXTURES, "checks.json"), "utf8"));
+    for (const c of checks.checks) Object.assign(c, { claim: c.claim + 5, verdict: "holds" });
+    writeFileSync(checked, JSON.stringify(checks));
+    expect(await good("case:check", id, checked)).toMatch(/state: to_decide/);
+    expect(await good("case:show", id)).toMatch(/state: to_decide/);
+    await good(
+      "case:move",
+      id,
+      "--to",
+      "with_supplier",
+      "--on",
+      "2027-01-10",
+      "--by",
+      `theirs:${ids.theirs}`,
+    );
+  });
+
+  it("is written to a file, and again over its own older file, but never over another case's", async () => {
+    expect(await good("case:write", id, file)).toMatch(/16 claims|10 claims/);
+    await good("case:write", id, file);
+    expect(JSON.parse(readFileSync(file, "utf8")).case.id).toBe(id);
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(id, randomUUID()));
+    expect(await run("case:write", id, file)).toMatchObject({ status: 1 });
+  });
+
+  it("is never written into the repository", async () => {
+    const inside = join(REPO, "services", "ornek-case.json");
+    const { status, out } = await run("case:write", id, inside);
+    expect(status).toBe(1);
+    expect(out).toMatch(/repository is public/);
+    expect(existsSync(inside)).toBe(false);
+  });
+
+  it("nothing a command printed names the case, the customer, a person or an address", () => {
+    expect(said.length).toBeGreaterThan(8);
+    expect(said.join("\n")).not.toMatch(/Örnek|ornek-ambalaj|https?:|Türkiye|@/);
+  });
+});
+
+describe("what is typed wrong", () => {
+  it.each<[string, string[], RegExp]>([
+    ["no command", [], /usage/],
+    ["a command that is none", ["case:close"], /usage/],
+    ["nobody named", ["customer:load", dir], /--by/],
+    ["somebody without an id", ["customer:load", dir, "--by", "ornek"], /ours:<id>/],
+    ["an option that is none", ["case:show", randomUUID(), "--all"], /usage|--all/],
+    ["an id that is none", ["case:show", "1"], /not an id/],
+    [
+      "a day that is none",
+      ["case:move", randomUUID(), "--to", "later", "--on", "soon", "--by", "ours:x"],
+      /ours:<id>/,
+    ],
+    ["a file that is not there", ["case:add", randomUUID(), join(dir, "none.json")], /none.json/],
+  ])("%s", async (_, args, words) => {
+    const { status, out } = await run(...args);
+    expect(status).toBeGreaterThan(0);
+    expect(out).toMatch(words);
+  });
+});
