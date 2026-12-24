@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { customerCommand } from "../../src/cli/customer.js";
 import { FIXTURES } from "../customer/sample.js";
-import { ACCESS_URL, unique } from "./support.js";
+import { ACCESS_URL, inHq, unique } from "./support.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const NOW = new Date("2026-12-25T12:00:00Z");
@@ -95,6 +95,11 @@ describe("the whole way of one case", () => {
   const file = join(dir, "case.json");
 
   it("from the customer to the decision", async () => {
+    // The file names one of ours. HQ has to know them first: a file lets nobody in.
+    const refused = await run("customer:load", dir, "--by", by);
+    expect(refused).toMatchObject({ status: 1 });
+    expect(refused.out).toMatch(/HQ does not know this person.*pnpm people:add/);
+    await inHq([{ id: ids.ours, name: "Örnek Kurucu", email: `${unique()}@example.com` }]);
     expect(await good("customer:load", dir, "--by", by)).toContain(ids.customer);
     expect(await good("team:load", team, "--product", ids.product, "--by", by)).toMatch(
       /version 1/,

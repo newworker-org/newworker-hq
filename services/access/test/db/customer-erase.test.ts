@@ -20,7 +20,7 @@ import { casePage, writtenCase } from "../../src/customer/page.js";
 import { customers } from "../../src/data/customer/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { FIXTURES, json, version, yaml } from "../customer/sample.js";
-import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
+import { ACCESS_URL, asOwner, inHq, OWNER_URL, unique } from "./support.js";
 
 const db = customers(
   nodePool(ACCESS_URL, () => {}),
@@ -48,6 +48,7 @@ async function newCustomer(change: (c: CustomerFile) => void = () => {}) {
   for (const p of c.ours) p.email = `${unique()}@example.com`;
   change(c);
   const by = `ours:${c.ours[0]?.id}`;
+  await inHq(c.ours);
   await db.load(c, by);
   const productId = c.products[0]?.id ?? "";
   const file = version();
@@ -58,12 +59,14 @@ async function newCustomer(change: (c: CustomerFile) => void = () => {}) {
   return { customer: c, by, productId };
 }
 
+type Made = Awaited<ReturnType<typeof newCustomer>>;
 /** A case in which a page names somebody (5, label p1), and the name also stands where no label is. */
-async function newCase() {
-  const made = await newCustomer();
+async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
+  const made = of ?? (await newCustomer());
   const { id } = await db.openCase({
     ...{ productId: made.productId, mode: "list", name: "Örnek Ambalaj" },
-    ...{ address: "https://ornek-ambalaj.example", who: made.by },
+    ...{ address: of ? null : "https://ornek-ambalaj.example", sameName: of !== undefined },
+    who: made.by,
   });
   const file: ClaimsFile = claimsFile.parse(json("claims.json"));
   const [a, , c, , e] = file.claims;
@@ -83,6 +86,7 @@ async function newCase() {
   });
   for (const s of file.signals) if (s.signal === "steady") s.why = `${NAME} de doğruluyor.`;
   for (const s of file.signals) if (s.signal === "recent_change") s.claims = ["b", "e"];
+  more(file);
   await db.addClaims({ caseId: id, file, sha256: sha() });
   const checks = checksFile.parse(json("checks.json"));
   const [first] = checks.checks;
@@ -140,6 +144,84 @@ describe("a person erased from a case", () => {
     expect(third.out).toMatch(/nobody .*p1.*--name/i);
   });
 
+  /** One more claim of a page, without the label. */
+  const also = (file: ClaimsFile, text: string, label?: string) => {
+    const [one] = file.claims;
+    if (!one) throw new Error("the sample has a claim");
+    const key = `more${file.claims.length}`;
+    file.claims.push({ ...one, key, text, about_person: label ?? null, quote: text });
+  };
+
+  it("is gone from an e-mail and an account too, also from one that does not carry the name", async () => {
+    const { caseId, by } = await newCase((file) => {
+      also(file, "Satış için satis@ornek.example ya da 0532 000 11 22.", "p1");
+      also(file, "Sayfada ornekkisioglu@ornek.example ve @ornekkisioglu yazıyor.");
+      also(file, "Bayiler satis@ornek.example adresine, +90 532 000 11 22 numarasına yönleniyor.");
+    });
+    const { out } = await run("person", caseId, "p1", "--by", by);
+    expect(out).toMatch(/taken out of claims 1, 3, 7, 8 and of/);
+    const after = JSON.parse(await db.writeOut(caseId));
+    const text = (no: number) => after.claims.find((c: { no: number }) => c.no === no).text;
+    expect(text(7)).toBe("Sayfada […] ve […] yazıyor.");
+    expect(text(8)).toBe("Bayiler […] adresine, […] numarasına yönleniyor.");
+  });
+
+  it("names every claim in which something close still stands, and says nowhere else only when that is so", async () => {
+    const { caseId, by } = await newCase((file) => {
+      also(file, "Kararı Kişioğlunun verdiği yazıyor.");
+      also(file, "Kişioğlular tesis sayısını söylemedi.");
+      also(file, "Genel adres o.kisioglu@ornek.example.");
+      also(file, "Bir kişioğlu sözü.");
+    });
+    const { out } = await run("person", caseId, "p1", "--by", by);
+    expect(out).toMatch(/a part of the name stands in claims 3, 6, 7, 8\. Read them/);
+    expect(out).toMatch(/with a small letter.* in claim 9\b/);
+    expect(out).not.toMatch(/nowhere else/);
+    const again = await run("person", caseId, "p1", "--name", "Kişioğlu", "--by", by);
+    expect(again.out).not.toMatch(/a part of the name/);
+    clean(await db.writeOut(caseId));
+    expect((await run("person", caseId, "p1", "--name", "Kişioğlu", "--by", by)).out).toMatch(
+      /stand nowhere else in this case/,
+    );
+  });
+
+  it("finds the name also when the question asked for something else", async () => {
+    const { caseId, by } = await newCase((file) => {
+      const e = file.claims.find((c) => c.about_person === "p1");
+      Object.assign(e ?? {}, { question: "owner", value: `${NAME}, Satış Müdürü` });
+      for (const s of file.signals) if (s.signal === "recent_change") s.claims = ["b"];
+      const [, , , d] = file.claims;
+      if (d) file.claims.push({ ...d, key: "f", question: "buyer" });
+    });
+    const { out } = await run("person", caseId, "p1", "--by", by);
+    expect(out).toMatch(/taken out of claims 1, 3 and of/);
+  });
+
+  it("says in which other cases of this customer the person stands", async () => {
+    const mine = await newCase();
+    const second = await newCase(undefined, mine);
+    const before = await db.writeOut(second.caseId);
+    const { out } = await run("person", mine.caseId, "p1", "--by", mine.by);
+    expect(out).toMatch(/STILL THERE: 1 other case of this customer holds the name: 2\b/);
+    expect(await db.writeOut(second.caseId)).toBe(before);
+    const last = await run("person", second.caseId, "p1", "--by", mine.by);
+    expect(last.out).not.toMatch(/other case/);
+  });
+
+  it("leaves nothing in what the server remembers of a column's values", async () => {
+    const { caseId, by } = await newCase();
+    const looked = () =>
+      owner(
+        `select relname, last_analyze as at from pg_stat_user_tables
+          where relname in ('case_claim', 'case_claim_check', 'case_score_answer', 'case_state') order by relname`,
+      );
+    const from = new Date();
+    await run("person", caseId, "p1", "--by", by);
+    const all = await looked();
+    expect(all).toHaveLength(4);
+    for (const t of all) expect(Number(t.at), String(t.relname)).toBeGreaterThan(Number(from));
+  });
+
   it("leaves a line in the log for the erase and for every row it changed, by the person who did it", async () => {
     const { caseId, by } = await newCase();
     await run("person", caseId, "p1", "--by", by);
@@ -177,6 +259,7 @@ describe("a person erased from a case", () => {
       const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
       try {
         const far = customers(there, { now: () => new Date("2026-12-25T12:00:00Z") });
+        await inHq(customer.ours, other.url);
         await far.load(customer, by);
         await readBack(other.url, written, by);
         expect(await far.writeOut(caseId)).toBe(written);

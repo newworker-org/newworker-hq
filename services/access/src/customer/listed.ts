@@ -7,6 +7,7 @@
 // case for a brand that has one. Pure.
 
 import { namePacked, nameText } from "../work/name-fold.js";
+import { endsAs } from "./ending.js";
 import type { ProfileFile, StopRule } from "./forms.js";
 import { compareSites, siteOf } from "./site.js";
 
@@ -41,23 +42,11 @@ const wordsOf = (name: string) =>
     .split(" ")
     .filter((w) => w !== "");
 
-/** What Turkish hangs on a name, in plain letters: "Teneke" in "Tenekecilik", "Tenekeleri", "Tenekenin". */
-const ENDING =
-  /^(l[ae]r|c[iu]|l[iu][kg]?|s[iu]z?|[iu]?m([iu]z)?|[iu]?n([iu]z)?|n?[iu]n?|[yn]?[ae]|[dt][ae]n?|y?l[ae])+$/;
-/** Longer than this is no ending, and the pattern is not tried on it: a long word could keep it busy for hours. */
-const LONGEST_ENDING = 12;
-/** A name's last letter may soften before its ending: "Kitap", "Kitabı". */
-const SOFT: Record<string, string> = { p: "b", t: "d", k: "g" };
-
 /** How a word stands to one of the other name: the same, the same with an ending, or its first letter alone. */
 function wordIs(a: string, b: string): "same" | "ending" | "initial" | null {
   if (a.length > b.length) return wordIs(b, a);
-  if (a === b) return "same";
-  if (a.length === 1) return b.startsWith(a) ? "initial" : null;
-  const soft = a.slice(0, -1) + (SOFT[a.slice(-1)] ?? a.slice(-1));
-  if (a.length < 3 || !(b.startsWith(a) || b.startsWith(soft))) return null;
-  const rest = b.slice(a.length);
-  return rest.length <= LONGEST_ENDING && ENDING.test(rest) ? "ending" : null;
+  if (a.length === 1 && a !== b) return b.startsWith(a) ? "initial" : null;
+  return endsAs(a, b);
 }
 
 /** From this many letters on, a word with an ending is a name's own word also when it stands alone. */

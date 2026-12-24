@@ -19,7 +19,7 @@ import { checksFile, claimsFile, customerFile, readingFile } from "../../src/cus
 import { customers, Refused } from "../../src/data/customer/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { FIXTURES, json, version as sampleVersion, yaml } from "../customer/sample.js";
-import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
+import { ACCESS_URL, asOwner, inHq, OWNER_URL, unique } from "./support.js";
 
 const pool = nodePool(ACCESS_URL, () => {});
 /** The fixture's claims were read on this day. */
@@ -72,6 +72,7 @@ const refusal = async (run: Promise<unknown>): Promise<string> => {
 
 async function withTeam(change?: (v: VersionFile) => void) {
   const customer = customerOf();
+  await inHq(customer.ours);
   await db.load(customer, ours(customer));
   const team = await db.loadTeam({
     productId: productOf(customer),
@@ -96,6 +97,7 @@ async function withCase(mode = "list", change?: (v: VersionFile) => void, name =
 describe("loading a customer", () => {
   it("puts in its row, short name, people, duties and products, and loads twice without a new line", async () => {
     const c = customerOf();
+    await inHq(c.ours);
     const first = await db.load(c, ours(c));
     expect(first).toMatchObject({ id: c.id, changed: 6 });
     const lines = () => count("customer_log where customer_id = $1", c.id);
@@ -125,11 +127,13 @@ describe("loading a customer", () => {
     });
     expect(again).toEqual({ ...team, added: false });
     const other = { ...customerOf(), short: old };
+    await inHq(other.ours);
     expect(await refusal(db.load(other, ours(other)))).toMatch(/short name.*taken/);
   });
 
   it("who answers for a topic changes: the old row ends, a new one starts", async () => {
     const c = customerOf();
+    await inHq(c.ours);
     await db.load(c, ours(c));
     const person = {
       ...c.people[0],
@@ -154,15 +158,53 @@ describe("loading a customer", () => {
 
   it("our person's e-mail that HQ knows under another id is refused, with that id", async () => {
     const c = customerOf();
+    await inHq(c.ours);
     await db.load(c, ours(c));
     const other = customerOf();
     if (other.ours[0] && c.ours[0]) other.ours[0].email = c.ours[0].email;
     expect(await refusal(db.load(other, ours(other)))).toContain(c.ours[0]?.id);
   });
 
+  it("one of ours whom HQ does not know is refused, and nothing of the file is saved", async () => {
+    const c = customerOf();
+    const [known] = c.ours;
+    if (!known) throw new Error("the sample has one of ours");
+    await inHq([known]);
+    const stranger = { id: randomUUID(), name: "Örnek Yabancı", email: `${unique()}@example.com` };
+    const said = await refusal(db.load({ ...c, ours: [known, stranger] }, ours(c)));
+    expect(said).toMatch(new RegExp(`ours ${stranger.id}: HQ does not know this person`));
+    expect(said).not.toContain(stranger.email);
+    expect(await count("person where id = $1", stranger.id)).toBe(0);
+    expect(await count("customer where id = $1", c.id)).toBe(0);
+  });
+
+  it("takes the name of one of ours from the file, never their role or e-mail", async () => {
+    const c = customerOf();
+    const [one] = c.ours;
+    if (!one) throw new Error("the sample has one of ours");
+    await inHq([{ ...one, name: "kurucu" }]);
+    const file = {
+      ...c,
+      ours: [{ ...one, name: "Örnek Kurucu", email: `${unique()}@example.com` }],
+    };
+    expect(await db.load(file, ours(c))).toMatchObject({ changed: 7 });
+    const who = "select name, email, role from person where id = $1";
+    const now = { name: "Örnek Kurucu", email: one.email, role: "engineer" };
+    expect(await owner(who, [one.id])).toEqual([now]);
+    // A file that is refused for anything else changes no name either.
+    const wrong = {
+      ...file,
+      ours: [{ ...one, name: "Örnek Başka" }],
+      short: (await withTeam()).customer.short,
+    };
+    expect(await refusal(db.load(wrong, ours(c)))).toMatch(/short name.*taken/);
+    expect(await owner(who, [one.id])).toEqual([now]);
+  });
+
   it("nobody named, or a person of another customer: refused, and nothing is written", async () => {
     const a = customerOf();
     const b = customerOf();
+    await inHq([...a.ours, ...b.ours]);
     await db.load(b, ours(b));
     await expect(db.load(a, "")).rejects.toThrow();
     await expect(db.load(a, theirs(b))).rejects.toThrow();
@@ -1010,6 +1052,7 @@ describe("a case written out and read back", () => {
       const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
       try {
         const far = customers(there, { now: () => NOW });
+        await inHq(customer.ours, other.url);
         await far.load(customer, ours(customer));
         expect(await readBack(other.url, written, ours(customer))).toMatchObject({
           id: caseId,

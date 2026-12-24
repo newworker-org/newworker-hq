@@ -3,7 +3,7 @@
 // and falls with the claims it names. Pure.
 
 import { type ReadingFile, type VersionFile, workFaults } from "./forms.js";
-import { hasName } from "./person-name.js";
+import { hasName, namesIn } from "./person-name.js";
 
 /** A line of the writer is a claim about this question and the key it is about. No question of a team may begin so. */
 export const READING = "reading_";
@@ -56,10 +56,12 @@ export function readingFaults(
   const parts = new Map(team.file_parts.map((p) => [p.key, p.name]));
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));
   // Whom a claim names stands on the page once, in the claim itself, where an erase finds it.
-  const whose = team.questions.filter((q) => q.about === "person" && q.answer === "name");
-  const named = claims.filter(
-    (c) => c.aboutPerson !== null && c.value !== null && whose.some((q) => q.key === c.question),
-  );
+  const asked = team.questions.filter((q) => q.about === "person" && q.answer === "name");
+  const named = claims.flatMap((c) => {
+    if (c.aboutPerson === null || c.value === null) return [];
+    const isAsked = asked.some((q) => q.key === c.question);
+    return namesIn(c.value, isAsked).map((name) => ({ no: c.no, name }));
+  });
 
   const seen = new Set<string>();
   for (const l of file.lines) {
@@ -89,7 +91,7 @@ export function readingFaults(
     for (const n of new Set(numbers(`${l.text} ${l.because}`)))
       if (!said.has(n)) say(`${l.about}: ${n} stands in none of what it names`);
     for (const c of named)
-      if ([l.text, l.because].some((t) => hasName(t, c.value ?? "")))
+      if ([l.text, l.because].some((t) => hasName(t, c.name)))
         say(
           `${l.about}: a person's name stands in it (claim ${c.no}). The page shows the claim itself`,
         );
