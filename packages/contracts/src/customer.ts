@@ -68,6 +68,7 @@ export const CUSTOMER_LOG_OBJECTS = [
   "check",
   "score",
   "work",
+  "answer",
 ] as const;
 
 /**
@@ -338,6 +339,21 @@ export const caseState = z.object({
   until: timestamp.nullable(),
 });
 
+/** One answer to a signal or a stop rule, as it was handed in. Which one counts is the score's to say. */
+export const caseAnswer = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  no: count,
+  kind: z.enum(SCORE_ANSWER_KINDS),
+  key,
+  said: z.enum(SCORE_ANSWERS),
+  claims: z.array(uuid),
+  why: line(1000).nullable(),
+  who,
+  at: timestamp,
+});
+
 /** One line for every act. Ids and fixed words only: no name, no quote, no address. */
 export const customerLog = z.object({
   id: uuid,
@@ -372,6 +388,7 @@ export const customerTables = {
   case_claim: caseClaim,
   case_claim_tie: caseClaimTie,
   case_claim_check: caseClaimCheck,
+  case_answer: caseAnswer,
   case_score: caseScore,
   case_score_answer: caseScoreAnswer,
   case_score_claim: caseScoreClaim,
@@ -388,6 +405,7 @@ export type CustomerCase = z.infer<typeof customerCase>;
 export type CaseClaim = z.infer<typeof caseClaim>;
 export type CaseClaimTie = z.infer<typeof caseClaimTie>;
 export type CaseClaimCheck = z.infer<typeof caseClaimCheck>;
+export type CaseAnswer = z.infer<typeof caseAnswer>;
 export type CaseScore = z.infer<typeof caseScore>;
 export type CaseScoreAnswer = z.infer<typeof caseScoreAnswer>;
 export type CaseScoreClaim = z.infer<typeof caseScoreClaim>;
@@ -402,6 +420,8 @@ export const CUSTOMER_CHECKED_VALUES = {
   "case_claim.mark": CASE_CLAIM_MARKS,
   "case_claim_tie.kind": CASE_TIE_KINDS,
   "case_claim_check.verdict": CASE_CHECK_VERDICTS,
+  "case_answer.kind": SCORE_ANSWER_KINDS,
+  "case_answer.said": SCORE_ANSWERS,
   "case_score.stage": SCORE_STAGES,
   "case_score.outcome": SCORE_OUTCOMES,
   "case_score_answer.kind": SCORE_ANSWER_KINDS,
@@ -430,6 +450,12 @@ export const caseWayRefusal = z.object({ error: z.literal("refused"), lines: z.a
 
 // ---------- the checks, word for word as PostgreSQL 16 prints them. The schemas above mirror them ----------
 export const CUSTOMER_EXPECTED_CHECKS = {
+  case_answer: [
+    "CHECK (((char_length(why) >= 1) AND (char_length(why) <= 1000)))",
+    "CHECK (((said = 'unknown'::text) OR ((kind = 'rule'::text) = (said = ANY (ARRAY['yes'::text, 'no'::text])))))",
+    "CHECK ((key ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((no > 0))",
+  ],
   case_claim: [
     "CHECK ((about_person ~ '^p[0-9]{1,3}$'::text))",
     "CHECK (((NOT absent) OR (mark = 'sourced'::text)))",

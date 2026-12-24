@@ -273,6 +273,33 @@ describe("the whole way of one case", () => {
     expect(said).not.toMatch(/Nobody could answer|ornek-ilan/);
   });
 
+  it("a proven stop rule stays after somebody didn't know, and says who else can answer", async () => {
+    const opened = await good(
+      ...["case:open", "--product", ids.product, "--mode", "one", "--by", by],
+      ...["--name", "Örnek Mermer", "--address", "https://ornek-mermer.example"],
+    );
+    const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
+    const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    handed.case = "https://ornek-mermer.example";
+    for (const s of handed.stops) s.answer = "yes";
+    const broke = join(dir, "broke.json");
+    writeFileSync(broke, JSON.stringify(handed));
+    const asked = await good("case:add", other, broke);
+    expect(asked).toMatch(/asks about bankrupt/);
+    expect(asked).not.toMatch(/didn't know/);
+    const about = ["--about", "bankrupt", "--by", by];
+    const unsure = await good(
+      ...["case:answer", other, "--answer", "unknown", "--text", "Bilmiyorum.", ...about],
+    );
+    expect(unsure).toMatch(
+      new RegExp(
+        `${by} didn't know about the stop rule "bankrupt", so the case stays here. Somebody else says yes or no: pnpm case:answer`,
+      ),
+    );
+    const no = ["--answer", "no", "--text", "Karar bozuldu.", ...about];
+    expect(await good("case:answer", other, ...no)).not.toMatch(/didn't know/);
+  });
+
   it("nothing a command printed names the case, the customer, a person or an address", () => {
     expect(said.length).toBeGreaterThan(8);
     expect(said.join("\n")).not.toMatch(/Örnek|ornek-ambalaj|https?:|Türkiye|@/);

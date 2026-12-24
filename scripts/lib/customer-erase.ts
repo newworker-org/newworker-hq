@@ -84,6 +84,12 @@ const PLACES = [
     write: "update case_claim_check set saw = $3 where id = $1 and $2 = ''",
   },
   {
+    object: "answer",
+    columns: ["why"],
+    read: "select id::text, '' as sub, null::int as no, why from case_answer where case_id = $1",
+    write: "update case_answer set why = $3 where id = $1 and $2 = ''",
+  },
+  {
     object: "score",
     columns: ["why"],
     read: "select score_id::text as id, kind || '/' || key as sub, null::int as no, why from case_score_answer where case_id = $1",
@@ -183,8 +189,14 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
        returning a.score_id::text as id`,
       [ids],
     );
+    const said = await rows<{ id: string }>(
+      `update case_answer set why = null
+        where case_id = $2 and why is not null and claims && $1::uuid[] returning id::text`,
+      [ids, caseId],
+    );
     const changed = new Map<string, Set<string>>([
       ["check", new Set(saw.map((r) => r.id))],
+      ["answer", new Set(said.map((r) => r.id))],
       ["score", new Set(why.map((r) => r.id))],
     ]);
 
@@ -233,7 +245,9 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
       versions: versions.filter((v) => names.some((n) => hasName(v.file, n))).map((v) => v.n),
     };
   });
-  await forget(url, ["case_claim", "case_claim_check", "case_score_answer", "case_state"]);
+  await forget(url, [
+    ...["case_claim", "case_claim_check", "case_answer", "case_score_answer", "case_state"],
+  ]);
   return done;
 }
 
@@ -294,7 +308,8 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
 /** Every table with a customer's rows, those that point to another before it. */
 const TABLES = [
   ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
-  ...["case_claim_check", "case_claim_tie", "case_claim", "customer_case", "team_version"],
+  ...["case_answer", "case_claim_check", "case_claim_tie", "case_claim", "customer_case"],
+  "team_version",
   ...["customer_duty", "customer_product", "customer_person", "customer_short_name", "customer"],
 ];
 

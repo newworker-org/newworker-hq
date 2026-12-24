@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import type { Names } from "../data/customer/look.js";
-import { currentIds } from "./current.js";
+import { isPerson, placesOf } from "./current.js";
 import { type Signal, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, write } from "./html.js";
 import { CSS, FORMS } from "./page-look.js";
@@ -264,7 +264,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     const there = side === "ours" ? customer.ours : customer.people;
     return there.find((p) => p.id === id)?.name ?? (side === "ours" ? "newworker" : customer.name);
   };
-  const isPersons = (c: { who: string }) => /^(ours|theirs):/.test(c.who);
+  const isPersons = (c: { who: string }) => isPerson(c.who);
 
   // ---- claims ----
   const claims = new Map(w.claims.map((c) => [c.id, c]));
@@ -284,11 +284,13 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   const unchecked = (c: Claim) =>
     c.mark !== "unknown" && !isPersons(c) && c.erased_at === null && (!checkOf(c) || lostCheck(c));
   const questions = new Map(team.questions.map((q) => [q.key, q]));
-  const current = currentIds(
-    w.claims,
+  const places = placesOf(
+    w.claims.map((c) => ({ ...c, verdict: checkOf(c)?.verdict ?? null })),
     w.ties,
     w.log.filter((l) => l.act === "handed_in").map((l) => l.at),
   );
+  /** The claims no later one took the place of, or may take it of. */
+  const current = new Set(w.claims.filter((c) => places.get(c.id) === "stands").map((c) => c.id));
 
   const marksOf = (c: Claim): Part[] => [
     c.mark === "guess" && tag(isReading(c.question) ? "yorumumuz" : "tahmin"),
@@ -613,13 +615,25 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
     }
     return `${first}. Sınır ${line}, geçmesi için ${few(after.length)} cevap daha gerekir: ${after.join(" ")}`;
   };
+  /** A stop rule somebody proved, or a name close to one on a list: what was found, and who was asked and didn't know. */
+  const ruleAsked = (key: string | null) => {
+    const line = rules.find((a) => a.key === key);
+    const unsure = told.findLast((c) => c.question === key && c.value === "unknown");
+    return [
+      html`<p>${fromList(key) ?? line?.why ?? `${ruleOf(key)?.stops_when}.`}</p>`,
+      line && behind(line).map((c) => claim(c)),
+      html`<p>Evet derseniz durur, hayır derseniz sürer.</p>`,
+      unsure &&
+        html`<p class="warn">${person(unsure.who)} bilmediğini söyledi (${dayOf(unsure.at)}). Bilen başka biri evet ya da hayır diyene kadar dosya burada bekler.</p>`,
+    ];
+  };
   const question =
     score?.outcome === "one_answer" &&
-    html`<div class="you"><p class="label">Sizden bir cevap bekliyoruz</p><p class="big">${asks ? asks.customer_question : `${ruleOf(score.asks)?.name}: bu doğru mu?`}</p><p>${
+    html`<div class="you"><p class="label">Sizden bir cevap bekliyoruz</p><p class="big">${asks ? asks.customer_question : `${ruleOf(score.asks)?.name}: bu doğru mu?`}</p>${
       asks
-        ? `“${asks.full.when}” derseniz ${becomes(score.proven, score.line)}`
-        : `${fromList(score.asks) ?? `${ruleOf(score.asks)?.stops_when}.`} Evet derseniz durur, hayır derseniz sürer.`
-    }</p></div>`;
+        ? html`<p>“${asks.full.when}” derseniz ${becomes(score.proven, score.line)}</p>`
+        : ruleAsked(score.asks)
+    }</div>`;
 
   const label = (words: string, inside: Part) =>
     html`<div class="now"><p class="label">${words}</p>${inside}</div>`;

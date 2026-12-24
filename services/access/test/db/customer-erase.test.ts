@@ -112,7 +112,7 @@ describe("a person erased from a case", () => {
     const { status, out } = await run("person", caseId, "p1", "--by", by);
     expect(status, out).toBe(0);
     expect(out).toMatch(/claims emptied: 5\b/);
-    expect(out).toMatch(/taken out of claims 1, 3 and of 3 other texts/);
+    expect(out).toMatch(/taken out of claims 1, 3 and of 4 other texts/);
 
     const text = await db.writeOut(caseId);
     const after = JSON.parse(text);
@@ -132,6 +132,9 @@ describe("a person erased from a case", () => {
     // What the points rested on it said about it goes too, in every score.
     const why = after.answers.filter((x: { key: string }) => x.key === "recent_change");
     expect(why.map((x: { why: string | null }) => x.why)).toEqual([null, null]);
+    // The same words as they were handed in.
+    const said = (key: string) => after.said.find((x: { key: string }) => x.key === key).why;
+    expect([said("recent_change"), said("steady")]).toEqual([null, "[…] de doğruluyor."]);
     expect(after.scores).toEqual(before.scores);
     clean(text.replace(three.text, ""));
   });
@@ -218,12 +221,12 @@ describe("a person erased from a case", () => {
     const looked = () =>
       owner(
         `select relname, last_analyze as at from pg_stat_user_tables
-          where relname in ('case_claim', 'case_claim_check', 'case_score_answer', 'case_state') order by relname`,
+          where relname in ('case_answer', 'case_claim', 'case_claim_check', 'case_score_answer', 'case_state') order by relname`,
       );
     const from = new Date();
     await run("person", caseId, "p1", "--by", by);
     const all = await looked();
-    expect(all).toHaveLength(4);
+    expect(all).toHaveLength(5);
     for (const t of all) expect(Number(t.at), String(t.relname)).toBeGreaterThan(Number(from));
   });
 
@@ -236,6 +239,7 @@ describe("a person erased from a case", () => {
       [caseId, by],
     );
     expect(rows).toEqual([
+      { object: "answer", n: 2, by: true },
       { object: "case", n: 1, by: true },
       { object: "check", n: 1, by: true },
       { object: "claim", n: 3, by: true },

@@ -35,7 +35,8 @@
 -- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
 -- Probes 758 to 766 came with migration 0083 (a prospect's question through a share link) and stand in part 6z5.
 -- Probe 780 came with migration 0090 (a report sheet and its topic) and stands at the end, after p779.
--- Probes 781 to 794 came with migration 0093 (a customer above its products, and its cases) and stand at the end.
+-- Probes 781 to 794 came with migration 0093 (a customer above its products, and its cases) and stand at the end. The answers
+-- of migration 0097 are in them.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -5879,7 +5880,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6064,6 +6065,8 @@ insert into case_claim (id, customer_id, case_id, no, question, mark, text, sour
   ('00000000-0000-0000-0000-0000000093b5', '00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 1, 'owner', 'sourced', 'Örnek Ada yönetiyor.', 'https://ornek-cam.example/ada', 'Örnek Ada', 'Örnek Ada genel müdürdür.', now(), 'p1', 'ornek-model-1', '00000000-0000-0000-0000-0000000093b3');
 insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind) values
   ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a5', '00000000-0000-0000-0000-0000000093a6', 'confirms');
+insert into case_answer (customer_id, case_id, no, kind, key, said, claims, why) values
+  ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 1, 'signal', 'steady', 'full', array['00000000-0000-0000-0000-0000000093a6']::uuid[], 'Zam yaptı.');
 insert into case_score (id, customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome) values
   ('00000000-0000-0000-0000-0000000093a7', '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 1, '00000000-0000-0000-0000-0000000093a3', 'card', current_date, 60, 100, 60, 'passed');
 insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, proven, possible) values
@@ -6094,15 +6097,15 @@ select pg_temp.same('p781 every table that belongs to a customer is sealed by th
            or exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and 'hq_app' = any (p.roles) and p.cmd <> 'ALL' and p.policyname <> 'customer_short_name_find')
            or has_any_column_privilege('hq_ingest', c.oid, 'select, insert, update') or has_any_column_privilege('hq_share', c.oid, 'select, insert, update')
            or has_table_privilege('hq_app', c.oid, 'delete, truncate') or not has_table_privilege('hq_maint', c.oid, 'delete'))), 'none open'),
-  'case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
+  'case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
 
 -- Every table's rows seen, as one number. A has 1 customer, 1 short name, 1 person, 1 duty, 1 product, 1 version, 1 case,
--- 1 state, 2 claims, 1 tie, 1 score, 2 answers, 1 score claim, 1 check. Without the short name, which probe p784 reads: 15, and
--- 13 lines in the log. B has 8 rows and 9 lines.
+-- 1 state, 2 claims, 1 tie, 1 answer handed in, 1 score, 2 answers in it, 1 score claim, 1 check. Without the short name, which
+-- probe p784 reads: 16, and 13 lines in the log (an answer stands under the line of its work). B has 8 rows and 9 lines.
 create function pg_temp.cust_sees() returns text language sql as $$
   select ((select count(*) from customer) + (select count(*) from customer_person) + (select count(*) from customer_duty)
      + (select count(*) from customer_product) + (select count(*) from team_version) + (select count(*) from customer_case) + (select count(*) from case_state)
-     + (select count(*) from case_claim) + (select count(*) from case_claim_tie) + (select count(*) from case_score) + (select count(*) from case_score_answer)
+     + (select count(*) from case_claim) + (select count(*) from case_claim_tie) + (select count(*) from case_answer) + (select count(*) from case_score) + (select count(*) from case_score_answer)
      + (select count(*) from case_score_claim) + (select count(*) from case_claim_check))::text || '+' || (select count(*) from customer_log)
 $$;
 grant execute on function pg_temp.cust_sees() to hq_app;
@@ -6114,7 +6117,7 @@ select pg_temp.same('p782 a customer''s rows are read only when that customer is
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', 'select pg_temp.cust_sees()', session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', 'select pg_temp.cust_sees()', current_user) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select string_agg(name, ',') from customer_case$q$),
-  '15+13 8+9 0+0 0+0 0+0 0+0 Örnek Ambalaj');
+  '16+13 8+9 0+0 0+0 0+0 0+0 Örnek Ambalaj');
 select pg_temp.same('p783 with A named, nothing is written into B and nothing of B is changed; with nobody named nothing is written at all',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$insert into customer (name) values ('Örnek Yeni')$q$,
@@ -6127,6 +6130,7 @@ select pg_temp.same('p783 with A named, nothing is written into B and nothing of
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, model, version_id) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 2, 'owner', 'guess', 'Örnek', 'Örnek', 'm', '00000000-0000-0000-0000-0000000093b3')$q$,
     $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', '00000000-0000-0000-0000-0000000093b5', 'holds', 'ornek-model-2')$q$,
     $q$insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 1, '00000000-0000-0000-0000-0000000093b3', 'card', current_date, 0, 0, 60, 'under_line')$q$,
+    $q$insert into case_answer (customer_id, case_id, no, kind, key, said) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 1, 'signal', 'steady', 'unknown')$q$,
     $q$insert into customer_log (customer_id, act, object) values ('00000000-0000-0000-0000-0000000093b0', 'handed_in', 'work')$q$], who => 'agent:checker') || ' ' ||
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$update customer set name = 'Örnek' where id = '00000000-0000-0000-0000-0000000093b0'$q$,
@@ -6149,12 +6153,13 @@ select pg_temp.same('p784 short names are the one door before a customer is name
   pg_temp.cust('', 'select count(*) from customer_short_name', 'hq_share') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093b0', $q$insert into customer_short_name (short, customer_id) values ('ornek-mutfak', '00000000-0000-0000-0000-0000000093b0')$q$),
   'ornek-boya,ornek-mutfak ornek-boya 0 42501 42501 23505');
-select pg_temp.same('p785 no row of A points at a row of B: a case at B''s product, a duty at B''s person, a claim at B''s case, a state at B''s version, a check at B''s claim',
+select pg_temp.same('p785 no row of A points at a row of B: a case at B''s product, a duty at B''s person, a claim at B''s case, a state at B''s version, a check at B''s claim, an answer on B''s claim',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
     $q$insert into customer_case (customer_id, product_id, no, name, mode, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093b2', 2, 'Örnek', 'list', '00000000-0000-0000-0000-0000000093b3')$q$,
     $q$insert into customer_duty (customer_id, side, topic, their_person) values ('00000000-0000-0000-0000-0000000093a0', 'theirs', 'contract', '00000000-0000-0000-0000-0000000093b1')$q$,
     $q$insert into case_claim (customer_id, case_id, no, question, mark, text, basis, model, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093b4', 2, 'owner', 'guess', 'Örnek', 'Örnek', 'm', '00000000-0000-0000-0000-0000000093a3')$q$,
-    $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093b5', 'holds', 'ornek-model-2')$q$], who => 'agent:checker') || ' ' ||
+    $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093b5', 'holds', 'ornek-model-2')$q$,
+    $q$insert into case_answer (customer_id, case_id, no, kind, key, said, claims) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 2, 'signal', 'steady', 'full', array['00000000-0000-0000-0000-0000000093b5']::uuid[])$q$], who => 'agent:checker') || ' ' ||
   (select count(*)::text from pg_constraint c join pg_class t on t.oid = c.conrelid
     where c.contype = 'f' and t.relnamespace = 'public'::regnamespace
       and exists (select from pg_attribute a where a.attrelid = c.confrelid and a.attname = 'customer_id' and not a.attisdropped)
@@ -6171,13 +6176,13 @@ select pg_temp.same('p786 a log line is never changed or deleted: not by the ser
     'truncate customer_log cascade', 'truncate customer cascade'], current_user) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$update customer_log set result = 'x'$q$, 'hq_maint'),
   '42501 42501 42501 42501 42501');
-select pg_temp.same('p787 a version, a claim, a tie, a check and a score are written once, for the services and for the owner',
+select pg_temp.same('p787 a version, a claim, a tie, a check, an answer and a score are written once, for the services and for the owner',
   (select string_agg(distinct t || ':' || pg_temp.cust('00000000-0000-0000-0000-0000000093a0', format('update %I set customer_id = customer_id', t)) || ':'
             || pg_temp.cust('00000000-0000-0000-0000-0000000093a0', format('delete from %I', t)) || ':'
             || pg_temp.cust('', format($q$do $d$ begin perform set_config('hq.all_brains', 'on', true); update %I set customer_id = customer_id; end $d$$q$, t), current_user) || ':'
             || pg_temp.cust('', format($q$do $d$ begin perform set_config('hq.all_brains', 'on', true); delete from %I; end $d$$q$, t), current_user), ' ')
-     from unnest(array['team_version', 'case_claim', 'case_claim_tie', 'case_claim_check', 'case_score', 'case_score_answer', 'case_score_claim']) t),
-  (select string_agg(t || ':42501:42501:42501:42501', ' ' order by t) from unnest(array['team_version', 'case_claim', 'case_claim_tie', 'case_claim_check', 'case_score', 'case_score_answer', 'case_score_claim']) t));
+     from unnest(array['team_version', 'case_claim', 'case_claim_tie', 'case_claim_check', 'case_answer', 'case_score', 'case_score_answer', 'case_score_claim']) t),
+  (select string_agg(t || ':42501:42501:42501:42501', ' ' order by t) from unnest(array['team_version', 'case_claim', 'case_claim_tie', 'case_claim_check', 'case_answer', 'case_score', 'case_score_answer', 'case_score_claim']) t));
 select pg_temp.same('p788 who and when are the database''s: a writer''s own are replaced (and refused on a log line), a transaction that names no writer writes nothing, a person of B or nobody is refused, and reading back is the owner''s alone',
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$with n as (insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind, who, at)
      values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', '00000000-0000-0000-0000-0000000093a5', 'conflicts', 'rule:forged', '2020-01-01') returning who, at)
@@ -6267,12 +6272,12 @@ select pg_temp.same('p792 the erase right alone empties the words of a claim abo
      update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, searched = null, source_address = null, source_title = null, erased_at = now() where id = '00000000-0000-0000-0000-0000000093a5';
      if (select count(*) from customer_log where act = 'erased' and object = 'claim' and object_id = '00000000-0000-0000-0000-0000000093a5' and who = 'ours:00000000-0000-0000-0000-000000009301') <> 1 then raise exception 'no line' using errcode = 'P0001'; end if;
    end $d$$q$, 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
-  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[$q$update case_claim set mark = 'guess'$q$, $q$update case_score set proven = 100$q$, $q$update case_claim_check set verdict = 'holds'$q$, $q$update customer_log set who = 'rule:x'$q$], 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[$q$update case_claim set mark = 'guess'$q$, $q$update case_score set proven = 100$q$, $q$update case_claim_check set verdict = 'holds'$q$, $q$update case_answer set said = 'none'$q$, $q$update customer_log set who = 'rule:x'$q$], 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$update case_claim set text = null, erased_at = now()$q$),
   '1 0 42501 42501');
 select pg_temp.same('p793 the erase right deletes a whole customer, table by table, and leaves the other one whole',
   pg_temp.cust('', $q$do $d$ declare t text; begin
-     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_claim_check', 'case_claim_tie', 'case_claim',
+     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim',
                               'customer_case', 'team_version', 'customer_product', 'customer_duty', 'customer_person', 'customer_short_name'] loop
        execute format('delete from %I where customer_id = %L', t, '00000000-0000-0000-0000-0000000093a0');
      end loop;

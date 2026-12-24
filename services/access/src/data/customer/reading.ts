@@ -6,7 +6,7 @@ import { type Carrier, isReading, READING, readingFaults } from "../../customer/
 import {
   addClaim,
   addTie,
-  currentClaims,
+  claimPlaces,
   type HandIn,
   handedIn,
   held,
@@ -67,6 +67,6 @@ async function carriers(tx: CustomerTx, caseId: string): Promise<(Carrier & { id
        from case_claim c where c.case_id = $1 order by c.no`,
     [caseId],
   );
-  const current = await currentClaims(tx, caseId);
-  return claims.map((c) => ({ ...c, current: current.has(c.id) }));
+  const places = await claimPlaces(tx, caseId);
+  return claims.map((c) => ({ ...c, current: places.get(c.id) === "stands" }));
 }

@@ -7,6 +7,7 @@
 // Every machine counts from 1, so a number can be taken here: of the case, or of a version it used. Then it gets the next
 // free one. A number is only a place in one database, and everything points at ids.
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withClient } from "./db.js";
 
@@ -21,6 +22,8 @@ const written = z.strictObject({
   claims: z.array(row),
   ties: z.array(row),
   checks: z.array(row),
+  /** Every answer as it was handed in. A file from before migration 0097 has none. */
+  said: z.array(row).optional(),
   scores: z.array(row),
   answers: z.array(row),
   answer_claims: z.array(row),
@@ -33,6 +36,7 @@ const PARTS = [
   ["claims", "case_claim"],
   ["ties", "case_claim_tie"],
   ["checks", "case_claim_check"],
+  ["said", "case_answer"],
   ["scores", "case_score"],
   ["answers", "case_score_answer"],
   ["answer_claims", "case_score_claim"],
@@ -46,8 +50,35 @@ function numbers(own: number[], taken: number[]): number[] {
   return own.map((_, i) => last + 1 + i);
 }
 
+/**
+ * The answers of a file that kept only those behind each score: the ones of its last score that name a claim, by whoever
+ * wrote the newest of those claims. A line without a claim was the score's own.
+ */
+function saidBefore(w: z.infer<typeof written>): z.infer<typeof row>[] {
+  const last = w.scores.at(-1)?.id;
+  const numbers = new Map(w.claims.map((c, i) => [c.id, i]));
+  return w.answers
+    .filter((a) => a.score_id === last)
+    .flatMap((a) => {
+      const on = w.answer_claims
+        .filter((x) => x.score_id === last && x.kind === a.kind && x.key === a.key)
+        .map((x) => numbers.get(x.claim_id) ?? 0)
+        .toSorted((x, y) => x - y)
+        .map((i) => w.claims[i]);
+      const newest = on.at(-1);
+      if (!newest) return [];
+      const { customer_id, case_id, kind, key, said, why } = a;
+      const { who, at } = newest;
+      return [
+        { customer_id, case_id, kind, key, said, why, claims: on.map((c) => c?.id), who, at },
+      ];
+    })
+    .map((a, i) => ({ ...a, id: randomUUID(), no: i + 1 }));
+}
+
 export async function readBack(url: string, text: string, who: string) {
   const w = written.parse(JSON.parse(text));
+  w.said ??= saidBefore(w);
   return withClient(url, async (client) => {
     const put = (table: string, rows: unknown[]) =>
       client.query(
@@ -100,7 +131,7 @@ export async function readBack(url: string, text: string, who: string) {
       const versions = added.map((v, i) => ({ ...v, n: ns[i] }));
       await put("team_version", versions);
       await put("customer_case", [{ ...w.case, no }]);
-      for (const [part, table] of PARTS) await put(table, w[part]);
+      for (const [part, table] of PARTS) await put(table, w[part] ?? []);
       // Without "seq": the database gives each line its place, in the order of the file.
       await client.query(
         `insert into customer_log (id, customer_id, at, who, act, object, object_id, case_id, result, source, version_id, run_id, ms, cost_usd, test, corrects, ended_at)

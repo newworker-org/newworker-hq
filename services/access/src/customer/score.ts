@@ -9,6 +9,7 @@
 // possible until a person answers.
 
 import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contracts";
+import { isPerson, type Place } from "./current.js";
 import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
 import { type Brand, type Found, findListed, saysOf } from "./listed.js";
 
@@ -33,8 +34,8 @@ export type ClaimFact = {
   value: string | null;
   /** The newest check, if there is one. */
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
-  /** Not replaced by a later claim (current.ts). */
-  current: boolean;
+  /** Whether a later claim took its place (current.ts). */
+  place: Place;
 };
 
 /** One answer as it was handed in: to a signal, or to a stop rule. */
@@ -72,12 +73,11 @@ const DAY_MS = 86_400_000;
 /** Days from one day to another. Below zero when the second comes first. */
 const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
-export const isPerson = (who: string) => who.startsWith("theirs:") || who.startsWith("ours:");
-
 /**
  * Why no claim of these stands behind an answer, or the ones that do. One claim that fell, or whose place a later one
- * took, takes the answer with it: the agent gave it on all of them. Only the yes to a stop rule stays while one of its claims stands, because a case that
- * should have stopped must not go on through the weakest of its proofs.
+ * took or may take, takes the answer with it: the agent gave it on all of them. Only the yes to a stop rule stays while
+ * one of its claims stands or is in doubt, because a case that should have stopped must not go on through the weakest of
+ * its proofs, nor through a correction nobody has checked.
  */
 function standing(
   said: Said,
@@ -88,7 +88,9 @@ function standing(
 ): { stand: ClaimFact[]; why: HeldBack | null } {
   const named = claims.filter((c) => said.claims.includes(c.id) && !c.erased);
   const no = (why: HeldBack) => ({ stand: [], why });
-  const mine = named.filter((c) => c.current);
+  const mine = named.filter(
+    (c) => c.place === "stands" || (c.place === "in_doubt" && said.said === "yes"),
+  );
   if (mine.length < named.length && (said.said !== "yes" || mine.length === 0))
     return no("replaced");
   const upright = mine.filter((c) => c.verdict !== "does_not_hold");
@@ -121,6 +123,34 @@ function standing(
   return fresh.length > 0 ? { stand: fresh, why: null } : no("too_old");
 }
 
+/**
+ * Which of the answers handed in to one signal or rule counts, the oldest first. The newest, but:
+ * - "I don't know" is no answer. It closes nobody's fact, whoever says it and whenever.
+ * - What a person said is never replaced by an agent.
+ * - An answer that fell in its check gives way to the one before it, when that one still stands.
+ * - A proven yes to a stop rule stays until an agent's no holds in its check.
+ * When none counts, the agent's newest word stands there, so an "unknown" keeps its own reason.
+ */
+function counts(
+  all: readonly Said[],
+  claims: readonly ClaimFact[],
+  heldBack: (s: Said) => HeldBack | null,
+): Said | undefined {
+  const of = (s: Said) => claims.filter((c) => s.claims.includes(c.id));
+  const byPerson = (s: Said) => of(s).some((c) => isPerson(c.who));
+  const newest = all.filter((s) => s.said !== "unknown").toReversed();
+  const told = newest.find(byPerson);
+  if (told) return told;
+  for (const s of newest) {
+    if (heldBack(s) !== null) continue;
+    if (s.said === "yes") return s;
+    if (s.said === "no" && of(s).every((c) => c.verdict === "holds")) break;
+  }
+  const last = newest.find((s) => heldBack(s) !== "failed_check");
+  if (last && heldBack(last) === null) return last;
+  return all.findLast((s) => !byPerson(s)) ?? all.at(-1);
+}
+
 /** Who of the customer's list this case may be: by its own names and address, and by the names research found. */
 function listed(
   rule: StopRule,
@@ -131,7 +161,7 @@ function listed(
     claims.flatMap((c) =>
       rule.names_from?.includes(c.question) &&
       c.mark === mark &&
-      c.current &&
+      c.place !== "gone" &&
       !c.erased &&
       c.verdict !== "does_not_hold" &&
       c.value !== null
@@ -146,8 +176,8 @@ function listed(
 }
 
 /**
- * What code says to a rule that is answered from one of the customer's lists. Null when a person's own answer about this
- * case counts instead: always, but for the name itself where the rule stops.
+ * What code says to a rule that is answered from one of the customer's lists. Null when a person's own yes or no about
+ * this case counts instead: always, but for the name itself where the rule stops.
  */
 export function answerFromList(
   rule: StopRule,
@@ -157,7 +187,9 @@ export function answerFromList(
   const { team, profile } = input.version;
   const list = profile[rule.list];
   const found = listed(rule, list, input);
-  const told = input.said.find((s) => s.kind === "rule" && s.key === rule.key)?.claims ?? [];
+  const told = input.said
+    .filter((s) => s.kind === "rule" && s.key === rule.key && s.said !== "unknown")
+    .flatMap((s) => s.claims);
   const byPerson = input.claims.some((c) => told.includes(c.id) && isPerson(c.who));
   if (byPerson && !(found?.how === "same" && rule.modes[input.mode] === "stop")) return null;
   const answer = found === null ? "no" : found.how === "same" ? "yes" : "unknown";
@@ -170,22 +202,6 @@ export function answerFromList(
   return { line, found };
 }
 
-/**
- * The answers of a new hand-in beside those before it. An agent never replaces what a person said. A person who does not
- * know takes no point away that an agent proved.
- */
-export function merge(before: Said[], now: Said[], claims: readonly ClaimFact[]): Said[] {
-  const byPerson = (s: Said) => claims.some((c) => s.claims.includes(c.id) && isPerson(c.who));
-  const same = (a: Said, b: Said) => a.kind === b.kind && a.key === b.key;
-  const kept = before.map((old) => {
-    const next = now.find((n) => same(n, old));
-    if (!next || (byPerson(old) && !byPerson(next))) return old;
-    const knew = old.kind === "signal" && !byPerson(old) && old.said !== "unknown";
-    return knew && byPerson(next) && next.said === "unknown" ? old : next;
-  });
-  return [...kept, ...now.filter((n) => !before.some((old) => same(n, old)))];
-}
-
 type Asked = {
   version: VersionFile;
   /** The day of the version, and so of the lists in it. */
@@ -196,6 +212,7 @@ type Asked = {
   /** The customer's own day. Freshness is counted from it. */
   day: string;
   claims: readonly ClaimFact[];
+  /** Every answer that was handed in, the oldest first. */
   said: readonly Said[];
 };
 
@@ -223,39 +240,43 @@ export function score(input: Asked): Scored {
   const { team } = input.version;
   const byId = new Map(input.claims.map((c) => [c.id, c]));
   const persons = (l: Said) => l.claims.some((id) => isPerson(byId.get(id)?.who ?? ""));
-  const saidOf = (kind: Said["kind"], key: string): Said =>
-    input.said.find((s) => s.kind === kind && s.key === key) ?? {
-      kind,
-      key,
-      said: "unknown",
-      claims: [],
-      why: null,
+  const lineOf = (
+    { kind, key, part }: Pick<ScoreLine, "kind" | "key" | "part">,
+    events: string[] | null,
+    points: (answer: Answer, said: Said) => Points,
+  ) => {
+    const heldOf = (s: Said) =>
+      s.said === "unknown"
+        ? { stand: [], why: null }
+        : // "None" says nothing fresh happened, so it can name no event.
+          standing(s, input.claims, team, input.day, s.said === "none" ? null : events);
+    const mine = input.said.filter((s) => s.kind === kind && s.key === key);
+    const said = counts(mine, input.claims, (s) => heldOf(s).why) ?? {
+      ...{ kind, key, said: "unknown" as const, claims: [], why: null },
     };
-
-  const lineOf = (part: string | null, s: Said, events: string[] | null, points: PointsOf) => {
-    const held = s.said === "unknown" ? null : standing(s, input.claims, team, input.day, events);
-    const answer = held?.why ? "unknown" : s.said;
-    return {
-      stand: held?.stand ?? [],
-      line: { ...s, part, answer, heldBack: held?.why ?? null, ...points(answer) } as ScoreLine,
-    };
+    const { stand, why: heldBack } = heldOf(said);
+    const answer = heldBack ? "unknown" : said.said;
+    const line: ScoreLine = { ...said, part, answer, heldBack, ...points(answer, said) };
+    return { stand, line };
   };
-  const signals = team.score.flatMap((part) =>
-    part.signals.map((signal) => {
-      const said = saidOf("signal", signal.key);
-      // "None" says nothing fresh happened, so it can name no event.
-      const events = said.said === "none" ? null : (signal.events ?? null);
-      return { signal, ...lineOf(part.key, said, events, pointsOf(signal, persons(said))) };
-    }),
+  const signals = team.score.flatMap(({ key: part, signals }) =>
+    signals.map((signal) => ({
+      signal,
+      ...lineOf({ kind: "signal", key: signal.key, part }, signal.events ?? null, (answer, said) =>
+        pointsOf(signal, answer, persons(said)),
+      ),
+    })),
   );
   const rules = team.stop_rules
     .filter((r) => r.active && r.modes[input.mode] !== undefined)
     .map((rule) => {
       const own = answerFromList(rule, input);
       if (own) return { rule, similar: own.found?.how === "similar", stand: [], line: own.line };
-      const said = saidOf("rule", rule.key);
       const none = () => ({ proven: 0, possible: 0 });
-      return { rule, similar: false, ...lineOf(null, said, null, none) };
+      return {
+        ...{ rule, similar: false },
+        ...lineOf({ kind: "rule", key: rule.key, part: null }, null, none),
+      };
     });
 
   const answers = [...signals, ...rules].map((x) => x.line);
@@ -298,15 +319,13 @@ export function score(input: Asked): Scored {
   return most && reach >= line ? done("one_answer", most.signal.key) : done("under_line");
 }
 
-type PointsOf = (answer: Answer) => { proven: number; possible: number };
+type Points = { proven: number; possible: number };
 
-const pointsOf =
-  (signal: Signal, byPerson: boolean): PointsOf =>
-  (answer) => {
-    const full = signal.full.points;
-    const proven = answer === "full" ? full : answer === "half" ? (signal.half?.points ?? 0) : 0;
-    const open =
-      answer === "unknown" ||
-      (answer === "half" && signal.customer_question !== undefined && !byPerson);
-    return { proven, possible: open ? full : proven };
-  };
+function pointsOf(signal: Signal, answer: Answer, byPerson: boolean): Points {
+  const full = signal.full.points;
+  const proven = answer === "full" ? full : answer === "half" ? (signal.half?.points ?? 0) : 0;
+  const open =
+    answer === "unknown" ||
+    (answer === "half" && signal.customer_question !== undefined && !byPerson);
+  return { proven, possible: open ? full : proven };
+}
