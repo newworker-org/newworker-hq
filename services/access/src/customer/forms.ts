@@ -403,7 +403,7 @@ export const readingFile = z.strictObject({
         because: line(500),
         /** The numbers of the claims it rests on, as the command printed them. */
         claims: z.array(z.number().int().min(1)).min(1),
-        /** The lines of profile.yaml it uses, by key. Read when the file comes in, and not kept. */
+        /** The lines of profile.yaml it uses, by key. */
         profile: z.array(profileKey).default([]),
       }),
     )
