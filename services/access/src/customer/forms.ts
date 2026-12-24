@@ -140,7 +140,20 @@ export const teamFile = z.strictObject({
   format: z.literal("team/1"),
   team: teamKey,
   language: z.string().regex(/^[a-z]{2}$/),
-  words: z.strictObject({ team: line(100), case: line(60), cases: line(60) }),
+  words: z.strictObject({
+    team: line(100),
+    case: line(60),
+    cases: line(60),
+    /** What each outcome of a score means to this team, as the page of a case says it. Left out: plain words. */
+    verdict: z
+      .strictObject({
+        passed: line(60),
+        one_answer: line(60),
+        under_line: line(60),
+        stopped: line(60),
+      })
+      .optional(),
+  }),
   fields: z.array(z.strictObject({ key, name: line(60) })).default([]),
   agents: z
     .array(
@@ -198,6 +211,10 @@ export const teamFile = z.strictObject({
       name: line(60),
       active: z.boolean(),
       needs: key.optional(),
+      /** Code answers it from this list of profile.yaml, and no agent is asked (listed.ts). */
+      list: z.enum(["never_contact", "clients"]).optional(),
+      /** Questions whose answers are names to look for on the list too, such as the owner's. */
+      names_from: z.array(key).min(1).optional(),
       stops_when: line(),
       modes: z.record(key, z.enum(["ask", "stop"])),
     }),
@@ -309,7 +326,14 @@ export const claimsFile = z.strictObject({
   depth: z.enum(["quick", "standard", "deep"]),
   claims: z.array(handedClaim).min(1),
   ties: z
-    .array(z.strictObject({ from: claimKey, to: claimKey, kind: z.enum(CASE_TIE_KINDS) }))
+    .array(
+      z.strictObject({
+        from: claimKey,
+        /** A claim of this file, or the number of one that is in the case already. */
+        to: z.union([claimKey, z.number().int().min(1)]),
+        kind: z.enum(CASE_TIE_KINDS),
+      }),
+    )
     .default([]),
   signals: z.array(
     z.strictObject({
@@ -461,8 +485,13 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`stop_rules.${r.key}: profile.yaml has no value "${r.needs}"`);
     if (r.active && r.needs !== undefined && needed === null)
       say(`stop_rules.${r.key}: it is active, but nobody told us "${r.needs}" yet`);
-    if (r.active && r.needs === undefined && !fed.has(r.key))
+    if (r.active && r.needs === undefined && r.list === undefined && !fed.has(r.key))
       say(`stop_rules.${r.key}: it is active, but no question feeds it`);
+    if (r.list !== undefined && (fed.has(r.key) || r.needs !== undefined))
+      say(`stop_rules.${r.key}: code answers it from the list, so nothing else feeds it`);
+    if (r.list === undefined && r.names_from !== undefined)
+      say(`stop_rules.${r.key}: names_from belongs to a rule with a list`);
+    for (const q of r.names_from ?? []) known(`stop_rules.${r.key}`, q, team.questions, "question");
   }
 
   // states, moves, flow
@@ -586,7 +615,8 @@ export function claimsFaults(
     }
   }
   for (const t of file.ties) {
-    for (const k of [t.from, t.to]) if (!claims.has(k)) say(`ties: there is no claim "${k}"`);
+    for (const k of [t.from, t.to])
+      if (typeof k === "string" && !claims.has(k)) say(`ties: there is no claim "${k}"`);
     if (t.from === t.to) say(`ties: "${t.from}" is tied to itself`);
   }
   for (const k of twice(file.signals.map((s) => s.signal))) say(`signals: "${k}" stands twice`);
@@ -600,6 +630,8 @@ export function claimsFaults(
   for (const k of twice(file.stops.map((s) => s.rule))) say(`stops: "${k}" stands twice`);
   for (const s of file.stops) {
     if (!rules.has(s.rule)) say(`stops: there is no stop rule "${s.rule}"`);
+    if (rules.get(s.rule)?.list !== undefined)
+      say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
     for (const k of s.claims) if (!claims.has(k)) say(`stop ${s.rule}: there is no claim "${k}"`);
   }
   const have = new Set([...answered, ...file.claims.map((c) => c.question)]);

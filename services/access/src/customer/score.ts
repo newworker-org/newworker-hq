@@ -7,6 +7,7 @@
 
 import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contracts";
 import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
+import { type Brand, type Found, findListed, saysOf } from "./listed.js";
 
 type Answer = (typeof SCORE_ANSWERS)[number];
 export type HeldBack = (typeof SCORE_HELD_BACK)[number];
@@ -25,6 +26,8 @@ export type ClaimFact = {
   who: string;
   test: boolean;
   erased: boolean;
+  /** The bare answer to a question about a name or a number. */
+  value: string | null;
   /** The newest check, if there is one. */
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
 };
@@ -55,7 +58,8 @@ export type Scored = {
   outcome: Outcome;
   /** The one signal or rule to ask the customer about. */
   asks: string | null;
-  stop: { rule: string; claim: string } | null;
+  /** The rule that stopped it, and the claim it stands on. None when the customer's list says so. */
+  stop: { rule: string; claim: string | null } | null;
   test: boolean;
 };
 
@@ -106,6 +110,54 @@ function standing(
   return fresh.length > 0 ? { stand: fresh, why: null } : no("too_old");
 }
 
+/** Who of the customer's list this case may be: by its own names and address, and by the names research found. */
+function listed(
+  rule: StopRule,
+  list: Parameters<typeof findListed>[0],
+  { brand, claims }: Pick<Asked, "brand" | "claims">,
+): Found {
+  const names = (mark: ClaimFact["mark"]) =>
+    claims.flatMap((c) =>
+      rule.names_from?.includes(c.question) &&
+      c.mark === mark &&
+      !c.erased &&
+      c.verdict !== "does_not_hold" &&
+      c.value !== null
+        ? [c.value]
+        : [],
+    );
+  const found = findListed(list, { ...brand, names: [...brand.names, ...names("sourced")] });
+  if (found) return found;
+  // A guess is no name to stop on, but enough to ask.
+  const guessed = findListed(list, { names: names("guess"), address: null });
+  return guessed && { ...guessed, how: "similar" };
+}
+
+/**
+ * What code says to a rule that is answered from one of the customer's lists. Null when a person's own answer about this
+ * case counts instead: always, but for the name itself where the rule stops.
+ */
+export function answerFromList(
+  rule: StopRule,
+  input: Omit<Asked, "day">,
+): { line: ScoreLine; found: Found } | null {
+  if (rule.list === undefined) return null;
+  const { team, profile } = input.version;
+  const list = profile[rule.list];
+  const found = listed(rule, list, input);
+  const told = input.said.find((s) => s.kind === "rule" && s.key === rule.key)?.claims ?? [];
+  const byPerson = input.claims.some((c) => told.includes(c.id) && isPerson(c.who));
+  if (byPerson && !(found?.how === "same" && rule.modes[input.mode] === "stop")) return null;
+  const answer = found === null ? "no" : found.how === "same" ? "yes" : "unknown";
+  const looked = { list: rule.list, day: input.versionDay, language: team.language };
+  const line: ScoreLine = {
+    ...{ kind: "rule", key: rule.key, part: null, said: answer, answer, heldBack: null },
+    ...{ claims: [], proven: 0, possible: 0 },
+    why: saysOf({ ...looked, size: list.length, found }),
+  };
+  return { line, found };
+}
+
 /** The answers of a new hand-in beside those before it. An agent never replaces what a person said. */
 export function merge(before: Said[], now: Said[], claims: readonly ClaimFact[]): Said[] {
   const byPerson = (s: Said) => claims.some((c) => s.claims.includes(c.id) && isPerson(c.who));
@@ -117,14 +169,20 @@ export function merge(before: Said[], now: Said[], claims: readonly ClaimFact[])
   return [...kept, ...now.filter((n) => !before.some((old) => same(n, old)))];
 }
 
-export function score(input: {
+type Asked = {
   version: VersionFile;
+  /** The day of the version, and so of the lists in it. */
+  versionDay: string;
   mode: string;
+  /** What the case is called. Rules answered from a list look for it. */
+  brand: Brand;
   /** The customer's own day. Freshness is counted from it. */
   day: string;
   claims: readonly ClaimFact[];
   said: readonly Said[];
-}): Scored {
+};
+
+export function score(input: Asked): Scored {
   const { team } = input.version;
   const byId = new Map(input.claims.map((c) => [c.id, c]));
   const persons = (l: Said) => l.claims.some((id) => isPerson(byId.get(id)?.who ?? ""));
@@ -155,10 +213,13 @@ export function score(input: {
   );
   const rules = team.stop_rules
     .filter((r) => r.active && r.modes[input.mode] !== undefined)
-    .map((rule) => ({
-      rule,
-      ...lineOf(null, saidOf("rule", rule.key), null, () => ({ proven: 0, possible: 0 })),
-    }));
+    .map((rule) => {
+      const own = answerFromList(rule, input);
+      if (own) return { rule, similar: own.found?.how === "similar", stand: [], line: own.line };
+      const said = saidOf("rule", rule.key);
+      const none = () => ({ proven: 0, possible: 0 });
+      return { rule, similar: false, ...lineOf(null, said, null, none) };
+    });
 
   const answers = [...signals, ...rules].map((x) => x.line);
   const proven = answers.reduce((n, a) => n + a.proven, 0);
@@ -180,9 +241,13 @@ export function score(input: {
   const stops = (r: (typeof rules)[number], mode: StopRule["modes"][string]) =>
     mode === "stop" || r.stand.some((c) => isPerson(c.who));
   const stopped = holds.find((r) => stops(r, r.rule.modes[input.mode] ?? "ask"));
-  const behind = stopped?.stand[0];
-  if (stopped && behind) return done("stopped", null, { rule: stopped.rule.key, claim: behind.id });
-  if (holds[0]) return done("one_answer", holds[0].rule.key);
+  if (stopped)
+    return done("stopped", null, {
+      rule: stopped.rule.key,
+      claim: stopped.stand[0]?.id ?? null,
+    });
+  const doubt = holds[0] ?? rules.find((r) => r.similar);
+  if (doubt) return done("one_answer", doubt.rule.key);
   if (proven >= line) return done("passed");
 
   // What only the customer can answer, and has not been asked in vain.

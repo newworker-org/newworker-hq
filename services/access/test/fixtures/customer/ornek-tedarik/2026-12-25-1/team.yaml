@@ -7,6 +7,11 @@ words:                       # what things are called on screen
   team: Örnek Tedarikçi Ekibi
   case: Tedarikçi
   cases: Tedarikçiler
+  verdict:                   # what a case's page says first. May be left out: then it says how the score stands
+    passed: Değerlendirin
+    one_answer: Önce tek cevap
+    under_line: Şimdilik gerek yok
+    stopped: Çalışmayın
 
 fields:                      # free fields of a case, beside name, web address and other names
   - {key: product_group, name: Ürün grubu}
@@ -132,6 +137,13 @@ stop_rules:                  # "ask": it says so and a person decides. "stop": t
     needs: smallest_order    # a key in profile.yaml, "values"
     stops_when: Yıllık alım en küçük alımın altındaysa
     modes: {list: stop, research: stop}
+  - key: never_contact
+    name: Çalışılmayacaklar listesinde
+    active: true
+    list: never_contact      # code answers it from this list of profile.yaml (or "clients"), so no question feeds it
+    names_from: [owner]      # beside the case's own names: questions whose answers' values are looked for too
+    stops_when: Tedarikçi ya da sahibi, çalışmak istemediğiniz şirketler listesindeyse
+    modes: {one: ask, list: stop, research: stop, watch: stop}
   - key: nothing_new
     name: Yeni bir şey yok
     active: true

@@ -23,7 +23,9 @@ import {
   type HandedClaim,
   type VersionFile,
 } from "../../customer/forms.js";
+import { addressKey, type Brand } from "../../customer/listed.js";
 import {
+  answerFromList,
   type ClaimFact,
   type HeldBack,
   merge,
@@ -66,7 +68,8 @@ export type Stands = {
     /** How many of an agent's sourced claims stand behind the score, and how many of them a checker has opened. */
     claims: number;
     checked: number;
-    /** The active stop rules nobody could answer. They hold nothing up, so whoever decides has to see them. */
+    /** The active stop rules nobody could answer. They hold nothing up, so whoever decides has to see them. The one
+     * the customer is asked about now is not among them. */
     unknownRules: { rule: string; said: Said["said"]; heldBack: HeldBack | null }[];
   } | null;
 };
@@ -81,7 +84,8 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
             (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
                                       'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked,
                                       'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back) order by a.key), '[]')
-                                                         from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'))
+                                                         from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
+                                                           and a.key is distinct from z.asks))
                from case_score z,
                     lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked
                                from case_score_claim sc
@@ -109,9 +113,6 @@ export type NewCase = {
   who: string;
 };
 
-/** The form in which two addresses are compared: "http://www.ornek.example/" and "https://ornek.example" are one. */
-const addressKey = (url: URL) => keyOf(url).replace(/^https?:\/\/(www\.)?/, "");
-
 export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promise<Stands> {
   // Held until the end, so two cases opened at the same moment get two numbers.
   const product = await tx.query<{ state: string }>(
@@ -134,7 +135,8 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
     `select no, id::text, name || other_names as names, address_key as key from customer_case where product_id = $1 order by no`,
     [c.productId],
   );
-  const twin = url && others.find((o) => o.key === addressKey(url));
+  const mineAt = addressKey(c.address);
+  const twin = mineAt !== null && others.find((o) => o.key === mineAt);
   if (twin) refuse(`This address has a case already: case ${twin.no}, ${twin.id}`);
   const mine = [c.name, ...(c.otherNames ?? [])].map(nameText);
   const namesake = others.find((o) => o.names.some((n) => mine.includes(nameText(n))));
@@ -153,7 +155,7 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
       (others.at(-1)?.no ?? 0) + 1,
       c.name,
       url && keyOf(url),
-      url && addressKey(url),
+      mineAt,
       c.otherNames ?? [],
       JSON.stringify(c.fields ?? {}),
       c.mode,
@@ -239,7 +241,7 @@ export type ByHand = {
 };
 
 export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<Stands> {
-  const { version } = await held(tx, m.caseId);
+  const { version, mode } = await held(tx, m.caseId);
   const { team } = version.file;
   const now = await stands(tx, m.caseId);
   const to = team.states.find((s) => s.key === m.to) ?? refuse(`The team has no state "${m.to}"`);
@@ -258,6 +260,8 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
   const open = (now.score?.claims ?? 0) - (now.score?.checked ?? 0);
   if (to.asks === "decision" && open > 0)
     refuse(`${open} claims behind the score are not checked yet: a decision cannot be asked`);
+  // Aside, closed, and the question itself are always open.
+  if (!free && to.asks !== "answer") await notOnAList(tx, m.caseId, version, mode);
   await enter(
     tx,
     { caseId: m.caseId, version, today },
@@ -270,6 +274,27 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
     },
   );
   return stands(tx, m.caseId);
+}
+
+/** A list may have changed since the last score, so a person's move looks at the lists of today. */
+async function notOnAList(tx: CustomerTx, caseId: string, version: Version, mode: string) {
+  const { file, folder } = version;
+  const asked = {
+    ...{ version: file, versionDay: folder.slice(0, 10), mode, brand: await brandOf(tx, caseId) },
+    ...{ claims: await facts(tx, caseId), said: await lastSaid(tx, caseId) },
+  };
+  for (const rule of file.team.stop_rules) {
+    const uses = rule.active ? rule.modes[mode] : undefined;
+    const how = uses && answerFromList(rule, asked)?.found?.how;
+    if (!how) continue;
+    const list = `the list ${rule.list} of ${asked.versionDay} (rule ${rule.key})`;
+    if (how === "same" && uses === "stop")
+      refuse(`This name is on ${list}, so the case goes no further`, "Take it off, or close it");
+    refuse(
+      how === "same" ? `This name is on ${list}` : `A name close to it is on ${list}`,
+      `Ask the customer, and write what they say: pnpm case:answer ${caseId} --about ${rule.key} --answer <yes|no> --text <words>`,
+    );
+  }
 }
 
 // ---------- what is handed in ----------
@@ -381,6 +406,14 @@ export async function addClaims(
     [caseId],
   );
   const faults = claimsFaults(file, version.file, new Set(answered.map((a) => a.question)));
+  const there = await tx.query<{ id: string; no: number }>(
+    "select id::text, no from case_claim where case_id = $1 and no = any($2::int[])",
+    [caseId, file.ties.map((t) => t.to).filter((to) => typeof to === "number")],
+  );
+  const before = new Map(there.map((c) => [c.no, c.id]));
+  for (const { to } of file.ties)
+    if (typeof to === "number" && !before.has(to))
+      faults.push(`ties: there is no claim ${to} in this case`);
   if (faults.length > 0) refuse(...faults);
 
   await handedIn(tx, version, h, file.stage);
@@ -396,7 +429,13 @@ export async function addClaims(
   for (const t of file.ties)
     await tx.query(
       "insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind) values ($1, $2, $3, $4, $5)",
-      [tx.customerId, caseId, ids.get(t.from), ids.get(t.to), t.kind],
+      [
+        tx.customerId,
+        caseId,
+        ids.get(t.from),
+        typeof t.to === "number" ? before.get(t.to) : ids.get(t.to),
+        t.kind,
+      ],
     );
   const said: Said[] = [
     ...file.signals.map((s) => ({ kind: "signal" as const, key: s.signal, ...rest(s) })),
@@ -519,7 +558,9 @@ async function rescore(
   const claims = await facts(tx, caseId);
   const scored = score({
     version: version.file,
+    versionDay: version.folder.slice(0, 10),
     mode,
+    brand: await brandOf(tx, caseId),
     day: today,
     claims,
     said: merge(await lastSaid(tx, caseId), said, claims),
@@ -595,12 +636,20 @@ async function ledTo(tx: CustomerTx, caseId: string): Promise<Pick<Now, "asks" |
     [caseId],
   );
   const { asks = null, rule = null, claim = null } = rows[0] ?? {};
-  return { asks, stop: rule !== null && claim !== null ? { rule, claim } : null };
+  return { asks, stop: rule === null ? null : { rule, claim } };
+}
+
+async function brandOf(tx: CustomerTx, caseId: string): Promise<Brand> {
+  const rows = await tx.query<Brand>(
+    "select name || other_names as names, address from customer_case where id = $1",
+    [caseId],
+  );
+  return rows[0] ?? refuse(`There is no such case: ${caseId}`);
 }
 
 function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
   return tx.query<ClaimFact>(
-    `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test,
+    `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test, c.value,
             to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
        from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,

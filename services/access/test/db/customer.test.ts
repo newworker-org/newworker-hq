@@ -80,12 +80,12 @@ async function withTeam(change?: (v: VersionFile) => void) {
   });
   return { customer, team };
 }
-async function withCase(mode = "list", change?: (v: VersionFile) => void) {
+async function withCase(mode = "list", change?: (v: VersionFile) => void, name = "Örnek Ambalaj") {
   const { customer, team } = await withTeam(change);
   const opened = await db.openCase({
     productId: productOf(customer),
     mode,
-    name: "Örnek Ambalaj",
+    name,
     address: "https://ornek-ambalaj.example",
     who: ours(customer),
   });
@@ -617,6 +617,125 @@ describe("a stop rule", () => {
       who: theirs(customer),
     });
     expect(no).toMatchObject({ state: "reading" });
+  });
+});
+
+describe("a stop rule answered from the customer's list", () => {
+  it("closes a case whose name is on it, without a claim, and opens it when the name is off the list", async () => {
+    const { customer, caseId } = await withCase("list", undefined, "ÖRNEK TENEKE");
+    expect(await db.addClaims({ caseId, file: claims(), sha256: sha() })).toMatchObject({
+      ...{ state: "closed", because: "stopped", result: "stopped" },
+      ...{ stopRule: "never_contact", stopClaim: null },
+    });
+    await db.loadTeam({
+      productId: productOf(customer),
+      folder: "2026-12-26-1",
+      version: versionOf(customer, (v) => {
+        v.profile.never_contact = [];
+      }),
+      who: ours(customer),
+    });
+    const check = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 1, verdict: "holds" }));
+    });
+    expect(await db.addChecks({ caseId, file: check, sha256: sha() })).toMatchObject({
+      ...{ state: "reading", stopRule: null },
+    });
+    const why = await owner(
+      `select a.why from case_score_answer a join case_score z on z.id = a.score_id
+        where z.case_id = $1 and a.key = 'never_contact' order by z.n`,
+      [caseId],
+    );
+    expect(why).toEqual([
+      { why: "Aranmayacaklar listenize bakıldı (25.12.2026): “Örnek Teneke” orada." },
+      { why: "Aranmayacaklar listenize bakıldı (26.12.2026): liste boş." },
+    ]);
+  });
+
+  it("asks the customer about a similar name, and their answer decides", async () => {
+    const { customer, caseId } = await withCase("list", undefined, "Örnek Teneke Sanayi");
+    expect(await db.addClaims({ caseId, file: claims(), sha256: sha() })).toMatchObject({
+      state: "need_answer",
+      // It is the question itself, so it is not told a second time.
+      score: { asks: "never_contact", unknownRules: [] },
+    });
+    const no = { caseId, key: "never_contact", answer: "no", text: "O başka bir şirket." } as const;
+    expect(await db.answer({ ...no, who: theirs(customer) })).toMatchObject({ state: "reading" });
+  });
+
+  it("finds the owner that research named", async () => {
+    const { caseId } = await withCase("list");
+    const file = claims((f) => Object.assign(f.claims[0] ?? {}, { value: "Örnek Teneke" }));
+    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject({
+      stopRule: "never_contact",
+    });
+  });
+
+  it("holds a person's move too: the list of today counts, not the one of the last score", async () => {
+    const { customer, caseId } = await withCase("list");
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const by = { caseId, who: ours(customer) };
+    await db.move({ ...by, to: "later" });
+    // This morning somebody puts names on the list. No score is made for it.
+    const listed = (day: string, ...names: string[]) =>
+      db.loadTeam({
+        productId: productOf(customer),
+        folder: `2026-12-${day}-1`,
+        version: versionOf(customer, (v) => {
+          v.profile.never_contact = names.map((name) => ({ name }));
+        }),
+        who: ours(customer),
+      });
+    await listed("26", "Örnek Ambalaj");
+    const refused = await refusal(db.move({ ...by, to: "reading" }));
+    expect(refused).toMatch(/never_contact.*26\.12\.2026|never_contact.*2026-12-26/);
+    expect(refused).not.toMatch(/Örnek/);
+    // Aside and closed are always open.
+    expect(await db.move({ ...by, to: "later" })).toMatchObject({ state: "later" });
+
+    await listed("27", "Örnek Ambalaj Sanayi");
+    expect(await refusal(db.move({ ...by, to: "reading" }))).toMatch(
+      /close to it.*pnpm case:answer/s,
+    );
+    // Asking is the way out, so it stays open.
+    expect(await db.move({ ...by, to: "need_answer" })).toMatchObject({ state: "need_answer" });
+    const no = { caseId, key: "never_contact", answer: "no", text: "Başka bir şirket." } as const;
+    await db.answer({ ...no, who: theirs(customer) });
+    await db.move({ ...by, to: "later" });
+    expect(await db.move({ ...by, to: "reading" })).toMatchObject({ state: "reading" });
+  });
+
+  it("an agent's own answer to it is refused", async () => {
+    const { caseId } = await withCase("list");
+    const file = claims((f) => {
+      f.stops.push({ rule: "never_contact", answer: "no", claims: [], why: "Liste boş." });
+    });
+    expect(await refusal(db.addClaims({ caseId, file, sha256: sha() }))).toMatch(
+      /never_contact.*customer's list/,
+    );
+  });
+});
+
+describe("a later hand-in", () => {
+  it("ties its claim to one that is in the case already, by its number", async () => {
+    const { caseId } = await withCase();
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const again = claims((f) => {
+      f.ties = [{ from: "a", to: 1, kind: "corrects" }];
+    });
+    await db.addClaims({ caseId, file: again, sha256: sha() });
+    const ties = await owner(
+      `select f.no as "from", t.no as "to", x.kind from case_claim_tie x join case_claim f on f.id = x.from_claim
+         join case_claim t on t.id = x.to_claim where x.case_id = $1 and x.kind = 'corrects'`,
+      [caseId],
+    );
+    expect(ties).toEqual([{ from: 6, to: 1, kind: "corrects" }]);
+    const none = claims((f) => {
+      f.ties = [{ from: "a", to: 99, kind: "corrects" }];
+    });
+    expect(await refusal(db.addClaims({ caseId, file: none, sha256: sha() }))).toMatch(
+      /no claim 99 in this case/,
+    );
   });
 });
 

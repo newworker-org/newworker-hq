@@ -15,6 +15,7 @@
       "question": "owner",
       "mark": "sourced",
       "text": "Örnek Ambalaj cam kavanoz üretiyor ve Örnek Holding'e ait.",
+      "value": "Örnek Holding",
       "source": {
         "address": "https://ornek-ambalaj.example/hakkimizda",
         "title": "Hakkımızda",
