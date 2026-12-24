@@ -10,7 +10,10 @@
 //   select c.relname, pg_get_constraintdef(k.oid) from pg_constraint k
 //     join pg_class c on c.oid = k.conrelid where k.contype = 'c' order by 1, 2;
 
+import { CUSTOMER_EXPECTED_CHECKS } from "./customer.js";
+
 export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
+  ...CUSTOMER_EXPECTED_CHECKS,
   claim: [
     // mirrored by claim.short: text.max(48)
     "CHECK ((char_length(short) <= 48))",

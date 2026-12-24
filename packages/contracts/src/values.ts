@@ -1,6 +1,8 @@
 // The allowed values. Most mirror a check in db/migrations/0001_core.sql.
 // The drift test compares those with the database, so a change here without a migration fails.
 
+import { CUSTOMER_CHECKED_VALUES } from "./customer.js";
+
 /** 0052 adds "customer": a customer's person. Not one of us: sees no money, never enters through our door. */
 export const PERSON_ROLES = ["founder", "engineer", "guest", "customer"] as const;
 /** 0052. A customer's person in their Brain: Sahip (owner) or Üye (member). */
@@ -937,6 +939,7 @@ export const CARD_VALUE_MAX = 500;
 export const CARD_HISTORY_MAX = 50;
 
 export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
+  ...CUSTOMER_CHECKED_VALUES,
   "person.role": PERSON_ROLES,
   "brain.kind": BRAIN_KINDS,
   "brain.state": BRAIN_STATES,
