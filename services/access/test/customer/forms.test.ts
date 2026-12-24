@@ -1,0 +1,333 @@
+// What the files of a customer must hold (src/customer/forms.ts). Pure. Each line changes one thing in a good file and
+// names the fault it must give.
+
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  checksFile,
+  claimsFaults,
+  claimsFile,
+  customerFaults,
+  customerFile,
+  profileFile,
+  readForm,
+  teamFile,
+  type VersionFile,
+  versionFaults,
+} from "../../src/customer/forms.js";
+import { FIXTURES, json, version, yaml } from "./sample.js";
+
+// biome-ignore lint/suspicious/noExplicitAny: a test breaks the files on purpose, in ways their types forbid.
+type Loose = any;
+const changed = (value: unknown, change: (v: Loose) => void): Loose => {
+  const copy = structuredClone(value);
+  change(copy);
+  return copy;
+};
+const faultsOf = (read: { ok: true } | { ok: false; faults: string[] }) =>
+  read.ok ? [] : read.faults;
+
+describe("a customer's file", () => {
+  const good = yaml(join(FIXTURES, "customer.yaml"));
+  const check = (file: unknown) => {
+    const read = readForm(customerFile, file);
+    return read.ok ? customerFaults(read.value) : read.faults;
+  };
+
+  it("the example is right", () => expect(check(good)).toEqual([]));
+
+  it.each<[string, (v: Loose) => void, RegExp]>([
+    ["a word nobody knows", (v) => (v.logo = "x"), /logo/],
+    ["a short name with a capital", (v) => (v.short = "Ornek"), /^short: small letters/],
+    ["a short name we keep", (v) => (v.short = "admin"), /^short: this word is kept/],
+    ["a time zone that is none", (v) => (v.time_zone = "Örnek/Yer"), /no such time zone/],
+    ["the same id twice", (v) => (v.people[0].id = v.id), /used twice/],
+    [
+      "a duty of a person on the other side",
+      (v) => (v.duties[1].person = v.ours[0].id),
+      /not on that side/,
+    ],
+    ["a deputy nobody knows", (v) => (v.duties[0].deputy = v.id), /not on that side/],
+    ["a topic twice on one side", (v) => v.duties.push(v.duties[0]), /stands twice/],
+    ["nobody of ours for daily", (v) => (v.duties = [v.duties[1]]), /answer for daily/],
+    ["no product", (v) => (v.products = []), /^products/],
+  ])("%s", (_, change, fault) => {
+    expect(check(changed(good, change)).join("\n")).toMatch(fault);
+  });
+});
+
+describe("a team's file and its profile", () => {
+  const check = (v: VersionFile) => {
+    const team = readForm(teamFile, v.team);
+    const profile = readForm(profileFile, v.profile);
+    if (!team.ok || !profile.ok) return [...faultsOf(team), ...faultsOf(profile)];
+    return versionFaults({
+      team: team.value,
+      profile: profile.value,
+      instructions: v.instructions,
+    });
+  };
+
+  it("the example is right", () => expect(check(version())).toEqual([]));
+
+  it.each<[string, (v: Loose) => void, RegExp]>([
+    ["a word nobody knows", (v) => (v.team.colour = "blue"), /colour/],
+    ["parts that are not 100", (v) => (v.team.score[1].points = 39), /add up to 99, not 100/],
+    [
+      "signals that are not their part",
+      (v) => (v.team.score[0].signals[0].full.points = 41),
+      /add up to 61/,
+    ],
+    [
+      "half as good as full",
+      (v) => (v.team.score[0].signals[0].half.points = 40),
+      /half has as many/,
+    ],
+    ["points for none", (v) => (v.team.score[0].signals[0].none.points = 5), /none is always 0/],
+    ["a key twice", (v) => v.team.questions.push(v.team.questions[0]), /"owner" stands twice/],
+    [
+      "a question for a part that is none",
+      (v) => (v.team.questions[0].part = "x"),
+      /no file part "x"/,
+    ],
+    [
+      "a question with a source that is none",
+      (v) => (v.team.questions[0].sources = ["x"]),
+      /no source "x"/,
+    ],
+    ["a question that feeds nothing real", (v) => (v.team.questions[0].feeds = ["x"]), /feeds "x"/],
+    [
+      "a signal nobody can answer",
+      (v) => (v.team.questions[4].feeds = []),
+      /signal backup_plant: no question/,
+    ],
+    [
+      "a signal with an event that is none",
+      (v) => (v.team.score[1].signals[0].events = ["x"]),
+      /no event "x"/,
+    ],
+    [
+      "a question about something else than people",
+      (v) => (v.team.questions[0].about = "money"),
+      /about/,
+    ],
+    [
+      "an active rule without its number",
+      (v) => (v.team.stop_rules[1].active = true),
+      /nobody told us "smallest_order"/,
+    ],
+    [
+      "a rule whose number has no line",
+      (v) => delete v.profile.values.smallest_order,
+      /has no value "smallest_order"/,
+    ],
+    [
+      "an active rule nobody answers",
+      (v) => (v.team.questions[3].feeds = ["steady"]),
+      /bankrupt: it is active, but no question/,
+    ],
+    [
+      "a rule for a mode that is none",
+      (v) => (v.team.stop_rules[0].modes.x = "stop"),
+      /no mode "x"/,
+    ],
+    [
+      "an open state without a next step",
+      (v) => delete v.team.states[1].next,
+      /reading: an open state needs/,
+    ],
+    [
+      "a closed state with one",
+      (v) => (v.team.states[6].days = 1),
+      /closed: a closed state has no/,
+    ],
+    [
+      "a waiting state that waits for nobody",
+      (v) => delete v.team.states[4].waits_for,
+      /says whom it waits for/,
+    ],
+    [
+      "one for the customer that asks nothing",
+      (v) => delete v.team.states[2].asks,
+      /says what it asks/,
+    ],
+    ["an owner who is no agent", (v) => (v.team.states[0].owner = { agent: "x" }), /no agent "x"/],
+    ["a move to nowhere", (v) => v.team.moves.new.push("x"), /moves.new: there is no state "x"/],
+    [
+      "a start that is not new",
+      (v) => (v.team.flow.start = "reading"),
+      /must be a state of the kind new/,
+    ],
+    [
+      "a score that closes a case",
+      (v) => (v.team.flow.card.under_line = "closed"),
+      /Only stopped closes/,
+    ],
+    [
+      "a stop that does not close",
+      (v) => (v.team.flow.file.stopped.state = "later"),
+      /must be a closed one/,
+    ],
+    [
+      "a stop with another result",
+      (v) => (v.team.flow.file.stopped.result = "kept"),
+      /of the kind stopped/,
+    ],
+    [
+      "a decision straight after the quick score",
+      (v) => (v.team.flow.card.passed = "to_decide"),
+      /asks for a decision/,
+    ],
+    [
+      "a mode's way to nowhere",
+      (v) => (v.team.flow.modes.one.file.under_line = "x"),
+      /flow.modes.one.file: there is no state/,
+    ],
+    [
+      "a profile of another team",
+      (v) => (v.profile.team = "ornek-baska"),
+      /is for the team "ornek-baska"/,
+    ],
+    ["confirmed by nobody", (v) => (v.profile.lines[0].status = "confirmed"), /needs confirmed_by/],
+    [
+      "an agent without instructions",
+      (v) => (v.instructions["checker.md"] = " "),
+      /checker.md is missing or empty/,
+    ],
+  ])("%s", (_, change, fault) => {
+    expect(check(changed(version(), change)).join("\n")).toMatch(fault);
+  });
+});
+
+describe("a researcher's file", () => {
+  const good = json("claims.json");
+  const check = (file: unknown, v = version(), answered: string[] = []) => {
+    const read = readForm(claimsFile, file);
+    return read.ok ? claimsFaults(read.value, v, new Set(answered)) : read.faults;
+  };
+
+  it("the example is right", () => expect(check(good)).toEqual([]));
+
+  it("only a claim that names somebody needs the label", () => {
+    const nobody = changed(good, (v) => {
+      v.claims[4] = { ...v.claims[3], key: "e", question: "buyer" };
+      v.ties = [];
+    });
+    expect(check(nobody)).toEqual([]);
+  });
+
+  // claims: 0 sourced, 1 sourced with an event, 2 absent, 3 unknown, 4 guess
+  it.each<[string, (v: Loose) => void, RegExp]>([
+    ["an agent the team has not", (v) => (v.by.agent = "writer"), /no agent "writer"/],
+    [
+      "work that ended before it began",
+      (v) => (v.work.ended_at = "2026-12-25T09:00:00+03:00"),
+      /ended before/,
+    ],
+    [
+      "a question that is none",
+      (v) => (v.claims[0].question = "x"),
+      /claim a: there is no question/,
+    ],
+    [
+      "a sourced claim without its words",
+      (v) => delete v.claims[0].quote,
+      /claim a: sourced needs/,
+    ],
+    [
+      "an event without its day",
+      (v) => delete v.claims[1].happened_on,
+      /claim b: an event needs its day/,
+    ],
+    ["an event that is none", (v) => (v.claims[1].event = "x"), /no event "x"/],
+    [
+      "not there, but a page refused",
+      (v) => (v.claims[2].looked_at[0].opened = "refused"),
+      /unknown, not absent/,
+    ],
+    [
+      "not there, but nowhere looked",
+      (v) => delete v.claims[2].looked_at,
+      /absent needs looked_at/,
+    ],
+    [
+      "a guess marked as not there",
+      (v) => (v.claims[4].absent = true),
+      /only a sourced claim can be absent/,
+    ],
+    ["a guess that rests on nothing", (v) => delete v.claims[4].basis, /a guess needs its basis/],
+    ["unknown, but nowhere looked", (v) => delete v.claims[3].looked_at, /unknown needs looked_at/],
+    ["unknown with a value", (v) => (v.claims[3].value = "2"), /unknown has no value/],
+    [
+      "a closed host",
+      (v) => (v.claims[0].source.address = "https://www.instagram.com/ornek"),
+      /closed to us/,
+    ],
+    [
+      "a closed host among the pages",
+      (v) => (v.claims[3].looked_at[0].address = "https://linkedin.com/x"),
+      /closed to us/,
+    ],
+    [
+      "an address that is none",
+      (v) => (v.claims[0].source.address = "ornek.example"),
+      /source.address/,
+    ],
+    ["a tie to nothing", (v) => (v.ties[0].to = "x"), /ties: there is no claim "x"/],
+    ["a claim tied to itself", (v) => (v.ties[0].to = "e"), /tied to itself/],
+    ["a signal that is none", (v) => (v.signals[0].signal = "x"), /no signal "x"/],
+    [
+      "half where there is none",
+      (v) => (v.signals[1].answer = "half"),
+      /backup_plant: it has no half/,
+    ],
+    ["a signal answered twice", (v) => v.signals.push(v.signals[0]), /"steady" stands twice/],
+    ["a rule that is none", (v) => (v.stops[0].rule = "x"), /no stop rule "x"/],
+    ["points given by the agent", (v) => (v.signals[0].points = 40), /points/],
+    [
+      "a claim about a person without a label",
+      (v) => delete v.claims[4].about_person,
+      /claim e: this question is about people/,
+    ],
+    [
+      "a must question left out",
+      (v) => (v.claims = v.claims.filter((c: Loose) => c.question !== "changed")),
+      /question changed: no claim/,
+    ],
+  ])("%s", (_, change, fault) => {
+    expect(check(changed(good, change)).join("\n")).toMatch(fault);
+  });
+
+  it("a must question answered earlier need not be handed in again", () => {
+    const less = changed(good, (v) => {
+      v.claims = v.claims.filter((c: Loose) => c.question !== "changed");
+      v.signals = v.signals.filter((s: Loose) => s.signal !== "recent_change");
+    });
+    expect(check(less, version(), ["changed"])).toEqual([]);
+  });
+
+  it("a question of a deeper look is not asked in a quick one", () => {
+    const v = version();
+    for (const q of v.team.questions) if (q.key === "second_plant") q.must = true;
+    const less = changed(good, (f) => {
+      f.claims = f.claims.filter((c: Loose) => c.question !== "second_plant");
+      f.signals = f.signals.filter((s: Loose) => s.signal !== "backup_plant");
+    });
+    expect(check(less, v)).toEqual([]);
+    expect(check({ ...less, depth: "standard" }, v).join()).toMatch(
+      /question second_plant: no claim/,
+    );
+  });
+});
+
+describe("a checker's file", () => {
+  const good = json("checks.json");
+  it("the example is right", () => expect(faultsOf(readForm(checksFile, good))).toEqual([]));
+  it.each<[string, (v: Loose) => void, RegExp]>([
+    ["a verdict that is none", (v) => (v.checks[0].verdict = "maybe"), /verdict/],
+    ["a claim mended on the way", (v) => (v.checks[0].text = "Örnek"), /text/],
+    ["nothing seen", (v) => (v.checks[0].saw = " "), /saw/],
+  ])("%s", (_, change, fault) => {
+    expect(faultsOf(readForm(checksFile, changed(good, change))).join("\n")).toMatch(fault);
+  });
+});

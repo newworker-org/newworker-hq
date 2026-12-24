@@ -1,0 +1,199 @@
+// How the answers of a case become points, and what they lead to (docs/contracts/customer-files.md, "The score").
+// Pure: no clock, no database, no name of any team. The same answers always give the same score.
+//
+// An agent answers a signal with full, half, none or unknown and names its claims. Code gives the points of the team's
+// file and adds them up. An answer counts only when a claim behind it stands; otherwise it counts as unknown, and the
+// line says why. Unknown proves nothing and stays possible, so a missing fact is never a "no".
+
+import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contracts";
+import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
+
+type Answer = (typeof SCORE_ANSWERS)[number];
+export type HeldBack = (typeof SCORE_HELD_BACK)[number];
+export type Outcome = (typeof SCORE_OUTCOMES)[number];
+
+/** What a score needs to know about a claim. Days are written 2026-12-25. */
+export type ClaimFact = {
+  id: string;
+  question: string;
+  mark: "sourced" | "guess" | "unknown";
+  event: string | null;
+  happenedOn: string | null;
+  /** The day the page was read, or the day a person said it. */
+  readOn: string;
+  /** Who wrote it: "agent:…", "theirs:…", "ours:…". */
+  who: string;
+  test: boolean;
+  erased: boolean;
+  /** The newest check, if there is one. */
+  verdict: "holds" | "does_not_hold" | "cannot_open" | null;
+};
+
+/** One answer as it was handed in: to a signal, or to a stop rule. */
+export type Said = {
+  kind: "signal" | "rule";
+  key: string;
+  said: Answer;
+  claims: string[];
+  why: string | null;
+};
+
+export type ScoreLine = Said & {
+  part: string | null;
+  /** What counted: what was said, or "unknown" with the reason. */
+  answer: Answer;
+  heldBack: HeldBack | null;
+  proven: number;
+  possible: number;
+};
+
+export type Scored = {
+  answers: ScoreLine[];
+  proven: number;
+  possible: number;
+  line: number;
+  outcome: Outcome;
+  /** The one signal or rule to ask the customer about. */
+  asks: string | null;
+  stop: { rule: string; claim: string } | null;
+  test: boolean;
+};
+
+const DAY_MS = 86_400_000;
+/** Days from one day to another. Below zero when the second comes first. */
+const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
+
+export const isPerson = (who: string) => who.startsWith("theirs:") || who.startsWith("ours:");
+
+/** Why no claim of these stands behind an answer, or the ones that do. */
+function standing(
+  said: Said,
+  claims: readonly ClaimFact[],
+  team: TeamFile,
+  day: string,
+  events: readonly string[] | null,
+): { stand: ClaimFact[]; why: HeldBack | null } {
+  const mine = claims.filter((c) => said.claims.includes(c.id) && !c.erased);
+  const no = (why: HeldBack) => ({ stand: [], why });
+  if (mine.some((c) => c.verdict === "does_not_hold")) return no("failed_check");
+  const sourced = mine.filter((c) => c.mark === "sourced");
+  if (sourced.length === 0) return no(mine.some((c) => c.mark === "guess") ? "guess" : "no_claim");
+  const opened = sourced.filter((c) => c.verdict !== "cannot_open");
+  if (opened.length === 0) return no("cannot_open");
+
+  // What a person said stays until they say something else. A page gets old after its question's days.
+  const young = opened.filter((c) => {
+    const days = team.questions.find((q) => q.key === c.question)?.fresh_days ?? "always";
+    return isPerson(c.who) || days === "always" || daysFrom(c.readOn, day) <= days;
+  });
+  if (young.length === 0) return no("too_old");
+  if (events === null || young.some((c) => isPerson(c.who))) return { stand: young, why: null };
+
+  // A signal about something that happened: the event itself must be fresh, not only the page.
+  const happened = young.filter((c) => c.event !== null && events.includes(c.event));
+  if (happened.length === 0) return no("no_claim");
+  const fresh = happened.filter((c) => {
+    const days = team.events.find((e) => e.key === c.event)?.fresh_days ?? 0;
+    return c.happenedOn !== null && daysFrom(c.happenedOn, day) <= days;
+  });
+  return fresh.length > 0 ? { stand: fresh, why: null } : no("too_old");
+}
+
+/** The answers of a new hand-in beside those before it. An agent never replaces what a person said. */
+export function merge(before: Said[], now: Said[], claims: readonly ClaimFact[]): Said[] {
+  const byPerson = (s: Said) => claims.some((c) => s.claims.includes(c.id) && isPerson(c.who));
+  const same = (a: Said, b: Said) => a.kind === b.kind && a.key === b.key;
+  const kept = before.map((old) => {
+    const next = now.find((n) => same(n, old));
+    return next && (!byPerson(old) || byPerson(next)) ? next : old;
+  });
+  return [...kept, ...now.filter((n) => !before.some((old) => same(n, old)))];
+}
+
+export function score(input: {
+  version: VersionFile;
+  mode: string;
+  /** The customer's own day. Freshness is counted from it. */
+  day: string;
+  claims: readonly ClaimFact[];
+  said: readonly Said[];
+}): Scored {
+  const { team } = input.version;
+  const byId = new Map(input.claims.map((c) => [c.id, c]));
+  const persons = (l: Said) => l.claims.some((id) => isPerson(byId.get(id)?.who ?? ""));
+  const saidOf = (kind: Said["kind"], key: string): Said =>
+    input.said.find((s) => s.kind === kind && s.key === key) ?? {
+      kind,
+      key,
+      said: "unknown",
+      claims: [],
+      why: null,
+    };
+
+  const lineOf = (part: string | null, s: Said, events: string[] | null, points: PointsOf) => {
+    const held = s.said === "unknown" ? null : standing(s, input.claims, team, input.day, events);
+    const answer = held?.why ? "unknown" : s.said;
+    return {
+      stand: held?.stand ?? [],
+      line: { ...s, part, answer, heldBack: held?.why ?? null, ...points(answer) } as ScoreLine,
+    };
+  };
+  const signals = team.score.flatMap((part) =>
+    part.signals.map((signal) => {
+      const said = saidOf("signal", signal.key);
+      // "None" says nothing fresh happened, so it can name no event.
+      const events = said.said === "none" ? null : (signal.events ?? null);
+      return { signal, ...lineOf(part.key, said, events, pointsOf(signal)) };
+    }),
+  );
+  const rules = team.stop_rules
+    .filter((r) => r.active && r.modes[input.mode] !== undefined)
+    .map((rule) => ({
+      rule,
+      ...lineOf(null, saidOf("rule", rule.key), null, () => ({ proven: 0, possible: 0 })),
+    }));
+
+  const answers = [...signals, ...rules].map((x) => x.line);
+  const proven = answers.reduce((n, a) => n + a.proven, 0);
+  const possible = answers.reduce((n, a) => n + a.possible, 0);
+  const { line } = team.limits;
+  const done = (outcome: Outcome, asks: string | null = null, stop: Scored["stop"] = null) => ({
+    answers,
+    proven,
+    possible,
+    line,
+    outcome,
+    asks,
+    stop,
+    test: answers.some((a) => a.claims.some((id) => byId.get(id)?.test)),
+  });
+
+  // A stop rule comes first. Where the rule only asks, a person's yes stops the case and a person's no lets it go on.
+  const holds = rules.filter((r) => r.line.answer === "yes");
+  const stops = (r: (typeof rules)[number], mode: StopRule["modes"][string]) =>
+    mode === "stop" || r.stand.some((c) => isPerson(c.who));
+  const stopped = holds.find((r) => stops(r, r.rule.modes[input.mode] ?? "ask"));
+  const behind = stopped?.stand[0];
+  if (stopped && behind) return done("stopped", null, { rule: stopped.rule.key, claim: behind.id });
+  if (holds[0]) return done("one_answer", holds[0].rule.key);
+  if (proven >= line) return done("passed");
+
+  // What only the customer can answer, and has not been asked in vain.
+  const open = signals.filter(
+    ({ signal, line: l }) => signal.customer_question && l.answer === "unknown" && !persons(l),
+  );
+  const most = open.toSorted((a, b) => b.signal.full.points - a.signal.full.points)[0];
+  const reach = proven + open.reduce((n, o) => n + o.signal.full.points, 0);
+  return most && reach >= line ? done("one_answer", most.signal.key) : done("under_line");
+}
+
+type PointsOf = (answer: Answer) => { proven: number; possible: number };
+
+const pointsOf =
+  (signal: Signal): PointsOf =>
+  (answer) => {
+    if (answer === "unknown") return { proven: 0, possible: signal.full.points };
+    const points =
+      answer === "full" ? signal.full.points : answer === "half" ? (signal.half?.points ?? 0) : 0;
+    return { proven: points, possible: points };
+  };

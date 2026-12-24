@@ -1,0 +1,23 @@
+# The customer itself: loaded once, before any team. The ids are fixed here, so a case finds its people on every machine.
+# Make an id with: node -e "console.log(crypto.randomUUID())". An id is never changed and never used twice.
+format: customer/1
+id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c01
+name: Örnek Mutfak
+short: ornek-mutfak            # plain small letters, digits and hyphens. An old one stays taken
+state: active                  # preparing, active, paused or ended
+language: tr
+time_zone: Europe/Istanbul
+first_day: 2026-12-28
+
+ours:                          # our side. The e-mail is the one the person has in HQ
+  - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c10, name: Örnek Kurucu, email: kurucu@ornek.example}
+
+people:                        # their side. Never guessed: no name, no line. May be empty
+  - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c20, name: Örnek Yönetici, address_as: Örnek Bey, job_title: Genel müdür, from: 2026-12-28}
+
+duties:                        # who answers for what. Topics: direction, daily, access, contract
+  - {side: ours, topic: daily, person: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c10, from: 2026-12-28}        # must be there
+  - {side: theirs, topic: direction, person: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c20, from: 2026-12-28}  # may be missing
+
+products:                      # each row has its own id. A team's version hangs on it
+  - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c30, product: newshift, line: Tedarikçileri izler, state: active, since: 2026-12-28}

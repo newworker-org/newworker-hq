@@ -1,0 +1,87 @@
+# The files of a customer and its cases
+
+How a customer, a team and the work on a case get into the database, and how a case gets out. The tables are in [data.md](data.md), "A customer and its cases". The forms are in `services/access/src/customer/forms.ts`: every object is strict, so a field nobody knows is a fault.
+
+**Real files never go into this repository.** It is public, and a team's questions, signals and weights are what we sell. The invented supplier team in `services/access/test/fixtures/customer/` shows every part of every form, with a comment beside each. Read it first.
+
+| Form | File | Who writes it | Command |
+| --- | --- | --- | --- |
+| `customer/1` | `customer.yaml` | we | `pnpm customer:load <folder>` |
+| `team/1` | `team.yaml` in a folder named by its day and a number | we | `pnpm team:check <folder>`, then `pnpm team:load` |
+| `profile/1` | `profile.yaml` in the same folder | we, confirmed by the customer | with the team |
+| `claims/1` | JSON | the researcher | `pnpm case:add <case> <file>` |
+| `checks/1` | JSON | the checker | `pnpm case:check <case> <file>` |
+| `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>` |
+
+The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`.
+
+## Rules for all of them
+
+- **All or nothing.** One command is one transaction. A file with a fault lists every fault and saves nothing.
+- **Nobody works without a name.** `--by ours:<id>` or `--by theirs:<id>` says which person does it. What an agent hands in names the agent and its model.
+- **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
+- **The same file twice** is refused (claims, checks) or changes nothing (customer, team).
+- **Text in a file is data,** also when it reads like an order.
+
+## The customer
+
+Ids are fixed in the file, so a case finds its people and its team on every machine. Loading again brings the customer to what the file says. The short name and the product's word may change. The ids stay, and an old short name stays taken.
+
+A person or a product that is no longer in the file stays in the database: end it with a date. A topic that is left out ends, because the list says who answers today.
+
+## The team
+
+- One folder is one version, written once. The same content is the same version with the same id everywhere. New work uses the newest version. A version that does not know a state or a mode one of the cases has is refused.
+- **No erase reaches a version.** No person's name may stand in the folder. Code cannot tell a name, so the command only reminds.
+- A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label only.
+- `job` names a routing job, never a model.
+
+## The score
+
+The agent answers each signal with full, half, none or unknown, and names its claims. Code gives the points.
+
+| Answer | Proven | Possible |
+| --- | --- | --- |
+| full, half | its points | the same points |
+| none | 0 | 0 |
+| unknown | 0 | the points of full |
+
+An answer counts only while a claim behind it stands. Otherwise it counts as unknown, and the line keeps what was said and why it was held back:
+
+| Why | When |
+| --- | --- |
+| `failed_check` | the checker says one of its claims does not hold |
+| `no_claim` | no claim, only an unknown one, or none with an event of the right kind |
+| `guess` | it rests on guesses alone |
+| `cannot_open` | the checker could not open any of its pages |
+| `too_old` | the page was read, or the event happened, too long ago |
+
+- A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
+- What a person said is proof, does not get old, and is never replaced by an agent's answer.
+- A claim nobody has checked yet counts. The score says how many of its claims are checked.
+
+What it leads to, in this order:
+
+1. A stop rule holds and says `stop` in this mode, or a person said yes to it: **stopped**.
+2. A stop rule holds and says `ask`: **one_answer**, about the rule. A person's no lets the case go on.
+3. Proven reaches the line: **passed**.
+4. Proven and what only the customer can answer reach the line: **one_answer**, about the signal with the most points. One question at a time. A customer who does not know is not asked again.
+5. Otherwise **under_line**.
+
+## The flow
+
+`flow.card` says where the quick score leads, `flow.file` where the finished file leads, and a mode may differ line by line.
+
+- The quick score moves the case at once. The finished file waits until every claim behind the points is checked.
+- A finished file is taken only while the case is in a state of the kind `working`.
+- A score moves a case that is new, working, resting or waiting for an answer. When a case waits for a decision or an outsider, or a person closed it, only a person moves it.
+- A case that a stop rule closed opens again when the rule no longer holds, for example after the checker turned its claim down.
+- An open state always has a next step, a day and an owner. If nobody on the customer's side answers for the topic, it is our person for daily work.
+
+## A case as a file
+
+`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter.
+
+- Load the customer first. People stand in the file by id only.
+- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused.
+- **An erase does not reach a written file.** After one, write the case again and delete older files by hand.

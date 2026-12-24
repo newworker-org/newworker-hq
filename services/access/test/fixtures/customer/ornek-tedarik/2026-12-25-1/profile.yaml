@@ -1,0 +1,28 @@
+# The customer's own values. They are saved in the same version as team.yaml.
+format: profile/1
+customer: ornek-mutfak         # the customer's short name. The command refuses any other customer
+team: ornek-tedarik
+
+lines:                       # what we believe about the customer, one thing a line
+  - key: main-goods
+    about: goods             # a free key that groups the lines
+    says: En çok cam kavanoz ve karton kutu alıyor.
+    from: https://ornek-mutfak.example/urunler
+    read_on: 2026-12-25
+    status: guess            # guess or confirmed. "confirmed" also needs confirmed_by and confirmed_on
+  - key: price-first
+    about: taste
+    says: Fiyattan önce teslim süresine bakıyor.
+    from: https://ornek-mutfak.example/hakkimizda
+    read_on: 2026-12-25
+    status: guess
+
+clients: []                  # who the customer works for now. The rule about rivals reads it
+never_contact:
+  - {name: Örnek Teneke, address: https://ornek-teneke.example, why: Müşterinin kendi kararı}
+
+values:                      # numbers a rule needs. "null" means nobody told us yet
+  smallest_order: null
+
+only_customer_knows:         # what we could not find and must ask
+  - Yıllık alım tutarı

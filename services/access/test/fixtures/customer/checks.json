@@ -1,0 +1,30 @@
+{
+  "format": "checks/1",
+  "by": { "agent": "checker", "model": "ornek-model-b" },
+  "work": {
+    "started_at": "2026-12-25T10:20:00+03:00",
+    "ended_at": "2026-12-25T10:26:00+03:00",
+    "lookups": 4,
+    "cost_usd": 0
+  },
+  "checks": [
+    {
+      "claim": 1,
+      "verdict": "holds",
+      "saw": "Cümle sayfada aynen duruyor.",
+      "at": "2026-12-25T10:21:00+03:00"
+    },
+    {
+      "claim": 2,
+      "verdict": "holds",
+      "saw": "Oran ve tarih aynı.",
+      "at": "2026-12-25T10:23:00+03:00"
+    },
+    {
+      "claim": 3,
+      "verdict": "cannot_open",
+      "saw": "Kayıt sayfası yanıt vermedi.",
+      "at": "2026-12-25T10:25:00+03:00"
+    }
+  ]
+}

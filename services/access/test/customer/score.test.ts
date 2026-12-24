@@ -1,0 +1,327 @@
+// How answers become points (src/customer/score.ts). Pure. The team is the invented supplier team: safe 60 (steady 40,
+// half 20; backup_plant 20), urgency 40 (recent_change 25, half 10; our_share 15, which only the customer knows). Line 60.
+
+import { describe, expect, it } from "vitest";
+import type { VersionFile } from "../../src/customer/forms.js";
+import { type ClaimFact, merge, type Said, score } from "../../src/customer/score.js";
+import { version } from "./sample.js";
+
+const DAY = "2026-12-25";
+const claim = (id: string, more: Partial<ClaimFact> = {}): ClaimFact => ({
+  id,
+  question: "trouble",
+  mark: "sourced",
+  event: null,
+  happenedOn: null,
+  readOn: DAY,
+  who: "agent:researcher",
+  test: false,
+  erased: false,
+  verdict: null,
+  ...more,
+});
+const signal = (key: string, said: Said["said"], claims: string[] = []): Said => ({
+  kind: "signal",
+  key,
+  said,
+  claims,
+  why: null,
+});
+const rule = (key: string, said: Said["said"], claims: string[] = []): Said => ({
+  ...signal(key, said, claims),
+  kind: "rule",
+});
+const run = (
+  said: Said[],
+  claims: ClaimFact[],
+  more: { mode?: string; version?: VersionFile } = {},
+) =>
+  score({ version: more.version ?? version(), mode: more.mode ?? "list", day: DAY, claims, said });
+const lineOf = (s: ReturnType<typeof run>, key: string) => {
+  const found = s.answers.find((a) => a.key === key);
+  if (!found) throw new Error(`no line for ${key}`);
+  return found;
+};
+
+describe("a signal's points", () => {
+  it("full, half and none give the file's points, in both numbers", () => {
+    const s = run(
+      [
+        signal("steady", "half", ["a"]),
+        signal("backup_plant", "full", ["a"]),
+        signal("recent_change", "none", ["a"]),
+      ],
+      [claim("a")],
+    );
+    expect(lineOf(s, "steady")).toMatchObject({ answer: "half", proven: 20, possible: 20 });
+    expect(lineOf(s, "backup_plant")).toMatchObject({ answer: "full", proven: 20, possible: 20 });
+    expect(lineOf(s, "recent_change")).toMatchObject({ answer: "none", proven: 0, possible: 0 });
+  });
+
+  it("unknown proves nothing and stays possible, and so does a signal nobody answered", () => {
+    const s = run([signal("steady", "unknown", ["a"])], [claim("a", { mark: "unknown" })]);
+    expect(lineOf(s, "steady")).toMatchObject({
+      said: "unknown",
+      heldBack: null,
+      proven: 0,
+      possible: 40,
+    });
+    expect(lineOf(s, "backup_plant")).toMatchObject({ said: "unknown", proven: 0, possible: 20 });
+    expect([s.proven, s.possible]).toEqual([0, 100]);
+  });
+
+  it("the parts add up to the score", () => {
+    const s = run(
+      [signal("steady", "full", ["a"]), signal("backup_plant", "none", ["a"])],
+      [claim("a")],
+    );
+    expect(s.proven).toBe(s.answers.reduce((n, a) => n + a.proven, 0));
+    expect(s.possible).toBe(s.answers.reduce((n, a) => n + a.possible, 0));
+    expect([s.proven, s.possible, s.line]).toEqual([40, 80, 60]);
+  });
+
+  it("every signal of the file has one line, in the file's order", () => {
+    expect(
+      run([], [])
+        .answers.filter((a) => a.kind === "signal")
+        .map((a) => [a.part, a.key]),
+    ).toEqual([
+      ["safe", "steady"],
+      ["safe", "backup_plant"],
+      ["urgency", "recent_change"],
+      ["urgency", "our_share"],
+    ]);
+  });
+});
+
+describe("an answer is held back to unknown", () => {
+  const held = (claims: ClaimFact[], said: Said["said"] = "full", key = "steady") =>
+    lineOf(
+      run(
+        [
+          signal(
+            key,
+            said,
+            claims.map((c) => c.id),
+          ),
+        ],
+        claims,
+      ),
+      key,
+    );
+
+  it.each<[string, ClaimFact[], string]>([
+    ["it names no claim", [], "no_claim"],
+    ["its claims only say unknown", [claim("a", { mark: "unknown" })], "no_claim"],
+    ["it rests on a guess", [claim("a", { mark: "guess" })], "guess"],
+    [
+      "the checker says the claim does not hold",
+      [claim("a", { verdict: "does_not_hold" })],
+      "failed_check",
+    ],
+    [
+      "one of two claims does not hold",
+      [claim("a", { verdict: "holds" }), claim("b", { verdict: "does_not_hold" })],
+      "failed_check",
+    ],
+    ["nobody could open the page again", [claim("a", { verdict: "cannot_open" })], "cannot_open"],
+    ["it was read too long ago", [claim("a", { readOn: "2026-11-24" })], "too_old"],
+    ["the claim's words were erased", [claim("a", { erased: true })], "no_claim"],
+  ])("when %s", (_, claims, why) => {
+    expect(held(claims)).toMatchObject({
+      said: "full",
+      answer: "unknown",
+      heldBack: why,
+      proven: 0,
+      possible: 40,
+    });
+  });
+
+  it("a no is held back like a yes: none without a claim is unknown", () => {
+    expect(held([], "none")).toMatchObject({
+      answer: "unknown",
+      heldBack: "no_claim",
+      possible: 40,
+    });
+  });
+
+  it("one claim that stands is enough beside a guess or a page that did not open", () => {
+    const stands = claim("a", { verdict: "holds" });
+    expect(held([stands, claim("b", { mark: "guess" })]).answer).toBe("full");
+    expect(held([stands, claim("b", { verdict: "cannot_open" })]).answer).toBe("full");
+  });
+
+  it("the last day a page counts is the question's fresh days", () => {
+    expect(held([claim("a", { readOn: "2026-11-25" })]).answer).toBe("full");
+  });
+
+  it("a question whose answer never gets old takes an old page", () => {
+    const v = version();
+    for (const q of v.team.questions) q.fresh_days = "always";
+    const s = run([signal("steady", "full", ["a"])], [claim("a", { readOn: "2020-01-01" })], {
+      version: v,
+    });
+    expect(lineOf(s, "steady").answer).toBe("full");
+  });
+});
+
+describe("a signal about events counts only while the event is fresh", () => {
+  const change = (more: Partial<ClaimFact>, said: Said["said"] = "full") =>
+    lineOf(
+      run([signal("recent_change", said, ["a"])], [claim("a", { question: "changed", ...more })]),
+      "recent_change",
+    );
+
+  it.each([
+    ["on its last fresh day", "price_rise", "2026-10-26", "full", null],
+    ["one day later", "price_rise", "2026-10-25", "unknown", "too_old"],
+    ["another kind stays fresh longer", "new_owner", "2026-10-25", "full", null],
+    ["a day that is still to come", "price_rise", "2027-01-15", "full", null],
+  ])("%s", (_, event, happenedOn, answer, heldBack) => {
+    expect(change({ event, happenedOn })).toMatchObject({ answer, heldBack });
+  });
+
+  it("a claim without an event, or with one the signal does not take, proves no change", () => {
+    expect(change({})).toMatchObject({ answer: "unknown", heldBack: "no_claim" });
+    const v = version();
+    for (const p of v.team.score)
+      for (const s of p.signals) if (s.key === "recent_change") s.events = ["new_owner"];
+    const s = run(
+      [signal("recent_change", "full", ["a"])],
+      [claim("a", { question: "changed", event: "price_rise", happenedOn: DAY })],
+      { version: v },
+    );
+    expect(lineOf(s, "recent_change").answer).toBe("unknown");
+  });
+
+  it("no change is an answer that needs no event", () => {
+    expect(change({}, "none")).toMatchObject({ answer: "none", heldBack: null, possible: 0 });
+  });
+});
+
+describe("what a score leads to", () => {
+  const fact = claim("a");
+  const change = claim("e", { question: "changed", event: "price_rise", happenedOn: "2026-12-01" });
+
+  it("at the line: passed", () => {
+    const s = run([signal("steady", "full", ["a"]), signal("backup_plant", "full", ["a"])], [fact]);
+    expect(s).toMatchObject({ proven: 60, outcome: "passed", asks: null });
+  });
+
+  it("one answer from the customer can bring it there: it asks for that one", () => {
+    const s = run(
+      [
+        signal("steady", "half", ["a"]),
+        signal("backup_plant", "none", ["a"]),
+        signal("recent_change", "full", ["e"]),
+      ],
+      [fact, change],
+    );
+    expect(s).toMatchObject({ proven: 45, outcome: "one_answer", asks: "our_share" });
+  });
+
+  it("under the line, also when only our own search is the gap", () => {
+    const s = run([signal("steady", "full", ["a"])], [fact]);
+    expect(s).toMatchObject({ proven: 40, possible: 100, outcome: "under_line", asks: null });
+  });
+
+  it("of several open questions it asks the one with the most points", () => {
+    const v = version();
+    for (const p of v.team.score)
+      for (const s of p.signals)
+        if (s.key === "backup_plant") s.customer_question = "Kaç tesis var?";
+    const s = run([signal("steady", "full", ["a"])], [fact], { version: v });
+    expect(s).toMatchObject({ outcome: "one_answer", asks: "backup_plant" });
+  });
+
+  it("a customer who does not know is not asked again", () => {
+    const s = run(
+      [
+        signal("steady", "half", ["a"]),
+        signal("recent_change", "full", ["e"]),
+        signal("our_share", "unknown", ["c"]),
+      ],
+      [fact, change, claim("c", { question: "our_share", who: "theirs:1" })],
+    );
+    expect(s).toMatchObject({ outcome: "under_line", asks: null });
+  });
+});
+
+describe("stop rules", () => {
+  const all: Said[] = [signal("steady", "full", ["a"]), signal("backup_plant", "full", ["a"])];
+  const broke = rule("bankrupt", "yes", ["a"]);
+
+  it("a rule that says stop beats the points, and names its claim", () => {
+    const s = run([...all, broke], [claim("a")], { mode: "list" });
+    expect(s).toMatchObject({
+      proven: 60,
+      outcome: "stopped",
+      stop: { rule: "bankrupt", claim: "a" },
+    });
+  });
+
+  it("the same rule only asks in a mode that says so", () => {
+    const s = run([...all, broke], [claim("a")], { mode: "one" });
+    expect(s).toMatchObject({ outcome: "one_answer", asks: "bankrupt", stop: null });
+  });
+
+  it("a person's yes stops the case also where the rule asks, and a person's no lets it go on", () => {
+    const theirs = claim("p", { question: "bankrupt", who: "theirs:1" });
+    const yes = run([...all, rule("bankrupt", "yes", ["p"])], [claim("a"), theirs], {
+      mode: "one",
+    });
+    expect(yes).toMatchObject({ outcome: "stopped", stop: { rule: "bankrupt", claim: "p" } });
+    const no = run([...all, rule("bankrupt", "no", ["p"])], [claim("a"), theirs], { mode: "one" });
+    expect(no.outcome).toBe("passed");
+  });
+
+  it("a rule never stops a case on a guess or a claim that failed its check", () => {
+    for (const bad of [{ mark: "guess" }, { verdict: "does_not_hold" }] as Partial<ClaimFact>[]) {
+      const s = run([...all, rule("bankrupt", "yes", ["b"])], [claim("a"), claim("b", bad)]);
+      expect(s.outcome).toBe("passed");
+      expect(lineOf(s, "bankrupt")).toMatchObject({ said: "yes", answer: "unknown", possible: 0 });
+    }
+  });
+
+  it("a rule that is off, or has no word for this mode, has no line and stops nothing", () => {
+    const off = run([...all, rule("too_small", "yes", ["a"])], [claim("a")]);
+    expect(off.outcome).toBe("passed");
+    expect(off.answers.some((a) => a.key === "too_small")).toBe(false);
+    const elsewhere = run([...all, rule("nothing_new", "yes", ["a"])], [claim("a")], {
+      mode: "list",
+    });
+    expect(elsewhere.outcome).toBe("passed");
+    expect(elsewhere.answers.some((a) => a.key === "nothing_new")).toBe(false);
+  });
+});
+
+describe("a test answer", () => {
+  it("marks the score it stands behind, and no other", () => {
+    const tested = claim("t", { question: "our_share", who: "ours:1", test: true });
+    expect(run([signal("our_share", "full", ["t"])], [tested]).test).toBe(true);
+    expect(run([signal("steady", "full", ["a"])], [claim("a"), tested]).test).toBe(false);
+  });
+});
+
+describe("a new hand-in beside the answers before it", () => {
+  const claims = [claim("a"), claim("b"), claim("p", { who: "theirs:1" })];
+
+  it("replaces the agent's own answer and keeps what it says nothing about", () => {
+    const now = merge(
+      [signal("steady", "half", ["a"]), signal("backup_plant", "full", ["a"])],
+      [signal("steady", "full", ["b"])],
+      claims,
+    );
+    expect(now.map((s) => [s.key, s.said, s.claims])).toEqual([
+      ["steady", "full", ["b"]],
+      ["backup_plant", "full", ["a"]],
+    ]);
+  });
+
+  it("an agent never replaces a person's answer, a person replaces both", () => {
+    const persons = signal("our_share", "full", ["p"]);
+    expect(merge([persons], [signal("our_share", "unknown")], claims)).toEqual([persons]);
+    const changed = signal("our_share", "none", ["p"]);
+    expect(merge([persons], [changed], claims)).toEqual([changed]);
+  });
+});

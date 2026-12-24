@@ -1,0 +1,610 @@
+// The files a person or an agent hands in, and what must hold inside them (docs/contracts/customer-files.md):
+//   customer/1  the customer itself: people, who answers, products
+//   team/1      a team's settings: questions, signals, points, stop rules, states, flow
+//   profile/1   the customer's own values, saved in the same version as team/1
+//   claims/1    what a researcher found
+//   checks/1    what the checker saw
+// Pure: no disk, no database. Every object is strict: a field nobody knows is a fault, never dropped in silence.
+
+import {
+  CASE_ASKS_FOR,
+  CASE_CHECK_VERDICTS,
+  CASE_CLAIM_MARKS,
+  CASE_RESULT_KINDS,
+  CASE_STATE_KINDS,
+  CASE_TIE_KINDS,
+  CASE_WAITS_FOR,
+  CUSTOMER_STATES,
+  DUTY_SIDES,
+  DUTY_TOPICS,
+  FILE_KEY,
+  PAGE_OPENED,
+  RESERVED_SHORT_NAMES,
+  SCORE_STAGES,
+  SHORT_NAME,
+} from "@hq/contracts";
+import { z } from "zod";
+
+const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
+const teamKey = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "small letters, digits and -");
+const line = (max = 300) => z.string().trim().min(1).max(max);
+const day = z.iso.date();
+const moment = z.iso.datetime({ offset: true });
+const id = z.guid();
+const web = (max = 2000) =>
+  z
+    .string()
+    .regex(/^https?:\/\//, "starts with http:// or https://")
+    .max(max);
+const count = z.number().int().min(0);
+
+// ---------- customer/1 ----------
+export const customerFile = z.strictObject({
+  format: z.literal("customer/1"),
+  id,
+  name: line(200),
+  short: z
+    .string()
+    .regex(SHORT_NAME, "small letters, digits and single hyphens")
+    .min(2)
+    .max(40)
+    .refine((s) => !RESERVED_SHORT_NAMES.includes(s), "this word is kept for us"),
+  state: z.enum(CUSTOMER_STATES),
+  language: z.string().regex(/^[a-z]{2}$/),
+  time_zone: z.string().refine(isTimeZone, "no such time zone"),
+  first_day: day.nullable().default(null),
+  ours: z.array(z.strictObject({ id, name: line(200), email: z.email() })).min(1),
+  people: z
+    .array(
+      z.strictObject({
+        id,
+        name: line(200),
+        address_as: line(100).nullable().default(null),
+        job_title: line(200).nullable().default(null),
+        from: day,
+        until: day.nullable().default(null),
+      }),
+    )
+    .default([]),
+  duties: z.array(
+    z.strictObject({
+      side: z.enum(DUTY_SIDES),
+      topic: z.enum(DUTY_TOPICS),
+      person: id,
+      deputy: id.nullable().default(null),
+      from: day,
+    }),
+  ),
+  products: z
+    .array(
+      z.strictObject({
+        id,
+        product: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
+        line: line(300).nullable().default(null),
+        state: z.enum(CUSTOMER_STATES),
+        since: day.nullable().default(null),
+        until: day.nullable().default(null),
+      }),
+    )
+    .min(1),
+});
+export type CustomerFile = z.infer<typeof customerFile>;
+
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- team/1 ----------
+const mark = z.strictObject({
+  points: count.optional(),
+  when: line(),
+  example: line().optional(),
+});
+const signal = z.strictObject({
+  key,
+  ask: line(),
+  events: z.array(key).min(1).optional(),
+  customer_question: line().optional(),
+  full: mark.extend({ points: z.number().int().min(1) }),
+  half: mark.extend({ points: z.number().int().min(1) }).optional(),
+  none: mark,
+});
+const owner = z.union([
+  z.strictObject({ agent: key }),
+  z.strictObject({ theirs: z.enum(DUTY_TOPICS) }),
+  z.strictObject({ ours: z.enum(DUTY_TOPICS) }),
+]);
+const state = z.strictObject({
+  key,
+  name: line(60),
+  kind: z.enum(CASE_STATE_KINDS),
+  waits_for: z.enum(CASE_WAITS_FOR).optional(),
+  asks: z.enum(CASE_ASKS_FOR).optional(),
+  next: line().optional(),
+  days: count.optional(),
+  owner: owner.optional(),
+});
+const after = z.strictObject({
+  passed: key,
+  one_answer: key,
+  under_line: key,
+  stopped: z.strictObject({ state: key, result: key }),
+});
+
+export const teamFile = z.strictObject({
+  format: z.literal("team/1"),
+  team: teamKey,
+  language: z.string().regex(/^[a-z]{2}$/),
+  words: z.strictObject({ team: line(100), case: line(60), cases: line(60) }),
+  fields: z.array(z.strictObject({ key, name: line(60) })).default([]),
+  agents: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        /** A routing job in config/models.yaml. Never a model's name (CLAUDE.md, rule 4). */
+        job: key,
+        instructions: z.string().regex(/^[a-z][a-z0-9-]*\.md$/),
+      }),
+    )
+    .min(1),
+  modes: z.array(z.strictObject({ key, name: line(60) })).min(1),
+  limits: z.strictObject({
+    line: z.number().int().min(1).max(100),
+    lookups: z.strictObject({ quick: count, standard: count, deep: count }),
+    quiet_checkups: z.number().int().min(1),
+  }),
+  sources: z.array(z.strictObject({ key, name: line(60) })).min(1),
+  closed_hosts: z.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)).default([]),
+  events: z
+    .array(z.strictObject({ key, name: line(60), fresh_days: z.number().int().min(1) }))
+    .default([]),
+  file_parts: z.array(z.strictObject({ key, name: line(60) })).min(1),
+  questions: z
+    .array(
+      z.strictObject({
+        key,
+        part: key,
+        depth: z.enum(["quick", "standard", "deep"]),
+        must: z.boolean(),
+        /** Its answer names somebody. Then a claim that does carries a label, by which an erase finds it. */
+        about: z.literal("person").optional(),
+        ask: line(500),
+        answer: z.enum(["yes_no", "number", "name", "date", "text"]),
+        sources: z.array(key).min(1),
+        fresh_days: z.union([z.number().int().min(1), z.literal("always")]),
+        feeds: z.array(key),
+      }),
+    )
+    .min(1),
+  score: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        points: z.number().int().min(1).max(100),
+        signals: z.array(signal).min(1),
+      }),
+    )
+    .min(1),
+  stop_rules: z.array(
+    z.strictObject({
+      key,
+      name: line(60),
+      active: z.boolean(),
+      needs: key.optional(),
+      stops_when: line(),
+      modes: z.record(key, z.enum(["ask", "stop"])),
+    }),
+  ),
+  states: z.array(state).min(2),
+  moves: z.record(key, z.array(key)),
+  results: z.array(z.strictObject({ key, name: line(60), kind: z.enum(CASE_RESULT_KINDS) })).min(1),
+  flow: z.strictObject({
+    start: key,
+    card: after,
+    file: after,
+    modes: z
+      .record(
+        key,
+        z.strictObject({ card: after.partial().optional(), file: after.partial().optional() }),
+      )
+      .default({}),
+  }),
+});
+export type TeamFile = z.infer<typeof teamFile>;
+export type Signal = TeamFile["score"][number]["signals"][number];
+export type StopRule = TeamFile["stop_rules"][number];
+export type TeamState = TeamFile["states"][number];
+
+// ---------- profile/1 ----------
+export const profileFile = z.strictObject({
+  format: z.literal("profile/1"),
+  customer: z.string().regex(SHORT_NAME),
+  team: teamKey,
+  lines: z.array(
+    z.strictObject({
+      key: z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/),
+      about: z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/),
+      says: line(1000),
+      from: web(),
+      read_on: day,
+      status: z.enum(["guess", "confirmed"]),
+      confirmed_by: line(200).optional(),
+      confirmed_on: day.optional(),
+    }),
+  ),
+  clients: z
+    .array(
+      z.strictObject({
+        name: line(200),
+        address: web().optional(),
+        sector: line().optional(),
+        sells: line().optional(),
+      }),
+    )
+    .default([]),
+  never_contact: z
+    .array(z.strictObject({ name: line(200), address: web().optional(), why: line().optional() }))
+    .default([]),
+  values: z.record(key, z.union([z.number(), z.string(), z.null()])),
+  only_customer_knows: z.array(line()).default([]),
+});
+export type ProfileFile = z.infer<typeof profileFile>;
+
+/** What a version holds in the database (team_version.file). */
+export type VersionFile = {
+  team: TeamFile;
+  profile: ProfileFile;
+  instructions: Record<string, string>;
+};
+
+// ---------- claims/1 and checks/1 ----------
+const agentWork = z.strictObject({
+  started_at: moment,
+  ended_at: moment,
+  lookups: count,
+  cost_usd: z.number().min(0).nullable().default(null),
+});
+const by = z.strictObject({ agent: key, model: line(100) });
+const claimKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
+const looked = z.array(z.strictObject({ address: web(), opened: z.enum(PAGE_OPENED) })).min(1);
+
+const handedClaim = z.strictObject({
+  key: claimKey,
+  question: key,
+  mark: z.enum(CASE_CLAIM_MARKS),
+  text: line(2000),
+  value: line(200).nullable().optional(),
+  absent: z.boolean().default(false),
+  event: key.nullable().optional(),
+  happened_on: day.nullable().optional(),
+  source: z
+    .strictObject({ address: web(), title: line(500), date: day.nullable().optional() })
+    .nullable()
+    .optional(),
+  read_at: moment.nullable().optional(),
+  quote: line(2000).nullable().optional(),
+  basis: line(2000).nullable().optional(),
+  looked_at: looked.nullable().optional(),
+  about_person: z
+    .string()
+    .regex(/^p[0-9]{1,3}$/)
+    .nullable()
+    .optional(),
+  test: z.boolean().default(false),
+});
+export type HandedClaim = z.infer<typeof handedClaim>;
+
+export const claimsFile = z.strictObject({
+  format: z.literal("claims/1"),
+  by,
+  work: agentWork,
+  stage: z.enum(SCORE_STAGES),
+  depth: z.enum(["quick", "standard", "deep"]),
+  claims: z.array(handedClaim).min(1),
+  ties: z
+    .array(z.strictObject({ from: claimKey, to: claimKey, kind: z.enum(CASE_TIE_KINDS) }))
+    .default([]),
+  signals: z.array(
+    z.strictObject({
+      signal: key,
+      answer: z.enum(["full", "half", "none", "unknown"]),
+      claims: z.array(claimKey),
+      why: line(1000),
+    }),
+  ),
+  stops: z
+    .array(
+      z.strictObject({
+        rule: key,
+        answer: z.enum(["yes", "no", "unknown"]),
+        claims: z.array(claimKey),
+        why: line(1000),
+      }),
+    )
+    .default([]),
+});
+export type ClaimsFile = z.infer<typeof claimsFile>;
+
+export const checksFile = z.strictObject({
+  format: z.literal("checks/1"),
+  by,
+  work: agentWork,
+  checks: z
+    .array(
+      z.strictObject({
+        /** The claim's number in the case, as the command printed it. */
+        claim: z.number().int().min(1),
+        verdict: z.enum(CASE_CHECK_VERDICTS),
+        saw: line(2000),
+        /** When it looked. The database writes its own time on the check, so this one is not kept. */
+        at: moment.optional(),
+      }),
+    )
+    .min(1),
+});
+export type ChecksFile = z.infer<typeof checksFile>;
+
+// ---------- reading ----------
+export type Read<T> = { ok: true; value: T } | { ok: false; faults: string[] };
+
+/** One file's content against its form. Every fault with its place, in the order of the file. */
+export function readForm<S extends z.ZodType>(form: S, content: unknown): Read<z.output<S>> {
+  const read = form.safeParse(content);
+  if (read.success) return { ok: true, value: read.data };
+  return {
+    ok: false,
+    faults: read.error.issues.map(
+      (i) => `${i.path.map(String).join(".") || "the file"}: ${i.message}`,
+    ),
+  };
+}
+
+const twice = (keys: readonly string[]) => [
+  ...new Set(keys.filter((k, i) => keys.indexOf(k) !== i)),
+];
+
+/** What must hold between the parts of one customer file. */
+export function customerFaults(file: CustomerFile): string[] {
+  const faults: string[] = [];
+  const ids = [file.id, ...file.ours, ...file.people, ...file.products].map((x) =>
+    typeof x === "string" ? x : x.id,
+  );
+  for (const k of twice(ids)) faults.push(`the id ${k} is used twice`);
+  for (const d of file.duties) {
+    const side = d.side === "ours" ? file.ours : file.people;
+    for (const who of [d.person, d.deputy]) {
+      if (who !== null && !side.some((p) => p.id === who))
+        faults.push(`duties: ${d.side} ${d.topic} names ${who}, who is not on that side`);
+    }
+  }
+  for (const k of twice(file.duties.map((d) => `${d.side} ${d.topic}`)))
+    faults.push(`duties: ${k} stands twice`);
+  if (!file.duties.some((d) => d.side === "ours" && d.topic === "daily"))
+    faults.push("duties: somebody of ours must answer for daily");
+  return faults;
+}
+
+const DEPTHS = ["quick", "standard", "deep"] as const;
+/** Whether a question of depth "asked" is part of work done to depth "done". */
+export const isAsked = (asked: (typeof DEPTHS)[number], done: (typeof DEPTHS)[number]) =>
+  DEPTHS.indexOf(asked) <= DEPTHS.indexOf(done);
+
+/** What must hold between the parts of a team's file and its profile. An empty list: the version can be saved. */
+export function versionFaults({ team, profile, instructions }: VersionFile): string[] {
+  const faults: string[] = [];
+  const say = (text: string) => faults.push(text);
+  const keys = (list: readonly { key: string }[]) => new Set(list.map((x) => x.key));
+  const signals = team.score.flatMap((p) => p.signals);
+  const lists = {
+    fields: team.fields,
+    agents: team.agents,
+    modes: team.modes,
+    sources: team.sources,
+    events: team.events,
+    file_parts: team.file_parts,
+    questions: team.questions,
+    score: team.score,
+    signals,
+    stop_rules: team.stop_rules,
+    states: team.states,
+    results: team.results,
+  };
+  for (const [name, list] of Object.entries(lists))
+    for (const k of twice(list.map((x) => x.key))) say(`${name}: "${k}" stands twice`);
+  const feedable = keys([...signals, ...team.stop_rules]);
+  if (feedable.size < signals.length + team.stop_rules.length)
+    say("a signal and a stop rule have the same key");
+  const known = (place: string, value: string, list: readonly { key: string }[], what: string) => {
+    if (!keys(list).has(value)) say(`${place}: there is no ${what} "${value}"`);
+  };
+
+  // points
+  const total = team.score.reduce((n, p) => n + p.points, 0);
+  if (total !== 100) say(`score: the parts add up to ${total}, not 100`);
+  for (const p of team.score) {
+    const sum = p.signals.reduce((n, s) => n + s.full.points, 0);
+    if (sum !== p.points)
+      say(`score.${p.key}: the signals add up to ${sum}, the part has ${p.points}`);
+    for (const s of p.signals) {
+      if (s.half && s.half.points >= s.full.points)
+        say(`score.${p.key}.${s.key}: half has as many points as full`);
+      if (s.none.points) say(`score.${p.key}.${s.key}: none is always 0`);
+      for (const e of s.events ?? []) known(`score.${p.key}.${s.key}`, e, team.events, "event");
+    }
+  }
+
+  // questions
+  const fed = new Set(team.questions.flatMap((q) => q.feeds));
+  for (const q of team.questions) {
+    known(`questions.${q.key}`, q.part, team.file_parts, "file part");
+    for (const s of q.sources) known(`questions.${q.key}`, s, team.sources, "source");
+    for (const f of q.feeds)
+      if (!feedable.has(f))
+        say(`questions.${q.key}: it feeds "${f}", which is no signal or stop rule`);
+  }
+  for (const s of signals)
+    if (!fed.has(s.key) && !s.customer_question)
+      say(`signal ${s.key}: no question feeds it and it has no customer_question`);
+
+  // stop rules
+  for (const r of team.stop_rules) {
+    for (const m of Object.keys(r.modes)) known(`stop_rules.${r.key}`, m, team.modes, "mode");
+    const needed = r.needs === undefined ? undefined : profile.values[r.needs];
+    if (r.needs !== undefined && needed === undefined)
+      say(`stop_rules.${r.key}: profile.yaml has no value "${r.needs}"`);
+    if (r.active && r.needs !== undefined && needed === null)
+      say(`stop_rules.${r.key}: it is active, but nobody told us "${r.needs}" yet`);
+    if (r.active && r.needs === undefined && !fed.has(r.key))
+      say(`stop_rules.${r.key}: it is active, but no question feeds it`);
+  }
+
+  // states, moves, flow
+  for (const s of team.states) {
+    const at = `states.${s.key}`;
+    const open = s.kind !== "closed";
+    if (open && (s.next === undefined || s.days === undefined || s.owner === undefined))
+      say(`${at}: an open state needs next, days and owner`);
+    if (!open && (s.next ?? s.days ?? s.owner) !== undefined)
+      say(`${at}: a closed state has no next, days or owner`);
+    if ((s.kind === "waiting") !== (s.waits_for !== undefined))
+      say(`${at}: a waiting state, and only one, says whom it waits for`);
+    if ((s.waits_for === "customer") !== (s.asks !== undefined))
+      say(`${at}: a state that waits for the customer, and only one, says what it asks`);
+    if (s.owner && "agent" in s.owner) known(at, s.owner.agent, team.agents, "agent");
+  }
+  for (const [from, to] of Object.entries(team.moves))
+    for (const k of [from, ...to]) known(`moves.${from}`, k, team.states, "state");
+  const kindOf = (k: string) => team.states.find((s) => s.key === k)?.kind;
+  known("flow.start", team.flow.start, team.states, "state");
+  if (kindOf(team.flow.start) !== "new") say("flow.start: it must be a state of the kind new");
+  const flows: [string, Partial<TeamFile["flow"]["card"]>][] = [
+    ["flow.card", team.flow.card],
+    ["flow.file", team.flow.file],
+  ];
+  for (const [m, f] of Object.entries(team.flow.modes)) {
+    known("flow.modes", m, team.modes, "mode");
+    if (f.card) flows.push([`flow.modes.${m}.card`, f.card]);
+    if (f.file) flows.push([`flow.modes.${m}.file`, f.file]);
+  }
+  for (const [at, f] of flows) {
+    for (const k of [f.passed, f.one_answer, f.under_line])
+      if (k !== undefined) {
+        known(at, k, team.states, "state");
+        if (kindOf(k) === "closed") say(`${at}: "${k}" is closed. Only stopped closes a case`);
+        if (at.endsWith("card") && team.states.find((s) => s.key === k)?.asks === "decision")
+          say(`${at}: "${k}" asks for a decision, and after the quick score no claim is checked`);
+      }
+    if (f.stopped) {
+      known(`${at}.stopped`, f.stopped.state, team.states, "state");
+      if (kindOf(f.stopped.state) !== "closed")
+        say(`${at}.stopped: the state must be a closed one`);
+      if (team.results.find((r) => r.key === f.stopped?.result)?.kind !== "stopped")
+        say(`${at}.stopped: the result must be one of the kind stopped`);
+    }
+  }
+
+  // the profile and the instructions
+  if (profile.team !== team.team) say(`profile.yaml is for the team "${profile.team}"`);
+  for (const k of twice(profile.lines.map((l) => l.key))) say(`profile.lines: "${k}" stands twice`);
+  for (const l of profile.lines)
+    if (l.status === "confirmed" && !(l.confirmed_by && l.confirmed_on))
+      say(`profile.lines.${l.key}: confirmed needs confirmed_by and confirmed_on`);
+  for (const a of team.agents)
+    if (!instructions[a.instructions]?.trim())
+      say(`agents.${a.key}: ${a.instructions} is missing or empty`);
+  return faults;
+}
+
+const hostOf = (address: string) => {
+  try {
+    return new URL(address).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
+ * for already.
+ */
+export function claimsFaults(
+  file: ClaimsFile,
+  { team }: VersionFile,
+  answered: ReadonlySet<string>,
+): string[] {
+  const faults: string[] = [];
+  const say = (text: string) => faults.push(text);
+  const questions = new Map(team.questions.map((q) => [q.key, q]));
+  const signals = new Map(team.score.flatMap((p) => p.signals).map((s) => [s.key, s]));
+  const rules = new Map(team.stop_rules.map((r) => [r.key, r]));
+  const claims = new Map(file.claims.map((c) => [c.key, c]));
+
+  if (!team.agents.some((a) => a.key === file.by.agent))
+    say(`by: the team has no agent "${file.by.agent}"`);
+  if (file.work.ended_at < file.work.started_at) say("work: it ended before it started");
+  for (const k of twice(file.claims.map((c) => c.key))) say(`claims: "${k}" stands twice`);
+  for (const c of file.claims) {
+    const at = `claim ${c.key}`;
+    if (!questions.has(c.question)) say(`${at}: there is no question "${c.question}"`);
+    if ((c.event ?? null) !== null && !team.events.some((e) => e.key === c.event))
+      say(`${at}: there is no event "${c.event}"`);
+    if (((c.event ?? null) === null) !== ((c.happened_on ?? null) === null))
+      say(`${at}: an event needs its day, and a day its event`);
+    // "Nobody was found" and "unknown" name nobody.
+    const names = c.mark === "guess" || (c.mark === "sourced" && !c.absent);
+    if (questions.get(c.question)?.about === "person" && names && !c.about_person)
+      say(
+        `${at}: this question is about people, so it needs about_person ("p1", the same for one person)`,
+      );
+    if (c.absent && c.mark !== "sourced") say(`${at}: only a sourced claim can be absent`);
+    if (c.mark === "sourced" && c.absent) {
+      if (!c.looked_at || !c.read_at) say(`${at}: absent needs looked_at and read_at`);
+      else if (c.looked_at.some((l) => l.opened !== "content"))
+        say(`${at}: a page did not open with content, so this is unknown, not absent`);
+      if (c.quote || c.source) say(`${at}: absent has no words to quote and no source of its own`);
+    } else if (c.mark === "sourced") {
+      if (!c.source || !c.quote || !c.read_at)
+        say(`${at}: sourced needs source, quote and read_at`);
+    } else if (c.mark === "guess") {
+      if (!c.basis) say(`${at}: a guess needs its basis`);
+      if (c.quote || c.source) say(`${at}: a guess has no source of its own`);
+    } else {
+      if (!c.looked_at) say(`${at}: unknown needs looked_at`);
+      if (c.value || c.quote || c.source) say(`${at}: unknown has no value, quote or source`);
+    }
+    for (const address of [c.source?.address, ...(c.looked_at ?? []).map((l) => l.address)]) {
+      const host = address === undefined ? "" : hostOf(address);
+      if (team.closed_hosts.some((h) => host === h || host.endsWith(`.${h}`)))
+        say(`${at}: ${host} is closed to us`);
+    }
+  }
+  for (const t of file.ties) {
+    for (const k of [t.from, t.to]) if (!claims.has(k)) say(`ties: there is no claim "${k}"`);
+    if (t.from === t.to) say(`ties: "${t.from}" is tied to itself`);
+  }
+  for (const k of twice(file.signals.map((s) => s.signal))) say(`signals: "${k}" stands twice`);
+  for (const s of file.signals) {
+    const known = signals.get(s.signal);
+    if (!known) say(`signals: there is no signal "${s.signal}"`);
+    else if (s.answer === "half" && !known.half) say(`signal ${s.signal}: it has no half`);
+    for (const k of s.claims)
+      if (!claims.has(k)) say(`signal ${s.signal}: there is no claim "${k}"`);
+  }
+  for (const k of twice(file.stops.map((s) => s.rule))) say(`stops: "${k}" stands twice`);
+  for (const s of file.stops) {
+    if (!rules.has(s.rule)) say(`stops: there is no stop rule "${s.rule}"`);
+    for (const k of s.claims) if (!claims.has(k)) say(`stop ${s.rule}: there is no claim "${k}"`);
+  }
+  const have = new Set([...answered, ...file.claims.map((c) => c.question)]);
+  for (const q of team.questions)
+    if (q.must && isAsked(q.depth, file.depth) && !have.has(q.key))
+      say(`question ${q.key}: no claim. If nothing was found, hand in an unknown`);
+  return faults;
+}
