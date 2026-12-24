@@ -1,0 +1,84 @@
+# Looks at the five keys of the test copy (docs/test-copy.md): is each one there, does its provider
+# take it, and may it do what is needed. It creates nothing, buys nothing and changes nothing.
+#
+# It starts only when we ask for it: when .github/look-at-test-keys.txt changes on the one branch
+# that the environment "test" accepts. GitHub shows no "Run workflow" button for a file that is not
+# on main. To look again, open the last run and choose "Re-run jobs".
+#
+# The first job stands outside the environment. GitHub makes an environment that a job names and
+# that is not there, without any limit. So the second job is only started when "test" is there.
+#
+# THE LOG IS PUBLIC. The script prints the names of the keys and what is wrong in our own words,
+# never a value, an address or a provider's answer. No other step sees a key.
+name: test copy keys
+
+on:
+  push:
+    branches: [claude/project-thread-1xk1os]
+    paths: [.github/look-at-test-keys.txt]
+
+permissions:
+  contents: read
+  # To read who may use the environment.
+  actions: read
+
+concurrency:
+  group: test-copy
+  cancel-in-progress: false
+
+jobs:
+  place:
+    if: github.ref == 'refs/heads/claude/project-thread-1xk1os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      there: ${{ steps.look.outputs.there }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Is the environment there, and limited to our branch
+        id: look
+        run: pnpm exec tsx scripts/test-copy-keys.ts place
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  keys:
+    needs: place
+    # Also when the environment is not limited: then both mistakes are seen in one run.
+    if: "!cancelled() && needs.place.outputs.there == 'true'"
+    environment: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Look at the five keys
+        run: pnpm exec tsx scripts/test-copy-keys.ts keys
+        env:
+          TEST_CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_ANTHROPIC_API_KEY: ${{ secrets.TEST_ANTHROPIC_API_KEY }}
+          TEST_PARALLEL_API_KEY: ${{ secrets.TEST_PARALLEL_API_KEY }}
+          TEST_PERSON_EMAIL: ${{ secrets.TEST_PERSON_EMAIL }}
