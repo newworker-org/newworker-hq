@@ -11,6 +11,8 @@ export type Now = {
   because: Outcome | "opened" | "person";
   /** What the score behind this state asked the customer. */
   asks: string | null;
+  /** For a case a stop rule closed: the rule, and the claim it stands on. */
+  stop: Scored["stop"];
 };
 
 export type Move = {
@@ -20,7 +22,7 @@ export type Move = {
   stop: { rule: string; claim: string } | null;
 };
 
-/** Why a score moved nothing: a claim waits for the checker, a person has the case in hand, or it stands there already. */
+/** Why a score moved nothing: a claim waits for the checker, a person has the case in hand, or a check or an answer left it where it was. */
 export type Stays = "unchecked" | "in_hand" | "same";
 
 export const stateOf = (team: TeamFile, key: string): TeamState => {
@@ -48,6 +50,8 @@ export function nextState(input: {
   now: Now;
   /** How many of an agent's claims behind the score no checker has opened yet. */
   unchecked: number;
+  /** New research was handed in, not only a check or an answer. */
+  newWork: boolean;
 }): { move: Move } | { stays: Stays } {
   const { team, stage, scored, now } = input;
   if (!isFree(team, now)) return { stays: "in_hand" };
@@ -59,8 +63,13 @@ export function nextState(input: {
     outcome === "stopped"
       ? { ...flow.stopped, because: outcome, stop: scored.stop }
       : { state: flow[outcome], because: outcome, result: null, stop: null };
-  if (move.state === now.state && scored.asks === now.asks) return { stays: "same" };
-  return { move };
+  // New work that ends in the same place starts its state again, so the next step gets a new day.
+  const same =
+    move.state === now.state &&
+    scored.asks === now.asks &&
+    scored.stop?.rule === now.stop?.rule &&
+    scored.stop?.claim === now.stop?.claim;
+  return same && !input.newWork ? { stays: "same" } : { move };
 }
 
 export type Duty = {

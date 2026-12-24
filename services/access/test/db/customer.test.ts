@@ -329,6 +329,26 @@ describe("a researcher's hand-in", () => {
     expect(work).toEqual([{ ms: 720_000, cost_usd: 0 }]);
   });
 
+  it("a second look with the same result gives a resting case a new day, a check does not", async () => {
+    const { caseId } = await withCase();
+    const under = claims((f) => {
+      for (const x of f.signals) if (x.signal === "steady") x.answer = "none";
+    });
+    expect(await db.addClaims({ caseId, file: under, sha256: sha() })).toMatchObject({
+      state: "later",
+      nextOn: "2027-02-23",
+    });
+    const later = customers(pool, { now: () => new Date("2027-01-10T12:00:00Z") });
+    expect(await later.addChecks({ caseId, file: checks(), sha256: sha() })).toMatchObject({
+      state: "later",
+      nextOn: "2027-02-23",
+      stays: "same",
+    });
+    const again = await later.addClaims({ caseId, file: under, sha256: sha() });
+    expect(again).toMatchObject({ state: "later", nextOn: "2027-03-11" });
+    expect(again.stays).toBeUndefined();
+  });
+
   it("the same file twice is refused, and nothing of it is saved", async () => {
     const { caseId } = await withCase();
     const once = { caseId, file: claims(), sha256: sha() };
@@ -541,6 +561,47 @@ describe("a stop rule", () => {
       state: "later",
       because: "under_line",
       score: { proven: 25 },
+    });
+  });
+
+  it("stays closed when one of two claims falls, and then names the one that still stands", async () => {
+    const { caseId } = await withCase("list");
+    const file = claims((f) => {
+      broke(f);
+      for (const s of f.stops) s.claims = ["a", "c"];
+    });
+    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject({ stopClaim: 1 });
+    const fell = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 1, verdict: "does_not_hold" }));
+    });
+    expect(await db.addChecks({ caseId, file: fell, sha256: sha() })).toMatchObject({
+      state: "closed",
+      because: "stopped",
+      stopRule: "bankrupt",
+      stopClaim: 3,
+    });
+  });
+
+  it("an unknown one does not hold the case up, and is told with the score", async () => {
+    const { caseId } = await withCase("list");
+    const unknown = claims((f) => {
+      f.stops = [];
+    });
+    expect(await db.addClaims({ caseId, file: unknown, sha256: sha() })).toMatchObject({
+      state: "reading",
+      score: { unknownRules: [{ rule: "bankrupt", said: "unknown", heldBack: null }] },
+    });
+    // The rule was answered with "no", and the claim behind it falls.
+    const second = await withCase("list");
+    await db.addClaims({ caseId: second.caseId, file: claims(), sha256: sha() });
+    expect((await db.stands(second.caseId)).score?.unknownRules).toEqual([]);
+    const fell = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 3, verdict: "does_not_hold" }));
+    });
+    expect(
+      (await db.addChecks({ caseId: second.caseId, file: fell, sha256: sha() })).score,
+    ).toMatchObject({
+      unknownRules: [{ rule: "bankrupt", said: "no", heldBack: "failed_check" }],
     });
   });
 

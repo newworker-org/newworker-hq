@@ -8,7 +8,14 @@ import type {
   CASE_STATE_BECAUSE,
   CASE_STATE_KINDS,
 } from "@hq/contracts";
-import { nextState, ownerOf, plusDays, type Stays, stateOf } from "../../customer/flow.js";
+import {
+  type Now,
+  nextState,
+  ownerOf,
+  plusDays,
+  type Stays,
+  stateOf,
+} from "../../customer/flow.js";
 import {
   type ChecksFile,
   type ClaimsFile,
@@ -16,7 +23,14 @@ import {
   type HandedClaim,
   type VersionFile,
 } from "../../customer/forms.js";
-import { type ClaimFact, merge, type Outcome, type Said, score } from "../../customer/score.js";
+import {
+  type ClaimFact,
+  type HeldBack,
+  merge,
+  type Outcome,
+  type Said,
+  score,
+} from "../../customer/score.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
 import { nameText } from "../../work/name-fold.js";
 import { newestVersion } from "./customer.js";
@@ -52,6 +66,8 @@ export type Stands = {
     /** How many of an agent's sourced claims stand behind the score, and how many of them a checker has opened. */
     claims: number;
     checked: number;
+    /** The active stop rules nobody could answer. They hold nothing up, so whoever decides has to see them. */
+    unknownRules: { rule: string; said: Said["said"]; heldBack: HeldBack | null }[];
   } | null;
 };
 /** After a hand-in: also why the new score moved nothing, when it did not. */
@@ -63,7 +79,9 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
             s.next_on::text as "nextOn", s.owner, s.result, s.result_kind as "resultKind", s.stop_rule as "stopRule",
             (select x.no from case_claim x where x.id = s.claim_id) as "stopClaim",
             (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
-                                      'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked)
+                                      'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked,
+                                      'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back) order by a.key), '[]')
+                                                         from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'))
                from case_score z,
                     lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked
                                from case_score_claim sc
@@ -559,8 +577,9 @@ async function rescore(
     mode,
     stage: from,
     scored,
-    now: { state: now.state, because: now.because, asks: await askedNow(tx, caseId) },
+    now: { state: now.state, because: now.because, ...(await ledTo(tx, caseId)) },
     unchecked: (now.score?.claims ?? 0) - (now.score?.checked ?? 0),
+    newWork: stage !== null,
   });
   if ("stays" in next) return { ...now, stays: next.stays };
   await tx.as("rule:flow");
@@ -568,13 +587,15 @@ async function rescore(
   return stands(tx, caseId);
 }
 
-/** What the case waits for an answer about: the question of the score that led to its state. */
-async function askedNow(tx: CustomerTx, caseId: string): Promise<string | null> {
-  const rows = await tx.query<{ asks: string | null }>(
-    `select z.asks from case_state s join case_score z on z.id = s.score_id where s.case_id = $1 and s.until is null`,
+/** What led to the state the case is in: the question of that score to the customer, and the rule that stopped it. */
+async function ledTo(tx: CustomerTx, caseId: string): Promise<Pick<Now, "asks" | "stop">> {
+  const rows = await tx.query<{ asks: string | null; rule: string | null; claim: string | null }>(
+    `select z.asks, s.stop_rule as rule, s.claim_id::text as claim
+       from case_state s left join case_score z on z.id = s.score_id where s.case_id = $1 and s.until is null`,
     [caseId],
   );
-  return rows[0]?.asks ?? null;
+  const { asks = null, rule = null, claim = null } = rows[0] ?? {};
+  return { asks, stop: rule !== null && claim !== null ? { rule, claim } : null };
 }
 
 function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
