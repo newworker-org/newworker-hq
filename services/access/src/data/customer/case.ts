@@ -1,0 +1,600 @@
+// The cases of a customer: opening one, what agents and people hand in, the score after each, and where it goes.
+// The points and the flow are pure code (src/customer/score.ts and flow.ts). This file reads what they need, saves
+// what they say, and refuses what the team's file does not allow, in words for the one who asked.
+
+import type {
+  CASE_ASKS_FOR,
+  CASE_RESULT_KINDS,
+  CASE_STATE_BECAUSE,
+  CASE_STATE_KINDS,
+} from "@hq/contracts";
+import { nextState, ownerOf, plusDays, type Stays, stateOf } from "../../customer/flow.js";
+import {
+  type ChecksFile,
+  type ClaimsFile,
+  claimsFaults,
+  type HandedClaim,
+  type VersionFile,
+} from "../../customer/forms.js";
+import { type ClaimFact, merge, type Outcome, type Said, score } from "../../customer/score.js";
+import { keyOf, normalise, onNeverList } from "../../search/address.js";
+import { nameText } from "../../work/name-fold.js";
+import { newestVersion } from "./customer.js";
+import { type CustomerTx, refuse } from "./tx.js";
+
+type Version = Awaited<ReturnType<typeof newestVersion>>;
+
+/** Where a case stands, for the one who just changed it. */
+export type Stands = {
+  id: string;
+  no: number;
+  state: string;
+  kind: (typeof CASE_STATE_KINDS)[number];
+  asksFor: (typeof CASE_ASKS_FOR)[number] | null;
+  because: (typeof CASE_STATE_BECAUSE)[number];
+  nextStep: string | null;
+  nextOn: string | null;
+  owner: string | null;
+  result: string | null;
+  resultKind: (typeof CASE_RESULT_KINDS)[number] | null;
+  stopRule: string | null;
+  /** The number of the claim behind the rule. */
+  stopClaim: number | null;
+  score: {
+    n: number;
+    stage: "card" | "file";
+    proven: number;
+    possible: number;
+    line: number;
+    outcome: Outcome;
+    asks: string | null;
+    test: boolean;
+    /** How many of an agent's sourced claims stand behind the score, and how many of them a checker has opened. */
+    claims: number;
+    checked: number;
+  } | null;
+};
+/** After a hand-in: also why the new score moved nothing, when it did not. */
+export type After = Stands & { stays?: Stays };
+
+export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
+  const rows = await tx.query<Stands>(
+    `select c.id::text, c.no, s.state, s.kind, s.asks_for as "asksFor", s.because, s.next_step as "nextStep",
+            s.next_on::text as "nextOn", s.owner, s.result, s.result_kind as "resultKind", s.stop_rule as "stopRule",
+            (select x.no from case_claim x where x.id = s.claim_id) as "stopClaim",
+            (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
+                                      'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked)
+               from case_score z,
+                    lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked
+                               from case_score_claim sc
+                               join case_claim x on x.id = sc.claim_id and x.mark = 'sourced' and x.who like 'agent:%'
+                               left join case_claim_check k on k.claim_id = x.id
+                              where sc.score_id = z.id) b
+              where z.case_id = c.id order by z.n desc limit 1) as score
+       from customer_case c join case_state s on s.case_id = c.id and s.until is null
+      where c.id = $1`,
+    [caseId],
+  );
+  return rows[0] ?? refuse(`There is no such case: ${caseId}`);
+}
+
+// ---------- opening ----------
+export type NewCase = {
+  productId: string;
+  mode: string;
+  name: string;
+  address: string | null;
+  otherNames?: string[];
+  fields?: Record<string, string>;
+  /** Yes, it is another one with the same name. */
+  sameName?: boolean;
+  who: string;
+};
+
+/** The form in which two addresses are compared: "http://www.ornek.example/" and "https://ornek.example" are one. */
+const addressKey = (url: URL) => keyOf(url).replace(/^https?:\/\/(www\.)?/, "");
+
+export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promise<Stands> {
+  // Held until the end, so two cases opened at the same moment get two numbers.
+  const product = await tx.query<{ state: string }>(
+    "select state from customer_product where id = $1 for update",
+    [c.productId],
+  );
+  if (product[0]?.state === "paused" || product[0]?.state === "ended")
+    refuse(`This product is ${product[0].state}: no case is opened for it`);
+  const version = await newestVersion(tx, c.productId);
+  const { team } = version.file;
+  if (!team.modes.some((m) => m.key === c.mode)) refuse(`The team has no mode "${c.mode}"`);
+  for (const f of Object.keys(c.fields ?? {}))
+    if (!team.fields.some((x) => x.key === f)) refuse(`The team has no field "${f}"`);
+
+  const url =
+    c.address === null ? null : (normalise(c.address) ?? refuse("That is not a web address"));
+  if (url && onNeverList(url.hostname, team.closed_hosts))
+    refuse(`${url.hostname} is closed to us: give the brand's own address, or none`);
+  const others = await tx.query<{ no: number; id: string; names: string[]; key: string | null }>(
+    `select no, id::text, name || other_names as names, address_key as key from customer_case where product_id = $1 order by no`,
+    [c.productId],
+  );
+  const twin = url && others.find((o) => o.key === addressKey(url));
+  if (twin) refuse(`This address has a case already: case ${twin.no}, ${twin.id}`);
+  const mine = [c.name, ...(c.otherNames ?? [])].map(nameText);
+  const namesake = others.find((o) => o.names.some((n) => mine.includes(nameText(n))));
+  if (namesake && !c.sameName)
+    refuse(
+      `This name has a case already: case ${namesake.no}, ${namesake.id}`,
+      "If it is another one with the same name, run it again with --same-name",
+    );
+
+  const rows = await tx.query<{ id: string }>(
+    `insert into customer_case (customer_id, product_id, no, name, address, address_key, other_names, fields, mode, version_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10) returning id::text`,
+    [
+      tx.customerId,
+      c.productId,
+      (others.at(-1)?.no ?? 0) + 1,
+      c.name,
+      url && keyOf(url),
+      url && addressKey(url),
+      c.otherNames ?? [],
+      JSON.stringify(c.fields ?? {}),
+      c.mode,
+      version.id,
+    ],
+  );
+  const id = rows[0]?.id ?? refuse("The case was not written");
+  await enter(tx, { caseId: id, version, today }, { state: team.flow.start, because: "opened" });
+  return stands(tx, id);
+}
+
+// ---------- states ----------
+type At = { caseId: string; version: Version; today: string };
+
+/** Puts a case into a state. What the caller leaves out of the next step is the state's own, from the team's file. */
+async function enter(
+  tx: CustomerTx,
+  { caseId, version, today }: At,
+  to: {
+    state: string;
+    because: Stands["because"];
+    scoreId?: string | null;
+    next?: string | undefined;
+    on?: string | undefined;
+    owner?: string | undefined;
+    result?: string | null;
+    stop?: { rule: string; claim: string | null } | null;
+    reason?: string | undefined;
+  },
+): Promise<void> {
+  const state = stateOf(version.file.team, to.state);
+  let step: { next: string; on: string; owner: string } | null = null;
+  if (state.kind !== "closed")
+    step = {
+      next: to.next ?? state.next ?? "",
+      on: to.on ?? plusDays(today, state.days ?? 0),
+      owner: to.owner ?? ownerOf(state.owner ?? { ours: "daily" }, await openDuties(tx, today)),
+    };
+  await tx.query(
+    `insert into case_state (customer_id, case_id, state, next_step, next_on, owner, because, score_id, result, stop_rule, claim_id, reason, version_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      tx.customerId,
+      caseId,
+      to.state,
+      step?.next ?? null,
+      step?.on ?? null,
+      step?.owner ?? null,
+      to.because,
+      to.scoreId ?? null,
+      to.result ?? null,
+      to.stop?.rule ?? null,
+      to.stop?.claim ?? null,
+      to.reason ?? null,
+      version.id,
+    ],
+  );
+}
+
+/** Who answers for what today. A person of theirs who has left, or was erased, answers for nothing. */
+function openDuties(tx: CustomerTx, today: string) {
+  return tx.query<Parameters<typeof ownerOf>[1][number]>(
+    `with there as (select id from customer_person where erased_at is null and (active_until is null or active_until >= $1::date))
+     select side, topic,
+            case side when 'ours' then 'ours:' || our_person else (select 'theirs:' || id from there where id = their_person) end as who,
+            case side when 'ours' then 'ours:' || our_deputy else (select 'theirs:' || id from there where id = their_deputy) end as deputy
+       from customer_duty where until is null`,
+    [today],
+  );
+}
+
+export type ByHand = {
+  caseId: string;
+  to: string;
+  next?: string | undefined;
+  on?: string | undefined;
+  owner?: string | undefined;
+  result?: string | undefined;
+  /** For a result of the kind "stopped": the rule. */
+  rule?: string | undefined;
+  reason?: string | undefined;
+  who: string;
+};
+
+export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<Stands> {
+  const { version } = await held(tx, m.caseId);
+  const { team } = version.file;
+  const now = await stands(tx, m.caseId);
+  const to = team.states.find((s) => s.key === m.to) ?? refuse(`The team has no state "${m.to}"`);
+  // Resting and closed are open from everywhere. Any other way stands in the file.
+  const free = to.kind === "resting" || to.kind === "closed";
+  if (!free && !team.moves[now.state]?.includes(to.key))
+    refuse(`There is no way from "${now.state}" to "${to.key}" in the team's file`);
+  const result = team.results.find((r) => r.key === m.result);
+  if (m.result && !result) refuse(`The team has no result "${m.result}"`);
+  if (to.kind === "closed" && !result) refuse("A closed case needs a result: --result");
+  if (to.kind !== "closed" && result) refuse("Only a closed case has a result");
+  if ((result?.kind === "stopped") !== Boolean(m.rule))
+    refuse("A result of the kind stopped, and only that one, names its rule: --rule");
+  if (m.rule && !team.stop_rules.some((r) => r.key === m.rule))
+    refuse(`The team has no stop rule "${m.rule}"`);
+  const open = (now.score?.claims ?? 0) - (now.score?.checked ?? 0);
+  if (to.asks === "decision" && open > 0)
+    refuse(`${open} claims behind the score are not checked yet: a decision cannot be asked`);
+  await enter(
+    tx,
+    { caseId: m.caseId, version, today },
+    {
+      ...m,
+      state: to.key,
+      because: "person",
+      result: result?.key ?? null,
+      stop: m.rule ? { rule: m.rule, claim: null } : null,
+    },
+  );
+  return stands(tx, m.caseId);
+}
+
+// ---------- what is handed in ----------
+/** The case, held until the end of the transaction, with its customer's day zone and the newest version of its team. */
+async function held(tx: CustomerTx, caseId: string) {
+  const rows = await tx.query<{ product: string; mode: string }>(
+    "select product_id::text as product, mode from customer_case where id = $1 for update",
+    [caseId],
+  );
+  const c = rows[0] ?? refuse(`There is no such case: ${caseId}`);
+  return { mode: c.mode, version: await newestVersion(tx, c.product) };
+}
+
+export type HandIn<File> = { caseId: string; file: File; sha256: string };
+
+/** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
+async function handedIn(
+  tx: CustomerTx,
+  version: Version,
+  h: HandIn<ClaimsFile | ChecksFile>,
+  what: string,
+): Promise<void> {
+  const mark = `${what}/${h.sha256.slice(0, 16)}`;
+  const twice = await tx.query(
+    "select 1 from customer_log where case_id = $1 and act = 'handed_in' and result = $2",
+    [h.caseId, mark],
+  );
+  if (twice.length > 0) refuse("This file was handed in already");
+  const { work } = h.file;
+  await tx.query(
+    `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd)
+     values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6)`,
+    [
+      tx.customerId,
+      h.caseId,
+      mark,
+      version.id,
+      Date.parse(work.ended_at) - Date.parse(work.started_at),
+      work.cost_usd,
+    ],
+  );
+}
+
+type NewClaim = Partial<HandedClaim> & Pick<HandedClaim, "question" | "mark" | "text">;
+
+async function addClaim(
+  tx: CustomerTx,
+  { caseId, version }: Pick<At, "caseId" | "version">,
+  no: number,
+  c: NewClaim,
+  model: string | null,
+): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
+    `insert into case_claim (customer_id, case_id, no, question, mark, text, value, absent, event, happened_on, source_address,
+                             source_title, source_date, read_at, quote, basis, looked_at, about_person, test, model, version_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21)
+     returning id::text`,
+    [
+      tx.customerId,
+      caseId,
+      no,
+      c.question,
+      c.mark,
+      c.text,
+      c.value ?? null,
+      c.absent ?? false,
+      c.event ?? null,
+      c.happened_on ?? null,
+      c.source?.address ?? null,
+      c.source?.title ?? null,
+      c.source?.date ?? null,
+      c.read_at ?? null,
+      c.quote ?? null,
+      c.basis ?? null,
+      c.looked_at ? JSON.stringify(c.looked_at) : null,
+      c.about_person ?? null,
+      c.test ?? false,
+      model,
+      version.id,
+    ],
+  );
+  return rows[0]?.id ?? refuse("The claim was not written");
+}
+
+const lastClaim = async (tx: CustomerTx, caseId: string) =>
+  (
+    await tx.query<{ no: number }>(
+      "select coalesce(max(no), 0)::int as no from case_claim where case_id = $1",
+      [caseId],
+    )
+  )[0]?.no ?? 0;
+
+export async function addClaims(
+  tx: CustomerTx,
+  h: HandIn<ClaimsFile>,
+  today: string,
+): Promise<After & { numbers: Record<string, number> }> {
+  const { file, caseId } = h;
+  const { version, mode } = await held(tx, caseId);
+  const now = await stands(tx, caseId);
+  if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
+  if (file.stage === "file" && now.kind !== "working")
+    refuse(
+      `The case stands in "${now.state}" and is not being worked on, so a finished file is not taken`,
+      "Move it first: pnpm case:move",
+    );
+  const answered = await tx.query<{ question: string }>(
+    "select distinct question from case_claim where case_id = $1",
+    [caseId],
+  );
+  const faults = claimsFaults(file, version.file, new Set(answered.map((a) => a.question)));
+  if (faults.length > 0) refuse(...faults);
+
+  await handedIn(tx, version, h, file.stage);
+  const ids = new Map<string, string>();
+  const numbers: Record<string, number> = {};
+  let no = await lastClaim(tx, caseId);
+  for (const c of file.claims) {
+    no += 1;
+    numbers[c.key] = no;
+    ids.set(c.key, await addClaim(tx, { caseId, version }, no, c, file.by.model));
+  }
+  const idsOf = (keys: string[]) => [...new Set(keys.flatMap((k) => ids.get(k) ?? []))];
+  for (const t of file.ties)
+    await tx.query(
+      "insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind) values ($1, $2, $3, $4, $5)",
+      [tx.customerId, caseId, ids.get(t.from), ids.get(t.to), t.kind],
+    );
+  const said: Said[] = [
+    ...file.signals.map((s) => ({ kind: "signal" as const, key: s.signal, ...rest(s) })),
+    ...file.stops.map((s) => ({ kind: "rule" as const, key: s.rule, ...rest(s) })),
+  ];
+  function rest(s: ClaimsFile["signals"][number] | ClaimsFile["stops"][number]) {
+    return { said: s.answer, claims: idsOf(s.claims), why: s.why };
+  }
+  const after = await rescore(tx, { caseId, version, today }, mode, file.stage, said);
+  return { ...after, numbers };
+}
+
+export async function addChecks(
+  tx: CustomerTx,
+  h: HandIn<ChecksFile>,
+  today: string,
+): Promise<After> {
+  const { file, caseId } = h;
+  const { version, mode } = await held(tx, caseId);
+  if (!version.file.team.agents.some((a) => a.key === file.by.agent))
+    refuse(`by: the team has no agent "${file.by.agent}"`);
+  const rows = await tx.query<{
+    id: string;
+    no: number;
+    mark: string;
+    model: string | null;
+    who: string;
+  }>("select id::text, no, mark, model, who from case_claim where case_id = $1", [caseId]);
+  const faults: string[] = [];
+  const found = file.checks.flatMap((k) => {
+    const c = rows.find((r) => r.no === k.claim);
+    if (!c) faults.push(`There is no claim ${k.claim} in this case`);
+    else if (c.mark !== "sourced" || c.model === null)
+      faults.push(
+        `claim ${k.claim}: ${c.mark === "sourced" ? "a person said it" : `it is marked ${c.mark}`}, so there is no page to open`,
+      );
+    else if (c.model === file.by.model || c.who === `agent:${file.by.agent}`)
+      faults.push(
+        `claim ${k.claim}: the same model or agent wrote it, and nobody checks their own work`,
+      );
+    else return [{ ...k, id: c.id }];
+    return [];
+  });
+  if (faults.length > 0) refuse(...faults);
+  await handedIn(tx, version, h, "checks");
+  for (const k of found)
+    await tx.query(
+      "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model) values ($1, $2, $3, $4, $5, $6)",
+      [tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model],
+    );
+  return rescore(tx, { caseId, version, today }, mode, null, []);
+}
+
+export type PersonsAnswer = {
+  caseId: string;
+  /** A signal with a question to the customer, or an active stop rule. */
+  key: string;
+  answer: Said["said"];
+  /** Their own words. Without it, the words of the file for that answer. */
+  text?: string | undefined;
+  /** An answer we made up to try the way. It is shown as one wherever it is used. */
+  test?: boolean;
+  who: string;
+};
+
+export async function answer(tx: CustomerTx, a: PersonsAnswer, today: string): Promise<After> {
+  const { version, mode } = await held(tx, a.caseId);
+  const now = await stands(tx, a.caseId);
+  if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
+  const { kind, words } = whatTheySaid(version.file, mode, a);
+  const no = (await lastClaim(tx, a.caseId)) + 1;
+  const claim: NewClaim = {
+    question: a.key,
+    mark: "sourced",
+    text: a.text ?? words ?? refuse(`"${a.answer}" needs their own words: --text`),
+    value: a.answer,
+    test: a.test ?? false,
+  };
+  const id = await addClaim(tx, { caseId: a.caseId, version }, no, claim, null);
+  const said: Said = { kind, key: a.key, said: a.answer, claims: [id], why: null };
+  return rescore(tx, { caseId: a.caseId, version, today }, mode, null, [said]);
+}
+
+/** Whether this can be asked and answered so, and the file's words for the answer. */
+function whatTheySaid(
+  { team }: VersionFile,
+  mode: string,
+  { key, answer: said }: PersonsAnswer,
+): { kind: Said["kind"]; words: string | undefined } {
+  const signal = team.score.flatMap((p) => p.signals).find((s) => s.key === key);
+  if (signal) {
+    if (!signal.customer_question)
+      refuse(`"${key}" has no question to the customer in the team's file`);
+    if (said === "yes" || said === "no")
+      refuse(`"${key}" is answered with full, half, none or unknown`);
+    if (said === "half" && !signal.half) refuse(`"${key}" has no half`);
+    const words = { full: signal.full, half: signal.half, none: signal.none, unknown: undefined };
+    return { kind: "signal", words: words[said as keyof typeof words]?.when };
+  }
+  const rule = team.stop_rules.find((r) => r.key === key && r.active && r.modes[mode]);
+  if (!rule) return refuse(`The team has no signal or active stop rule "${key}" for this case`);
+  if (said !== "yes" && said !== "no" && said !== "unknown")
+    refuse(`"${key}" is a stop rule, answered with yes, no or unknown`);
+  return { kind: "rule", words: said === "yes" ? rule.stops_when : undefined };
+}
+
+// ---------- the score ----------
+/** Scores the case again with what is new, saves it, and moves the case where the score leads. */
+async function rescore(
+  tx: CustomerTx,
+  at: At,
+  mode: string,
+  /** The stage of the work handed in. A check or an answer goes on in the stage of the score before it. */
+  stage: "card" | "file" | null,
+  said: Said[],
+): Promise<After> {
+  const { caseId, version, today } = at;
+  const before = await stands(tx, caseId);
+  const from = stage ?? before.score?.stage ?? "card";
+  const claims = await facts(tx, caseId);
+  const scored = score({
+    version: version.file,
+    mode,
+    day: today,
+    claims,
+    said: merge(await lastSaid(tx, caseId), said, claims),
+  });
+
+  await tx.as("rule:score");
+  const rows = await tx.query<{ id: string }>(
+    `insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome, asks, test)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id::text`,
+    [
+      tx.customerId,
+      caseId,
+      (before.score?.n ?? 0) + 1,
+      version.id,
+      from,
+      today,
+      scored.proven,
+      scored.possible,
+      scored.line,
+      scored.outcome,
+      scored.asks,
+      scored.test,
+    ],
+  );
+  const scoreId = rows[0]?.id ?? refuse("The score was not written");
+  for (const l of scored.answers) {
+    await tx.query(
+      `insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, held_back, proven, possible, why)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        tx.customerId,
+        caseId,
+        scoreId,
+        l.kind,
+        l.key,
+        l.part,
+        l.said,
+        l.answer,
+        l.heldBack,
+        l.proven,
+        l.possible,
+        l.why,
+      ],
+    );
+    await tx.query(
+      `insert into case_score_claim (customer_id, case_id, score_id, kind, key, claim_id)
+       select $1, $2, $3, $4, $5, unnest($6::uuid[])`,
+      [tx.customerId, caseId, scoreId, l.kind, l.key, l.claims],
+    );
+  }
+
+  const now = await stands(tx, caseId);
+  const next = nextState({
+    team: version.file.team,
+    mode,
+    stage: from,
+    scored,
+    now: { state: now.state, because: now.because, asks: await askedNow(tx, caseId) },
+    unchecked: (now.score?.claims ?? 0) - (now.score?.checked ?? 0),
+  });
+  if ("stays" in next) return { ...now, stays: next.stays };
+  await tx.as("rule:flow");
+  await enter(tx, at, { ...next.move, scoreId });
+  return stands(tx, caseId);
+}
+
+/** What the case waits for an answer about: the question of the score that led to its state. */
+async function askedNow(tx: CustomerTx, caseId: string): Promise<string | null> {
+  const rows = await tx.query<{ asks: string | null }>(
+    `select z.asks from case_state s join case_score z on z.id = s.score_id where s.case_id = $1 and s.until is null`,
+    [caseId],
+  );
+  return rows[0]?.asks ?? null;
+}
+
+function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
+  return tx.query<ClaimFact>(
+    `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test,
+            to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
+            (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
+       from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,
+    [caseId],
+  );
+}
+
+/** The answers behind the newest score, as they were handed in. */
+function lastSaid(tx: CustomerTx, caseId: string): Promise<Said[]> {
+  return tx.query<Said>(
+    `select a.kind, a.key, a.said, a.why,
+            array(select sc.claim_id::text from case_score_claim sc join case_claim c on c.id = sc.claim_id
+                   where sc.score_id = a.score_id and sc.kind = a.kind and sc.key = a.key order by c.no) as claims
+       from case_score_answer a
+      where a.score_id = (select id from case_score where case_id = $1 order by n desc limit 1)`,
+    [caseId],
+  );
+}

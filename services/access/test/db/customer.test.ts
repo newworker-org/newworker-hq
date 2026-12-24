@@ -1,0 +1,699 @@
+// A customer, its team and its cases in the database (src/data/customer/), signed in as hq_access. The team is the
+// invented supplier team of test/fixtures/customer. Every test makes its own customer, so files may run side by side.
+
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { readBack } from "../../../../scripts/lib/case-read.js";
+import { createScratchDatabase } from "../../../../scripts/lib/db.js";
+import { ensureLogins, loginUrls } from "../../../../scripts/lib/logins.js";
+import { migrate } from "../../../../scripts/lib/migrate.js";
+import type {
+  ChecksFile,
+  ClaimsFile,
+  CustomerFile,
+  VersionFile,
+} from "../../src/customer/forms.js";
+import { checksFile, claimsFile, customerFile } from "../../src/customer/forms.js";
+import { customers, Refused } from "../../src/data/customer/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import { FIXTURES, json, version as sampleVersion, yaml } from "../customer/sample.js";
+import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
+
+const pool = nodePool(ACCESS_URL, () => {});
+/** The fixture's claims were read on this day. */
+const NOW = new Date("2026-12-25T12:00:00Z");
+const db = customers(pool, { now: () => NOW });
+
+const owner = (sql: string, values: unknown[]) => asOwner(sql, values, true);
+const count = async (sql: string, id: string) =>
+  Number((await owner(`select count(*) as n from ${sql}`, [id]))[0]?.n);
+
+/** The fixture's customer with ids, a short name and an e-mail of its own. */
+function customerOf(): CustomerFile {
+  const file = customerFile.parse(yaml(join(FIXTURES, "customer.yaml")));
+  let text = JSON.stringify(file);
+  for (const id of new Set(text.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g)))
+    text = text.replaceAll(id, randomUUID());
+  const mine = JSON.parse(text) as CustomerFile;
+  mine.short = unique();
+  for (const p of mine.ours) p.email = `${unique()}@example.com`;
+  return mine;
+}
+const ours = (c: CustomerFile) => `ours:${c.ours[0]?.id}`;
+const theirs = (c: CustomerFile) => `theirs:${c.people[0]?.id}`;
+const productOf = (c: CustomerFile) => c.products[0]?.id ?? "";
+const versionOf = (c: CustomerFile, change: (v: VersionFile) => void = () => {}) => {
+  const v = sampleVersion();
+  v.profile.customer = c.short;
+  change(v);
+  return v;
+};
+const claims = (change: (f: ClaimsFile) => void = () => {}): ClaimsFile => {
+  const f = claimsFile.parse(json("claims.json"));
+  change(f);
+  return f;
+};
+const checks = (change: (f: ChecksFile) => void = () => {}): ChecksFile => {
+  const f = checksFile.parse(json("checks.json"));
+  change(f);
+  return f;
+};
+const sha = () => randomUUID().replaceAll("-", "").repeat(2);
+const refusal = async (run: Promise<unknown>): Promise<string> => {
+  const e = await run.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  if (!(e instanceof Refused)) throw e ?? new Error("nothing was refused");
+  return e.message;
+};
+
+async function withTeam(change?: (v: VersionFile) => void) {
+  const customer = customerOf();
+  await db.load(customer, ours(customer));
+  const team = await db.loadTeam({
+    productId: productOf(customer),
+    folder: "2026-12-25-1",
+    version: versionOf(customer, change),
+    who: ours(customer),
+  });
+  return { customer, team };
+}
+async function withCase(mode = "list", change?: (v: VersionFile) => void) {
+  const { customer, team } = await withTeam(change);
+  const opened = await db.openCase({
+    productId: productOf(customer),
+    mode,
+    name: "Örnek Ambalaj",
+    address: "https://ornek-ambalaj.example",
+    who: ours(customer),
+  });
+  return { customer, team, caseId: opened.id };
+}
+
+describe("loading a customer", () => {
+  it("puts in its row, short name, people, duties and products, and loads twice without a new line", async () => {
+    const c = customerOf();
+    const first = await db.load(c, ours(c));
+    expect(first).toMatchObject({ id: c.id, changed: 6 });
+    const lines = () => count("customer_log where customer_id = $1", c.id);
+    const before = await lines();
+    expect(before).toBe(6); // the customer, its short name, a person, two duties, a product
+    expect(await db.load(c, ours(c))).toMatchObject({ changed: 0 });
+    expect(await lines()).toBe(before);
+  });
+
+  it("the short name and the product's word change without a new id, and the old short name stays taken", async () => {
+    const { customer, team } = await withTeam();
+    const old = customer.short;
+    const now = {
+      ...customer,
+      short: unique(),
+      products: [{ ...customer.products[0], product: "ornek" }],
+    };
+    await db.load(now as CustomerFile, ours(customer));
+    expect(await db.idOfShort(now.short)).toBe(customer.id);
+    expect(await db.idOfShort(old)).toBe(customer.id);
+    // A profile written before the change still belongs to this customer.
+    const again = await db.loadTeam({
+      productId: productOf(customer),
+      folder: "2026-12-25-1",
+      version: versionOf(customer),
+      who: ours(customer),
+    });
+    expect(again).toEqual({ ...team, added: false });
+    const other = { ...customerOf(), short: old };
+    expect(await refusal(db.load(other, ours(other)))).toMatch(/short name.*taken/);
+  });
+
+  it("who answers for a topic changes: the old row ends, a new one starts", async () => {
+    const c = customerOf();
+    await db.load(c, ours(c));
+    const person = {
+      ...c.people[0],
+      id: randomUUID(),
+      name: "Örnek Yeni",
+    } as CustomerFile["people"][0];
+    const now: CustomerFile = {
+      ...c,
+      people: [...c.people, person],
+      duties: c.duties.map((d) => (d.side === "theirs" ? { ...d, person: person.id } : d)),
+    };
+    await db.load(now, ours(c));
+    const rows = await owner(
+      "select their_person::text as id, until is null as open from customer_duty where customer_id = $1 and side = 'theirs' order by open",
+      [c.id],
+    );
+    expect(rows).toEqual([
+      { id: c.people[0]?.id, open: false },
+      { id: person.id, open: true },
+    ]);
+  });
+
+  it("our person's e-mail that HQ knows under another id is refused, with that id", async () => {
+    const c = customerOf();
+    await db.load(c, ours(c));
+    const other = customerOf();
+    if (other.ours[0] && c.ours[0]) other.ours[0].email = c.ours[0].email;
+    expect(await refusal(db.load(other, ours(other)))).toContain(c.ours[0]?.id);
+  });
+
+  it("nobody named, or a person of another customer: refused, and nothing is written", async () => {
+    const a = customerOf();
+    const b = customerOf();
+    await db.load(b, ours(b));
+    await expect(db.load(a, "")).rejects.toThrow();
+    await expect(db.load(a, theirs(b))).rejects.toThrow();
+    expect(await count("customer where id = $1", a.id)).toBe(0);
+  });
+});
+
+describe("loading a team", () => {
+  it("the same content twice is one version, a changed one is the next", async () => {
+    const { customer, team } = await withTeam();
+    expect(team).toMatchObject({ n: 1, added: true });
+    const load = (change?: (v: VersionFile) => void) =>
+      db.loadTeam({
+        productId: productOf(customer),
+        folder: "2026-12-26-1",
+        version: versionOf(customer, change),
+        who: ours(customer),
+      });
+    expect(await load()).toEqual({ ...team, added: false });
+    expect(await load((v) => (v.team.limits.line = 65))).toMatchObject({ n: 2, added: true });
+  });
+
+  it("a profile of another customer, and another team on the same product, are refused", async () => {
+    const { customer } = await withTeam();
+    const load = (change: (v: VersionFile) => void) =>
+      refusal(
+        db.loadTeam({
+          productId: productOf(customer),
+          folder: "2026-12-26-1",
+          version: versionOf(customer, change),
+          who: ours(customer),
+        }),
+      );
+    expect(await load((v) => (v.profile.customer = "ornek-baska"))).toMatch(/profile/);
+    expect(
+      await load((v) => {
+        v.team.team = "ornek-baska";
+        v.profile.team = "ornek-baska";
+      }),
+    ).toMatch(/another team/);
+  });
+
+  it("a version without a state or a mode that a case of this product has is refused", async () => {
+    const { customer } = await withCase("watch");
+    const load = (change: (v: VersionFile) => void) =>
+      refusal(
+        db.loadTeam({
+          productId: productOf(customer),
+          folder: "2026-12-26-1",
+          version: versionOf(customer, change),
+          who: ours(customer),
+        }),
+      );
+    expect(
+      await load((v) => {
+        v.team.states = v.team.states.filter((s) => s.key !== "new");
+      }),
+    ).toMatch(/state "new"/);
+    expect(
+      await load((v) => {
+        v.team.modes = v.team.modes.filter((m) => m.key !== "watch");
+      }),
+    ).toMatch(/mode "watch"/);
+  });
+
+  it("a product nobody has is refused", async () => {
+    const c = customerOf();
+    const v = versionOf(c);
+    const load = db.loadTeam({
+      productId: randomUUID(),
+      folder: "2026-12-25-1",
+      version: v,
+      who: ours(c),
+    });
+    expect(await refusal(load)).toMatch(/no such product/);
+  });
+});
+
+describe("opening a case", () => {
+  it("stands in the file's first state, with its next step, its day and its owner", async () => {
+    const { customer, caseId } = await withCase();
+    expect(await db.stands(caseId)).toMatchObject({
+      no: 1,
+      state: "new",
+      kind: "new",
+      nextStep: "Kısa bakış yapılır",
+      nextOn: "2026-12-26",
+      owner: "agent:researcher",
+      score: null,
+    });
+    expect(customer.id).toMatch(/-/);
+  });
+
+  it("the same address is refused, however it is written; the same name is asked about", async () => {
+    const { customer } = await withCase();
+    const open = (name: string, address: string | null, sameName = false) =>
+      db.openCase({
+        productId: productOf(customer),
+        mode: "list",
+        name,
+        address,
+        sameName,
+        who: ours(customer),
+      });
+    expect(await refusal(open("Başka", "http://www.Ornek-Ambalaj.example/"))).toMatch(
+      /address.*case 1/,
+    );
+    expect(await refusal(open("ÖRNEK AMBALAJ", null))).toMatch(/name.*case 1/);
+    expect(await open("ÖRNEK AMBALAJ", null, true)).toMatchObject({ no: 2 });
+    expect(await open("Örnek Cam", null)).toMatchObject({ no: 3 });
+  });
+
+  it("a mode, a field or a host the team does not know is refused", async () => {
+    const { customer } = await withTeam();
+    const open = (more: object) =>
+      refusal(
+        db.openCase({
+          productId: productOf(customer),
+          mode: "list",
+          name: "Örnek Cam",
+          address: null,
+          who: ours(customer),
+          ...more,
+        }),
+      );
+    expect(await open({ mode: "x" })).toMatch(/no mode "x"/);
+    expect(await open({ fields: { colour: "x" } })).toMatch(/no field "colour"/);
+    expect(await open({ address: "https://instagram.com/ornek" })).toMatch(/closed to us/);
+    expect(await open({ address: "ornek" })).toMatch(/not a web address/);
+  });
+});
+
+describe("a researcher's hand-in", () => {
+  it("saves the claims, gives the points and moves the case on", async () => {
+    const { caseId } = await withCase();
+    const s = await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    // steady 40 and recent_change 25 are proven; backup_plant 20 and our_share 15 are unknown.
+    expect(s.score).toMatchObject({ n: 1, proven: 65, possible: 100, line: 60, outcome: "passed" });
+    // Behind the points stand claims 2 and 3. Claim 1 only fills the file.
+    expect(s.score).toMatchObject({ claims: 2, checked: 0 });
+    expect(s).toMatchObject({ state: "reading", because: "passed", nextOn: "2026-12-27" });
+    expect(s.numbers).toEqual({ a: 1, b: 2, c: 3, d: 4, e: 5 });
+  });
+
+  it("every row wrote its own line, and the work its time and cost", async () => {
+    const { customer, caseId } = await withCase();
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const lines = await owner(
+      "select who, act, object, count(*)::int as n from customer_log where case_id = $1 group by 1, 2, 3 order by object, who",
+      [caseId],
+    );
+    expect(lines).toEqual([
+      { who: ours(customer), act: "added", object: "case", n: 1 },
+      { who: "agent:researcher", act: "added", object: "claim", n: 5 },
+      { who: "rule:score", act: "added", object: "score", n: 1 },
+      { who: ours(customer), act: "added", object: "state", n: 1 },
+      { who: "rule:flow", act: "added", object: "state", n: 1 },
+      { who: "agent:researcher", act: "added", object: "tie", n: 1 },
+      { who: "agent:researcher", act: "handed_in", object: "work", n: 1 },
+    ]);
+    const work = await owner(
+      "select ms::int, cost_usd::float from customer_log where case_id = $1 and object = 'work'",
+      [caseId],
+    );
+    expect(work).toEqual([{ ms: 720_000, cost_usd: 0 }]);
+  });
+
+  it("the same file twice is refused, and nothing of it is saved", async () => {
+    const { caseId } = await withCase();
+    const once = { caseId, file: claims(), sha256: sha() };
+    await db.addClaims(once);
+    expect(await refusal(db.addClaims(once))).toMatch(/handed in already/);
+    expect(await count("case_claim where case_id = $1", caseId)).toBe(5);
+  });
+
+  it("a file with a fault saves nothing", async () => {
+    const { caseId } = await withCase();
+    const bad = claims((f) => {
+      const c = f.claims[0];
+      if (c) c.question = "x";
+    });
+    expect(await refusal(db.addClaims({ caseId, file: bad, sha256: sha() }))).toMatch(
+      /no question "x"/,
+    );
+    expect(await count("customer_log where case_id = $1 and object = 'work'", caseId)).toBe(0);
+  });
+
+  it("a finished file is taken only while the case is worked on", async () => {
+    const { caseId } = await withCase();
+    const file = claims((f) => (f.stage = "file"));
+    expect(await refusal(db.addClaims({ caseId, file, sha256: sha() }))).toMatch(
+      /not being worked on/,
+    );
+  });
+});
+
+/** A case whose quick look passed and whose finished file was handed in. */
+async function withFile(mode = "list", change?: (f: ClaimsFile) => void) {
+  const made = await withCase(mode);
+  await db.addClaims({ caseId: made.caseId, file: claims(), sha256: sha() });
+  const file = claims((f) => {
+    f.stage = "file";
+    change?.(f);
+  });
+  const s = await db.addClaims({ caseId: made.caseId, file, sha256: sha() });
+  return { ...made, stands: s };
+}
+/** The checker's file for the three sourced claims of the second hand-in: numbers 6, 7 and 8. */
+const second = (verdicts: ChecksFile["checks"][0]["verdict"][] = ["holds", "holds", "holds"]) =>
+  checks((f) => {
+    f.checks.forEach((c, i) => {
+      c.claim = 6 + i;
+      c.verdict = verdicts[i] ?? "holds";
+    });
+  });
+
+describe("the checker", () => {
+  it("a finished file waits for the last check, then asks for the decision", async () => {
+    const { customer, caseId, stands } = await withFile();
+    expect(stands).toMatchObject({
+      state: "reading",
+      stays: "unchecked",
+      score: { claims: 2, checked: 0 },
+    });
+    const two = second();
+    two.checks.pop();
+    expect(await db.addChecks({ caseId, file: two, sha256: sha() })).toMatchObject({
+      state: "reading",
+      score: { checked: 1 },
+    });
+    const last = checks((f) => {
+      f.checks = f.checks.slice(2).map((c) => ({ ...c, claim: 8, verdict: "holds" }));
+    });
+    expect(await db.addChecks({ caseId, file: last, sha256: sha() })).toMatchObject({
+      state: "to_decide",
+      asksFor: "decision",
+      owner: theirs(customer),
+      score: { claims: 2, checked: 2, proven: 65 },
+    });
+  });
+
+  it("a claim that does not hold takes its points away, and the case goes where the new score leads", async () => {
+    const { caseId } = await withFile();
+    const s = await db.addChecks({
+      caseId,
+      file: second(["holds", "holds", "does_not_hold"]),
+      sha256: sha(),
+    });
+    // steady rested on claim 8 alone.
+    expect(s).toMatchObject({
+      state: "later",
+      score: { proven: 25, possible: 100, outcome: "under_line" },
+    });
+    const held = await owner(
+      `select a.said, a.answer, a.held_back from case_score_answer a join case_score z on z.id = a.score_id
+        where z.case_id = $1 and a.key = 'steady' order by z.n desc limit 1`,
+      [caseId],
+    );
+    expect(held).toEqual([{ said: "full", answer: "unknown", held_back: "failed_check" }]);
+  });
+
+  it("the model that wrote a claim cannot check it, and only a sourced claim is checked", async () => {
+    const { caseId } = await withFile();
+    const same = second();
+    same.by.model = claims().by.model;
+    expect(await refusal(db.addChecks({ caseId, file: same, sha256: sha() }))).toMatch(
+      /same model/,
+    );
+    const guess = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 5 }));
+    });
+    expect(await refusal(db.addChecks({ caseId, file: guess, sha256: sha() }))).toMatch(
+      /claim 5.*guess/,
+    );
+    const none = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 99 }));
+    });
+    expect(await refusal(db.addChecks({ caseId, file: none, sha256: sha() }))).toMatch(
+      /no claim 99/,
+    );
+  });
+});
+
+describe("the customer's one answer", () => {
+  const short = (f: ClaimsFile) => {
+    for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
+  };
+  /** 20 proven for steady, 25 for the change: 45, and the customer's 15 bring it to 60. */
+  async function waiting() {
+    const made = await withCase();
+    const s = await db.addClaims({ caseId: made.caseId, file: claims(short), sha256: sha() });
+    expect(s).toMatchObject({ state: "need_answer", score: { proven: 45, asks: "our_share" } });
+    return made;
+  }
+
+  it("is a claim of the person who gave it, and the case goes on", async () => {
+    const { customer, caseId } = await waiting();
+    const s = await db.answer({ caseId, key: "our_share", answer: "full", who: theirs(customer) });
+    expect(s).toMatchObject({
+      state: "reading",
+      score: { proven: 60, outcome: "passed", test: false },
+    });
+    const row = await owner(
+      "select who, text, value, test, model from case_claim where case_id = $1 and no = 6",
+      [caseId],
+    );
+    expect(row).toEqual([
+      {
+        who: theirs(customer),
+        text: "Dörtte birden fazla",
+        value: "full",
+        test: false,
+        model: null,
+      },
+    ]);
+  });
+
+  it("a test answer marks the claim and the score", async () => {
+    const { customer, caseId } = await waiting();
+    const s = await db.answer({
+      caseId,
+      key: "our_share",
+      answer: "full",
+      test: true,
+      who: ours(customer),
+    });
+    expect(s.score).toMatchObject({ proven: 60, test: true });
+  });
+
+  it("stays when the researcher later hands in unknown for it", async () => {
+    const { customer, caseId } = await waiting();
+    await db.answer({ caseId, key: "our_share", answer: "full", who: theirs(customer) });
+    const file = claims((f) => {
+      short(f);
+      f.stage = "file";
+    });
+    const s = await db.addClaims({ caseId, file, sha256: sha() });
+    expect(s.score).toMatchObject({ proven: 60, outcome: "passed" });
+  });
+
+  it("what nobody asks the customer, and an answer the signal has not, are refused", async () => {
+    const { customer, caseId } = await waiting();
+    const answer = (key: string, said: "half" | "full") =>
+      refusal(db.answer({ caseId, key, answer: said, who: theirs(customer) }));
+    expect(await answer("steady", "full")).toMatch(/no question to the customer/);
+    expect(await answer("our_share", "half")).toMatch(/no half/);
+    expect(await answer("x", "full")).toMatch(/no signal or active stop rule "x"/);
+  });
+});
+
+describe("a stop rule", () => {
+  const broke = (f: ClaimsFile) => {
+    for (const s of f.stops) s.answer = "yes";
+  };
+
+  it("closes the case with the rule and the claim behind it", async () => {
+    const { caseId } = await withCase("list");
+    const s = await db.addClaims({ caseId, file: claims(broke), sha256: sha() });
+    expect(s).toMatchObject({
+      state: "closed",
+      because: "stopped",
+      result: "stopped",
+      resultKind: "stopped",
+      stopRule: "bankrupt",
+      stopClaim: 3,
+      nextStep: null,
+    });
+  });
+
+  it("opens the case again when the checker turns that claim down", async () => {
+    const { caseId } = await withCase("list");
+    await db.addClaims({ caseId, file: claims(broke), sha256: sha() });
+    const file = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 3, verdict: "does_not_hold" }));
+    });
+    expect(await db.addChecks({ caseId, file, sha256: sha() })).toMatchObject({
+      state: "later",
+      because: "under_line",
+      score: { proven: 25 },
+    });
+  });
+
+  it("only asks where the mode says so, and the person decides", async () => {
+    const { customer, caseId } = await withCase("one");
+    const s = await db.addClaims({ caseId, file: claims(broke), sha256: sha() });
+    expect(s).toMatchObject({ state: "need_answer", score: { asks: "bankrupt" } });
+    const no = await db.answer({
+      caseId,
+      key: "bankrupt",
+      answer: "no",
+      text: "Karar bozuldu, devam.",
+      who: theirs(customer),
+    });
+    expect(no).toMatchObject({ state: "reading" });
+  });
+});
+
+describe("moving a case by hand", () => {
+  it("goes where the file allows, with the state's own next step unless one is given", async () => {
+    const { customer, caseId } = await withCase();
+    const s = await db.move({ caseId, to: "reading", who: ours(customer) });
+    expect(s).toMatchObject({
+      state: "reading",
+      because: "person",
+      nextStep: "Dosya yazılır ve denetlenir",
+    });
+    const l = await db.move({
+      caseId,
+      to: "later",
+      next: "Örnek adım",
+      on: "2027-03-01",
+      owner: ours(customer),
+      reason: "Örnek sebep",
+      who: ours(customer),
+    });
+    expect(l).toMatchObject({
+      nextStep: "Örnek adım",
+      nextOn: "2027-03-01",
+      owner: ours(customer),
+    });
+  });
+
+  it("a way the file does not have is refused, and a decision with an unchecked claim too", async () => {
+    const { customer, caseId } = await withFile();
+    const move = (to: string) => refusal(db.move({ caseId, to, who: ours(customer) }));
+    expect(await move("with_supplier")).toMatch(/no way from "reading" to "with_supplier"/);
+    expect(await move("to_decide")).toMatch(/2 claims.*not checked/);
+    expect(await move("x")).toMatch(/no state "x"/);
+  });
+
+  it("closing needs a result, and a closed case opens again", async () => {
+    const { customer, caseId } = await withCase();
+    const who = ours(customer);
+    expect(await refusal(db.move({ caseId, to: "closed", who }))).toMatch(/needs a result/);
+    expect(await refusal(db.move({ caseId, to: "closed", result: "x", who }))).toMatch(
+      /no result "x"/,
+    );
+    expect(await refusal(db.move({ caseId, to: "later", result: "kept", who }))).toMatch(
+      /Only a closed/,
+    );
+    const closed = await db.move({ caseId, to: "closed", result: "dropped", who });
+    expect(closed).toMatchObject({ resultKind: "bad", nextStep: null, nextOn: null, owner: null });
+    expect(await refusal(db.addClaims({ caseId, file: claims(), sha256: sha() }))).toMatch(
+      /closed/,
+    );
+    expect(await db.move({ caseId, to: "reading", who })).toMatchObject({ state: "reading" });
+  });
+});
+
+describe("another customer", () => {
+  let a: Awaited<ReturnType<typeof withCase>>;
+  let b: Awaited<ReturnType<typeof withCase>>;
+  beforeAll(async () => {
+    a = await withCase();
+    b = await withCase();
+  });
+
+  it("may have a case with the same address", () => expect(a.caseId).not.toBe(b.caseId));
+
+  it("its people cannot answer or move here", async () => {
+    await expect(
+      db.answer({ caseId: a.caseId, key: "our_share", answer: "full", who: theirs(b.customer) }),
+    ).rejects.toThrow();
+    await expect(
+      db.move({ caseId: a.caseId, to: "reading", who: theirs(b.customer) }),
+    ).rejects.toThrow();
+    expect(await db.stands(a.caseId)).toMatchObject({ state: "new" });
+  });
+});
+
+describe("a case written out and read back", () => {
+  /** A case with everything in it: two hand-ins, checks, a person's answer, a move by hand, two versions. */
+  async function full() {
+    const made = await withFile();
+    const { customer, caseId } = made;
+    await db.addChecks({ caseId, file: second(), sha256: sha() });
+    await db.loadTeam({
+      productId: productOf(customer),
+      folder: "2026-12-26-1",
+      version: versionOf(customer, (v) => (v.team.limits.line = 65)),
+      who: ours(customer),
+    });
+    await db.move({ caseId, to: "with_supplier", reason: "Örnek sebep", who: theirs(customer) });
+    await db.answer({ caseId, key: "our_share", answer: "full", test: true, who: ours(customer) });
+    return made;
+  }
+
+  it("comes back in an empty database byte for byte, with its times, its writers and its log", async () => {
+    const { customer, caseId } = await full();
+    const written = await db.writeOut(caseId);
+    const other = await createScratchDatabase(OWNER_URL);
+    try {
+      await migrate(other.url);
+      await ensureLogins(other.url);
+      const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
+      try {
+        const far = customers(there, { now: () => NOW });
+        await far.load(customer, ours(customer));
+        expect(await readBack(other.url, written, ours(customer))).toMatchObject({
+          id: caseId,
+          no: 1,
+        });
+        expect(await far.writeOut(caseId)).toBe(written);
+        expect(await far.stands(caseId)).toEqual(await db.stands(caseId));
+        // The seal and the "written once" hold there as here, and the case goes on.
+        const s = await far.move({ caseId, to: "reading", who: ours(customer) });
+        expect(s).toMatchObject({ state: "reading" });
+        await expect(readBack(other.url, written, ours(customer))).rejects.toThrow(
+          /is here already/,
+        );
+      } finally {
+        await there.end();
+      }
+    } finally {
+      await other.drop();
+    }
+  }, 60_000);
+
+  it("a second look at the same case writes the same text, and nothing of another customer is in it", async () => {
+    const a = await full();
+    const b = await full();
+    const text = await db.writeOut(a.caseId);
+    expect(await db.writeOut(a.caseId)).toBe(text);
+    for (const id of [b.caseId, b.customer.id, productOf(b.customer)])
+      expect(text).not.toContain(id);
+  });
+
+  it("a customer that is not here is asked for first, and nothing is saved", async () => {
+    const { customer, caseId } = await full();
+    const written = (await db.writeOut(caseId))
+      .replaceAll(customer.id, randomUUID())
+      .replaceAll(caseId, randomUUID());
+    await expect(readBack(OWNER_URL, written, ours(customer))).rejects.toThrow(/customer:load/);
+  });
+});

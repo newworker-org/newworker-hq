@@ -1,0 +1,40 @@
+// A whole case as one file: its rows as they stand, with their own times and writers, the team's versions they name and
+// the log. scripts/lib/case-read.ts puts it into another database. Everyone's machine is temporary, so until the live
+// system holds cases, this file is what lasts.
+//
+// It is made in one statement, so it is one moment. The same case gives the same text, letter by letter, here and after
+// it was read back: rows are in a fixed order, and times are written in UTC with all their digits. People stand in it by
+// id only; their names are in the customer's own file.
+
+import { type CustomerTx, refuse } from "./tx.js";
+
+export const WRITTEN = "case/1";
+
+export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> {
+  await tx.query("set local time zone 'UTC'");
+  const rows = await tx.query<{ written: unknown }>(
+    `select json_build_object(
+              'format', $2::text,
+              'customer', c.customer_id,
+              'product', c.product_id,
+              'versions', (select json_agg(v order by v.n) from team_version v where v.id in
+                             (select c.version_id union select version_id from case_claim where case_id = c.id
+                              union select version_id from case_score where case_id = c.id union select version_id from case_state where case_id = c.id
+                              union select version_id from customer_log where case_id = c.id)),
+              'case', to_json(c),
+              'claims', (select coalesce(json_agg(x order by x.no), '[]') from case_claim x where x.case_id = c.id),
+              'ties', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_claim_tie x where x.case_id = c.id),
+              'checks', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_claim_check x where x.case_id = c.id),
+              'scores', (select coalesce(json_agg(x order by x.n), '[]') from case_score x where x.case_id = c.id),
+              'answers', (select coalesce(json_agg(x order by z.n, x.kind desc, x.key), '[]')
+                            from case_score_answer x join case_score z on z.id = x.score_id where x.case_id = c.id),
+              'answer_claims', (select coalesce(json_agg(x order by z.n, x.kind desc, x.key, x.claim_id), '[]')
+                                  from case_score_claim x join case_score z on z.id = x.score_id where x.case_id = c.id),
+              'states', (select json_agg(x order by x.at) from case_state x where x.case_id = c.id),
+              'log', (select json_agg(to_jsonb(l) - 'seq' order by l.at, l.seq) from customer_log l where l.case_id = c.id)) as written
+       from customer_case c where c.id = $1`,
+    [caseId, WRITTEN],
+  );
+  if (!rows[0]) return refuse(`There is no such case: ${caseId}`);
+  return `${JSON.stringify(rows[0].written, null, 1)}\n`;
+}
