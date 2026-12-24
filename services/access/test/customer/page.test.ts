@@ -549,6 +549,36 @@ describe("a rule that code answered from the customer's list", () => {
   });
 });
 
+describe("a closed case", () => {
+  const state = { state: "closed", kind: "closed", result: "dropped" };
+  const none = { next_step: null, next_on: null, owner: null };
+  it("says who closed it, when and why, and offers nothing to press in a copy", () => {
+    const html = page({
+      state: {
+        ...state,
+        ...none,
+        who: `ours:${customer().ours[0]?.id}`,
+        reason: "Bu yıl almıyoruz",
+      },
+    });
+    inOrder(
+      closed(html),
+      "Bırakıldı",
+      "Kapatan",
+      "Örnek Kurucu, 25.12.2026",
+      "Bu yıl almıyoruz",
+      "Puan\n",
+    );
+    expect(html).not.toMatch(/<form|<button/);
+  });
+  it("without a reason, it says that too", () => {
+    const html = page({
+      state: { ...state, ...none, who: `ours:${customer().ours[0]?.id}`, reason: null },
+    });
+    inOrder(closed(html), "Kapatan", "Nedeni yazılmadı.", "Puan\n");
+  });
+});
+
 describe("what the writer says", () => {
   const written: Change = { reading: () => {} };
 

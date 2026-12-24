@@ -5,8 +5,9 @@ import type { ChecksFile, ClaimsFile, CustomerFile, ReadingFile } from "../../cu
 import type { Clock, DbPool } from "../../platform/types.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
+import { names, type Shelf, shelf } from "./look.js";
 import { addReading } from "./reading.js";
-import { type CustomerTx, customerWith, idOfShort, inCustomer } from "./tx.js";
+import { type CustomerTx, customerWith, everyCustomer, idOfShort, inCustomer } from "./tx.js";
 import { writeOut } from "./written.js";
 
 export type { After, Stands } from "./case.js";
@@ -56,6 +57,24 @@ export function customers(pool: DbPool, clock: Clock) {
     answer: (a: cases.PersonsAnswer) =>
       inCase(a.caseId, a.who, (tx, day) => cases.answer(tx, a, day)),
     move: (m: cases.ByHand) => inCase(m.caseId, m.who, (tx, day) => cases.move(tx, m, day)),
+    /** Back into the hands of the team, by the way its file has for that. */
+    backToWork: (caseId: string, who: string) =>
+      inCase(caseId, who, (tx, day) => cases.backToWork(tx, caseId, who, day)),
+    /** A closed case goes back to work: a person's own step, with their reason. */
+    openAgain: (caseId: string, who: string, reason: string | undefined) =>
+      inCase(caseId, who, (tx, day) => cases.openAgain(tx, { caseId, who, reason }, day)),
+    /** Every customer with its products and cases, each read under its own seal. */
+    shelves: async () => {
+      const all: Shelf[] = [];
+      for (const id of await everyCustomer(pool)) all.push(await inCustomer(pool, id, null, shelf));
+      return all;
+    },
+    /** A case as its page needs it: the whole of it, and the names of the people in it. */
+    toLookAt: (caseId: string) =>
+      inCase(caseId, null, async (tx) => ({
+        names: await names(tx, caseId),
+        text: await writeOut(tx, caseId),
+      })),
     /** The whole case as the text of one file. */
     writeOut: (caseId: string) => inCase(caseId, null, (tx) => writeOut(tx, caseId)),
     stands: (caseId: string) => inCase(caseId, null, (tx) => cases.stands(tx, caseId)),

@@ -65,7 +65,10 @@ export const TOOLS: Tools = {
 
 /** What the container is given, and nothing else of this Worker's environment. It does not start without the first four. */
 const NEEDED = ["ACCESS_DATABASE_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN", "HQ_ENV"];
-const SETTINGS = [...NEEDED, "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "HQ_WORK_SLOTS"];
+const SETTINGS = [
+  ...[...NEEDED, "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "HQ_WORK_SLOTS"],
+  ...["HQ_SETUP_ROBOT", "HQ_ROBOT_PERSON_EMAIL"],
+];
 
 export function settingsFor(env: Env): Record<string, string> {
   const given = SETTINGS.map((name) => [name, env[name]] as const).filter(

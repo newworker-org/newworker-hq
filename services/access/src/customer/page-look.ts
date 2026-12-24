@@ -78,3 +78,14 @@ dd{margin-block-end:10px}
 }
 @media print{html{background:none;color:#000}}
 `;
+
+/** The plain forms of the pages HQ itself shows. A copy has none. */
+export const FORMS = `
+form{display:grid;grid-template-columns:144px 1fr;gap:8px 16px;align-items:center;max-inline-size:560px;padding:12px;background:var(--nw-ground-raised);font-size:14px}
+label{display:contents}
+input,select,button{font:inherit;color:inherit;background:var(--nw-ground);border:var(--nw-line) solid var(--nw-grey-3);padding:6px 8px;min-inline-size:0;inline-size:100%}
+button{grid-column:2;inline-size:auto;justify-self:start;padding-inline:16px;cursor:pointer}
+button:hover{background:var(--nw-ground-hover)}
+:is(input,select,button):focus-visible{outline:2px solid var(--nw-paper);outline-offset:2px}
+@media (max-width:640px){form{grid-template-columns:1fr;gap:4px}button{grid-column:1;margin-block-start:8px}}
+`;

@@ -5,10 +5,12 @@
 
 import { Hono } from "hono";
 import { isSameOrigin } from "./auth/same-origin.js";
+import { signIn } from "./auth/sign-in.js";
 import { createData } from "./data/index.js";
 import type { Platform } from "./platform/types.js";
 import { wakeStep } from "./platform/wake.js";
 import { apiRoutes } from "./routes/api.js";
+import { casePages } from "./routes/cases.js";
 import { customerRoutes } from "./routes/customer.js";
 import { pageRoute } from "./routes/page.js";
 import { guestHeaders } from "./share/headers.js";
@@ -39,6 +41,7 @@ export function buildApp(platform: Platform) {
   // sign-in (routes/customer.ts).
   app.route("/api/c", customerRoutes(platform, data));
   app.route("/api", apiRoutes(platform, data));
+  app.route("/cases", casePages(platform, signIn(platform, data)));
   app.get("*", pageRoute(platform));
   app.all("*", (c) => c.text("Not found", 404));
 

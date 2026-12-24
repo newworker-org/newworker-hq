@@ -14,7 +14,9 @@
 //   - HQ_ENV is "production" and Cloudflare Access is not configured
 //   - DEV_SIGN_IN_EMAIL is not an address in its one form (see src/email.ts)
 //   - HQ_ROBOT_PERSON_EMAIL is set with HQ_ROBOT_ACCESS_CLIENT_ID and is not an address
-// The robot's two settings are both optional: with one missing, the robot's way in is off.
+//   - HQ_SETUP_ROBOT is set to anything but "on", or together with HQ_ROBOT_ACCESS_CLIENT_ID: an HQ has one robot
+// The robot's two settings are both optional: with one missing, the robot's way in is off. The test copy has
+// HQ_SETUP_ROBOT in the place of the client id.
 // So Cloudflare Access is configured exactly when HQ_ENV is "production".
 
 import { normalEmail } from "./email.js";
@@ -32,10 +34,14 @@ export type AccessSettings = {
   audience: string;
 };
 
-/** The robot (scripts/live-look.ts): a Cloudflare Access service token that may read as one person. */
+/** The robot: a Cloudflare Access service token that comes in as one person. */
 export type RobotSettings = {
-  /** The service token's client id: the "common_name" its Access token carries. Not a secret. */
-  clientId: string;
+  /**
+   * The live HQ's robot (scripts/live-look.ts): its service token's client id, the "common_name" its Access token
+   * carries. Not a secret. It only reads. Null for the set-up robot of the test copy (HQ_SETUP_ROBOT): any service token
+   * its own Cloudflare account let through, which may also hand in files and start work (auth/sign-in.ts).
+   */
+  clientId: string | null;
   /** The person the robot acts as, in its one form (src/email.ts). */
   personEmail: string;
 };
@@ -142,7 +148,13 @@ export function readSettings(env: Env): Settings {
   let robot: RobotSettings | null = null;
   const robotId = value(env, "HQ_ROBOT_ACCESS_CLIENT_ID");
   const robotEmail = value(env, "HQ_ROBOT_PERSON_EMAIL");
-  if (robotId && robotEmail && access) {
+  const setUp = value(env, "HQ_SETUP_ROBOT");
+  if (setUp !== null && (setUp !== "on" || robotId)) {
+    throw new SettingsError(
+      'HQ_SETUP_ROBOT is "on" or not set, and never beside HQ_ROBOT_ACCESS_CLIENT_ID. It is only for the test copy.',
+    );
+  }
+  if ((robotId || setUp) && robotEmail && access) {
     const personEmail = normalEmail(robotEmail);
     if (personEmail === null || !EMAIL.test(personEmail)) {
       throw new SettingsError(

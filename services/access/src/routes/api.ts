@@ -117,6 +117,7 @@ import { readLoopCard } from "../work/card.js";
 import { numberFacts, withScopeAndDate } from "../work/card-numbers.js";
 import { archiveRoutes } from "./archive.js";
 import { cardRoutes } from "./card.js";
+import { caseWays } from "./cases.js";
 import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
 import { dangerRoutes } from "./danger.js";
@@ -810,6 +811,7 @@ export function apiRoutes(
   api.route("/", subgroupRoutes(platform, data));
   api.route("/", linkRoutes(platform, data));
   api.route("/", cardRoutes(data));
+  if (ours) api.route("/", caseWays(platform));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);

@@ -16,6 +16,19 @@ A small second copy of the HQ for the customer research team: one container, one
 
 **Not done:** old images stay in the account. It has room for 50 GB, and one image takes about 0.4 GB.
 
+## How a customer's files get in
+
+Real files never lie in this repository, so they go straight into the running copy, behind its sign-in.
+
+- **Our own sessions send them as a robot,** "newworker kurulum ekibi", with a service token of that account. The token is saved once in the settings of our cloud environment, for this one address, and is added to a request after it has left the session's machine. No session can read it. The robot may hand in files, start work and look. It cannot decide for a customer, erase anything, or change who signs in.
+- **By hand:** the page `/cases` has a file field. It is the way when the robot does not work.
+
+What both may send: [contracts/api.md](contracts/api.md), "A customer's cases". A call by hand looks like this:
+
+```
+curl -H 'sec-fetch-site: same-origin' -F to=<case> -F file=@claims.json https://<the address>/api/cases/files
+```
+
 ## When it is awake, and when it sleeps
 
 Awake costs money, so nothing keeps it awake but a person who uses it or a job that runs. The code is `infra/test/keep.ts`.

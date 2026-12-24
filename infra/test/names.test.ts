@@ -22,7 +22,7 @@ const flows = readdirSync(join(ROOT, ".github", "workflows")).filter((f) =>
 describe("the test copy's files", () => {
   it("name one Worker, hq-test, and no address of ours", () => {
     expect(JSON.parse(settings.replaceAll(/,(\s*[}\]])/g, "$1")).name).toBe("hq-test");
-    expect(settings.match(/\bhq-[a-z-]+/g)).toEqual(["hq-test"]);
+    expect([...new Set(settings.match(/\bhq-[a-z-]+/g))]).toEqual(["hq-test"]);
     expect(settings).not.toMatch(/newworker\.site|routes|hyperdrive|r2_buckets|crons/);
   });
 
@@ -38,12 +38,14 @@ describe("the test copy's files", () => {
     },
   );
 
-  it("and the live HQ's files name no TEST_ secret and no hq-test", () => {
+  it("and the live HQ's files name no TEST_ secret, no hq-test and no robot that may write", () => {
     const live = [
       ...["deploy.yml", "deploy-staging.yml"].map((f) => read(".github", "workflows", f)),
+      read("scripts", "deploy.ts"),
+      read("scripts", "lib", "deploy.ts"),
       ...["work", "record", "watch"].map((f) => read("infra", f, "wrangler.jsonc")),
       read("services", "access", "wrangler.jsonc"),
     ].join("\n");
-    expect(live).not.toMatch(/TEST_[A-Z]+_|\bhq-test\b/);
+    expect(live).not.toMatch(/TEST_[A-Z]+_|\bhq-test\b|HQ_SETUP_ROBOT/);
   });
 });

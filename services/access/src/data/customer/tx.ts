@@ -55,6 +55,16 @@ export async function idOfShort(pool: DbPool, short: string): Promise<string | n
   return rows[0]?.id ?? null;
 }
 
+/** Every customer's id, the oldest first. */
+export async function everyCustomer(pool: DbPool): Promise<string[]> {
+  const rows = await work(pool, (tx) =>
+    tx.query<{ id: string }>(
+      "select customer_id::text as id from customer_short_name where until is null order by since",
+    ),
+  );
+  return rows.map((r) => r.id);
+}
+
 const HOLDS = {
   product: "select 1 from customer_product where id = $1",
   case: "select 1 from customer_case where id = $1",
@@ -69,14 +79,9 @@ export async function customerWith(
   what: keyof typeof HOLDS,
   id: string,
 ): Promise<string> {
-  const all = await work(pool, (tx) =>
-    tx.query<{ id: string }>(
-      "select customer_id::text as id from customer_short_name where until is null order by since",
-    ),
-  );
-  for (const c of all) {
-    const rows = await inCustomer(pool, c.id, null, (tx) => tx.query(HOLDS[what], [id]));
-    if (rows.length > 0) return c.id;
+  for (const customer of await everyCustomer(pool)) {
+    const rows = await inCustomer(pool, customer, null, (tx) => tx.query(HOLDS[what], [id]));
+    if (rows.length > 0) return customer;
   }
   return refuse(`There is no such ${what}: ${id}`);
 }

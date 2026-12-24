@@ -18,6 +18,8 @@ export const write = (p: Part): string => {
   if (typeof p === "object") return p.map(write).join("");
   return String(p).replace(/[&<>"']/g, (c) => ESCAPED[c] ?? c);
 };
+/** Text that is HTML or CSS already. Only for our own. */
+export const raw = (text: string) => new Html(text);
 /** Everything put into it is escaped, unless it was made by html itself. */
 export const html = (words: TemplateStringsArray, ...parts: Part[]) =>
   new Html(words.map((w, i) => w + write(parts[i])).join(""));

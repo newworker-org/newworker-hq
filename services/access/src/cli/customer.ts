@@ -22,16 +22,22 @@
 // customer, a case or a person, and never an address: what a command prints may end up in a public log.
 // Exit status: 0 done, 1 refused with nothing changed, 2 typed wrong.
 
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
-import { readCustomer, readFile, readTeam } from "../customer/folder.js";
-import { checksFile, claimsFile, type Read, readingFile } from "../customer/forms.js";
+import {
+  customerFiles,
+  filesOf,
+  readCustomer,
+  readFile,
+  readTeam,
+  textOf,
+} from "../customer/folder.js";
 import { casePage, writtenCase } from "../customer/page.js";
-import { type After, customers, Refused } from "../data/customer/index.js";
+import { customerIn, NO_NAMES, need, standing, teamIn, workIn } from "../customer/take-in.js";
+import { customers, Refused } from "../data/customer/index.js";
 import { fontFaceCss } from "../deck/fonts.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { Clock } from "../platform/types.js";
@@ -136,51 +142,6 @@ function checkTyped(command: string, { values, positionals }: Typed): void {
     if (x !== undefined && !z.guid().safeParse(x).success) throw new Usage(`${x} is not an id`);
 }
 
-const need = <T>(r: Read<T>): T => {
-  if (r.ok) return r.value;
-  throw new Refused(r.faults);
-};
-
-/** Where the case stands. Never the words of the next step: a person may have typed a name into them. */
-function standing(s: After): string[] {
-  const lines = [`case ${s.no}, ${s.id}`];
-  if (s.kind === "closed")
-    lines.push(
-      `state: ${s.state}, result ${s.result}${s.stopRule ? `, by the rule ${s.stopRule}` : ""}${s.stopClaim ? ` on claim ${s.stopClaim}` : ""}`,
-    );
-  else lines.push(`state: ${s.state}, next step by ${s.nextOn}, for ${s.owner}`);
-  const z = s.score;
-  if (z) {
-    lines.push(
-      `score ${z.n} (${z.stage}): ${z.proven} proven, ${z.possible} possible, the line is ${z.line}: ${z.outcome}${z.asks ? `, asks about ${z.asks}` : ""}${z.test ? ". A test answer stands behind it" : ""}`,
-      `${z.checked} of ${z.claims} claims behind the points are checked`,
-    );
-  }
-  if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
-  if (s.stays === "in_hand")
-    lines.push("A person has this case in hand, so the score did not move it");
-  const open = (halves: boolean) =>
-    (z?.openSignals ?? [])
-      .filter((u) => (u.said === "half" && u.heldBack === null) === halves)
-      .map(
-        (u) =>
-          `${u.signal} (${u.open} points open${u.heldBack ? `, the answer was ${u.said}, held back: ${u.heldBack}` : ""})`,
-      )
-      .join(", ");
-  if (open(false)) lines.push(`Unknown: ${open(false)}`);
-  if (open(true)) lines.push(`Only the customer knows the rest: ${open(true)}`);
-  for (const r of z?.unknownRules ?? [])
-    if (r.lookUp)
-      lines.push(
-        `A person looks up the stop rule "${r.rule}" before the first message: the page of the case says where`,
-      );
-    else
-      lines.push(
-        `Nobody could answer the stop rule "${r.rule}": whoever decides must know${r.heldBack ? ` (the answer was ${r.said}, held back: ${r.heldBack})` : ""}`,
-      );
-  return lines;
-}
-
 /** Writes a file of a case: outside the repository, and over an older one of the same case only. */
 function keep(path: string, text: string, isSame: (there: string) => boolean): void {
   const inside = !relative(REPO_ROOT, resolve(path)).startsWith("..");
@@ -227,12 +188,8 @@ export async function customerCommand(
   }
 }
 
-const NO_NAMES =
-  "A version is written once and no erase reaches it: make sure no file here holds a person's name";
-
 function checkTeam(path: string, say: Say): number {
-  const { version } = need(readTeam(path));
-  const { team } = version;
+  const { team } = need(readTeam(path)).version;
   const signals = team.score.flatMap((p) => p.signals).length;
   say(
     `ok: 100 points in ${team.score.length} parts and ${signals} signals, ${team.questions.length} questions, ${team.stop_rules.filter((r) => r.active).length} of ${team.stop_rules.length} stop rules on, ${team.states.length} states`,
@@ -259,35 +216,18 @@ function makePage({ positionals: [file = "", path = ""], values }: Typed, say: S
   return 0;
 }
 
-/** The number each key of a file got in the case: later files name claims by it. */
-const numbersOf = (numbers: Record<string, number>) =>
-  Object.entries(numbers)
-    .map(([key, no]) => `${key} = ${no}`)
-    .join(", ");
-
 async function runIn(
   db: ReturnType<typeof customers>,
   command: string,
   { values: v, positionals: [first = "", second = ""] }: Typed,
 ): Promise<string[]> {
   const who = v.by ?? "";
-  const handIn = <S extends z.ZodType>(form: S) => ({
-    caseId: first,
-    file: need(readFile(second, form)),
-    sha256: createHash("sha256").update(readFileSync(second)).digest("hex"),
-  });
   switch (command) {
-    case "customer:load": {
-      const done = await db.load(need(readCustomer(first)), who);
-      return [`customer ${done.id}: ${done.changed} rows written`];
-    }
+    case "customer:load":
+      return customerIn(db, customerFiles(first), who);
     case "team:load": {
-      const { folder, version } = need(readTeam(first));
-      const saved = await db.loadTeam({ productId: v.product ?? "", folder, version, who });
-      return [
-        `version ${saved.n}, ${saved.id}${saved.added ? "" : ": it was here already, nothing written"}`,
-        NO_NAMES,
-      ];
+      const version = { productId: v.product ?? "", folder: basename(first), who };
+      return teamIn(db, filesOf(first), version);
     }
     case "case:open":
       return standing(
@@ -302,18 +242,10 @@ async function runIn(
           who,
         }),
       );
-    case "case:add": {
-      const { format } = need(readFile(second, z.looseObject({ format: z.string() })));
-      if (format === "reading/1") {
-        const { numbers, without, ...s } = await db.addReading(handIn(readingFile));
-        const none = without.length > 0 ? [`No line for: ${without.join(", ")}`] : [];
-        return [...standing(s), `lines: ${numbersOf(numbers)}`, ...none];
-      }
-      const s = await db.addClaims(handIn(claimsFile));
-      return [...standing(s), `claims: ${numbersOf(s.numbers)}`];
-    }
+    case "case:add":
+      return workIn(db, first, basename(second), textOf(second), ["claims/1", "reading/1"]);
     case "case:check":
-      return standing(await db.addChecks(handIn(checksFile)));
+      return workIn(db, first, basename(second), textOf(second), ["checks/1"]);
     case "case:answer": {
       const answer = SCORE_ANSWERS.find((a) => a === v.answer);
       if (!answer) throw new Usage(`--answer is one of ${SCORE_ANSWERS.join(", ")}`);
