@@ -208,6 +208,23 @@ database says so too. Such a task has no money and nobody takes it yet: the acce
 worker loop gives it its budget (task A2). A document that states no date of its own takes
 the day of `record.file_date` in UTC: the file's modification time, which `file:keep` writes.
 
+### A customer's cases
+
+A customer that bought only an agent team has no Brain. Its team, its cases and their score go in with these commands
+(`docs/contracts/customer-files.md`). They print ids and numbers only.
+
+| Command | What it does |
+|---|---|
+| `pnpm customer:load <folder> --by <who>` | Put in a customer from `customer.yaml`, or bring it to what the file says |
+| `pnpm team:check <folder>` | List every fault of a team's folder. Needs no database |
+| `pnpm team:load <folder> --product <id> --by <who>` | Save the folder as the product's next version |
+| `pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] --by <who>` | Open a case. The same address is refused, the same name is asked about |
+| `pnpm case:add <case> <file>`, `pnpm case:check <case> <file>` | Take a researcher's claims or a checker's verdicts, score again, move the case on |
+| `pnpm case:answer <case> --about <key> --answer <answer> [--test] --by <who>` | Take a person's answer to a signal's question or a stop rule |
+| `pnpm case:move <case> --to <state> --by <who>` | Move a case by hand. Closing also needs `--result` |
+| `pnpm case:show <case>` | Where a case stands |
+| `pnpm case:write <case> <file>`, `pnpm case:read <file> --by <who>` | Write a whole case to a file outside the repository, and put it into another database. Reading signs in as the owner |
+
 ### Model calls
 
 | Command | What it does |

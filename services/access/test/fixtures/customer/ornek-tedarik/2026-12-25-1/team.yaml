@@ -1,0 +1,182 @@
+# An invented team with a different job: it watches suppliers. It shows every part of the format.
+format: team/1
+team: ornek-tedarik          # fixed key, the same in every version
+language: tr                 # the language of every word a person reads
+
+words:                       # what things are called on screen
+  team: Örnek Tedarikçi Ekibi
+  case: Tedarikçi
+  cases: Tedarikçiler
+
+fields:                      # free fields of a case, beside name, web address and other names
+  - {key: product_group, name: Ürün grubu}
+  - {key: country, name: Ülke}
+
+agents:                      # "job" is a routing job. The model's name stands in HQ's config, never here
+  - {key: researcher, name: Araştırmacı, job: case_research, instructions: researcher.md}
+  - {key: checker, name: Denetçi, job: case_check, instructions: checker.md}
+
+modes:                       # the ways a case is started. Stop rules and the flow name them by key
+  - {key: one, name: Tek tedarikçi}
+  - {key: list, name: Liste}
+  - {key: research, name: Araştırma}
+  - {key: watch, name: İzleme}
+
+limits:                      # start values
+  line: 60                   # the score a case must reach
+  lookups: {quick: 10, standard: 40, deep: 60}
+  quiet_checkups: 2          # check-ups with nothing new, then the case closes
+
+sources:                     # the kinds of source a question may allow
+  - {key: site, name: Şirketin kendi sitesi}
+  - {key: news, name: Haber}
+  - {key: registry, name: Resmî kayıt}
+closed_hosts: [instagram.com, linkedin.com]   # never opened
+
+events:                      # a dated thing that happened, and how long it stays fresh
+  - {key: price_rise, name: Fiyat artışı, fresh_days: 60}
+  - {key: new_owner, name: El değiştirme, fresh_days: 180}
+
+file_parts:                  # the parts of the written file, in order. Every question belongs to one
+  - {key: who, name: Kim}
+  - {key: now, name: Son durum}
+  - {key: money, name: Mali durum}
+
+questions:
+  - key: owner
+    part: who
+    depth: quick             # quick, standard or deep: asked from this depth on
+    must: true               # false: nice to have
+    ask: Şirket kime ait ve ne üretiyor?
+    answer: text             # yes_no, number, name, date or text
+    sources: [site, registry]
+    fresh_days: 365          # or "always": the answer never gets old
+    feeds: []                # signals and stop rules that read it. Empty: it only fills its part of the file
+  - key: buyer
+    part: who
+    depth: quick
+    must: true
+    about: person            # its answer names somebody: a claim that does needs a label (about_person), so an erase finds it
+    ask: Satışı kim yürütüyor?
+    answer: name
+    sources: [site, news]
+    fresh_days: 90
+    feeds: []
+  - key: changed
+    part: now
+    depth: quick
+    must: true
+    ask: Son altı ayda ne değişti?
+    answer: text
+    sources: [site, news]
+    fresh_days: 30
+    feeds: [recent_change, nothing_new]
+  - key: trouble
+    part: money
+    depth: quick
+    must: true
+    ask: Konkordato ya da iflas kaydı var mı?
+    answer: yes_no
+    sources: [registry, news]
+    fresh_days: 30
+    feeds: [bankrupt, steady]
+  - key: second_plant
+    part: who
+    depth: standard
+    must: false
+    ask: Kaç üretim tesisi var?
+    answer: number
+    sources: [site, news]
+    fresh_days: 365
+    feeds: [backup_plant]
+
+score:                       # the parts add up to 100. The signals of a part add up to the part
+  - key: safe
+    name: Güvenli mi
+    points: 60
+    signals:
+      - key: steady
+        ask: Son iki yılda ödeme sorunu ya da durma haberi var mı?
+        full: {points: 40, when: İki yılda hiç kayıt yok, example: Örnek Ambalaj}
+        half: {points: 20, when: Tek ve kapanmış bir olay var, example: Örnek Cam}
+        none: {when: Süren bir sorun var, example: Örnek Plastik}
+      - key: backup_plant
+        ask: Birden fazla üretim yeri var mı?
+        full: {points: 20, when: En az iki tesis, example: Örnek Ambalaj}
+        none: {when: Tek tesis, example: Örnek Cam}      # "half" may be left out
+  - key: urgency
+    name: Şimdi bakmaya değer mi
+    points: 40
+    signals:
+      - key: recent_change
+        ask: Taze ve tarihli bir değişiklik var mı?
+        events: [price_rise, new_owner]                  # counts only while the event is fresh. Code checks the day
+        full: {points: 25, when: Bizim aldığımız üründe, example: Örnek Ambalaj}
+        half: {points: 10, when: Başka bir üründe, example: Örnek Cam}
+        none: {when: Taze değişiklik yok, example: Örnek Plastik}
+      - key: our_share
+        ask: Alımımızın büyük parçası bu tedarikçiden mi?
+        customer_question: Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?   # only the customer knows
+        full: {points: 15, when: Dörtte birden fazla, example: Örnek Ambalaj}
+        none: {when: Daha az, example: Örnek Cam}
+
+stop_rules:                  # "ask": it says so and a person decides. "stop": the case closes. No mode: not used there
+  - key: bankrupt
+    name: İflas etmiş
+    active: true
+    stops_when: Kesinleşmiş bir iflas kararı varsa
+    modes: {one: ask, list: stop, research: stop, watch: stop}
+  - key: too_small
+    name: Çok küçük
+    active: false            # stays off until the profile has the number
+    needs: smallest_order    # a key in profile.yaml, "values"
+    stops_when: Yıllık alım en küçük alımın altındaysa
+    modes: {list: stop, research: stop}
+  - key: nothing_new
+    name: Yeni bir şey yok
+    active: true
+    stops_when: Art arda bakışlarda taze bir olay yoksa
+    modes: {research: stop, watch: stop}
+
+states:                      # kind: new, working, waiting, resting or closed. The names are the team's own
+  # An open state says what comes next, within how many days, and who owns that step:
+  #   {agent: <key>}, {theirs: <topic>} or {ours: <topic>}. Nobody there for the topic: it goes to ours.
+  # A waiting state says whom it waits for (customer or outsider). One that waits for the customer says
+  #   what it asks: an answer or a decision. A decision can't be asked while a claim behind the score is unchecked.
+  - {key: new, name: Yeni, kind: new, next: Kısa bakış yapılır, days: 1, owner: {agent: researcher}}
+  - {key: reading, name: İnceleniyor, kind: working, next: Dosya yazılır ve denetlenir, days: 2, owner: {agent: researcher}}
+  - {key: need_answer, name: Bir cevap bekliyor, kind: waiting, waits_for: customer, asks: answer, next: Müşteri tek soruyu yanıtlar, days: 7, owner: {theirs: daily}}
+  - {key: to_decide, name: Karar bekliyor, kind: waiting, waits_for: customer, asks: decision, next: Müşteri karar verir, days: 7, owner: {theirs: direction}}
+  - {key: with_supplier, name: Tedarikçi yanıtı bekleniyor, kind: waiting, waits_for: outsider, next: Yanıt sorulur, days: 14, owner: {theirs: daily}}
+  - {key: later, name: Sonra, kind: resting, next: Yeniden bakılır, days: 60, owner: {agent: researcher}}
+  - {key: closed, name: Kapandı, kind: closed}
+moves:                       # where a state may go. Resting and closed states are open from everywhere
+  new: [reading, need_answer]
+  reading: [need_answer, to_decide]
+  need_answer: [reading, to_decide]
+  to_decide: [reading, with_supplier]
+  with_supplier: [reading, to_decide]
+  later: [reading, need_answer]
+  closed: [reading]          # opened again
+
+results:                     # kind: good, bad, no_answer, refused or stopped
+  - {key: kept, name: Devam, kind: good}
+  - {key: dropped, name: Bırakıldı, kind: bad}
+  - {key: silent, name: Yanıt yok, kind: no_answer}
+  - {key: declined, name: Müşteri istemedi, kind: refused}
+  - {key: stopped, name: Durduruldu, kind: stopped}
+
+flow:                        # which state follows from what the rules and the score say
+  start: new
+  card:                      # after the quick score
+    passed: reading          # worth the research
+    one_answer: need_answer  # one answer from the customer can bring it to the line. Also where a stop rule that says "ask" goes
+    under_line: later
+    stopped: {state: closed, result: stopped}
+  file:                      # after a finished file, once every claim behind the score is checked
+    passed: to_decide        # ask for the decision
+    one_answer: need_answer
+    under_line: later
+    stopped: {state: closed, result: stopped}
+  modes:                     # what one mode does differently. Only the lines that differ
+    one: {file: {under_line: to_decide}}      # a person asked for exactly this one, so they decide. The case says it is under the line

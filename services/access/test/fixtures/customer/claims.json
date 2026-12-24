@@ -1,0 +1,97 @@
+{
+  "format": "claims/1",
+  "by": { "agent": "researcher", "model": "ornek-model-a" },
+  "work": {
+    "started_at": "2026-12-25T10:00:00+03:00",
+    "ended_at": "2026-12-25T10:12:00+03:00",
+    "lookups": 14,
+    "cost_usd": 0
+  },
+  "stage": "card",
+  "depth": "quick",
+  "claims": [
+    {
+      "key": "a",
+      "question": "owner",
+      "mark": "sourced",
+      "text": "Örnek Ambalaj cam kavanoz üretiyor ve Örnek Holding'e ait.",
+      "source": {
+        "address": "https://ornek-ambalaj.example/hakkimizda",
+        "title": "Hakkımızda",
+        "date": null
+      },
+      "read_at": "2026-12-25T10:02:00+03:00",
+      "quote": "Örnek Holding çatısı altında cam kavanoz üretiyoruz."
+    },
+    {
+      "key": "b",
+      "question": "changed",
+      "mark": "sourced",
+      "event": "price_rise",
+      "happened_on": "2026-12-01",
+      "text": "1 Aralık'ta kavanoz fiyatlarına yüzde 12 zam yaptı.",
+      "source": {
+        "address": "https://ornek-haber.example/kavanoz-zammi",
+        "title": "Kavanoza zam",
+        "date": "2026-12-02"
+      },
+      "read_at": "2026-12-25T10:05:00+03:00",
+      "quote": "Örnek Ambalaj, 1 Aralık itibarıyla kavanoz fiyatlarını yüzde 12 artırdı."
+    },
+    {
+      "key": "c",
+      "question": "trouble",
+      "mark": "sourced",
+      "value": "no",
+      "absent": true,
+      "text": "Konkordato ya da iflas kaydı bulunmadı.",
+      "looked_at": [
+        { "address": "https://ornek-kayit.example/ara?q=ornek+ambalaj", "opened": "content" }
+      ],
+      "read_at": "2026-12-25T10:08:00+03:00"
+    },
+    {
+      "key": "d",
+      "question": "second_plant",
+      "mark": "unknown",
+      "text": "Tesis sayısı bulunamadı.",
+      "looked_at": [
+        { "address": "https://ornek-ambalaj.example/hakkimizda", "opened": "content" },
+        { "address": "https://ornek-ambalaj.example/iletisim", "opened": "refused" }
+      ],
+      "read_at": "2026-12-25T10:10:00+03:00"
+    },
+    {
+      "key": "e",
+      "question": "buyer",
+      "mark": "guess",
+      "about_person": "p1",
+      "text": "Satın alma görüşmelerini genel müdür yürütüyor olabilir.",
+      "basis": "Sitede satış ekibi yok, tek adı geçen yönetici o.",
+      "read_at": "2026-12-25T10:11:00+03:00"
+    }
+  ],
+  "ties": [{ "from": "e", "to": "a", "kind": "rests_on" }],
+  "signals": [
+    { "signal": "steady", "answer": "full", "claims": ["c"], "why": "Kayıtlarda olay yok." },
+    {
+      "signal": "backup_plant",
+      "answer": "unknown",
+      "claims": ["d"],
+      "why": "İki denemede bulunamadı."
+    },
+    {
+      "signal": "recent_change",
+      "answer": "full",
+      "claims": ["b"],
+      "why": "Zam, aldığımız üründe ve 24 gün önce."
+    },
+    {
+      "signal": "our_share",
+      "answer": "unknown",
+      "claims": [],
+      "why": "Bunu yalnız müşteri bilir."
+    }
+  ],
+  "stops": [{ "rule": "bankrupt", "answer": "no", "claims": ["c"], "why": "İflas kaydı yok." }]
+}

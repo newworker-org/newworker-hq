@@ -93,6 +93,13 @@ describe("the Brain and the role are named for one transaction only", () => {
     expect(found).toEqual([]);
   });
 
+  // The seal of a customer's rows is as good as the few lines that name the customer (0093). They stand in one file.
+  it("a customer is named, and a writer, in data/customer/tx.ts alone", () => {
+    const naming = /hq\.customer/;
+    const found = sourceFiles(SRC).filter((path) => naming.test(readFileSync(path, "utf8")));
+    expect(found).toEqual([join(SRC, "data", "customer", "tx.ts")]);
+  });
+
   // The one exception (data.md, "Levels"): a copy's reading is one moment, read only, in data/copies.ts alone. It
   // writes nothing and runs as hq_app, never a share link's account, so neither reason for the rule applies.
   it("lets the copy's one read-only moment through in data/copies.ts, and nowhere else", () => {
