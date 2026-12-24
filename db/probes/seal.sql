@@ -5244,13 +5244,13 @@ insert into report (id, brain_id, scope, scope_key, edition, room, body, sensiti
   ('00000000-0000-0000-0000-0000000064b1', '00000000-0000-0000-0000-00000000000b', 'brain', '', 64, false, '{}', 1, 'reporter', null, null),
   ('00000000-0000-0000-0000-0000000064a4', '00000000-0000-0000-0000-00000000000a', 'group', 'B', 64, false, '{}', 1, 'reporter', 7, null);
 select pg_temp.same('p675 the database numbers a Brain''s whole-Brain reports 1, 2, 3 in the order they are written, ignores a number the writer sends, and numbers no group report',
-  (select string_agg(coalesce((r.number - (select coalesce(max(x.number), 0) from report x where x.brain_id = r.brain_id and x.id::text not like '%64__'))::text, 'none'), ',' order by r.id)
-     from report r where r.id::text like '%64a_') || ' ' ||
+  (select string_agg(coalesce((r.number - (select coalesce(max(x.number), 0) from report x where x.brain_id = r.brain_id and x.id::text not like '00000000-0000-0000-0000-0000000064__'))::text, 'none'), ',' order by r.id)
+     from report r where r.id::text like '00000000-0000-0000-0000-0000000064a_') || ' ' ||
   ((select number from report where id = '00000000-0000-0000-0000-0000000064b1')
     = (select max(number) from report where brain_id = '00000000-0000-0000-0000-00000000000b'))::text,
   '1,2,3,none true');
 select pg_temp.same('p676 the kind is worked out when none is sent: a room edition is the guest edition, a later report is our view, a group report has none; the Brain''s first report of its own is the first, and only one is',
-  (select string_agg(coalesce(kind, 'none'), ',' order by id) from report where id::text like '%64a_') || ' ' ||
+  (select string_agg(coalesce(kind, 'none'), ',' order by id) from report where id::text like '00000000-0000-0000-0000-0000000064a_') || ' ' ||
   (select count(*)::text from report where brain_id = '00000000-0000-0000-0000-00000000000a' and kind = 'first'),
   'first,our_view,guest,none 1');
 select pg_temp.same('p677 the kind takes only the three values, the guest edition is always the room edition, and a Brain has one first report',
@@ -5286,7 +5286,7 @@ update report set frozen = true where id in ('00000000-0000-0000-0000-0000000065
 select pg_temp.same('p698 a report is never written already printed; it starts not printed',
   pg_temp.must_fail('x', '23514', current_user, '',
     $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, printed_at) values ('00000000-0000-0000-0000-00000000000a', 'brain', 73, '{}', 1, 'reporter', now())$q$) || ' ' ||
-  (select count(*)::text from report where id::text like '%65a_' and printed_at is null),
+  (select count(*)::text from report where id::text like '00000000-0000-0000-0000-0000000065a_' and printed_at is null),
   'x: ok 3');
 select pg_temp.same('p699 the data module marks a frozen whole-Brain report printed, once',
   pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
