@@ -65,7 +65,7 @@ describe("before anything is opened", () => {
       "tarihli bir kopya, kendini yenilemez",
       "Örnek Ambalaj",
       "Değerlendirin",
-      "Kanıtlayabildiğimiz puan 65, sınır 60. Cevabını bulamadığımız sorular en çok 35 puan ekler.",
+      "Kanıtlayabildiğimiz puan 65, sınır 60. Açık kalan sorular en çok 35 puan ekler.",
       "Neden şimdi",
       "01.12.2026",
       "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
@@ -109,6 +109,35 @@ describe("before anything is opened", () => {
       "Puan\n",
     );
     expect(closed(page())).not.toMatch(/cevap bulunamadı/);
+  });
+
+  it("a rule only a person may look up is one short step with its address, and no warning", () => {
+    const at = "https://ornek-ilan.example/ara";
+    const change: Change = {
+      claims: (f) => {
+        f.stops = [
+          { rule: "bankrupt", answer: "unknown", claims: [], why: "Site programlara kapalı." },
+        ];
+      },
+      version: (v) => {
+        for (const r of v.team.stop_rules) if (r.key === "bankrupt") r.look_up = at;
+      },
+    };
+    const html = page(change);
+    inOrder(
+      closed(html),
+      "İlk mesajdan önce siz bakın",
+      "İflas etmiş:",
+      "adını",
+      "ornek-ilan.example",
+      "adresinde arayın, bir dakika sürer.",
+      "Puan\n",
+    );
+    expect(html).toContain(`href="${at}"`);
+    expect(words(html)).not.toMatch(/cevap bulunamadı|İflas etmiş: bilinmiyor/);
+    // A person looked: it is an answer like any other, and the step is gone.
+    const looked = page({ ...change, told: { key: "bankrupt", answer: "no", text: "Kayıt yok." } });
+    expect(words(looked)).not.toContain("siz bakın");
   });
 
   it.each([
@@ -266,6 +295,42 @@ describe("the score", () => {
       "Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?",
       "“Dörtte birden fazla” derseniz puan 60 olur ve sınırı geçer.",
     );
+  });
+
+  /** An agent proved half of "steady", and only the customer knows the rest. The other 15 open points wait on "our_share". */
+  const halfOpen = (line: number): Change => ({
+    claims: (f) => {
+      for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
+    },
+    version: (v) => {
+      v.team.limits.line = line;
+      const steady = v.team.score.flatMap((p) => p.signals).find((s) => s.key === "steady");
+      if (steady) steady.customer_question = "Ödemelerinde hiç gecikme gördünüz mü?";
+    },
+  });
+
+  it("asks about the rest of a half, and says what the points become", () => {
+    const html = page(halfOpen(60));
+    inOrder(
+      closed(html),
+      "Sizden bir cevap bekliyoruz",
+      "Ödemelerinde hiç gecikme gördünüz mü?",
+      "“İki yılda hiç kayıt yok” derseniz puan 65 olur ve sınırı geçer.",
+    );
+    inOrder(
+      words(html),
+      "Tek ve kapanmış bir olay var",
+      "20 / 40",
+      "Kalan 20 puan sizin cevabınıza bağlı: “Ödemelerinde hiç gecikme gördünüz mü?”",
+    );
+  });
+
+  it("never says that one answer is enough when it is not: it names what is needed after it", () => {
+    const text = closed(page(halfOpen(75)));
+    expect(text).toContain(
+      "“İki yılda hiç kayıt yok” derseniz puan 65 olur. Sınır 75, geçmesi için bir cevap daha gerekir: “Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?”",
+    );
+    expect(text).not.toContain("sınırı geçer");
   });
 
   it("a test answer is marked by the score and by the claim", () => {

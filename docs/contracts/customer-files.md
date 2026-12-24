@@ -49,8 +49,11 @@ The agent answers each signal with full, half, none or unknown, and names its cl
 | Answer | Proven | Possible |
 | --- | --- | --- |
 | full, half | its points | the same points |
+| half from an agent, where the signal has a `customer_question` | its points | the points of full |
 | none | 0 | 0 |
 | unknown | 0 | the points of full |
+
+An agent's half says how far a stranger could see. Where only a person knows the rest, the rest stays open until a person answers. A person who does not know takes no point away that an agent proved, and is not asked again.
 
 An answer counts only while a claim behind it stands. Otherwise it counts as unknown, and the line keeps what was said and why it was held back:
 
@@ -85,12 +88,14 @@ Nobody can prove from a web page that a brand is not on a customer's own list. S
 - **A person's move looks at the list of today,** without a new score. A case whose name is on it now goes no further, and a name close to it is asked about first. Setting it aside, closing it and asking the customer stay open.
 - Otherwise a changed list reaches a case at its next score. Loading a team scores nothing again.
 
+Some things only a person may look up: the official site forbids programs, and a page that copies its list can prove a yes but never a no. Such a rule has `look_up`, the address. No question has to feed it, an agent's yes counts, and an agent's no is refused. While nobody has answered it, the page of the case shows it as one short step with that address, not as a warning. A person's answer comes in with `pnpm case:answer`.
+
 What it leads to, in this order:
 
 1. A stop rule holds and says `stop` in this mode, or a person said yes to it: **stopped**.
 2. A stop rule holds and says `ask`, or the name is close to one on a list: **one_answer**, about the rule. A person's no lets the case go on.
 3. Proven reaches the line: **passed**.
-4. Proven and what only the customer can answer reach the line: **one_answer**, about the signal with the most points. One question at a time. A customer who does not know is not asked again.
+4. Proven and what only the customer can answer reach the line: **one_answer**, about the signal whose answer can still bring the most. One question at a time. A customer who does not know is not asked again. The page says what the points become with a full answer, and which answers are needed after it when that one is not enough.
 5. Otherwise **under_line**.
 
 ## The flow

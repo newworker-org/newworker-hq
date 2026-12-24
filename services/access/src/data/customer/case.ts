@@ -73,9 +73,15 @@ export type Stands = {
     checked: number;
     /** The active stop rules nobody could answer. They hold nothing up, so whoever decides has to see them. The one
      * the customer is asked about now is not among them. */
-    unknownRules: { rule: string; said: Said["said"]; heldBack: HeldBack | null }[];
-    /** The signals without an answer that counts, with the points each could still bring. */
-    unknownSignals: {
+    unknownRules: {
+      rule: string;
+      said: Said["said"];
+      heldBack: HeldBack | null;
+      /** Only a person may look it up: the team's file has the address. */
+      lookUp: boolean;
+    }[];
+    /** The signals with points still open: without an answer that counts, or half proven where only a person knows more. */
+    openSignals: {
       signal: string;
       open: number;
       said: Said["said"];
@@ -93,11 +99,11 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
             (select x.no from case_claim x where x.id = s.claim_id) as "stopClaim",
             (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
                                       'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked,
-                                      'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back) order by a.key), '[]')
+                                      'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back, 'lookUp', coalesce((select r ? 'look_up' from team_version v, jsonb_array_elements(v.file -> 'team' -> 'stop_rules') r where v.id = z.version_id and r ->> 'key' = a.key), false)) order by a.key), '[]')
                                                          from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
                                                            and a.key is distinct from z.asks),
-                                      'unknownSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible, 'said', a.said, 'heldBack', a.held_back) order by a.possible desc, a.key), '[]')
-                                                           from case_score_answer a where a.score_id = z.id and a.kind = 'signal' and a.answer = 'unknown'))
+                                      'openSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible - a.proven, 'said', a.said, 'heldBack', a.held_back) order by a.possible - a.proven desc, a.key), '[]')
+                                                           from case_score_answer a where a.score_id = z.id and a.kind = 'signal' and a.possible > a.proven))
                from case_score z,
                     lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked
                                from case_score_claim sc

@@ -227,6 +227,8 @@ export const teamFile = z.strictObject({
       list: z.enum(["never_contact", "clients"]).optional(),
       /** Questions whose answers are names to look for on the list too, such as the owner's. */
       names_from: z.array(key).min(1).optional(),
+      /** Only a person may look it up, here: the site forbids programs, or only the official list can say no. */
+      look_up: web().optional(),
       stops_when: line(),
       modes: z.record(key, z.enum(["ask", "stop"])),
     }),
@@ -536,12 +538,15 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`stop_rules.${r.key}: profile.yaml has no value "${r.needs}"`);
     if (r.active && r.needs !== undefined && needed === null)
       say(`stop_rules.${r.key}: it is active, but nobody told us "${r.needs}" yet`);
-    if (r.active && r.needs === undefined && r.list === undefined && !fed.has(r.key))
+    const byItself = r.list !== undefined || r.look_up !== undefined;
+    if (r.active && r.needs === undefined && !byItself && !fed.has(r.key))
       say(`stop_rules.${r.key}: it is active, but no question feeds it`);
     if (r.list !== undefined && (fed.has(r.key) || r.needs !== undefined))
       say(`stop_rules.${r.key}: code answers it from the list, so nothing else feeds it`);
     if (r.list === undefined && r.names_from !== undefined)
       say(`stop_rules.${r.key}: names_from belongs to a rule with a list`);
+    if (r.list !== undefined && r.look_up !== undefined)
+      say(`stop_rules.${r.key}: code answers it from a list, so nobody looks it up`);
     for (const q of r.names_from ?? []) known(`stop_rules.${r.key}`, q, team.questions, "question");
   }
 
@@ -697,7 +702,13 @@ export function claimsFaults(
     if (!known) say(`stops: there is no stop rule "${s.rule}"`);
     else if (known.list !== undefined)
       say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
-    else standsOn(`stop ${s.rule}`, s.rule, s.claims);
+    else {
+      standsOn(`stop ${s.rule}`, s.rule, s.claims);
+      if (known.look_up !== undefined && s.answer === "no")
+        say(
+          `stop ${s.rule}: only a person may say no to it, after looking it up. Answer yes with a page, or unknown`,
+        );
+    }
   }
   const have = new Set([...answered, ...file.claims.map((c) => c.question)]);
   for (const q of team.questions)

@@ -236,6 +236,40 @@ describe("the whole way of one case", () => {
     );
   });
 
+  it("says what only a person knows: the rest of a half, and the rule to look up", async () => {
+    const folder = join(dir, "team", "2026-12-25-2");
+    cpSync(team, folder, { recursive: true });
+    const file = join(folder, "team.yaml");
+    const changed = readFileSync(file, "utf8")
+      .replace(
+        "        half: {points: 20, when: Tek",
+        "        customer_question: Ödemelerinde gecikme gördünüz mü?\n        half: {points: 20, when: Tek",
+      )
+      .replace(
+        "    stops_when: Kesinleşmiş",
+        "    look_up: https://ornek-ilan.example/ara\n    stops_when: Kesinleşmiş",
+      );
+    writeFileSync(file, changed);
+    await good("team:load", folder, "--product", ids.product, "--by", by);
+    const opened = await good(
+      ...["case:open", "--product", ids.product, "--mode", "list", "--by", by],
+      ...["--name", "Örnek Seramik", "--address", "https://ornek-seramik.example"],
+    );
+    const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
+    const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    for (const s of handed.signals) if (s.signal === "steady") s.answer = "half";
+    handed.stops = [];
+    const half = join(dir, "half.json");
+    writeFileSync(half, JSON.stringify(handed));
+    const said = await good("case:add", other, half);
+    expect(said).toMatch(/45 proven, 100 possible, the line is 60: one_answer, asks about steady/);
+    expect(said).toMatch(/Only the customer knows the rest: steady \(20 points open\)$/m);
+    expect(said).toMatch(
+      /A person looks up the stop rule "bankrupt" before the first message: the page of the case says where/,
+    );
+    expect(said).not.toMatch(/Nobody could answer|ornek-ilan/);
+  });
+
   it("nothing a command printed names the case, the customer, a person or an address", () => {
     expect(said.length).toBeGreaterThan(8);
     expect(said.join("\n")).not.toMatch(/Örnek|ornek-ambalaj|https?:|Türkiye|@/);

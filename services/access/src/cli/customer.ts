@@ -159,15 +159,25 @@ function standing(s: After): string[] {
   if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
   if (s.stays === "in_hand")
     lines.push("A person has this case in hand, so the score did not move it");
-  const open = (z?.unknownSignals ?? []).map(
-    (u) =>
-      `${u.signal} (${u.open} points open${u.heldBack ? `, the answer was ${u.said}, held back: ${u.heldBack}` : ""})`,
-  );
-  if (open.length > 0) lines.push(`Unknown: ${open.join(", ")}`);
+  const open = (halves: boolean) =>
+    (z?.openSignals ?? [])
+      .filter((u) => (u.said === "half" && u.heldBack === null) === halves)
+      .map(
+        (u) =>
+          `${u.signal} (${u.open} points open${u.heldBack ? `, the answer was ${u.said}, held back: ${u.heldBack}` : ""})`,
+      )
+      .join(", ");
+  if (open(false)) lines.push(`Unknown: ${open(false)}`);
+  if (open(true)) lines.push(`Only the customer knows the rest: ${open(true)}`);
   for (const r of z?.unknownRules ?? [])
-    lines.push(
-      `Nobody could answer the stop rule "${r.rule}": whoever decides must know${r.heldBack ? ` (the answer was ${r.said}, held back: ${r.heldBack})` : ""}`,
-    );
+    if (r.lookUp)
+      lines.push(
+        `A person looks up the stop rule "${r.rule}" before the first message: the page of the case says where`,
+      );
+    else
+      lines.push(
+        `Nobody could answer the stop rule "${r.rule}": whoever decides must know${r.heldBack ? ` (the answer was ${r.said}, held back: ${r.heldBack})` : ""}`,
+      );
   return lines;
 }
 
