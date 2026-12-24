@@ -22,6 +22,8 @@ export const customer = (): CustomerFile =>
 
 type Change = {
   name?: string;
+  /** How the case was started: "list" when it is left out. */
+  mode?: string;
   version?: (v: VersionFile) => void;
   claims?: (f: ClaimsFile) => void;
   checks?: (f: ChecksFile) => void;
@@ -98,8 +100,8 @@ export function sampleCase(change: Change = {}): WrittenCase {
     ...handed.stops.map((s) => ({ ...s, kind: "rule" as const, key: s.rule, said: s.answer })),
   ];
   if (told) {
-    const line = said.find((s) => s.key === told.key);
-    if (line) Object.assign(line, { said: told.answer, claims: ["told"], why: null });
+    const kind = file.team.stop_rules.some((r) => r.key === told.key) ? "rule" : "signal";
+    said.push({ kind, key: told.key, said: told.answer, claims: ["told"], why: null });
   }
   const facts: ClaimFact[] = claims.map((c) => ({
     ...{ id: c.id, question: c.question, mark: c.mark, event: c.event ?? null, who: c.who },
@@ -109,13 +111,13 @@ export function sampleCase(change: Change = {}): WrittenCase {
       readOn: "2026-12-25",
       test: c.test,
       erased: false,
-      current: true,
+      place: "stands",
     },
     verdict: checks.findLast((k) => k.claim_id === c.id)?.verdict ?? null,
   }));
   const name = change.name ?? "Örnek Ambalaj";
   const s = score({
-    ...{ version: file, versionDay: "2026-12-25", mode: "list", day: "2026-12-25" },
+    ...{ version: file, versionDay: "2026-12-25", mode: change.mode ?? "list", day: "2026-12-25" },
     ...{ brand: { names: [name], address: null }, claims: facts, said },
   });
   const id = { score_id: "s1", who: "rule:score", at: at(31) };

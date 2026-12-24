@@ -33,6 +33,10 @@ export function standing(s: After): string[] {
       `${z.checked} of ${z.claims} claims behind the points are checked`,
     );
   }
+  if (z?.unsure && s.kind !== "closed")
+    lines.push(
+      `${z.unsure} didn't know about the stop rule "${z.asks}", so the case stays here. Somebody else says yes or no: pnpm case:answer ${s.id} --about ${z.asks} --answer <yes|no> --text <words>`,
+    );
   if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
   if (s.stays === "in_hand")
     lines.push("A person has this case in hand, so the score did not move it");

@@ -66,24 +66,26 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 | `guess` | it rests on guesses alone |
 | `cannot_open` | the checker could not open any of its pages |
 | `too_old` | the page was read, or the event happened, too long ago |
-| `replaced` | a later claim took the place of one of its claims, and nobody has answered it again since |
+| `replaced` | a later claim took the place of one of its claims, or may take it: nobody has checked that one yet |
 | `not_yet` | the event is still ahead. Nothing has happened, so nothing is fresh |
 
 - **An answer stands on claims that answer its own questions.** `feeds` in the team's file says which questions those are. A file whose answer names any other claim is refused.
 - **Work lies in the past.** Its end comes after its start, a page was read before that end, and the end is not later than today on the customer's calendar. Times are compared as moments, so two time zones may stand in one file.
 
-- **A "yes" to a stop rule is the one exception.** It loses only the claim that fell or was replaced, and counts while one sourced claim behind it still stands. A brand that should have been stopped must not go on through the weakest of its proofs.
+- **A "yes" to a stop rule is the one exception.** It loses only the claim that fell or was replaced, and counts while one sourced claim behind it still stands, also beside a correction nobody has checked. A brand that should have been stopped must not go on through the weakest of its proofs.
+- **Every answer is kept as it was handed in** (`case_answer`), and at each score code decides which one counts. It is the newest, but an answer that fell in its check gives way to the one before it, and a proven "yes" to a stop rule stays until an agent's "no" holds in its check.
+- **A person's yes or no is never replaced by an agent. "I don't know" is neither.** It closes nobody's fact and opens nothing. An agent's proof counts whether it came before or after. "I don't know" means only that this person is not asked this again.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
 - `searched` holds what was typed into a search, word for word: up to 20 lines, on any claim, beside `looked_at`. The page of a case shows them under the claim ("Aranan sözler"), so somebody else can search again. The score does not read them.
-- What a person said is proof, does not get old, and is never replaced by an agent's answer.
+- What a person said is proof and does not get old.
 - A claim nobody has checked yet counts. The score says how many of its claims are checked.
 
 ### A rule answered from a list
 
 Nobody can prove from a web page that a brand is not on a customer's own list. So a stop rule may name a list of `profile.yaml`: `list: never_contact` or `list: clients`. Then code answers it at every score, no question feeds it, and an agent's file that answers it is refused.
 
-- **What is looked for:** the case's name, its other names and its site. `names_from` adds questions whose claims' values are names, such as the owner's. A claim that fell in its check or was replaced does not count, and a guess can ask but never stop.
+- **What is looked for:** the case's name, its other names and its site. `names_from` adds questions whose claims' values are names, such as the owner's. A claim that fell in its check or was replaced does not count, and a guess can ask but never stop. While nobody has checked a correction, the old name and the new one are both looked for.
 - **The same name or the same site is a yes.** Names are compared without large letters, accents and marks: "ÖRNEK-TENEKE" is "Örnek Teneke". A site is the same on any of its pages: `/tr`, `/index.html` and `?utm_source=x` change nothing. Only on a site that holds many brands, a market or a network, the whole address counts (`services/access/src/customer/site.ts` lists them). Where the rule says `stop`, only taking the name off the list lifts it. Where it says `ask`, the person's answer decides.
 - **A similar one asks a person,** also where the rule says `stop`. A name is similar when all words of one stand in the other, also with an ending ("Teneke", "Tenekecilik") or as an initial ("Ö. Teneke"), when it is the same written as one word, or when one letter is off. A site is similar when one lies under the other (`shop.ornek.example`), or when its own word is the same without the hyphen or with another ending.
 - The address on the list is the brand's own site. The page where the name was found says nothing about the brand.
@@ -96,7 +98,7 @@ Some things only a person may look up: the official site forbids programs, and a
 What it leads to, in this order:
 
 1. A stop rule holds and says `stop` in this mode, or a person said yes to it: **stopped**.
-2. A stop rule holds and says `ask`, or the name is close to one on a list: **one_answer**, about the rule. A person's no lets the case go on.
+2. A stop rule holds and says `ask`, or the name is close to one on a list: **one_answer**, about the rule. A person's no lets the case go on. When that person doesn't know, the case stays where it is: it doesn't pass, and nobody can move it to a decision or to an outsider. The page and `case:show` say who didn't know, the page says what was found and which name it is close to. Somebody else answers yes or no, or a person closes the case.
 3. Proven reaches the line: **passed**.
 4. Proven and what only the customer can answer reach the line: **one_answer**, about the signal whose answer can still bring the most. One question at a time. A customer who does not know is not asked again. The page says what the points become with a full answer, and which answers are needed after it when that one is not enough.
 5. Otherwise **under_line**.
@@ -121,7 +123,16 @@ A case is a brand, so a second one for the same brand is found before it opens, 
 
 A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click.
 
-A claim that was replaced holds nothing any more: no points, no place under "why now", no name to look for on a list. An answer that stood on it is unknown until a file answers it again. What a person said is never corrected by an agent: the file may only say that the two conflict.
+**A later claim takes the place of an earlier one only when it holds.** What a person said holds at once, what an agent wrote when the checker says so:
+
+| The later claim | The earlier one | Points on it | Stop rules and lists |
+| --- | --- | --- | --- |
+| was not checked, or its page did not open for the checker | is in doubt | none | both count |
+| holds | is gone | none | only the new one counts |
+| fell in its check | stands again | come back | only the old one counts |
+| is unknown: nothing was found, or the page did not open | stands as before | stay | the old one counts |
+
+A claim that is in doubt or gone has no place under "why now". An answer that stood on one that is gone is unknown until a file answers it again. What a person said is never corrected by an agent: the file may only say that the two conflict.
 
 ## The reading
 
@@ -136,11 +147,12 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 ## A case as a file
 
-`case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
+`case:write` writes the case with its claims, checks, the answers as they were handed in (`said`), scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
 
 - Load the customer first. People stand in the file by id only.
 - `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same site.
 - **Every machine counts from 1.** When the case's number is taken there, it gets the next free one, and the command says so. So do its team versions, all of them together and in their order. Everything points at ids, so nothing else changes. The newest version is the one loaded last, whatever its number is.
+- A file from before migration 0097 has no `said`. It gets the answers its last score rested on.
 - **An erase does not reach a written file.** See "The two erases".
 
 ## The page of a case

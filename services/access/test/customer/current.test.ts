@@ -1,0 +1,69 @@
+// Which claims of a case count (src/customer/current.ts). Pure. A later claim takes the place of an earlier one when it
+// holds, not when it is handed in.
+
+import { describe, expect, it } from "vitest";
+import { placesOf } from "../../src/customer/current.js";
+
+const [first, second, third] = [
+  "2026-12-25T08:00:00.1+00:00",
+  "2026-12-26T08:00:00+00:00",
+  "2026-12-27T08:00:00+00:00",
+];
+type Verdict = "holds" | "does_not_hold" | "cannot_open" | null;
+const c = (id: string, at: string, verdict: Verdict = null, more: object = {}) => ({
+  ...{ id, question: "owner", at, verdict, mark: "sourced", who: "agent:researcher", value: null },
+  ...more,
+});
+const tie = (from_claim: string, to_claim: string, kind = "corrects") => ({
+  ...{ from_claim, to_claim, kind },
+});
+const places = (claims: ReturnType<typeof c>[], ties: ReturnType<typeof tie>[] = []) =>
+  Object.fromEntries(placesOf(claims, ties, [first, second, third]));
+
+describe("a later claim takes the place of an earlier one", () => {
+  it.each<[Verdict, string]>([
+    ["holds", "gone"],
+    ["does_not_hold", "stands"],
+    ["cannot_open", "in_doubt"],
+    [null, "in_doubt"],
+  ])("a correction the checker said %s to leaves the old one: %s", (verdict, place) => {
+    const claims = [c("a", first, "holds"), c("b", first), c("x", second, verdict)];
+    // A correction takes the place of one claim, a second look that of every earlier answer to its question.
+    expect(places(claims, [tie("x", "a")])).toEqual({ a: place, b: "stands", x: "stands" });
+    expect(places(claims)).toEqual({ a: place, b: place, x: "stands" });
+    expect(places(claims, [tie("x", "a", "confirms")]).a).toBe(place);
+  });
+
+  it("one that holds is enough, and all of them have to fall before the old one stands again", () => {
+    const look = (x: Verdict, y: Verdict) =>
+      places([c("a", first), c("x", second, x), c("y", second, y)]).a;
+    expect(look("does_not_hold", "holds")).toBe("gone");
+    expect(look("does_not_hold", null)).toBe("in_doubt");
+    expect(look("does_not_hold", "does_not_hold")).toBe("stands");
+  });
+
+  it("a correction of a correction reaches the first one too", () => {
+    const chain = (x: Verdict, y: Verdict) =>
+      places([c("a", first), c("x", second, x), c("y", third, y)], [tie("x", "a"), tie("y", "x")]);
+    expect(chain("does_not_hold", "holds")).toMatchObject({ a: "gone", x: "gone", y: "stands" });
+    expect(chain("holds", "does_not_hold")).toMatchObject({ a: "gone", x: "stands" });
+    expect(chain("does_not_hold", "does_not_hold")).toMatchObject({ a: "stands", x: "stands" });
+  });
+
+  it("not knowing takes no place: a look that found nothing, or a person who doesn't know", () => {
+    const unknown = c("x", second, null, { mark: "unknown" });
+    expect(places([c("a", first, "holds"), unknown]).a).toBe("stands");
+    const told = c("p", first, null, { who: "theirs:1", value: "yes" });
+    const doesNotKnow = c("q", second, null, { who: "theirs:2", value: "unknown" });
+    expect(places([told, doesNotKnow]).p).toBe("stands");
+    // What was learned after the look that found nothing still counts.
+    const learned = c("y", third, "holds");
+    expect(places([c("a", first), unknown, learned], [tie("y", "x")]).a).toBe("gone");
+  });
+
+  it("a person's word needs no check, and no agent takes its place", () => {
+    const one = c("p", first, null, { who: "theirs:1", value: "yes" });
+    expect(places([one, c("q", second, null, { who: "ours:2", value: "no" })]).p).toBe("gone");
+    expect(places([one, c("x", second, "holds")]).p).toBe("stands");
+  });
+});

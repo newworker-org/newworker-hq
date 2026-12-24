@@ -8,7 +8,7 @@ import type {
   CASE_STATE_BECAUSE,
   CASE_STATE_KINDS,
 } from "@hq/contracts";
-import { currentIds } from "../../customer/current.js";
+import { isPerson, type Place, placesOf } from "../../customer/current.js";
 import {
   type Now,
   nextState,
@@ -31,8 +31,6 @@ import {
   answerFromList,
   type ClaimFact,
   type HeldBack,
-  isPerson,
-  merge,
   type Outcome,
   type Said,
   score,
@@ -68,6 +66,8 @@ export type Stands = {
     line: number;
     outcome: Outcome;
     asks: string | null;
+    /** Who was asked about that already, and didn't know. */
+    unsure: string | null;
     test: boolean;
     /** How many of an agent's sourced claims stand behind the score, and how many of them a checker has opened. */
     claims: number;
@@ -99,7 +99,10 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
             s.next_on::text as "nextOn", s.owner, s.result, s.result_kind as "resultKind", s.stop_rule as "stopRule",
             (select x.no from case_claim x where x.id = s.claim_id) as "stopClaim",
             (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
-                                      'outcome', z.outcome, 'asks', z.asks, 'test', z.test, 'claims', b.claims, 'checked', b.checked,
+                                      'outcome', z.outcome, 'asks', z.asks, 'test', z.test,
+                                      'unsure', (select x.who from case_claim x where x.case_id = c.id and x.question = z.asks and x.value = 'unknown'
+                                                    and x.who not like 'agent:%' order by x.no desc limit 1),
+                                      'claims', b.claims, 'checked', b.checked,
                                       'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back, 'lookUp', coalesce((select r ? 'look_up' from team_version v, jsonb_array_elements(v.file -> 'team' -> 'stop_rules') r where v.id = z.version_id and r ->> 'key' = a.key), false)) order by a.key), '[]')
                                                          from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
                                                            and a.key is distinct from z.asks),
@@ -284,7 +287,11 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
   if (to.asks === "decision" && open > 0)
     refuse(`${open} claims behind the score are not checked yet: a decision cannot be asked`);
   // Aside, closed, and the question itself are always open.
-  if (!free && to.asks !== "answer") await notOnAList(tx, m.caseId, version, mode);
+  if (!free && to.asks !== "answer") {
+    const asked = await toScore(tx, { caseId: m.caseId, version, today }, mode);
+    notOnAList(asked, m.caseId);
+    if (to.kind === "waiting") nothingHolds(asked, m.caseId);
+  }
   await enter(
     tx,
     { caseId: m.caseId, version, today },
@@ -335,15 +342,22 @@ function wayToWork(team: VersionFile["team"], from: string): string {
   );
 }
 
+type Asked = Parameters<typeof score>[0];
+/** All a score needs to know of a case, as it stands now. */
+const toScore = async (
+  tx: CustomerTx,
+  { caseId, version, today }: At,
+  mode: string,
+): Promise<Asked> => ({
+  ...{ version: version.file, versionDay: version.folder.slice(0, 10), mode, day: today },
+  ...{ brand: await brandOf(tx, caseId), claims: await facts(tx, caseId) },
+  said: await handedAnswers(tx, caseId),
+});
+
 /** A list may have changed since the last score, so a person's move looks at the lists of today. */
-async function notOnAList(tx: CustomerTx, caseId: string, version: Version, mode: string) {
-  const { file, folder } = version;
-  const asked = {
-    ...{ version: file, versionDay: folder.slice(0, 10), mode, brand: await brandOf(tx, caseId) },
-    ...{ claims: await facts(tx, caseId), said: await lastSaid(tx, caseId) },
-  };
-  for (const rule of file.team.stop_rules) {
-    const uses = rule.active ? rule.modes[mode] : undefined;
+function notOnAList(asked: Asked, caseId: string): void {
+  for (const rule of asked.version.team.stop_rules) {
+    const uses = rule.active ? rule.modes[asked.mode] : undefined;
     const how = uses && answerFromList(rule, asked)?.found?.how;
     if (!how) continue;
     const list = `the list ${rule.list} of ${asked.versionDay} (rule ${rule.key})`;
@@ -351,9 +365,22 @@ async function notOnAList(tx: CustomerTx, caseId: string, version: Version, mode
       refuse(`This name is on ${list}, so the case goes no further`, "Take it off, or close it");
     refuse(
       how === "same" ? `This name is on ${list}` : `A name close to it is on ${list}`,
-      `Ask the customer, and write what they say: pnpm case:answer ${caseId} --about ${rule.key} --answer <yes|no> --text <words>`,
+      yesOrNo(caseId, rule.key),
     );
   }
+}
+const yesOrNo = (caseId: string, rule: string) =>
+  `Ask somebody who knows, and write what they say: pnpm case:answer ${caseId} --about ${rule} --answer <yes|no> --text <words>`;
+
+/** A stop rule somebody proved holds a case back until somebody else says no, or the proof falls. */
+function nothingHolds(asked: Asked, caseId: string): void {
+  const holds = score(asked).answers.find((a) => a.kind === "rule" && a.answer === "yes");
+  if (holds)
+    refuse(
+      `The stop rule "${holds.key}" holds, so the case goes no further`,
+      yesOrNo(caseId, holds.key),
+      "Or close it",
+    );
 }
 
 // ---------- what is handed in ----------
@@ -538,14 +565,14 @@ export async function addClaims(
       to: typeof t.to === "number" ? before.get(t.to) : ids.get(t.to),
       kind: t.kind,
     });
-  const said: Said[] = [
+  const rest = (s: ClaimsFile["signals"][number] | ClaimsFile["stops"][number]) => ({
+    ...{ said: s.answer, claims: idsOf(s.claims), why: s.why },
+  });
+  await addAnswers(tx, caseId, [
     ...file.signals.map((s) => ({ kind: "signal" as const, key: s.signal, ...rest(s) })),
     ...file.stops.map((s) => ({ kind: "rule" as const, key: s.rule, ...rest(s) })),
-  ];
-  function rest(s: ClaimsFile["signals"][number] | ClaimsFile["stops"][number]) {
-    return { said: s.answer, claims: idsOf(s.claims), why: s.why };
-  }
-  const after = await rescore(tx, { caseId, version, today }, mode, file.stage, said);
+  ]);
+  const after = await rescore(tx, { caseId, version, today }, mode, file.stage);
   return { ...after, numbers };
 }
 
@@ -605,7 +632,7 @@ export async function addChecks(
       "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model) values ($1, $2, $3, $4, $5, $6)",
       [tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model],
     );
-  return rescore(tx, { caseId, version, today }, mode, null, []);
+  return rescore(tx, { caseId, version, today }, mode, null);
 }
 
 export type PersonsAnswer = {
@@ -634,8 +661,8 @@ export async function answer(tx: CustomerTx, a: PersonsAnswer, today: string): P
     test: a.test ?? false,
   };
   const id = await addClaim(tx, { caseId: a.caseId, version }, no, claim, null);
-  const said: Said = { kind, key: a.key, said: a.answer, claims: [id], why: null };
-  return rescore(tx, { caseId: a.caseId, version, today }, mode, null, [said]);
+  await addAnswers(tx, a.caseId, [{ kind, key: a.key, said: a.answer, claims: [id], why: null }]);
+  return rescore(tx, { caseId: a.caseId, version, today }, mode, null);
 }
 
 /** Whether this can be asked and answered so, and the file's words for the answer. */
@@ -662,28 +689,28 @@ function whatTheySaid(
 }
 
 // ---------- the score ----------
-/** Scores the case again with what is new, saves it, and moves the case where the score leads. */
+/** Every answer is kept as it was handed in. Which of them counts is the score's to say. */
+async function addAnswers(tx: CustomerTx, caseId: string, said: readonly Said[]): Promise<void> {
+  for (const s of said)
+    await tx.query(
+      `insert into case_answer (customer_id, case_id, no, kind, key, said, claims, why)
+       values ($1, $2, (select coalesce(max(no), 0) + 1 from case_answer where case_id = $2), $3, $4, $5, $6, $7)`,
+      [tx.customerId, caseId, s.kind, s.key, s.said, s.claims, s.why],
+    );
+}
+
+/** Scores the case again, saves it, and moves the case where the score leads. */
 async function rescore(
   tx: CustomerTx,
   at: At,
   mode: string,
   /** The stage of the work handed in. A check or an answer goes on in the stage of the score before it. */
   stage: "card" | "file" | null,
-  said: Said[],
 ): Promise<After> {
   const { caseId, version, today } = at;
   const before = await stands(tx, caseId);
   const from = stage ?? before.score?.stage ?? "card";
-  const claims = await facts(tx, caseId);
-  const scored = score({
-    version: version.file,
-    versionDay: version.folder.slice(0, 10),
-    mode,
-    brand: await brandOf(tx, caseId),
-    day: today,
-    claims,
-    said: merge(await lastSaid(tx, caseId), said, claims),
-  });
+  const scored = score(await toScore(tx, at, mode));
 
   await tx.as("rule:score");
   const rows = await tx.query<{ id: string }>(
@@ -766,10 +793,12 @@ async function brandOf(tx: CustomerTx, caseId: string): Promise<Brand> {
   return rows[0] ?? refuse(`There is no such case: ${caseId}`);
 }
 
-/** The claims of a case that no later one replaced. */
-export async function currentClaims(tx: CustomerTx, caseId: string): Promise<Set<string>> {
-  const claims = await tx.query<{ id: string; question: string; at: string }>(
-    "select id::text, question, to_json(at) #>> '{}' as at from case_claim where case_id = $1 order by no",
+/** Which claims of a case count today: see src/customer/current.ts. */
+export async function claimPlaces(tx: CustomerTx, caseId: string): Promise<Map<string, Place>> {
+  const claims = await tx.query<Parameters<typeof placesOf>[0][number]>(
+    `select c.id::text, c.question, to_json(c.at) #>> '{}' as at, c.mark, c.who, c.value,
+            (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
+       from case_claim c where c.case_id = $1 order by c.no`,
     [caseId],
   );
   const ties = await tx.query<{ from_claim: string; to_claim: string; kind: string }>(
@@ -780,7 +809,7 @@ export async function currentClaims(tx: CustomerTx, caseId: string): Promise<Set
     "select to_json(at) #>> '{}' as at from customer_log where case_id = $1 and act = 'handed_in' order by seq",
     [caseId],
   );
-  return currentIds(
+  return placesOf(
     claims,
     ties,
     handed.map((l) => l.at),
@@ -788,25 +817,21 @@ export async function currentClaims(tx: CustomerTx, caseId: string): Promise<Set
 }
 
 async function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
-  const claims = await tx.query<Omit<ClaimFact, "current">>(
+  const claims = await tx.query<Omit<ClaimFact, "place">>(
     `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test, c.value,
             to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
        from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,
     [caseId],
   );
-  const current = await currentClaims(tx, caseId);
-  return claims.map((c) => ({ ...c, current: current.has(c.id) }));
+  const places = await claimPlaces(tx, caseId);
+  return claims.map((c) => ({ ...c, place: places.get(c.id) ?? "gone" }));
 }
 
-/** The answers behind the newest score, as they were handed in. */
-function lastSaid(tx: CustomerTx, caseId: string): Promise<Said[]> {
+/** Every answer of the case, the oldest first. */
+function handedAnswers(tx: CustomerTx, caseId: string): Promise<Said[]> {
   return tx.query<Said>(
-    `select a.kind, a.key, a.said, a.why,
-            array(select sc.claim_id::text from case_score_claim sc join case_claim c on c.id = sc.claim_id
-                   where sc.score_id = a.score_id and sc.kind = a.kind and sc.key = a.key order by c.no) as claims
-       from case_score_answer a
-      where a.score_id = (select id from case_score where case_id = $1 order by n desc limit 1)`,
+    "select kind, key, said, why, claims::text[] as claims from case_answer where case_id = $1 order by no",
     [caseId],
   );
 }

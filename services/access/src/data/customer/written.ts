@@ -25,6 +25,7 @@ export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> 
               'claims', (select coalesce(json_agg(x order by x.no), '[]') from case_claim x where x.case_id = c.id),
               'ties', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_claim_tie x where x.case_id = c.id),
               'checks', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_claim_check x where x.case_id = c.id),
+              'said', (select coalesce(json_agg(x order by x.no), '[]') from case_answer x where x.case_id = c.id),
               'scores', (select coalesce(json_agg(x order by x.n), '[]') from case_score x where x.case_id = c.id),
               'answers', (select coalesce(json_agg(x order by z.n, x.kind desc, x.key), '[]')
                             from case_score_answer x join case_score z on z.id = x.score_id where x.case_id = c.id),

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { VersionFile } from "../../src/customer/forms.js";
 import type { Brand } from "../../src/customer/listed.js";
-import { type ClaimFact, merge, type Said, score } from "../../src/customer/score.js";
+import { type ClaimFact, type Said, score } from "../../src/customer/score.js";
 import { version } from "./sample.js";
 
 const DAY = "2026-12-25";
@@ -20,7 +20,7 @@ const claim = (id: string, more: Partial<ClaimFact> = {}): ClaimFact => ({
   erased: false,
   value: null,
   verdict: null,
-  current: true,
+  place: "stands",
   ...more,
 });
 const signal = (key: string, said: Said["said"], claims: string[] = []): Said => ({
@@ -138,10 +138,10 @@ describe("an answer is held back to unknown", () => {
     ["nobody could open the page again", [claim("a", { verdict: "cannot_open" })], "cannot_open"],
     ["it was read too long ago", [claim("a", { readOn: "2026-11-24" })], "too_old"],
     ["the claim's words were erased", [claim("a", { erased: true })], "no_claim"],
-    ["a later claim took its place", [claim("a", { current: false })], "replaced"],
+    ["a later claim took its place", [claim("a", { place: "gone" })], "replaced"],
     [
       "a later claim took the place of one of two",
-      [claim("a", { verdict: "holds" }), claim("b", { current: false })],
+      [claim("a", { verdict: "holds" }), claim("b", { place: "gone" })],
       "replaced",
     ],
   ])("when %s", (_, claims, why) => {
@@ -304,15 +304,14 @@ describe("a half where only a person knows the rest", () => {
 
   it("a person who does not know leaves the half as it is, and is not asked again", () => {
     const none = claim("q", { who: "theirs:x", question: "steady", value: "unknown" });
-    const before = [signal("steady", "half", ["a"])];
-    const said = merge(before, [signal("steady", "unknown", ["q"])], [...claims, none]);
-    expect(said).toEqual(before);
+    const said = [signal("steady", "half", ["a"])];
     const all = [
       ...[signal("backup_plant", "full", ["a"]), signal("recent_change", "none", ["a"])],
       signal("our_share", "none", ["a"]),
     ];
     expect(with_([...said, ...all]).asks).toBe("steady");
-    expect(with_([...said, ...all], [none])).toMatchObject({
+    const after = [...said, ...all, signal("steady", "unknown", ["q"])];
+    expect(with_(after, [none])).toMatchObject({
       ...{ proven: 40, possible: 60, outcome: "under_line", asks: null },
     });
   });
@@ -379,7 +378,7 @@ describe("stop rules", () => {
   });
 
   it("a claim whose place a later one took holds no yes, and the yes stays on the other", () => {
-    const old = claim("a", { current: false });
+    const old = claim("a", { place: "gone" });
     const s = run([rule("bankrupt", "yes", ["a"])], [old]);
     expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "unknown", heldBack: "replaced" });
     expect(run([rule("bankrupt", "yes", ["a", "b"])], [old, claim("b")]).stop).toEqual({
@@ -416,26 +415,103 @@ describe("a test answer", () => {
   });
 });
 
-describe("a new hand-in beside the answers before it", () => {
-  const claims = [claim("a"), claim("b"), claim("p", { who: "theirs:1" })];
+describe("which of the answers that were handed in counts", () => {
+  const theirs = (id: string) => claim(id, { who: `theirs:${id}` });
+  const points = (said: Said[], claims: ClaimFact[]) => {
+    const { answer, proven, claims: on } = lineOf(run(said, claims), "steady");
+    return [answer, proven, on.join()];
+  };
 
-  it("replaces the agent's own answer and keeps what it says nothing about", () => {
-    const now = merge(
-      [signal("steady", "half", ["a"]), signal("backup_plant", "full", ["a"])],
-      [signal("steady", "full", ["b"])],
-      claims,
-    );
-    expect(now.map((s) => [s.key, s.said, s.claims])).toEqual([
-      ["steady", "full", ["b"]],
-      ["backup_plant", "full", ["a"]],
-    ]);
+  it("the agent's newest, for that signal alone", () => {
+    const said = [
+      ...[signal("steady", "half", ["a"]), signal("backup_plant", "full", ["a"])],
+      signal("steady", "full", ["b"]),
+    ];
+    expect(points(said, [claim("a"), claim("b")])).toEqual(["full", 40, "b"]);
+    expect(lineOf(run(said, [claim("a"), claim("b")]), "backup_plant").proven).toBe(20);
   });
 
-  it("an agent never replaces a person's answer, a person replaces both", () => {
-    const persons = signal("our_share", "full", ["p"]);
-    expect(merge([persons], [signal("our_share", "unknown")], claims)).toEqual([persons]);
-    const changed = signal("our_share", "none", ["p"]);
-    expect(merge([persons], [changed], claims)).toEqual([changed]);
+  it("a person's, over every agent's, and the newest of them", () => {
+    const [none, full] = [signal("steady", "none", ["p"]), signal("steady", "full", ["a"])];
+    const claims = [claim("a"), theirs("p"), theirs("q")];
+    expect(points([none, full], claims)).toEqual(["none", 0, "p"]);
+    expect(points([full, none], claims)).toEqual(["none", 0, "p"]);
+    expect(points([none, signal("steady", "half", ["q"])], claims)).toEqual(["half", 20, "q"]);
+  });
+
+  it("never “I don't know”, whoever said it and whichever came first", () => {
+    const full = signal("steady", "full", ["a"]);
+    const claims = [claim("a"), claim("u", { mark: "unknown" }), theirs("p"), theirs("q")];
+    for (const id of ["p", "u"]) {
+      const unknown = signal("steady", "unknown", [id]);
+      expect(points([full, unknown], claims)).toEqual(["full", 40, "a"]);
+      expect(points([unknown, full], claims)).toEqual(["full", 40, "a"]);
+      expect(points([signal("steady", "half", ["q"]), unknown], claims)[0]).toBe("half");
+    }
+  });
+
+  it("the one before it, with its points, when the newest falls in its check, and not while that is open", () => {
+    const said = [signal("steady", "full", ["a"]), signal("steady", "none", ["x"])];
+    const after = (verdict: ClaimFact["verdict"], place: ClaimFact["place"]) =>
+      points(said, [claim("a", { place }), claim("x", { verdict })]);
+    expect(after("does_not_hold", "stands")).toEqual(["full", 40, "a"]);
+    expect(after(null, "in_doubt")).toEqual(["none", 0, "x"]);
+    expect(after("cannot_open", "in_doubt")).toEqual(["unknown", 0, "x"]);
+    expect(after("holds", "gone")).toEqual(["none", 0, "x"]);
+  });
+
+  it("when none of them stands, an agent's newer “unknown” says why it is open, not the old answer", () => {
+    const old = signal("steady", "full", ["a"]);
+    const open = signal("steady", "unknown", ["u"]);
+    const claims = [claim("a", { place: "gone" }), claim("u", { mark: "unknown" }), theirs("p")];
+    expect(points([old, open], claims)).toEqual(["unknown", 0, "u"]);
+    // What a person doesn't know says nothing about the question itself.
+    expect(points([old, open, signal("steady", "unknown", ["p"])], claims)[2]).toBe("u");
+    expect(points([signal("steady", "unknown", ["p"])], claims)).toEqual(["unknown", 0, "p"]);
+  });
+});
+
+describe("a stop rule somebody proved", () => {
+  const strong = [signal("steady", "full", ["a"]), signal("backup_plant", "full", ["a"])];
+  const yes = rule("bankrupt", "yes", ["b"]);
+  const doesNotKnow = rule("bankrupt", "unknown", ["p"]);
+  const claims = [claim("a"), claim("b", { verdict: "holds" }), claim("p", { who: "theirs:1" })];
+
+  it("waits on when the person who was asked doesn't know, whichever came first", () => {
+    for (const said of [
+      [yes, doesNotKnow],
+      [doesNotKnow, yes],
+    ]) {
+      const s = run([...strong, ...said], claims, { mode: "one" });
+      expect(s).toMatchObject({ proven: 60, outcome: "one_answer", asks: "bankrupt" });
+      expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "yes", claims: ["b"] });
+      expect(run([...strong, ...said], claims).stop).toEqual({ rule: "bankrupt", claim: "b" });
+    }
+    // Somebody else knows.
+    const no = [...strong, yes, doesNotKnow, rule("bankrupt", "no", ["q"])];
+    const s = run(no, [...claims, claim("q", { who: "theirs:2" })], { mode: "one" });
+    expect(s.outcome).toBe("passed");
+  });
+
+  it("is lifted by an agent's no only once that no holds in its check", () => {
+    const said = [...strong, yes, rule("bankrupt", "no", ["x"])];
+    const after = (verdict: ClaimFact["verdict"], place: ClaimFact["place"]) =>
+      run(said, [...[claim("a"), claim("b", { verdict: "holds", place }), claim("x", { verdict })]])
+        .outcome;
+    expect(after(null, "in_doubt")).toBe("stopped");
+    expect(after("cannot_open", "in_doubt")).toBe("stopped");
+    expect(after("does_not_hold", "stands")).toBe("stopped");
+    expect(after("holds", "gone")).toBe("passed");
+  });
+
+  it("counts while a correction of its claim is open, and is gone when that holds", () => {
+    const after = (place: ClaimFact["place"]) =>
+      run([...strong, yes], [claim("a"), claim("b", { place })]);
+    expect(after("in_doubt").outcome).toBe("stopped");
+    expect(after("gone").outcome).toBe("passed");
+    // Points are not on the safe side while that is open: they bring none.
+    const open = run([signal("steady", "full", ["a"])], [claim("a", { place: "in_doubt" })]);
+    expect(lineOf(open, "steady")).toMatchObject({ answer: "unknown", heldBack: "replaced" });
   });
 });
 
@@ -473,6 +549,7 @@ describe("a stop rule that code answers from the customer's list", () => {
 
   it("a similar name asks a person, also where the rule would stop", () => {
     const near = brand("Örnek Teneke Sanayi A.Ş.");
+    const asked = brand("Örnek Teneke");
     const s = run([], [], near);
     expect(s).toMatchObject({ outcome: "one_answer", asks: KEY, stop: null });
     expect(lineOf(s, KEY)).toMatchObject({ said: "unknown", answer: "unknown" });
@@ -482,10 +559,12 @@ describe("a stop rule that code answers from the customer's list", () => {
       outcome: "stopped",
       stop: { rule: KEY, claim: "p" },
     });
-    // They do not know either: it is not asked again, and whoever decides sees it.
-    const unknown = run([rule(KEY, "unknown", ["p"])], [person], near);
-    expect(unknown.outcome).toBe("under_line");
-    expect(lineOf(unknown, KEY)).toMatchObject({ answer: "unknown", claims: ["p"] });
+    // They do not know either: that opens nothing. The case waits for somebody who does, and says which name it is.
+    for (const brand of [near, { mode: "one", ...asked }]) {
+      const unknown = run([rule(KEY, "unknown", ["p"])], [person], brand);
+      expect(unknown).toMatchObject({ outcome: "one_answer", asks: KEY });
+      expect(lineOf(unknown, KEY).why).toContain("Örnek Teneke");
+    }
   });
 
   it("another rule that stops comes before the question about a similar name", () => {
@@ -503,7 +582,9 @@ describe("a stop rule that code answers from the customer's list", () => {
     expect(owner().stop).toEqual({ rule: KEY, claim: null });
     expect(owner({ question: "changed" }).stop).toBeNull();
     expect(owner({ verdict: "does_not_hold" }).stop).toBeNull();
-    expect(owner({ current: false })).toMatchObject({ stop: null, asks: null });
+    expect(owner({ place: "gone" })).toMatchObject({ stop: null, asks: null });
+    // While its correction is open, both names are looked for.
+    expect(owner({ place: "in_doubt" }).stop).toEqual({ rule: KEY, claim: null });
     // A guess is no name to stop on, but enough to ask.
     expect(owner({ mark: "guess" })).toMatchObject({ outcome: "one_answer", asks: KEY });
   });

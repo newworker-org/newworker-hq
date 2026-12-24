@@ -281,6 +281,42 @@ describe("the score", () => {
     expect(text).toContain("Kanıtlayabildiğimiz puan 25,");
   });
 
+  /** Somebody of theirs was asked, and does not know. */
+  const doesNotKnow = (key: string) =>
+    ({ key, answer: "unknown", text: "Bunu ben bilmiyorum." }) as const;
+  it("a proven stop rule nobody has answered: what was found, who didn't know, and that somebody else has to", () => {
+    const broke: Change = {
+      mode: "one",
+      claims: (f) => {
+        f.stops = [{ rule: "bankrupt", answer: "yes", claims: ["c"], why: "Karar yayımlanmış." }];
+      },
+    };
+    const html = page(broke);
+    inOrder(
+      closed(html),
+      ...["Önce tek cevap", "Sizden bir cevap bekliyoruz", "İflas etmiş: bu doğru mu?"],
+      ...["Karar yayımlanmış.", "Konkordato ya da iflas kaydı bulunmadı."],
+      "Evet derseniz durur, hayır derseniz sürer.",
+    );
+    expect(closed(html)).not.toContain("bilmediğini");
+    const after = closed(page({ ...broke, told: doesNotKnow("bankrupt") }));
+    inOrder(
+      after,
+      ...["Önce tek cevap", "İflas etmiş: bu doğru mu?", "Karar yayımlanmış."],
+      "Örnek Yönetici bilmediğini söyledi (25.12.2026). Bilen başka biri evet ya da hayır diyene kadar dosya burada bekler.",
+    );
+  });
+
+  it("a name close to one on the list still waits when the person who was asked doesn't know, and says which name", () => {
+    const name = "Örnek Teneke Sanayi A.Ş.";
+    const text = closed(page({ name, told: doesNotKnow("never_contact") }));
+    inOrder(
+      text,
+      ...["Önce tek cevap", "“Örnek Teneke” buna benziyor."],
+      "Örnek Yönetici bilmediğini söyledi",
+    );
+  });
+
   it("one answer missing: the question to the customer, and what it would bring", () => {
     const change: Change = {
       claims: (f) => {

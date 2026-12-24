@@ -61,6 +61,18 @@ const checks = (change: (f: ChecksFile) => void = () => {}): ChecksFile => {
   return f;
 };
 const sha = () => randomUUID().replaceAll("-", "").repeat(2);
+type Verdict = ChecksFile["checks"][0]["verdict"];
+/** The checker's one verdict on these claims of a case, by their numbers. */
+const verdict = (caseId: string, v: Verdict, ...numbers: number[]) =>
+  db.addChecks({
+    caseId,
+    file: checks((f) => {
+      f.checks = f.checks
+        .slice(0, 1)
+        .flatMap((c) => numbers.map((claim) => ({ ...c, claim, verdict: v })));
+    }),
+    sha256: sha(),
+  });
 const refusal = async (run: Promise<unknown>): Promise<string> => {
   const e = await run.then(
     () => null,
@@ -471,7 +483,7 @@ async function withFile(mode = "list", change?: (f: ClaimsFile) => void) {
   return { ...made, stands: s };
 }
 /** The checker's file for the three sourced claims of the second hand-in: numbers 6, 7 and 8. */
-const second = (verdicts: ChecksFile["checks"][0]["verdict"][] = ["holds", "holds", "holds"]) =>
+const second = (verdicts: Verdict[] = ["holds", "holds", "holds"]) =>
   checks((f) => {
     f.checks.forEach((c, i) => {
       c.claim = 6 + i;
@@ -504,15 +516,30 @@ describe("the checker", () => {
     });
   });
 
-  it("a claim that does not hold takes its points away, and the case goes where the new score leads", async () => {
+  it("a claim that does not hold gives its place back to the one before it, and that one is checked too", async () => {
     const { caseId } = await withFile();
     const s = await db.addChecks({
       caseId,
       file: second(["holds", "holds", "does_not_hold"]),
       sha256: sha(),
     });
-    // steady rested on claim 8 alone.
+    // steady rests on claim 3 of the quick look again, which nobody has checked.
     expect(s).toMatchObject({
+      ...{ state: "reading", stays: "unchecked" },
+      score: { proven: 65, claims: 2, checked: 1 },
+    });
+    expect(await verdict(caseId, "holds", 3)).toMatchObject({ state: "to_decide" });
+  });
+
+  it("a claim that does not hold takes its points away, and the case goes where the new score leads", async () => {
+    const { caseId } = await withFile();
+    await db.addChecks({
+      caseId,
+      file: second(["holds", "holds", "does_not_hold"]),
+      sha256: sha(),
+    });
+    // steady rested on claim 8, and on claim 3 before it.
+    expect(await verdict(caseId, "does_not_hold", 3)).toMatchObject({
       state: "later",
       score: { proven: 25, possible: 100, outcome: "under_line" },
     });
@@ -728,6 +755,71 @@ describe("a stop rule", () => {
   });
 });
 
+describe("a person who doesn't know", () => {
+  const broke = (f: ClaimsFile) => {
+    for (const s of f.stops) s.answer = "yes";
+  };
+  const unsure = (caseId: string, key: string, who: string) =>
+    db.answer({ caseId, key, answer: "unknown", text: "Bilmiyorum.", who });
+
+  it("leaves a proven stop rule where it is: it doesn't pass, and it can't be moved to a decision", async () => {
+    const { customer, caseId } = await withCase("one");
+    await db.addClaims({ caseId, file: claims(broke), sha256: sha() });
+    await verdict(caseId, "holds", 1, 2, 3);
+    const s = await unsure(caseId, "bankrupt", theirs(customer));
+    expect(s).toMatchObject({
+      state: "need_answer",
+      score: { outcome: "one_answer", asks: "bankrupt", unknownRules: [] },
+    });
+    const to = (state: string) => refusal(db.move({ caseId, who: ours(customer), to: state }));
+    expect(await to("to_decide")).toMatch(
+      /stop rule "bankrupt" holds.*somebody who knows.*pnpm case:answer.*close it/s,
+    );
+    // More work may still show that it is wrong, and somebody else may know.
+    const no = { caseId, key: "bankrupt", answer: "no", text: "Karar bozuldu." } as const;
+    expect(await db.answer({ ...no, who: ours(customer) })).toMatchObject({ state: "reading" });
+    expect(
+      await db.move({ caseId, who: ours(customer), to: "to_decide" }).then((x) => x.state),
+    ).toBe("to_decide");
+  });
+
+  it("closes nobody's fact: a proof that comes later still stops the case and still brings its points", async () => {
+    const { customer, caseId } = await withCase("list");
+    await unsure(caseId, "bankrupt", theirs(customer));
+    await unsure(caseId, "our_share", theirs(customer));
+    const file = claims(broke);
+    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject({
+      ...{ state: "closed", stopRule: "bankrupt", because: "stopped" },
+      // Two answers came before it.
+      stopClaim: 5,
+    });
+    // A signal: nobody knew, then a page proves it.
+    const plant = await withCase("list", (v) => {
+      for (const s of v.team.score.flatMap((p) => p.signals))
+        if (s.key === "backup_plant") s.customer_question = "Yedek tesisi var mı?";
+    });
+    await unsure(plant.caseId, "backup_plant", theirs(plant.customer));
+    const found = claims((f) => {
+      const [a, , , d] = f.claims;
+      Object.assign(d ?? {}, { ...a, key: "d", question: "second_plant", text: "İki tesisi var." });
+      for (const s of f.signals) if (s.signal === "backup_plant") s.answer = "full";
+    });
+    const s = await db.addClaims({ caseId: plant.caseId, file: found, sha256: sha() });
+    expect(s.score).toMatchObject({ proven: 85 });
+  });
+
+  it("does not let a name close to one on the list go on", async () => {
+    const { customer, caseId } = await withCase("list", undefined, "Örnek Teneke Sanayi");
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    expect(await unsure(caseId, "never_contact", theirs(customer))).toMatchObject({
+      ...{ state: "need_answer", score: { asks: "never_contact" } },
+    });
+    await verdict(caseId, "holds", 1, 2, 3);
+    for (const to of ["reading", "to_decide"])
+      expect(await refusal(db.move({ caseId, who: ours(customer), to }))).toMatch(/close to it/);
+  });
+});
+
 describe("a stop rule answered from the customer's list", () => {
   it("closes a case whose name is on it, without a claim, and opens it when the name is off the list", async () => {
     const { customer, caseId } = await withCase("list", undefined, "ÖRNEK TENEKE");
@@ -864,7 +956,7 @@ describe("a corrected fact", () => {
       [caseId],
     );
 
-  it("takes its points along until the signal is answered again", async () => {
+  it("takes its points along until the signal is answered again, or until the correction falls", async () => {
     const { caseId } = await withCase();
     const first = await db.addClaims({ caseId, file: claims(), sha256: sha() });
     expect(first.score).toMatchObject({ proven: 65, outcome: "passed" });
@@ -878,11 +970,69 @@ describe("a corrected fact", () => {
       { ...said, answer: "full", held_back: null, proven: 25 },
       { ...said, answer: "unknown", held_back: "replaced", proven: 0 },
     ]);
+    // The page of the correction says something else: the old fact stands again, with its points.
+    expect((await verdict(caseId, "does_not_hold", 6)).score).toMatchObject({ proven: 65 });
+    expect((await answersOf(caseId)).at(-1)).toEqual({
+      ...{ ...said, answer: "full" },
+      ...{ held_back: null, proven: 25 },
+    });
+    // Another one, and it holds: gone, until somebody answers again.
+    await db.addClaims({ caseId, file, sha256: sha() });
+    expect((await verdict(caseId, "holds", 7)).score).toMatchObject({ proven: 40 });
     const again = await db.addClaims({ caseId, file: claims(), sha256: sha() });
     expect(again.score).toMatchObject({ proven: 65, outcome: "passed" });
   });
 
-  it("takes the name along that stood on the customer's list", async () => {
+  it("counts for a stop rule beside its correction, until the correction holds", async () => {
+    const { customer, caseId } = await withCase("one");
+    const broke = claims((f) => {
+      for (const s of f.stops) s.answer = "yes";
+    });
+    await db.addClaims({ caseId, file: broke, sha256: sha() });
+    await verdict(caseId, "holds", 1, 2, 3);
+    const file = correction("c", 3, (c) => {
+      c.text = "Karar başka bir şirket hakkında.";
+    });
+    const still = { state: "need_answer", score: { asks: "bankrupt" } };
+    expect(await db.addClaims({ caseId, file, sha256: sha() })).toMatchObject(still);
+    const decide = () =>
+      refusal(db.move({ caseId, who: ours(customer), to: "to_decide" }).then(() => {}));
+    expect(await decide()).toMatch(/6 not checked|not checked|stop rule "bankrupt" holds/);
+    expect(await verdict(caseId, "cannot_open", 6)).toMatchObject(still);
+    expect(await verdict(caseId, "does_not_hold", 6)).toMatchObject(still);
+    expect(await decide()).toMatch(/stop rule "bankrupt" holds/);
+    const held = await verdict(caseId, "holds", 6);
+    expect(held.score?.asks).not.toBe("bankrupt");
+    expect(held.score?.unknownRules).toMatchObject([{ rule: "bankrupt", heldBack: "replaced" }]);
+  });
+
+  it("gives way to no second look that found nothing", async () => {
+    const { caseId } = await withCase("one");
+    const named = claims((f) => {
+      for (const c of f.claims) if (c.key === "a") c.value = "Örnek Teneke";
+      for (const s of f.stops) s.answer = "yes";
+    });
+    await db.addClaims({ caseId, file: named, sha256: sha() });
+    await verdict(caseId, "holds", 1, 2, 3);
+    const nothing = claims((f) => {
+      const none = f.claims.filter((c) => c.mark === "unknown");
+      f.claims = ["owner", "trouble"].flatMap((question) =>
+        none.map((c) => ({ ...c, key: question, question, text: "Sayfa açılmadı." })),
+      );
+      const said = { answer: "unknown" as const, claims: ["trouble"], why: "Sayfa açılmadı." };
+      Object.assign(f, { ties: [], signals: [], stops: [{ rule: "bankrupt", ...said }] });
+    });
+    const s = await db.addClaims({ caseId, file: nothing, sha256: sha() });
+    expect(s).toMatchObject({ state: "need_answer", score: { asks: "bankrupt", proven: 65 } });
+    const line = await owner(
+      `select a.why from case_score_answer a join case_score z on z.id = a.score_id
+        where z.case_id = $1 and a.key = 'never_contact' order by z.n desc limit 1`,
+      [caseId],
+    );
+    expect(line[0]?.why).toMatch(/“Örnek Teneke” orada/);
+  });
+
+  it("takes the name along that stood on the customer's list, once it holds", async () => {
     const { caseId } = await withCase("one");
     const named = claims((f) => {
       for (const c of f.claims) if (c.key === "a") c.value = "Örnek Teneke";
@@ -893,9 +1043,11 @@ describe("a corrected fact", () => {
     const file = correction("a", 1, (c) => {
       c.value = "Örnek Holding";
     });
-    expect((await db.addClaims({ caseId, file, sha256: sha() })).score?.asks).not.toBe(
-      "never_contact",
-    );
+    // Nobody has checked it yet, so both names are looked for.
+    expect((await db.addClaims({ caseId, file, sha256: sha() })).score?.asks).toBe("never_contact");
+    expect((await verdict(caseId, "does_not_hold", 6)).score?.asks).toBe("never_contact");
+    await db.addClaims({ caseId, file, sha256: sha() });
+    expect((await verdict(caseId, "holds", 7)).score?.asks).not.toBe("never_contact");
   });
 
   it("is never what a person said, when an agent wants to correct it", async () => {
@@ -1199,6 +1351,49 @@ describe("a case written out and read back", () => {
         expect(next.no).toBe(3);
         const { versions } = JSON.parse(await far.writeOut(next.id));
         expect(versions).toMatchObject([{ n: 1, folder: "2026-12-27-1" }]);
+      } finally {
+        await there.end();
+      }
+    } finally {
+      await other.drop();
+    }
+  }, 60_000);
+
+  it("a file from before the answers were kept one by one gets those of its last score", async () => {
+    const { customer, caseId } = await full();
+    const before = JSON.parse(await db.writeOut(caseId));
+    delete before.said;
+    const other = await createScratchDatabase(OWNER_URL);
+    try {
+      await migrate(other.url);
+      await ensureLogins(other.url);
+      const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
+      try {
+        const far = customers(there, { now: () => NOW });
+        await inHq(customer.ours, other.url);
+        await far.load(customer, ours(customer));
+        await readBack(other.url, JSON.stringify(before), ours(customer));
+        const { said } = JSON.parse(await far.writeOut(caseId));
+        type Row = { no: number; key: string; said: string; who: string; claims: string[] };
+        expect(said.map((x: Row) => [x.no, x.key, x.said, x.who, x.claims.length])).toEqual([
+          [1, "backup_plant", "unknown", "agent:researcher", 1],
+          [2, "our_share", "full", ours(customer), 1],
+          [3, "recent_change", "full", "agent:researcher", 1],
+          [4, "steady", "full", "agent:researcher", 1],
+          [5, "bankrupt", "no", "agent:researcher", 1],
+        ]);
+        // The next score is the same as the last one was.
+        const next = await far.addChecks({
+          caseId,
+          file: checks((f) => {
+            f.checks = f.checks
+              .slice(0, 1)
+              .map((c) => ({ ...c, claim: 6, verdict: "holds" as const }));
+          }),
+          sha256: sha(),
+        });
+        const { proven, possible } = (await db.stands(caseId)).score ?? {};
+        expect(next.score).toMatchObject({ proven, possible });
       } finally {
         await there.end();
       }

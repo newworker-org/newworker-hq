@@ -2,7 +2,6 @@
 // Pure. The case is the invented supplier's: 1 owner, 2 the rise, 3 no bankruptcy, 4 unknown, 5 a guess about a person.
 
 import { describe, expect, it } from "vitest";
-import { currentIds } from "../../src/customer/current.js";
 import {
   type ReadingFile,
   readForm,
@@ -145,20 +144,5 @@ describe("a writer's file", () => {
     // The label also stands on a claim whose page names somebody. Its value is no name then.
     there[0] = carrier(1, "owner", { value: "holding", aboutPerson: "p1" });
     expect(check(undefined, there)).toEqual([]);
-  });
-});
-
-describe("which claims are the current ones", () => {
-  const c = (id: string, question: string, at: string) => ({ id, question, at });
-  const tie = (from_claim: string, to_claim: string, kind = "corrects") => ({
-    ...{ from_claim, to_claim, kind },
-  });
-  const [first, second] = ["2026-12-25T08:00:00.1+00:00", "2026-12-26T08:00:00+00:00"];
-  const all = [c("a", "owner", first), c("b", "owner", first), c("x", "owner", second)];
-
-  it("a later look answers its question again, and a correction takes the place of one claim", () => {
-    expect([...currentIds(all, [], [first, second])]).toEqual(["x"]);
-    expect([...currentIds(all, [tie("x", "a")], [first, second])]).toEqual(["b", "x"]);
-    expect([...currentIds(all, [tie("x", "a", "confirms")], [first, second])]).toEqual(["x"]);
   });
 });
