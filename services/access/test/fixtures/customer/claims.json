@@ -30,7 +30,7 @@
       "mark": "sourced",
       "event": "price_rise",
       "happened_on": "2026-12-01",
-      "text": "1 Aralık'ta kavanoz fiyatlarına yüzde 12 zam yaptı.",
+      "text": "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
       "source": {
         "address": "https://ornek-haber.example/kavanoz-zammi",
         "title": "Kavanoza zam",

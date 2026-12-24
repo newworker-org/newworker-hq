@@ -219,12 +219,14 @@ A customer that bought only an agent team has no Brain. Its team, its cases and 
 | `pnpm team:check <folder>` | List every fault of a team's folder. Needs no database |
 | `pnpm team:load <folder> --product <id> --by <who>` | Save the folder as the product's next version |
 | `pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] --by <who>` | Open a case. The same address is refused, the same name is asked about |
-| `pnpm case:add <case> <file>`, `pnpm case:check <case> <file>` | Take a researcher's claims or a checker's verdicts, score again, move the case on |
+| `pnpm case:add <case> <file>`, `pnpm case:check <case> <file>` | Take a researcher's claims or a checker's verdicts, score again, move the case on. `case:add` also takes the writer's lines, which change no score |
 | `pnpm case:answer <case> --about <key> --answer <answer> [--test] --by <who>` | Take a person's answer to a signal's question or a stop rule |
 | `pnpm case:move <case> --to <state> --by <who>` | Move a case by hand. Closing also needs `--result` |
 | `pnpm case:show <case>` | Where a case stands |
 | `pnpm case:write <case> <file>`, `pnpm case:read <file> --by <who>` | Write a whole case to a file outside the repository, and put it into another database. Reading signs in as the owner |
 | `pnpm case:page <written case> <html file> --customer <folder>` | Make the page of a written case, to look at. No database |
+| `pnpm case:erase-person <case> <label> [--name <name>] --by <who>` | Erase a person from a case, for good. Signs in as the owner |
+| `pnpm customer:erase <customer id> [--short <its short name>] --by <who>` | Count a customer's rows, or erase all of them, for good. Signs in as the owner |
 
 ### Model calls
 

@@ -1,10 +1,11 @@
 // A customer, its team and its cases: every piece of work on them, one transaction each. The rest of the service never
 // writes SQL for these tables. The commands (src/cli/customer.ts) call this today, the runs of group 2 will.
 
-import type { ChecksFile, ClaimsFile, CustomerFile } from "../../customer/forms.js";
+import type { ChecksFile, ClaimsFile, CustomerFile, ReadingFile } from "../../customer/forms.js";
 import type { Clock, DbPool } from "../../platform/types.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
+import { addReading } from "./reading.js";
 import { type CustomerTx, customerWith, idOfShort, inCustomer } from "./tx.js";
 import { writeOut } from "./written.js";
 
@@ -48,6 +49,9 @@ export function customers(pool: DbPool, clock: Clock) {
     /** A checker's file. The score is made again from what still stands. */
     addChecks: (h: cases.HandIn<ChecksFile>) =>
       inCase(h.caseId, `agent:${h.file.by.agent}`, (tx, day) => cases.addChecks(tx, h, day)),
+    /** A writer's file: what the claims that stand mean for the customer. The score stays as it is. */
+    addReading: (h: cases.HandIn<ReadingFile>) =>
+      inCase(h.caseId, `agent:${h.file.by.agent}`, (tx) => addReading(tx, h)),
     /** A person's answer to a signal's question or a stop rule. */
     answer: (a: cases.PersonsAnswer) =>
       inCase(a.caseId, a.who, (tx, day) => cases.answer(tx, a, day)),

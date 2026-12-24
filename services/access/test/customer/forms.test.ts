@@ -194,6 +194,26 @@ describe("a team's file and its profile", () => {
       (v) => (v.instructions["checker.md"] = " "),
       /checker.md is missing or empty/,
     ],
+    [
+      "an opening line with the key of a part",
+      (v) => (v.team.front.opening[0].key = "who"),
+      /front.opening: "who" is a part of the file already/,
+    ],
+    [
+      "an opening line twice",
+      (v) => (v.team.front.opening[1].key = "idea"),
+      /front.opening: "idea" stands twice/,
+    ],
+    [
+      "a contact from a question that is none",
+      (v) => (v.team.front.contact.questions = ["x"]),
+      /front.contact: there is no question "x"/,
+    ],
+    [
+      "a question with the name of a reading",
+      (v) => (v.team.questions[0].key = "reading_who"),
+      /questions.reading_who: "reading_" is kept for the writer/,
+    ],
   ])("%s", (_, change, fault) => {
     expect(check(changed(version(), change)).join("\n")).toMatch(fault);
   });
@@ -218,7 +238,7 @@ describe("a researcher's file", () => {
 
   // claims: 0 sourced, 1 sourced with an event, 2 absent, 3 unknown, 4 guess
   it.each<[string, (v: Loose) => void, RegExp]>([
-    ["an agent the team has not", (v) => (v.by.agent = "writer"), /no agent "writer"/],
+    ["an agent the team has not", (v) => (v.by.agent = "painter"), /no agent "painter"/],
     [
       "work that ended before it began",
       (v) => (v.work.ended_at = "2026-12-25T09:00:00+03:00"),

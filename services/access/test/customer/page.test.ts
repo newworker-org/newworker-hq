@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { casePage } from "../../src/customer/page.js";
-import { customer, sampleCase } from "./sample-case.js";
+import { customer, sampleCase, write } from "./sample-case.js";
 
 type Change = Parameters<typeof sampleCase>[0];
 const page = (change?: Change) =>
@@ -60,9 +60,10 @@ describe("before anything is opened", () => {
       "Değerlendirin",
       "65 puan kanıtlı, sınır 60. Bilinmeyenlerin hepsi tutarsa en çok 100.",
       "Neden şimdi",
-      "1 Aralık'ta kavanoz fiyatlarına yüzde 12 zam yaptı.",
-      "Karar bekliyor",
-      "Müşteri karar verir. Son gün 01.01.2027, Örnek Yönetici",
+      "01.12.2026",
+      "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
+      "Sıradaki adım",
+      "01.01.2027’ye kadar müşteri karar verir. Sorumlu: Örnek Yönetici",
       "Puan",
       "Dosya",
       "Kim",
@@ -73,7 +74,7 @@ describe("before anything is opened", () => {
   it("no source stands there, and one click shows it: the page, its words, both days and what the checker saw", () => {
     const html = page();
     expect(closed(html)).not.toContain("Kavanoza zam");
-    const claim = opened(html, "1 Aralık&#39;ta kavanoz");
+    const claim = opened(html, "Kavanoz fiyatlarına yüzde");
     inOrder(
       claim,
       "Kavanoza zam",
@@ -250,7 +251,7 @@ describe("a claim", () => {
 
 describe("a rule that code answered from the customer's list", () => {
   it("not on it: it waits with the other answered rules, with the list and its day", () => {
-    expect(closed(page())).toContain("Durdurma kuralları: 2 tutmuyor, 1 kapalı");
+    expect(closed(page())).toContain("Durdurma kuralları: 2’si geçerli değil, 1’i kapalı");
     expect(seen()).toContain("Aranmayacaklar listenize bakıldı (25.12.2026): 1 ad var, bu ad yok.");
   });
 
@@ -275,6 +276,129 @@ describe("a rule that code answered from the customer's list", () => {
   });
 });
 
+describe("what the writer says", () => {
+  const written: Change = { reading: () => {} };
+
+  it("opens the page, in the team's order, then why now and whom to call", () => {
+    inOrder(
+      closed(page(written)),
+      "Değerlendirin",
+      "65 puan kanıtlı",
+      "Önerimiz",
+      "Yıllık fiyatı şimdi bağlayalım",
+      "yorumumuz",
+      "Telefonda ilk cümle",
+      "Yeni kavanoz fiyatınızı bir yıl sabit",
+      "yorumumuz",
+      "Neden şimdi",
+      "Kimi arayalım",
+      "Sıradaki adım",
+      "Puan\n",
+    );
+  });
+
+  it("stands on its part, and the part's claims open with one click", () => {
+    const text = closed(page(written));
+    inOrder(text, "Dosya", "Kim\n", "Karşınızda küçük bir atölye değil", "yorumumuz", "3 kayıt");
+    expect(text).not.toContain("cam kavanoz üretiyor");
+    expect(seen(written)).toContain("cam kavanoz üretiyor");
+    // A part without a line looks as it did.
+    inOrder(text, "Mali durum", "Konkordato ya da iflas kaydı bulunmadı.");
+  });
+
+  it("shows on a click why we think so and the claims it rests on, and is no missing answer of the customer", () => {
+    const html = page(written);
+    inOrder(
+      opened(html, "Karşınızda küçük"),
+      "Neden böyle düşünüyoruz",
+      "Kendi sayfası holdingin çatısı altında olduğunu söylüyor.",
+      "Dayanağı",
+      "Örnek Ambalaj cam kavanoz üretiyor",
+    );
+    expect(seen(written)).not.toMatch(/Sizin söyledikleriniz|reading_/);
+    expect(seen(written)).toContain("3 yorum yazdı, 4 dakika");
+  });
+
+  it("is taken back when a claim it rests on falls, and the part looks as before", () => {
+    const text = closed(
+      page({
+        ...written,
+        written: (w) => {
+          const [first] = w.checks;
+          for (const claim_id of ["a", "b"])
+            w.checks.push({ ...first, claim_id, verdict: "does_not_hold" } as never);
+        },
+      }),
+    );
+    expect(text).not.toMatch(/Karşınızda küçük|Yıllık fiyatı şimdi|Yeni kavanoz fiyatınızı/);
+    inOrder(text, "Önerimiz", "Geri çekildi: dayandığı bir bilgi artık geçerli değil.", "Puan\n");
+    inOrder(text, "Kim\n", "tahmin", "Önceki yorum: 1");
+  });
+
+  it("a later file of the writer takes the place of the earlier one", () => {
+    const text = closed(
+      page({
+        ...written,
+        written: (w) => {
+          const line = { about: "idea", text: "Beklemek daha iyi.", because: "x", claims: [2] };
+          write(w, { lines: [line] } as never, "2026-12-25T09:00:00.000000+00:00");
+        },
+      }),
+    );
+    expect(text).toContain("Beklemek daha iyi.");
+    expect(text).not.toContain("Yıllık fiyatı şimdi bağlayalım");
+    expect(text).toContain("Yeni kavanoz fiyatınızı");
+  });
+
+  it("nothing of it opens the page of a case that is stopped or closed", () => {
+    const none = { next_step: null, next_on: null, owner: null };
+    const stopped = { state: "closed", kind: "closed", result: "stopped", ...none };
+    const text = closed(page({ ...written, name: "Örnek Teneke", state: stopped }));
+    expect(text).not.toMatch(/Önerimiz|Telefonda ilk cümle|Kimi arayalım/);
+  });
+});
+
+describe("whom to call", () => {
+  it("a guess is no name: the page says that none was found, and shows the guess", () => {
+    inOrder(
+      closed(page()),
+      "Kimi arayalım",
+      "Bir kişinin adı bulunamadı.",
+      "genel müdür yürütüyor olabilir.",
+      "tahmin",
+    );
+  });
+
+  it("a name that was found stands there itself", () => {
+    const text = closed(
+      page({
+        written: (w) =>
+          Object.assign(w.claims[4] ?? {}, {
+            ...{ mark: "sourced", text: "Satışın başında Örnek Kişi var.", value: "Örnek Kişi" },
+          }),
+      }),
+    );
+    inOrder(text, "Kimi arayalım", "Satışın başında Örnek Kişi var.");
+    expect(text).not.toContain("adı bulunamadı");
+  });
+});
+
+describe("the next step", () => {
+  it.each([
+    ["2026-12-31", "31.12.2026’ya kadar"],
+    ["2027-01-01", "01.01.2027’ye kadar"],
+    ["2029-01-01", "01.01.2029’a kadar"],
+    ["2030-01-01", "01.01.2030’a kadar"],
+  ])("%s is read aloud right", (next_on, words) =>
+    expect(closed(page({ state: { next_on } }))).toContain(`${words} müşteri karar verir.`),
+  );
+
+  it("that a person typed stands as they typed it", () => {
+    const text = closed(page({ state: { next_step: "Örnek Holding aranır" } }));
+    expect(text).toContain("Örnek Holding aranır, son gün 01.01.2027. Sorumlu: Örnek Yönetici");
+  });
+});
+
 describe("a closed case", () => {
   it("says how it ended, and a stopped one names its rule and the claim behind it", () => {
     const text = closed(
@@ -293,7 +417,7 @@ describe("a closed case", () => {
       }),
     );
     inOrder(text, "Durduruldu", "İflas etmiş", "Puan\n");
-    expect(text).not.toContain("Son gün");
+    expect(text).not.toContain("Sıradaki adım");
   });
 });
 

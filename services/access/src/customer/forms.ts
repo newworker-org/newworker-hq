@@ -24,6 +24,7 @@ import {
   SHORT_NAME,
 } from "@hq/contracts";
 import { z } from "zod";
+import { READING } from "./reading.js";
 
 const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
 const teamKey = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "small letters, digits and -");
@@ -178,6 +179,15 @@ export const teamFile = z.strictObject({
     .array(z.strictObject({ key, name: line(60), fresh_days: z.number().int().min(1) }))
     .default([]),
   file_parts: z.array(z.strictObject({ key, name: line(60) })).min(1),
+  /** What stands under the verdict on the page of a case. */
+  front: z
+    .strictObject({
+      /** Lines the writer writes, beside one for each part of the file: "reading/1". */
+      opening: z.array(z.strictObject({ key, name: line(60), ask: line(500) })).default([]),
+      /** The claims that answer these say whom to talk to. */
+      contact: z.strictObject({ name: line(60), questions: z.array(key).min(1) }).optional(),
+    })
+    .optional(),
   questions: z
     .array(
       z.strictObject({
@@ -240,14 +250,15 @@ export type StopRule = TeamFile["stop_rules"][number];
 export type TeamState = TeamFile["states"][number];
 
 // ---------- profile/1 ----------
+const profileKey = z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/);
 export const profileFile = z.strictObject({
   format: z.literal("profile/1"),
   customer: z.string().regex(SHORT_NAME),
   team: teamKey,
   lines: z.array(
     z.strictObject({
-      key: z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/),
-      about: z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/),
+      key: profileKey,
+      about: profileKey,
       says: line(1000),
       from: web(),
       read_on: day,
@@ -375,7 +386,30 @@ export const checksFile = z.strictObject({
 });
 export type ChecksFile = z.infer<typeof checksFile>;
 
-// ---------- reading ----------
+// ---------- reading/1 ----------
+export const readingFile = z.strictObject({
+  format: z.literal("reading/1"),
+  by,
+  work: agentWork,
+  lines: z
+    .array(
+      z.strictObject({
+        /** An opening line of the team's file (front.opening), or a part of the file. */
+        about: key,
+        /** What we make of it. A person reads it in one breath. */
+        text: line(240),
+        because: line(500),
+        /** The numbers of the claims it rests on, as the command printed them. */
+        claims: z.array(z.number().int().min(1)).min(1),
+        /** The lines of profile.yaml it uses, by key. Read when the file comes in, and not kept. */
+        profile: z.array(profileKey).default([]),
+      }),
+    )
+    .min(1),
+});
+export type ReadingFile = z.infer<typeof readingFile>;
+
+// ---------- reading a file ----------
 export type Read<T> = { ok: true; value: T } | { ok: false; faults: string[] };
 
 /** One file's content against its form. Every fault with its place, in the order of the file. */
@@ -464,9 +498,19 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
     }
   }
 
+  // the front of the page
+  const { opening = [], contact } = team.front ?? {};
+  for (const k of twice(opening.map((o) => o.key))) say(`front.opening: "${k}" stands twice`);
+  for (const o of opening)
+    if (keys(team.file_parts).has(o.key))
+      say(`front.opening: "${o.key}" is a part of the file already`);
+  for (const q of contact?.questions ?? []) known("front.contact", q, team.questions, "question");
+
   // questions
   const fed = new Set(team.questions.flatMap((q) => q.feeds));
   for (const q of team.questions) {
+    if (q.key.startsWith(READING))
+      say(`questions.${q.key}: "${READING}" is kept for the writer's lines`);
     known(`questions.${q.key}`, q.part, team.file_parts, "file part");
     for (const s of q.sources) known(`questions.${q.key}`, s, team.sources, "source");
     for (const f of q.feeds)

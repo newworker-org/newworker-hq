@@ -1,0 +1,71 @@
+# A second invented team with another job: it looks for places to open a shop. Other questions, points, states and results
+# than the supplier team beside it, and only the parts of the form that this job needs. Comments stand in that team's file.
+format: team/1
+team: ornek-yer
+language: tr
+words: {team: Örnek Yer Ekibi, case: Yer, cases: Yerler}
+fields:
+  - {key: district, name: İlçe}
+
+agents:
+  - {key: scout, name: Gezgin, job: case_research, instructions: scout.md}
+  - {key: auditor, name: Kontrol, job: case_check, instructions: auditor.md}
+modes:
+  - {key: single, name: Tek yer}
+  - {key: sweep, name: Tarama}
+limits:
+  line: 50
+  lookups: {quick: 5, standard: 10, deep: 20}
+  quiet_checkups: 2
+sources:
+  - {key: listing, name: İlan}
+  - {key: council, name: Belediye}
+events:
+  - {key: vacated, name: Boşaldı, fresh_days: 60}
+file_parts:
+  - {key: place, name: Yerin kendisi}
+  - {key: terms, name: Koşullar}
+
+questions:
+  - {key: size, part: place, depth: quick, must: true, ask: Kaç metrekare?, answer: number, sources: [listing], fresh_days: 90, feeds: [fits]}
+  - {key: since_when, part: place, depth: quick, must: true, ask: Ne zaman boşaldı?, answer: date, sources: [listing], fresh_days: 60, feeds: [free_now]}
+  - {key: permit, part: terms, depth: quick, must: true, ask: Mağaza açılmasına izin var mı?, answer: yes_no, sources: [council], fresh_days: always, feeds: [no_permit]}
+
+score:
+  - key: place
+    name: Yer uygun mu
+    points: 70
+    signals:
+      - key: fits
+        ask: Raflarımız sığar mı?
+        full: {points: 70, when: 120 metrekareden büyük}
+        half: {points: 30, when: 80 ile 120 metrekare arası}
+        none: {when: Daha küçük}
+  - key: time
+    name: Hemen açılır mı
+    points: 30
+    signals:
+      - key: free_now
+        ask: Yer şimdi boş mu?
+        events: [vacated]
+        full: {points: 30, when: Boş}
+        none: {when: Dolu}
+
+stop_rules:
+  - {key: no_permit, name: İzin yok, active: true, stops_when: Belediye mağazaya izin vermiyorsa, modes: {single: stop, sweep: stop}}
+
+states:
+  - {key: seen, name: Görüldü, kind: new, next: ilan okunur, days: 1, owner: {agent: scout}}
+  - {key: visiting, name: Geziliyor, kind: working, next: yer gezilir, days: 5, owner: {ours: daily}}
+  - {key: parked, name: Beklemede, kind: resting, next: ilana yeniden bakılır, days: 30, owner: {agent: scout}}
+  - {key: over, name: Bitti, kind: closed}
+moves:
+  seen: [visiting]
+  over: [seen]
+results:
+  - {key: signed, name: Kiralandı, kind: good}
+  - {key: ruled_out, name: Elendi, kind: stopped}
+flow:
+  start: seen
+  card: {passed: visiting, one_answer: parked, under_line: parked, stopped: {state: over, result: ruled_out}}
+  file: {passed: visiting, one_answer: parked, under_line: parked, stopped: {state: over, result: ruled_out}}

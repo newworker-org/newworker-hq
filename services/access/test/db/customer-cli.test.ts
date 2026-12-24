@@ -139,8 +139,21 @@ describe("the whole way of one case", () => {
     );
   });
 
+  it("takes the writer's file with the same command, and says which parts have no line", async () => {
+    const lines = readFileSync(join(FIXTURES, "reading.json"), "utf8").replace(
+      /"claims": \[([\d, ]+)\]/g,
+      (_, on: string) => `"claims": [${on.split(",").map((no) => Number(no) + 5)}]`,
+    );
+    const reading = join(dir, "reading.json");
+    writeFileSync(reading, lines);
+    const said = await good("case:add", id, reading);
+    expect(said).toMatch(/state: with_supplier/);
+    expect(said).toMatch(/lines: idea = 11, first_words = 12, who = 13/);
+    expect(said).toMatch(/No line for: now, money/);
+  });
+
   it("is written to a file, and again over its own older file, but never over another case's", async () => {
-    expect(await good("case:write", id, file)).toMatch(/16 claims|10 claims/);
+    expect(await good("case:write", id, file)).toMatch(/13 claims/);
     await good("case:write", id, file);
     expect(JSON.parse(readFileSync(file, "utf8")).case.id).toBe(id);
     writeFileSync(file, readFileSync(file, "utf8").replaceAll(id, randomUUID()));
@@ -157,6 +170,7 @@ describe("the whole way of one case", () => {
     const html = readFileSync(page, "utf8");
     expect(html).toContain("<h1>Örnek Ambalaj</h1>");
     expect(html).toContain("65 puan kanıtlı");
+    expect(html).toMatch(/Önerimiz<.*Yıllık fiyatı şimdi bağlayalım.*Neden şimdi</s);
     // HQ's own colours and fonts stand in it, and nothing is fetched.
     expect(html).toMatch(/--nw-paper: #/);
     expect(html).toContain("@font-face");
@@ -224,6 +238,7 @@ describe("what is typed wrong", () => {
       ["case:move", randomUUID(), "--to", "later", "--on", "soon", "--by", "ours:x"],
       /ours:<id>/,
     ],
+    ["a file of another form", ["case:add", randomUUID(), join(FIXTURES, "checks.json")], /format/],
     ["a file that is not there", ["case:add", randomUUID(), join(dir, "none.json")], /none.json/],
   ])("%s", async (_, args, words) => {
     const { status, out } = await run(...args);

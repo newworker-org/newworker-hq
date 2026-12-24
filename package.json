@@ -43,6 +43,8 @@
     "case:write": "tsx services/access/src/cli/customer.ts case:write",
     "case:page": "tsx services/access/src/cli/customer.ts case:page",
     "case:read": "tsx scripts/case-read.ts",
+    "case:erase-person": "tsx scripts/customer-erase.ts person",
+    "customer:erase": "tsx scripts/customer-erase.ts customer",
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "file:title-facts": "tsx services/access/src/cli/title-facts.ts",
     "archive:make": "PYTHONPATH=services/record/tools uv run --project services/record --locked python -m ornek_archive make",

@@ -20,6 +20,7 @@ fields:                      # free fields of a case, beside name, web address a
 agents:                      # "job" is a routing job. The model's name stands in HQ's config, never here
   - {key: researcher, name: Araştırmacı, job: case_research, instructions: researcher.md}
   - {key: checker, name: Denetçi, job: case_check, instructions: checker.md}
+  - {key: writer, name: Yazar, job: case_write, instructions: writer.md}
 
 modes:                       # the ways a case is started. Stop rules and the flow name them by key
   - {key: one, name: Tek tedarikçi}
@@ -46,6 +47,12 @@ file_parts:                  # the parts of the written file, in order. Every qu
   - {key: who, name: Kim}
   - {key: now, name: Son durum}
   - {key: money, name: Mali durum}
+
+front:                       # what stands under the verdict on a case's page. Leave out what the team doesn't use
+  opening:                   # the writer's own lines, in this order: "reading/1". Marked as our reading, never in the score
+    - {key: idea, name: Önerimiz, ask: Bu tedarikçiyle şimdi neyi konuşmalı ve neden?}
+    - {key: first_words, name: Telefonda ilk cümle, ask: Görüşmeyi hangi cümleyle açarız?}
+  contact: {name: Kimi arayalım, questions: [buyer]}         # the claims that answer these. No name found: it says so
 
 questions:
   - key: owner
