@@ -1,6 +1,20 @@
 # The test copy
 
-A small second copy of the HQ for the customer research team: one container, one Worker called `hq-test`, one database of its own. It lives in a Cloudflare account of its own, so nothing in it can reach the live HQ. The container and its Worker are built and tried on a machine. The job that puts them online comes next.
+A small second copy of the HQ for the customer research team: one container, one Worker called `hq-test`, one database of its own. It lives in a Cloudflare account of its own, so nothing in it can reach the live HQ. The container, its Worker and the job that puts them online are built and tried on a machine. The first real run waits for the five keys.
+
+## How it gets online
+
+`.github/workflows/test-copy.yml` runs after each merge into our branch that changes something the copy is made of. Before the keys are there it says so and ends green. The steps are in `scripts/test-copy.ts`, in this order, so the address is never open, not even for a minute:
+
+1. **The five keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
+2. **The sign-in.** It finds or makes the Cloudflare Access application for `hq-test.<name>.workers.dev`, with two rules: the one person in `TEST_PERSON_EMAIL`, and any service token of that account (a sign-in for a robot). So a robot's token that is made later works without another deploy. The job owns the sign-in: somebody added by hand in Cloudflare is taken out at the next deploy.
+3. **The database** gets our mark, the migrations, the seed, the three logins and two people: the one who signs in, and "newworker kurulum ekibi" for our robot. The logins' passwords are worked out from the owner's, so they stay the same.
+4. **The image is built and the Worker goes online.** It gets three secrets: the page's own database login and the sign-in's two values. It doesn't get the two research keys yet. They come with the counter that holds the money limit, so nothing in the copy can spend before.
+5. **A visit without a sign-in** must be sent to the sign-in. If it isn't, the job fails. The Worker itself lets nobody in without one.
+
+**Where the address stands:** in Cloudflare, under Workers & Pages. The log doesn't say it.
+
+**Not done:** old images stay in the account. It has room for 50 GB, and one image takes about 0.4 GB.
 
 ## When it is awake, and when it sleeps
 

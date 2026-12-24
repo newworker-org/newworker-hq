@@ -1,0 +1,106 @@
+# Puts the test copy online (docs/test-copy.md): the sign-in, the database, the container and its small Worker, in a
+# Cloudflare account of its own. It never touches the live HQ.
+#
+# It runs after each merge into our one branch that changes something the copy is made of. Before esad's keys are there it
+# says so and ends green.
+#
+# THE LOG IS PUBLIC. One plain line for each step, and never a value, an address or a tool's own words, unless a tool
+# fails: then its end is shown without names and addresses (scripts/lib/test-copy.ts, "scrub").
+name: test copy
+
+on:
+  push:
+    branches: [claude/project-thread-1xk1os]
+    paths:
+      - .dockerignore
+      - .github/workflows/test-copy.yml
+      - .nvmrc
+      - apps/hq/**
+      - config/**
+      - db/migrations/**
+      - infra/test/**
+      - infra/work/bundle.mjs
+      - package.json
+      - packages/contracts/**
+      - pnpm-lock.yaml
+      - scripts/lib/**
+      - scripts/test-copy.ts
+      - services/access/**
+      - tsconfig.base.json
+      - workers/**
+
+permissions:
+  contents: read
+  # To read who may use the environment.
+  actions: read
+
+# Never two at once, and never one that is cut in the middle.
+concurrency:
+  group: test-copy
+  cancel-in-progress: false
+
+jobs:
+  # Outside the environment: GitHub makes one that a job names and that is not there, without any limit.
+  place:
+    if: github.ref == 'refs/heads/claude/project-thread-1xk1os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.look.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Is the environment there, and limited to our branch
+        id: look
+        run: pnpm exec tsx scripts/test-copy-keys.ts place maybe
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  online:
+    needs: place
+    if: needs.place.outputs.ready == 'true'
+    environment: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Also refuses the live HQ's account and its database, before anything is written.
+      - name: Look at the five keys
+        run: pnpm exec tsx scripts/test-copy-keys.ts keys
+        env:
+          TEST_CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_ANTHROPIC_API_KEY: ${{ secrets.TEST_ANTHROPIC_API_KEY }}
+          TEST_PARALLEL_API_KEY: ${{ secrets.TEST_PARALLEL_API_KEY }}
+          TEST_PERSON_EMAIL: ${{ secrets.TEST_PERSON_EMAIL }}
+
+      # Without the two research keys: nothing in the copy may spend before the counter of the money limit is in it.
+      - name: Put the test copy online
+        run: pnpm exec tsx scripts/test-copy.ts
+        env:
+          TEST_CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_PERSON_EMAIL: ${{ secrets.TEST_PERSON_EMAIL }}
