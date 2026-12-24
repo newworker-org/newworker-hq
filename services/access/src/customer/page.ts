@@ -7,10 +7,11 @@
 // What was read on a page or said by a person is data: it is escaped, and an address becomes a link only when it is http(s).
 
 import { z } from "zod";
+import type { Names } from "../data/customer/look.js";
 import { currentIds } from "./current.js";
-import { type CustomerFile, type Signal, teamFile, type VersionFile } from "./forms.js";
+import { type Signal, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, write } from "./html.js";
-import { CSS } from "./page-look.js";
+import { CSS, FORMS } from "./page-look.js";
 import { isReading, READING, whyNot } from "./reading.js";
 import { type HeldBack, openQuestions } from "./score.js";
 
@@ -233,9 +234,11 @@ export type Look = {
   /** The --nw-* tokens of the HQ (apps/hq/src/index.css), as CSS. */
   tokens: string;
   fonts: string;
+  /** Shown by HQ itself, at the case's own address. Left out: a file somebody keeps, which says so. */
+  live?: boolean;
 };
 
-export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): string {
+export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   const now = w.states.findLast((s) => s.until === null) ?? w.states.at(-1);
   const score = w.scores.at(-1);
   const versionOf = (id: string | undefined) => w.versions.find((v) => v.id === id);
@@ -620,6 +623,17 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
 
   const label = (words: string, inside: Part) =>
     html`<div class="now"><p class="label">${words}</p>${inside}</div>`;
+  /** A decision, so it stands with its name, its day and its reason. Opened again it is only on HQ's own page. */
+  const closedBy =
+    closed &&
+    label("Kapatan", [
+      html`<p>${person(now.who)}, ${dayOf(now.at)}</p>${(now.reason || !now.stop_rule) && html`<p>${now.reason ?? "Nedeni yazılmadı."}</p>`}`,
+      look.live &&
+        fold(
+          "Yeniden aç",
+          html`<form method="post" action="/api/cases/open-again" enctype="multipart/form-data"><input type="hidden" name="case" value="${w.case.id}"><label><span>Neden</span><input name="reason" required maxlength="500"></label><button>Aç</button></form>`,
+        ),
+    ]);
   const front = team.front;
   const opening = (goesOn ? (front?.opening ?? []) : []).map((o) => {
     const line = lineOn(o.key);
@@ -673,10 +687,10 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
 
   return write(html`<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src ${look.live ? "'self'" : "data:"}">
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="case" content="${w.case.id}">
-<title>${w.case.name}, ${team.words.case.toLocaleLowerCase("tr")} dosyası</title><style>${new Html(look.fonts + look.tokens + CSS)}</style></head><body>
-<header><p>${team.words.team}, ${customer.name}</p><p>Bu sayfa ${time(w.log.at(-1)?.at ?? w.case.at)} tarihli bir kopya, kendini yenilemez.</p></header>
+<title>${w.case.name}, ${team.words.case.toLocaleLowerCase("tr")} dosyası</title><style>${new Html(look.fonts + look.tokens + CSS + (look.live ? FORMS : ""))}</style></head><body>
+<header><p>${team.words.team}, ${customer.name}</p><p>${look.live ? html`<a href="/cases">Bütün dosyalar</a>` : `Bu sayfa ${time(w.log.at(-1)?.at ?? w.case.at)} tarihli bir kopya, kendini yenilemez.`}</p></header>
 <main>
 <h1>${w.case.name}</h1>
 <p class="under">${[w.case.address && link(w.case.address), ...fields].filter(Boolean).map((x, i) => [i > 0 && ", ", x])}</p>
@@ -684,6 +698,7 @@ ${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${th
 <h2>${verdict}</h2>
 ${score && html`<p class="big">Kanıtlayabildiğimiz puan ${score.proven}, sınır ${score.line}.${score.possible > score.proven && ` Açık kalan sorular en çok ${score.possible - score.proven} puan ekler.`}</p>`}
 ${now?.stop_rule && html`<p><b>${nameIn(scored.team.stop_rules, now.stop_rule)}.</b> ${fromList(now.stop_rule) ?? `${ruleOf(now.stop_rule)?.stops_when}.`}</p>${stopClaim && claim(stopClaim)}`}
+${closedBy}
 ${question}
 ${opening}
 ${score && events.length > 0 && html`<div class="now"><p class="label">Neden şimdi</p>${happened.length > 0 ? [...new Set(happened)].map((c) => claim(c)) : nothingNew}</div>`}

@@ -29,7 +29,14 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestCopy"] }],
 
   // "production" is the way of running (Cloudflare Access in front, no sign-in for a laptop), not the live HQ.
-  "vars": { "HQ_ENV": "production", "HQ_WORK_SLOTS": "3" },
+  // The set-up robot: any service token of this account comes in as "newworker kurulum ekibi" (scripts/lib/test-copy.ts
+  // makes that person) and may hand in files and start work. It exists here only.
+  "vars": {
+    "HQ_ENV": "production",
+    "HQ_WORK_SLOTS": "3",
+    "HQ_SETUP_ROBOT": "on",
+    "HQ_ROBOT_PERSON_EMAIL": "kurulum@hq-test.invalid"
+  },
 
   // Off: Cloudflare would write the address of every visit, and an address may hold a name.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }

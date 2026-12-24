@@ -1,9 +1,12 @@
 // The deploy of the test copy (scripts/lib/test-copy.ts), against a Cloudflare that keeps what it is given, as the real one
 // does. Nothing here reaches the internet. The database's half is services/access/test/db/test-copy.test.ts.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { behindTheDoor, passwords, scrub, setUpDoor, workerSecrets } from "./test-copy.js";
+import { behindTheDoor, PEOPLE, passwords, scrub, setUpDoor, workerSecrets } from "./test-copy.js";
 
+const ROOT = join(import.meta.dirname, "..", "..");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const EMAIL = "kisi@ornek.example";
 const TEAM = "ornek.cloudflareaccess.com";
@@ -215,5 +218,13 @@ describe("a visitor without a sign-in", () => {
     await expect(behindTheDoor("h.example", TEAM, answers(answer), wait)).rejects.toThrow(
       "is not sent to the sign-in",
     );
+  });
+});
+
+describe("the set-up robot", () => {
+  it("comes in as the person this deploy makes, who is not a founder", () => {
+    const settings = readFileSync(join(ROOT, "infra", "test", "wrangler.jsonc"), "utf8");
+    expect(/"HQ_ROBOT_PERSON_EMAIL": "([^"]+)"/.exec(settings)?.[1]).toBe(PEOPLE.robot.email);
+    expect(PEOPLE.robot.role).toBe("engineer");
   });
 });

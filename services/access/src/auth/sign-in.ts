@@ -14,6 +14,10 @@
 // gets no session: every request carries its token. It may only GET and HEAD: any other method is
 // 403 not_allowed before a route runs. A token with no e-mail and any other name is 401.
 //
+// The test copy has another robot (HQ_SETUP_ROBOT): our own sessions hand in files and start work with it, so any service
+// token that its Cloudflare account let through is "newworker kurulum ekibi". It reads like the live one, and may send
+// exactly two forms: SETUP_WAYS.
+//
 // On a laptop (DEV_SIGN_IN_EMAIL): a session cookie with an open session is that person.
 // Otherwise the dev address, which must be a person in the HQ, gets a new session.
 // With neither: 401 not_signed_in.
@@ -71,6 +75,9 @@ export function mayEnter(person: Person | null): person is Person {
   );
 }
 
+/** What the set-up robot may send. Everything else it can only read. */
+const SETUP_WAYS = ["/api/cases/files", "/api/cases/start"];
+
 const refuse = (c: Context, status: 401 | 403, error: "not_signed_in" | "not_on_the_list") =>
   c.json({ error }, status);
 
@@ -111,13 +118,17 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
       if (who === null) return refuse(c, 401, "not_signed_in");
       if (who.email === null) {
         const robot = settings.robot;
-        if (!robot || who.commonName !== robot.clientId) return refuse(c, 401, "not_signed_in");
+        const isRobot =
+          robot && (robot.clientId === null ? who.commonName : who.commonName === robot.clientId);
+        if (!robot || !isRobot) return refuse(c, 401, "not_signed_in");
         const person = await data.personByEmail(robot.personEmail);
         // The robot is an engineer and nothing more: a row with another role (a setting that names a founder) is
         // refused, so a mistake can never lend the robot a founder's reads.
         if (!mayEnter(person) || person.role !== "engineer")
           return refuse(c, 403, "not_on_the_list");
-        if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+        const maySend =
+          robot.clientId === null && c.req.method === "POST" && SETUP_WAYS.includes(c.req.path);
+        if (c.req.method !== "GET" && c.req.method !== "HEAD" && !maySend) {
           // "not_allowed" is the contract's code for a refused act; no new code is made here.
           return c.json({ error: "not_allowed", message: "The robot only reads." }, 403);
         }

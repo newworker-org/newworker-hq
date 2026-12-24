@@ -14,7 +14,7 @@ How a customer, a team and the work on a case get into the database, and how a c
 | `reading/1` | JSON | the writer | `pnpm case:add <case> <file>` |
 | `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>`, `pnpm case:page <file> <html file> --customer <folder>` |
 
-The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`.
+The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`. The first six also go in through a screen, by the same rules: [api.md](api.md), "A customer's cases".
 
 ## Rules for all of them
 

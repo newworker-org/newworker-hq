@@ -299,6 +299,42 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
   return stands(tx, m.caseId);
 }
 
+/** The first way the team's file has from here into a state where its agents work. */
+export async function backToWork(tx: CustomerTx, caseId: string, who: string, today: string) {
+  const { version } = await held(tx, caseId);
+  const { team } = version.file;
+  const now = await stands(tx, caseId);
+  if (now.kind === "working") return now;
+  // Somebody decided that. To open it again is a decision too (openAgain), so it is no part of starting work.
+  if (now.kind === "closed")
+    refuse(
+      "This case is closed. A person opens it again first: on its page, or with pnpm case:move",
+    );
+  return move(tx, { caseId, to: wayToWork(team, now.state), who }, today);
+}
+
+/** A closed case goes back to work, because a person says so and why. */
+export async function openAgain(
+  tx: CustomerTx,
+  { caseId, who, reason }: { caseId: string; who: string; reason: string | undefined },
+  today: string,
+) {
+  const { version } = await held(tx, caseId);
+  const now = await stands(tx, caseId);
+  if (now.kind !== "closed") refuse("This case is not closed");
+  if (!reason) refuse("Say why it is opened again");
+  if (reason && reason.length > 1000) refuse("The reason is too long: up to 1,000 letters");
+  return move(tx, { caseId, to: wayToWork(version.file.team, now.state), who, reason }, today);
+}
+
+function wayToWork(team: VersionFile["team"], from: string): string {
+  const works = (key: string) => team.states.some((s) => s.key === key && s.kind === "working");
+  return (
+    team.moves[from]?.find(works) ??
+    refuse(`There is no way from "${from}" back to work in the team's file`)
+  );
+}
+
 /** A list may have changed since the last score, so a person's move looks at the lists of today. */
 async function notOnAList(tx: CustomerTx, caseId: string, version: Version, mode: string) {
   const { file, folder } = version;
@@ -333,7 +369,6 @@ export async function held(tx: CustomerTx, caseId: string) {
 
 export type HandIn<File> = { caseId: string; file: File; sha256: string };
 
-/** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
 /**
  * What is handed in is written once, and a claim's number exists in every case. So a file says whose it is, and one that
  * was made for another case is refused before anything else is looked at.
@@ -351,6 +386,7 @@ export async function isOfThisCase(tx: CustomerTx, h: HandIn<{ case: string }>):
     );
 }
 
+/** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
 export async function handedIn(
   tx: CustomerTx,
   version: Version,

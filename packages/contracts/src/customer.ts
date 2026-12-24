@@ -418,6 +418,16 @@ export const CUSTOMER_CHECKED_VALUES = {
   "customer_log.object": CUSTOMER_LOG_OBJECTS,
 } as const;
 
+// ---------- the two ways in from a screen (docs/contracts/api.md, "A customer's cases") ----------
+/** What POST /api/cases/files and /start answer: the lines a command would print, and the case they are about. */
+export const caseWayReply = z.object({
+  ok: z.literal(true),
+  lines: z.array(z.string()),
+  case: uuid.nullable(),
+});
+/** Not taken, and nothing was written (422). The lines say why. */
+export const caseWayRefusal = z.object({ error: z.literal("refused"), lines: z.array(z.string()) });
+
 // ---------- the checks, word for word as PostgreSQL 16 prints them. The schemas above mirror them ----------
 export const CUSTOMER_EXPECTED_CHECKS = {
   case_claim: [

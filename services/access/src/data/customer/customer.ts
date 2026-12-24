@@ -1,9 +1,9 @@
 // Putting in a customer and its team's versions. Loading the same file again changes nothing and writes no line.
 
-import { createHash } from "node:crypto";
 import type { CustomerFile, VersionFile } from "../../customer/forms.js";
 import { normalEmail } from "../../email.js";
 import type { DbPool } from "../../platform/types.js";
+import { sha256 } from "../../sha256.js";
 import { type CustomerTx, inCustomer, refuse } from "./tx.js";
 
 /**
@@ -155,11 +155,10 @@ function plain(value: unknown): unknown {
     entries.sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, plain(v)]),
   );
 }
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** The same content for the same product has the same id on every machine, so a written-out case finds its version. */
-function versionId(productId: string, sha: string): string {
-  const h = sha256(`${productId}:${sha}`);
+async function versionId(productId: string, sha: string): Promise<string> {
+  const h = await sha256(`${productId}:${sha}`);
   const variant = ((Number.parseInt(h.slice(16, 17), 16) & 3) | 8).toString(16);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -180,11 +179,11 @@ export function loadTeam(pool: DbPool, customerId: string, v: NewVersion) {
     );
     if (before[0] && before[0].team !== team.team)
       refuse("This product already runs another team. A second team is a second product row");
-    const sha = sha256(JSON.stringify(plain(v.version)));
+    const sha = await sha256(JSON.stringify(plain(v.version)));
     const known = before.find((b) => b.sha256 === sha);
     if (known) return { id: known.id, n: known.n, added: false };
     await fitsTheCases(tx, v);
-    const id = versionId(v.productId, sha);
+    const id = await versionId(v.productId, sha);
     const n = (before[0]?.n ?? 0) + 1;
     await tx.query(
       `insert into team_version (id, customer_id, product_id, team, n, folder, sha256, file)

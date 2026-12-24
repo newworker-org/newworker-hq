@@ -33,6 +33,15 @@ describe("the robot's settings", () => {
     expect(readSettings(ROBOT).robot).toBeNull();
   });
 
+  it("the test copy's set-up robot has no client id: any service token let through is it", () => {
+    const on = { ...PROD, HQ_SETUP_ROBOT: "on", HQ_ROBOT_PERSON_EMAIL: "kurulum@example.com" };
+    expect(readSettings(on).robot).toEqual({ clientId: null, personEmail: "kurulum@example.com" });
+    expect(readSettings({ ...on, HQ_ROBOT_PERSON_EMAIL: "" }).robot).toBeNull();
+    // Beside the live HQ's robot, or with a word that is not "on", the service does not start.
+    expect(() => readSettings({ ...PROD, ...ROBOT, HQ_SETUP_ROBOT: "on" })).toThrow(SettingsError);
+    expect(() => readSettings({ ...on, HQ_SETUP_ROBOT: "yes" })).toThrow(SettingsError);
+  });
+
   it("an e-mail that is not one stops the start", () => {
     expect(() =>
       readSettings({ ...PROD, ...ROBOT, HQ_ROBOT_PERSON_EMAIL: "not an address" }),
