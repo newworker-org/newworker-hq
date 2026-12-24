@@ -14,6 +14,19 @@
 
 import { z } from "zod";
 import {
+  bigint,
+  bool,
+  dateOnly,
+  fromText,
+  int,
+  jsonObject,
+  numeric,
+  text,
+  timestamp,
+  uuid,
+} from "./columns.js";
+import { customerTables } from "./customer.js";
+import {
   ALARM_CODES,
   ANSWER_FACT_USES,
   ASK_BACK_MAX_CHOICES,
@@ -129,24 +142,6 @@ import {
 } from "./values.js";
 
 // ---------- column types ----------
-const uuid = z.guid();
-const text = z.string();
-const int = z.number().int();
-const bool = z.boolean();
-const timestamp = z.preprocess((v) => (typeof v === "string" ? new Date(v) : v), z.date());
-// The local parts of the Date are the date: the driver builds it at local midnight.
-const localDay = (d: Date) =>
-  [d.getFullYear(), d.getMonth() + 1, d.getDate()]
-    .map((part, i) => String(part).padStart(i === 0 ? 4 : 2, "0"))
-    .join("-");
-const dateOnly = z.preprocess(
-  (v) => (v instanceof Date && !Number.isNaN(v.getTime()) ? localDay(v) : v),
-  z.iso.date(),
-);
-const fromText = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? Number(v) : v);
-const numeric = z.preprocess(fromText, z.number());
-const bigint = z.preprocess(fromText, z.number().int());
-const jsonObject = z.record(z.string(), z.unknown());
 // A sensitivity level: 1 public, 2 internal, 3 personal data, 4 secret. The database checks the range.
 const level = int.min(1).max(4);
 
@@ -2223,6 +2218,7 @@ export const tables = {
   brain_rule: brainRule,
   house_beat: houseBeat,
   alarm,
+  ...customerTables,
 } as const;
 
 export type TableName = keyof typeof tables;

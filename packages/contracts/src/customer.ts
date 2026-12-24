@@ -1,0 +1,510 @@
+// A customer, its team's versions and its cases (migration 0093; docs/contracts/data.md, "A customer and its cases").
+// One place for the three things the other tables keep in three files: the fixed words, one schema per table, and the
+// checks word for word. tables.ts, values.ts and checks.ts take them from here, so the drift test covers them too.
+
+import { z } from "zod";
+import {
+  bigint,
+  bool,
+  dateOnly,
+  int,
+  jsonObject,
+  numeric,
+  text,
+  timestamp,
+  uuid,
+} from "./columns.js";
+
+// ---------- the fixed words. What a person reads on screen comes from a file, never from here ----------
+export const CUSTOMER_STATES = ["preparing", "active", "paused", "ended"] as const;
+export const DUTY_SIDES = ["theirs", "ours"] as const;
+export const DUTY_TOPICS = ["direction", "daily", "access", "contract"] as const;
+/** The five kinds of state. A team's own states are in its version's file, and each says its kind. */
+export const CASE_STATE_KINDS = ["new", "working", "waiting", "resting", "closed"] as const;
+export const CASE_WAITS_FOR = ["customer", "outsider"] as const;
+export const CASE_ASKS_FOR = ["answer", "decision"] as const;
+export const CASE_RESULT_KINDS = ["good", "bad", "no_answer", "refused", "stopped"] as const;
+/** What a score leads to: over the line, one answer away from it, under it, or stopped by a rule. */
+export const SCORE_OUTCOMES = ["passed", "one_answer", "under_line", "stopped"] as const;
+/** Why a case came into its state. */
+export const CASE_STATE_BECAUSE = ["opened", ...SCORE_OUTCOMES, "person"] as const;
+export const CASE_CLAIM_MARKS = ["sourced", "guess", "unknown"] as const;
+export const CASE_TIE_KINDS = ["rests_on", "confirms", "conflicts", "corrects"] as const;
+export const CASE_CHECK_VERDICTS = ["holds", "does_not_hold", "cannot_open"] as const;
+/** The quick score is made for the card, the second one from the finished file. */
+export const SCORE_STAGES = ["card", "file"] as const;
+export const SCORE_ANSWER_KINDS = ["signal", "rule"] as const;
+export const SCORE_ANSWERS = ["full", "half", "none", "yes", "no", "unknown"] as const;
+/** Why an answer the agent gave counts as unknown. */
+export const SCORE_HELD_BACK = [
+  "no_claim",
+  "guess",
+  "failed_check",
+  "cannot_open",
+  "too_old",
+] as const;
+export const PAGE_OPENED = ["content", "refused", "empty"] as const;
+export const CUSTOMER_LOG_ACTS = [
+  "added",
+  "changed",
+  "handed_in",
+  "corrected",
+  "erased",
+  "read_back",
+] as const;
+export const CUSTOMER_LOG_OBJECTS = [
+  "customer",
+  "short_name",
+  "person",
+  "duty",
+  "product",
+  "version",
+  "case",
+  "state",
+  "claim",
+  "tie",
+  "check",
+  "score",
+  "work",
+] as const;
+
+/**
+ * Short names nobody gets: addresses of our own, and words a page of ours may need. The database checks the shape, the
+ * command checks this list.
+ */
+export const RESERVED_SHORT_NAMES: readonly string[] = [
+  "admin",
+  "api",
+  "app",
+  "assets",
+  "auth",
+  "customer",
+  "customers",
+  "demo",
+  "docs",
+  "help",
+  "hq",
+  "login",
+  "mail",
+  "newengine",
+  "newfleet",
+  "newmill",
+  "newshift",
+  "newworker",
+  "ornek",
+  "share",
+  "staging",
+  "status",
+  "support",
+  "test",
+  "www",
+];
+
+/** Who did something: a person of ours or theirs by id, an agent or a rule by its key. Never a name. */
+export const WHO =
+  /^((ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(agent|rule):[a-z][a-z0-9_]{0,39})$/;
+/** A key in a team's file: small letters, digits, underscores. */
+export const FILE_KEY = /^[a-z][a-z0-9_]{0,59}$/;
+export const SHORT_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+// ---------- the tables ----------
+// The forms of who, an address, a folder and a sum are the database's checks: here they are plain text.
+const who = text;
+const key = text.regex(FILE_KEY);
+const line = (max: number) => text.min(1).max(max);
+const web = (max: number) => text.min(1).max(max);
+const count = int.min(1);
+const points = int.min(0).max(100);
+
+export const customer = z.object({
+  id: uuid,
+  name: line(200),
+  state: z.enum(CUSTOMER_STATES),
+  language: text.regex(/^[a-z]{2}$/),
+  time_zone: line(60),
+  first_day: dateOnly.nullable(),
+  created_at: timestamp,
+});
+
+/** Every short name a customer has or had. Readable before a customer is named: it is how one is found. */
+export const customerShortName = z.object({
+  short: text.regex(SHORT_NAME).min(2).max(40),
+  customer_id: uuid,
+  since: timestamp,
+  until: timestamp.nullable(),
+});
+
+/** A person on the customer's side. Not a sign-in. The name is empty only after an erase. */
+export const customerPerson = z.object({
+  id: uuid,
+  customer_id: uuid,
+  name: line(200).nullable(),
+  address_as: line(100).nullable(),
+  job_title: line(200).nullable(),
+  active_from: dateOnly,
+  active_until: dateOnly.nullable(),
+  erased_at: timestamp.nullable(),
+});
+
+/** Who answers for a topic, on one side. A change ends the row and starts a new one. */
+export const customerDuty = z.object({
+  id: uuid,
+  customer_id: uuid,
+  side: z.enum(DUTY_SIDES),
+  topic: z.enum(DUTY_TOPICS),
+  their_person: uuid.nullable(),
+  their_deputy: uuid.nullable(),
+  our_person: uuid.nullable(),
+  our_deputy: uuid.nullable(),
+  since: dateOnly,
+  until: dateOnly.nullable(),
+});
+
+export const customerProduct = z.object({
+  id: uuid,
+  customer_id: uuid,
+  product: text.regex(/^[a-z][a-z0-9_]{1,39}$/),
+  line: line(300).nullable(),
+  state: z.enum(CUSTOMER_STATES),
+  since: dateOnly.nullable(),
+  until: dateOnly.nullable(),
+});
+
+/** One saved state of a team's settings, whole: `{ team, profile, instructions }`. Never changed. */
+export const teamVersion = z.object({
+  id: uuid,
+  customer_id: uuid,
+  product_id: uuid,
+  team: text.regex(/^[a-z][a-z0-9-]{1,39}$/),
+  n: count,
+  folder: text,
+  sha256: text,
+  file: jsonObject,
+  who,
+  at: timestamp,
+});
+
+export const customerCase = z.object({
+  id: uuid,
+  customer_id: uuid,
+  product_id: uuid,
+  no: count,
+  name: line(200),
+  address: web(500).nullable(),
+  /** The address in its compared form (search/address.ts): one case an address in a team. */
+  address_key: line(500).nullable(),
+  other_names: z.array(text),
+  fields: jsonObject,
+  mode: text.regex(/^[a-z][a-z0-9_]{0,39}$/),
+  version_id: uuid,
+  who,
+  at: timestamp,
+});
+
+/** A page an agent looked at, and whether it really showed something. */
+export const lookedAt = z.object({ address: web(2000), opened: z.enum(PAGE_OPENED) });
+
+/** One statement of a case. Its words are empty only after an erase of the person it is about. */
+export const caseClaim = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  no: count,
+  question: key,
+  mark: z.enum(CASE_CLAIM_MARKS),
+  text: line(2000).nullable(),
+  value: line(200).nullable(),
+  /** Looked for and not there. It has no words to quote, so it names the pages it looked at. */
+  absent: bool,
+  event: key.nullable(),
+  happened_on: dateOnly.nullable(),
+  source_address: web(2000).nullable(),
+  source_title: line(500).nullable(),
+  source_date: dateOnly.nullable(),
+  read_at: timestamp.nullable(),
+  quote: line(2000).nullable(),
+  basis: line(2000).nullable(),
+  looked_at: z.array(z.unknown()).min(1).nullable(), // each one a lookedAt: the database holds the form
+  about_person: text.nullable(),
+  test: bool,
+  model: line(100).nullable(),
+  version_id: uuid,
+  run_id: uuid.nullable(),
+  who,
+  at: timestamp,
+  erased_at: timestamp.nullable(),
+});
+
+export const caseClaimTie = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  from_claim: uuid,
+  to_claim: uuid,
+  kind: z.enum(CASE_TIE_KINDS),
+  who,
+  at: timestamp,
+});
+
+export const caseClaimCheck = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  claim_id: uuid,
+  verdict: z.enum(CASE_CHECK_VERDICTS),
+  saw: line(2000).nullable(),
+  model: line(100).nullable(),
+  run_id: uuid.nullable(),
+  who,
+  at: timestamp,
+});
+
+export const caseScore = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  n: count,
+  version_id: uuid,
+  stage: z.enum(SCORE_STAGES),
+  scored_on: dateOnly,
+  proven: points,
+  possible: points,
+  line: int.min(1).max(100),
+  outcome: z.enum(SCORE_OUTCOMES),
+  asks: key.nullable(),
+  test: bool,
+  run_id: uuid.nullable(),
+  who,
+  at: timestamp,
+});
+
+/** One line of a score: a signal with its points, or a stop rule with its answer. */
+export const caseScoreAnswer = z.object({
+  customer_id: uuid,
+  case_id: uuid,
+  score_id: uuid,
+  kind: z.enum(SCORE_ANSWER_KINDS),
+  key,
+  part: key.nullable(),
+  /** What the agent answered, and what counted. They differ only when `held_back` says why. */
+  said: z.enum(SCORE_ANSWERS),
+  answer: z.enum(SCORE_ANSWERS),
+  held_back: z.enum(SCORE_HELD_BACK).nullable(),
+  proven: points,
+  possible: points,
+  why: line(1000).nullable(),
+});
+
+export const caseScoreClaim = z.object({
+  customer_id: uuid,
+  case_id: uuid,
+  score_id: uuid,
+  kind: z.enum(SCORE_ANSWER_KINDS),
+  key: text,
+  claim_id: uuid,
+});
+
+/** One stay of a case in a state. The row without `until` is where it stands now. */
+export const caseState = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  state: key,
+  kind: z.enum(CASE_STATE_KINDS),
+  waits_for: z.enum(CASE_WAITS_FOR).nullable(),
+  asks_for: z.enum(CASE_ASKS_FOR).nullable(),
+  next_step: line(300).nullable(),
+  next_on: dateOnly.nullable(),
+  owner: who.nullable(),
+  because: z.enum(CASE_STATE_BECAUSE),
+  score_id: uuid.nullable(),
+  result: key.nullable(),
+  result_kind: z.enum(CASE_RESULT_KINDS).nullable(),
+  stop_rule: key.nullable(),
+  claim_id: uuid.nullable(),
+  reason: line(1000).nullable(),
+  version_id: uuid,
+  who,
+  at: timestamp,
+  until: timestamp.nullable(),
+});
+
+/** One line for every act. Ids and fixed words only: no name, no quote, no address. */
+export const customerLog = z.object({
+  id: uuid,
+  seq: bigint,
+  customer_id: uuid,
+  at: timestamp,
+  who,
+  act: z.enum(CUSTOMER_LOG_ACTS),
+  object: z.enum(CUSTOMER_LOG_OBJECTS),
+  object_id: uuid.nullable(),
+  case_id: uuid.nullable(),
+  result: text.regex(/^[a-z0-9_/.-]{1,80}$/).nullable(),
+  source: uuid.nullable(),
+  version_id: uuid.nullable(),
+  run_id: uuid.nullable(),
+  ms: bigint.nullable(),
+  cost_usd: numeric.nullable(),
+  test: bool,
+  corrects: uuid.nullable(),
+});
+
+export const customerTables = {
+  customer,
+  customer_short_name: customerShortName,
+  customer_person: customerPerson,
+  customer_duty: customerDuty,
+  customer_product: customerProduct,
+  team_version: teamVersion,
+  customer_case: customerCase,
+  case_claim: caseClaim,
+  case_claim_tie: caseClaimTie,
+  case_claim_check: caseClaimCheck,
+  case_score: caseScore,
+  case_score_answer: caseScoreAnswer,
+  case_score_claim: caseScoreClaim,
+  case_state: caseState,
+  customer_log: customerLog,
+} as const;
+
+export type Customer = z.infer<typeof customer>;
+export type CustomerPerson = z.infer<typeof customerPerson>;
+export type CustomerDuty = z.infer<typeof customerDuty>;
+export type CustomerProduct = z.infer<typeof customerProduct>;
+export type TeamVersion = z.infer<typeof teamVersion>;
+export type CustomerCase = z.infer<typeof customerCase>;
+export type CaseClaim = z.infer<typeof caseClaim>;
+export type CaseClaimTie = z.infer<typeof caseClaimTie>;
+export type CaseClaimCheck = z.infer<typeof caseClaimCheck>;
+export type CaseScore = z.infer<typeof caseScore>;
+export type CaseScoreAnswer = z.infer<typeof caseScoreAnswer>;
+export type CaseScoreClaim = z.infer<typeof caseScoreClaim>;
+export type CaseState = z.infer<typeof caseState>;
+export type CustomerLog = z.infer<typeof customerLog>;
+
+export const CUSTOMER_CHECKED_VALUES = {
+  "customer.state": CUSTOMER_STATES,
+  "customer_product.state": CUSTOMER_STATES,
+  "customer_duty.side": DUTY_SIDES,
+  "customer_duty.topic": DUTY_TOPICS,
+  "case_claim.mark": CASE_CLAIM_MARKS,
+  "case_claim_tie.kind": CASE_TIE_KINDS,
+  "case_claim_check.verdict": CASE_CHECK_VERDICTS,
+  "case_score.stage": SCORE_STAGES,
+  "case_score.outcome": SCORE_OUTCOMES,
+  "case_score_answer.kind": SCORE_ANSWER_KINDS,
+  "case_score_answer.said": SCORE_ANSWERS,
+  "case_score_answer.answer": SCORE_ANSWERS,
+  "case_score_answer.held_back": SCORE_HELD_BACK,
+  "case_score_claim.kind": SCORE_ANSWER_KINDS,
+  "case_state.kind": CASE_STATE_KINDS,
+  "case_state.waits_for": CASE_WAITS_FOR,
+  "case_state.asks_for": CASE_ASKS_FOR,
+  "case_state.because": CASE_STATE_BECAUSE,
+  "case_state.result_kind": CASE_RESULT_KINDS,
+  "customer_log.act": CUSTOMER_LOG_ACTS,
+  "customer_log.object": CUSTOMER_LOG_OBJECTS,
+} as const;
+
+// ---------- the checks, word for word as PostgreSQL 16 prints them. The schemas above mirror them ----------
+export const CUSTOMER_EXPECTED_CHECKS = {
+  case_claim: [
+    "CHECK ((about_person ~ '^p[0-9]{1,3}$'::text))",
+    "CHECK (((NOT absent) OR (mark = 'sourced'::text)))",
+    "CHECK (((char_length(basis) >= 1) AND (char_length(basis) <= 2000)))",
+    "CHECK (((who ~~ 'agent:%'::text) = (model IS NOT NULL)))",
+    "CHECK ((event ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK (((event IS NULL) = (happened_on IS NULL)))",
+    'CHECK (((jsonb_typeof(looked_at) = \'array\'::text) AND (jsonb_array_length(looked_at) > 0) AND (NOT jsonb_path_exists(looked_at, \'$[*]?(!(@."address" like_regex "^https?://") || !((@."opened" == "content" || @."opened" == "refused") || @."opened" == "empty"))\'::jsonpath))))',
+    "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
+    "CHECK ((no > 0))",
+    "CHECK ((question ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK (((char_length(quote) >= 1) AND (char_length(quote) <= 2000)))",
+    "CHECK (((source_address ~ '^https?://'::text) AND (char_length(source_address) <= 2000)))",
+    "CHECK (((char_length(source_title) >= 1) AND (char_length(source_title) <= 500)))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 2000)))",
+    "CHECK (((char_length(value) >= 1) AND (char_length(value) <= 200)))",
+    "CHECK (\nCASE\n    WHEN (erased_at IS NOT NULL) THEN ((text IS NULL) AND (value IS NULL) AND (quote IS NULL) AND (basis IS NULL) AND (looked_at IS NULL) AND (source_address IS NULL) AND (source_title IS NULL) AND (about_person IS NOT NULL))\n    WHEN (text IS NULL) THEN false\n    WHEN (mark = 'guess'::text) THEN ((basis IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN (mark = 'unknown'::text) THEN ((looked_at IS NOT NULL) AND (value IS NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN absent THEN ((looked_at IS NOT NULL) AND (read_at IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL) AND (NOT jsonb_path_exists(looked_at, '$[*]?(@.\"opened\" != \"content\")'::jsonpath)))\n    WHEN ((who ~~ 'agent:%'::text) OR (who ~~ 'rule:%'::text)) THEN ((source_address IS NOT NULL) AND (source_title IS NOT NULL) AND (quote IS NOT NULL) AND (read_at IS NOT NULL))\n    ELSE true\nEND)",
+  ],
+  case_claim_check: [
+    "CHECK (((who ~~ 'agent:%'::text) = (model IS NOT NULL)))",
+    "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
+    "CHECK (((char_length(saw) >= 1) AND (char_length(saw) <= 2000)))",
+  ],
+  case_claim_tie: ["CHECK ((to_claim <> from_claim))"],
+  case_score: [
+    "CHECK ((asks ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK (((outcome = 'one_answer'::text) = (asks IS NOT NULL)))",
+    "CHECK ((n > 0))",
+    "CHECK (((0 <= proven) AND (proven <= possible) AND (possible <= 100) AND ((line >= 1) AND (line <= 100))))",
+  ],
+  case_score_answer: [
+    "CHECK (\nCASE\n    WHEN (held_back IS NULL) THEN (answer = said)\n    ELSE ((answer = 'unknown'::text) AND (said <> 'unknown'::text))\nEND)",
+    "CHECK ((key ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((part ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK (((0 <= proven) AND (proven <= possible) AND (possible <= 100)))",
+    "CHECK (\nCASE kind\n    WHEN 'signal'::text THEN ((part IS NOT NULL) AND (said <> ALL (ARRAY['yes'::text, 'no'::text])) AND (answer <> ALL (ARRAY['yes'::text, 'no'::text])))\n    ELSE ((part IS NULL) AND (possible = 0) AND (said = ANY (ARRAY['yes'::text, 'no'::text, 'unknown'::text])) AND (answer = ANY (ARRAY['yes'::text, 'no'::text, 'unknown'::text])))\nEND)",
+    "CHECK (((char_length(why) >= 1) AND (char_length(why) <= 1000)))",
+  ],
+  case_state: [
+    "CHECK ((((kind = 'closed'::text) = (result IS NOT NULL)) AND ((result IS NULL) = (result_kind IS NULL))))",
+    "CHECK (((char_length(next_step) >= 1) AND (char_length(next_step) <= 300)))",
+    "CHECK (\nCASE\n    WHEN (kind = 'closed'::text) THEN ((next_step IS NULL) AND (next_on IS NULL) AND (owner IS NULL))\n    ELSE ((next_step IS NOT NULL) AND (next_on IS NOT NULL) AND (owner IS NOT NULL))\nEND)",
+    "CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 1000)))",
+    "CHECK ((result ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((state ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((stop_rule ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((((NOT (result_kind IS DISTINCT FROM 'stopped'::text)) = (stop_rule IS NOT NULL)) AND ((claim_id IS NULL) OR (stop_rule IS NOT NULL))))",
+    "CHECK ((until >= at))",
+    "CHECK ((((kind = 'waiting'::text) = (waits_for IS NOT NULL)) AND ((NOT (waits_for IS DISTINCT FROM 'customer'::text)) = (asks_for IS NOT NULL))))",
+  ],
+  customer: [
+    "CHECK ((language ~ '^[a-z]{2}$'::text))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 60)))",
+  ],
+  customer_case: [
+    "CHECK (((address ~ '^https?://'::text) AND (char_length(address) <= 500)))",
+    "CHECK (((char_length(address_key) >= 1) AND (char_length(address_key) <= 500)))",
+    "CHECK (((address IS NULL) = (address_key IS NULL)))",
+    "CHECK ((jsonb_typeof(fields) = 'object'::text))",
+    "CHECK ((mode ~ '^[a-z][a-z0-9_]{0,39}$'::text))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK ((no > 0))",
+  ],
+  customer_duty: [
+    "CHECK (\nCASE side\n    WHEN 'theirs'::text THEN ((their_person IS NOT NULL) AND (our_person IS NULL) AND (our_deputy IS NULL))\n    ELSE ((our_person IS NOT NULL) AND (their_person IS NULL) AND (their_deputy IS NULL))\nEND)",
+    "CHECK ((until >= since))",
+  ],
+  customer_log: [
+    "CHECK (((act = 'corrected'::text) = (corrects IS NOT NULL)))",
+    "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK ((ms >= 0))",
+    "CHECK ((result ~ '^[a-z0-9_/.-]{1,80}$'::text))",
+    "CHECK ((who ~ '^((ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(agent|rule):[a-z][a-z0-9_]{0,39})$'::text))",
+  ],
+  customer_person: [
+    "CHECK (((char_length(address_as) >= 1) AND (char_length(address_as) <= 100)))",
+    "CHECK ((((erased_at IS NULL) = (name IS NOT NULL)) AND ((erased_at IS NULL) OR ((address_as IS NULL) AND (job_title IS NULL)))))",
+    "CHECK (((char_length(job_title) >= 1) AND (char_length(job_title) <= 200)))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK ((active_until >= active_from))",
+  ],
+  customer_product: [
+    "CHECK ((product ~ '^[a-z][a-z0-9_]{1,39}$'::text))",
+    "CHECK (((char_length(line) >= 1) AND (char_length(line) <= 300)))",
+    "CHECK ((until >= since))",
+  ],
+  customer_short_name: [
+    "CHECK (((short ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND ((char_length(short) >= 2) AND (char_length(short) <= 40))))",
+    "CHECK ((until >= since))",
+  ],
+  team_version: [
+    "CHECK (COALESCE(((jsonb_typeof(((file -> 'team'::text) -> 'states'::text)) = 'array'::text) AND (jsonb_typeof(((file -> 'team'::text) -> 'results'::text)) = 'array'::text)), false))",
+    "CHECK ((folder ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{1,3}$'::text))",
+    "CHECK ((n > 0))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+    "CHECK ((team ~ '^[a-z][a-z0-9-]{1,39}$'::text))",
+  ],
+} as const;
