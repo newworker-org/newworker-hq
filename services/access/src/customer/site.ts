@@ -1,5 +1,6 @@
 // Which site a web address belongs to, and how two sites stand to each other (docs/contracts/customer-files.md, "A rule
-// answered from a list"). A brand is one site, whatever page of it somebody wrote down. Pure.
+// answered from a list"). A brand is one site, whatever page of it somebody wrote down. A place or a call is one page: the
+// team's file says which of the two its cases are ("same_case"). Pure.
 
 import { keyOf, normalise, onNeverList } from "../search/address.js";
 
@@ -42,6 +43,11 @@ const SHARED_ENDINGS = [
 /** The word before a country's ending that is no name: "ornek.com.tr", "ornek.co.uk". */
 const SECOND = /^(ac|av|bel|biz|co|com|dr|edu|gen|gov|info|k12|name|net|org|tel|tv|web)$/;
 
+/** What a link carries to say where the reader came from. It changes nothing on the page. */
+const CAMPAIGN = /^(utm_\w+|[a-z]*clid|gbraid|wbraid|igshid|mc_[ce]id)$/;
+
+/** What makes two cases of a team the same. */
+export type SameBy = "site" | "page";
 /** "key" is what two addresses of one site have in common. "name" is the site's own word, without marks. */
 export type Site = { key: string; own: string; name: string };
 
@@ -54,20 +60,30 @@ function owned(host: string): string {
   return words.slice(last.length === 2 && SECOND.test(second) ? -3 : -2).join(".");
 }
 
-export function siteOf(address: string | null | undefined): Site | null {
+export function siteOf(address: string | null | undefined, by: SameBy = "site"): Site | null {
   const url = address ? normalise(address) : null;
   if (!url) return null;
   const host = url.hostname.replace(/^www\./, "");
   // There a page is the brand, so the whole address counts and nothing is close to it.
-  if (onNeverList(host, MANY_BRANDS))
+  if (by === "page" || onNeverList(host, MANY_BRANDS)) {
+    for (const k of [...url.searchParams.keys()]) if (CAMPAIGN.test(k)) url.searchParams.delete(k);
     return { key: keyOf(url).replace(/^https?:\/\/(www\.)?/, ""), own: "", name: "" };
+  }
   const own = owned(host);
   return { key: host, own, name: (own.split(".")[0] ?? "").replaceAll("-", "") };
 }
 
-/** One site, two that may be the same brand's, or null. */
-export function compareSites(a: Site | null, b: Site | null): "same" | "similar" | null {
+/** One site, two that may be the same brand's, or null. By page: one page, a page and the whole site it lies on, or null. */
+export function compareSites(
+  a: Site | null,
+  b: Site | null,
+  by: SameBy = "site",
+): "same" | "similar" | null {
   if (!a || !b) return null;
   if (a.key === b.key) return "same";
+  if (by === "page") {
+    const [short, long] = a.key.length < b.key.length ? [a.key, b.key] : [b.key, a.key];
+    return !short.includes("/") && long.startsWith(`${short}/`) ? "similar" : null;
+  }
   return a.own !== "" && (a.own === b.own || a.name === b.name) ? "similar" : null;
 }

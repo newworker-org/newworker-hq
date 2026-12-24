@@ -94,6 +94,19 @@ describe("a brand on a list", () => {
     expect(at("https://ornek.myshopify.com", "https://ornek.myshopify.com/tr")).toBe("same");
   });
 
+  it("for a team whose case is one page, another page of the site is another case, and the site itself is close", () => {
+    const at = (path: string) => `https://ornek-emlak.example${path}`;
+    const found = (listed: string, mine: string) =>
+      findListed([entry("Örnek", at(listed))], brand(["Başka Yer"], at(mine)), "page")?.how ?? null;
+    expect(found("/ilan/101", "/ilan/101/")).toBe("same");
+    expect(found("/ilan/101", "/ilan/101?utm_source=x")).toBe("same");
+    expect(found("/ilan/101", "/ilan/102")).toBeNull();
+    expect(found("/ilan/101", "/ilan/1010")).toBeNull();
+    expect(found("/ilan?no=1", "/ilan?no=2")).toBeNull();
+    // Whoever puts a whole site on the list means its pages too, so a person is asked.
+    expect(found("", "/ilan/101")).toBe("similar");
+  });
+
   it("a long word that looks like nothing but endings is answered at once", () => {
     const long = `ana${"na".repeat(90)}x`;
     expect(findListed([entry("Ana Cam")], brand([`${long} Cam`]))).toBeNull();

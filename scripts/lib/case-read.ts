@@ -112,7 +112,7 @@ export async function readBack(url: string, text: string, who: string) {
       );
       if (twin)
         throw new Error(
-          `This site has a case already: case ${twin.no}, ${twin.id}. Nothing was changed`,
+          `This address has a case already: case ${twin.no}, ${twin.id}. Nothing was changed`,
         );
       const [no = w.case.no] = numbers(
         [w.case.no],

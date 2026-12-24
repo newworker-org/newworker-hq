@@ -158,12 +158,15 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
     [c.productId],
   );
   const mine = { names: [c.name, ...(c.otherNames ?? [])], address: c.address };
-  const near = others.map((o) => ({ ...o, is: compareBrands(o, mine) }));
+  const by = team.same_case ?? "site";
+  const near = others.map((o) => ({ ...o, is: compareBrands(o, mine, by) }));
   const twin = near.find((o) => o.is === "same_site");
   if (twin)
     refuse(
-      `This site has a case already: case ${twin.no}, ${twin.id}`,
-      "If it is another brand of the same site, open it without an address",
+      `This ${by} has a case already: case ${twin.no}, ${twin.id}`,
+      ...(by === "site"
+        ? ["If it is another brand of the same site, open it without an address"]
+        : []),
     );
   const like = near.find((o) => o.is === "same_name") ?? near.find((o) => o.is === "similar");
   if (like && !c.sameName)
@@ -181,7 +184,7 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
       (others.at(-1)?.no ?? 0) + 1,
       c.name,
       url && keyOf(url),
-      siteOf(c.address)?.key ?? null,
+      siteOf(c.address, by)?.key ?? null,
       c.otherNames ?? [],
       JSON.stringify(c.fields ?? {}),
       c.mode,
@@ -400,16 +403,21 @@ export type HandIn<File> = { caseId: string; file: File; sha256: string };
  * What is handed in is written once, and a claim's number exists in every case. So a file says whose it is, and one that
  * was made for another case is refused before anything else is looked at.
  */
-export async function isOfThisCase(tx: CustomerTx, h: HandIn<{ case: string }>): Promise<void> {
+export async function isOfThisCase(
+  tx: CustomerTx,
+  { team }: VersionFile,
+  h: HandIn<{ case: string }>,
+): Promise<void> {
   const { names, address } = await brandOf(tx, h.caseId);
+  const by = team.same_case ?? "site";
   const said = h.file.case;
   const same =
     address === null
       ? compareBrands({ names: [said], address: null }, { names, address: null }) === "same_name"
-      : compareBrands({ names: [], address: said }, { names: [], address }) === "same_site";
+      : compareBrands({ names: [], address: said }, { names: [], address }, by) === "same_site";
   if (!same)
     refuse(
-      `case: this file is for another case. It names ${address === null ? "another name" : "another site"} than case ${h.caseId} has`,
+      `case: this file is for another case. It names another ${address === null ? "name" : by} than case ${h.caseId} has`,
     );
 }
 
@@ -521,7 +529,7 @@ export async function addClaims(
 ): Promise<After & { numbers: Record<string, number> }> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
-  await isOfThisCase(tx, h);
+  await isOfThisCase(tx, version.file, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
   if (file.stage === "file" && now.kind !== "working")
@@ -583,7 +591,7 @@ export async function addChecks(
 ): Promise<After> {
   const { file, caseId } = h;
   const { version, mode } = await held(tx, caseId);
-  await isOfThisCase(tx, h);
+  await isOfThisCase(tx, version.file, h);
   if (!version.file.team.agents.some((a) => a.key === file.by.agent))
     refuse(`by: the team has no agent "${file.by.agent}"`);
   const rows = await tx.query<{

@@ -4,6 +4,7 @@ format: team/1
 team: ornek-yer
 language: tr
 words: {team: Örnek Yer Ekibi, case: Yer, cases: Yerler}
+same_case: page              # one site holds many places, so each page is a case of its own
 fields:
   - {key: district, name: İlçe}
 

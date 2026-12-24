@@ -13,6 +13,8 @@ words:                       # what things are called on screen
     under_line: Şimdilik gerek yok
     stopped: Çalışmayın
 
+same_case: site              # what makes two cases the same: "site" (also when it is left out) or "page"
+
 fields:                      # free fields of a case, beside name, web address and other names
   - {key: product_group, name: Ürün grubu}
   - {key: country, name: Ülke}

@@ -1402,11 +1402,11 @@ describe("a case written out and read back", () => {
     }
   }, 60_000);
 
-  it("a second case of the same site is refused in words", async () => {
+  it("a second case of the same address is refused in words", async () => {
     const { customer, caseId } = await full();
     const written = (await db.writeOut(caseId)).replaceAll(caseId, randomUUID());
     await expect(readBack(OWNER_URL, written, ours(customer))).rejects.toThrow(
-      /This site has a case already: case 1/,
+      /This address has a case already: case 1/,
     );
   });
 

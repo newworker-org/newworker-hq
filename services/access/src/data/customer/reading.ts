@@ -25,7 +25,7 @@ export async function addReading(
 ): Promise<Stands & { numbers: Record<string, number>; without: string[] }> {
   const { file, caseId } = h;
   const { version } = await held(tx, caseId);
-  await isOfThisCase(tx, h);
+  await isOfThisCase(tx, version.file, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
 
