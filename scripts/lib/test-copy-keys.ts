@@ -42,7 +42,7 @@ export type Tools = {
   models: readonly string[];
 };
 
-type Reply = { status: number; code: number | null; result: unknown; body: unknown };
+export type Reply = { status: number; code: number | null; result: unknown; body: unknown };
 type Faults = string[];
 
 /**
@@ -89,28 +89,33 @@ export async function checkPlace(
   };
 }
 
-async function ask(
+export async function ask(
   tools: Pick<Tools, "fetch">,
   url: string,
   headers: Record<string, string>,
   method = "GET",
+  send?: unknown,
 ) {
   let res: Response;
+  const body = send === undefined ? {} : { body: JSON.stringify(send) };
   try {
-    res = await tools.fetch(url, { method, headers, signal: AbortSignal.timeout(20_000) });
+    res = await tools.fetch(url, {
+      ...{ method, headers, signal: AbortSignal.timeout(20_000) },
+      ...body,
+    });
   } catch {
     return null;
   }
-  const body = (await res.json().catch(() => null)) as {
+  const said = (await res.json().catch(() => null)) as {
     errors?: { code?: unknown }[];
     result?: unknown;
   } | null;
-  const code = body?.errors?.[0]?.code;
+  const code = said?.errors?.[0]?.code;
   return {
     status: res.status,
     code: typeof code === "number" ? code : null,
-    result: body?.result,
-    body,
+    result: said?.result,
+    body: said,
   } satisfies Reply;
 }
 const denied = (r: Reply) => r.status === 401 || r.status === 403;
@@ -120,7 +125,7 @@ const cannotTell = (what: string, r: Reply | null) =>
     : `${what}: could not tell, Cloudflare answered ${r.status}${r.code === null ? "" : `, number ${r.code}`}`;
 
 /** Workers of the live HQ. An account that holds one of them is never touched. */
-const LIVE_WORKERS = ["hq-access", "hq-work", "hq-record"];
+export const LIVE_WORKERS = ["hq-access", "hq-work", "hq-record"];
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 
 async function cloudflare(token: string, tools: Tools): Promise<Faults> {
@@ -181,7 +186,7 @@ async function cloudflare(token: string, tools: Tools): Promise<Faults> {
   ]);
   return all.flat();
 }
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const missing = (right: string) =>
   `the right "${right}" is missing. Add it to the same token, no new secret is needed`;
 

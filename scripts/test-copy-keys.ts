@@ -1,5 +1,7 @@
 // The look at the five keys of the test copy (scripts/lib/test-copy-keys.ts), run by .github/workflows/test-copy-keys.yml:
 //   pnpm exec tsx scripts/test-copy-keys.ts place   is the environment "test" there, and limited to our branch?
+//   pnpm exec tsx scripts/test-copy-keys.ts place maybe    the same, and "not there yet" is no fault (the deploy, before
+//                                                   the keys are)
 //   pnpm exec tsx scripts/test-copy-keys.ts keys    the five keys
 // Exit status: 0 all right, 1 something is missing or wrong, 2 typed wrong.
 
@@ -7,7 +9,7 @@ import { appendFileSync } from "node:fs";
 import { loadConfig } from "./lib/config.js";
 import { checkKeys, checkPlace, lookAt } from "./lib/test-copy-keys.js";
 
-async function main(what: string | undefined): Promise<number> {
+async function main(what: string | undefined, maybe: boolean): Promise<number> {
   const { env } = process;
   if (what === "place") {
     const { there, lines } = await checkPlace(
@@ -16,8 +18,9 @@ async function main(what: string | undefined): Promise<number> {
       fetch,
     );
     console.log(lines.join("\n"));
-    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `there=${there}\n`);
-    return lines.every((l) => l.startsWith("ok")) ? 0 : 1;
+    const ready = there && lines.every((l) => l.startsWith("ok"));
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `there=${there}\nready=${ready}\n`);
+    return ready || (maybe && !there) ? 0 : 1;
   }
   if (what === "keys") {
     const models = new Set(loadConfig().routes.map((r) => r.model));
@@ -33,7 +36,7 @@ async function main(what: string | undefined): Promise<number> {
   return 2;
 }
 
-main(process.argv[2]).then(
+main(process.argv[2], process.argv[3] === "maybe").then(
   (status) => process.exit(status),
   // The words of an error may hold an address, and this log is public.
   () => {
