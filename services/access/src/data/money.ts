@@ -38,6 +38,11 @@ export type Spend = {
   month: string;
   /** The month's cap (budget row "month"). Null when there is no such row. */
   monthCapUsd: string | null;
+  /**
+   * The most this whole copy of HQ may ever spend (budget row "total"), and what it has spent and holds, over every
+   * month (totalSpend). Null when there is no such row: then nothing but the other caps holds.
+   */
+  total: TotalSpend | null;
   /** The run that is open now, with its money (./runs.ts). Null when none is. */
   run: OpenRun | null;
   /**
@@ -68,6 +73,9 @@ export type Spend = {
    */
   houseReserveUsd: string;
 };
+
+/** The total of a whole copy of HQ (Spend.total). Exact decimal text. */
+export type TotalSpend = { capUsd: string; spentUsd: string };
 
 /** A Brain's month as its package counts it. Exact decimal text. */
 export type BrainSpend = {
@@ -220,6 +228,32 @@ export async function monthSpend(
   return { month: rows[0]?.month ?? "0", monthCapUsd: rows[0]?.cap ?? null };
 }
 
+/**
+ * The budget row "total" and what counts against it: every step ever written, the cost of steps an erase took away
+ * (spend_kept, 0041), what every task holds now, and the holds kept for a billed call with no step (markUnrecorded)
+ * whose task is gone. No month and no erase gives any of it back. Null when there is no such row.
+ */
+export async function totalSpend(tx: Tx): Promise<TotalSpend | null> {
+  const caps = await tx.query<{ cap: string }>(
+    "select usd::text as cap from budget where scope = 'total'",
+  );
+  const capUsd = caps[0]?.cap;
+  if (capUsd === undefined) return null;
+  const rows = await tx.query<{ spent: string }>(
+    `select ((select coalesce(sum(cost_usd), 0) from run_step)
+           + (select coalesce(sum(cost_usd), 0) from spend_kept)
+           + (select coalesce(sum(held_usd), 0) from task)
+           + (select coalesce(sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric), 0)
+                from audit a
+               where a.action = $1
+                 and not exists (select 1 from task t where 'task:' || t.id::text = a.object)))::text as spent`,
+    [UNRECORDED],
+  );
+  const spentUsd = rows[0]?.spent;
+  if (spentUsd === undefined) throw new Error("the total was not worked out");
+  return { capUsd, spentUsd };
+}
+
 /** What the task and the month have spent and hold now. */
 export async function spendOf(
   tx: Tx,
@@ -253,6 +287,7 @@ export async function spendOf(
     task: row?.task ?? "0",
     month: row?.month ?? "0",
     monthCapUsd: row?.cap ?? null,
+    total: await totalSpend(tx),
     run: await openRun(tx),
     round:
       root === null

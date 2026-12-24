@@ -19,6 +19,7 @@ import {
   behindTheDoor,
   type Door,
   fillDatabase,
+  moneyLimit,
   passwords,
   Stop,
   scrub,
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
 
   const added = await fillDatabase(owner, person);
   say(`ok    The database is ready: ${added} new changes to its tables, 3 logins, 2 people`);
+  say(`ok    The money limit is in it: ${moneyLimit()} dollars in all, over every month`);
 
   const accessUrl = loginUrls(owner, three).ACCESS_DATABASE_URL;
   hide(accessUrl);

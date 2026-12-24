@@ -34,7 +34,7 @@ import { folderStore, nodeClock, nodePool, storageDir } from "../platform/node.j
 import { keySettings, keyStore } from "../platform/r2-keys.js";
 import type { FileStore, ModelProvider } from "../platform/types.js";
 import { readSerperKey, readWebSearchConfig } from "../search/config.js";
-import { readModelSettings } from "../settings.js";
+import { readModelSettings, readTotalNeeded } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
 import { type KeepCall, keepWhileBusy } from "../work/keep.js";
@@ -98,6 +98,7 @@ export async function workRun(
   const once = args.includes("--once");
   const untilIdle = args.includes("--until-idle");
   const settings = readModelSettings(env);
+  const totalNeeded = readTotalNeeded(env);
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -201,6 +202,7 @@ export async function workRun(
       monthZone: readMonthZone(),
       // S2.1: a team's month counts against the package's per-team allowance.
       teamFirsts: readTeamFirsts(),
+      totalNeeded,
       // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
       web: {
         config: readWebSearchConfig(),

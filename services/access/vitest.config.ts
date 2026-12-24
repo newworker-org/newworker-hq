@@ -26,6 +26,8 @@ export const OWN_DATABASE = [
   // W1: the wipe to day 0 deletes every Brain.
   "test/db/wipe.test.ts",
   "test/db/model.test.ts",
+  // The total of a copy counts every step there is.
+  "test/db/total-cap.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
   "test/db/model-reader.test.ts",

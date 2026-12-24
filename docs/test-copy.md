@@ -9,12 +9,24 @@ A small second copy of the HQ for the customer research team: one container, one
 1. **The five keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
 2. **The sign-in.** It finds or makes the Cloudflare Access application for `hq-test.<name>.workers.dev`, with two rules: the one person in `TEST_PERSON_EMAIL`, and any service token of that account (a sign-in for a robot). So a robot's token that is made later works without another deploy. The job owns the sign-in: somebody added by hand in Cloudflare is taken out at the next deploy.
 3. **The database** gets our mark, the migrations, the seed, the three logins and two people: the one who signs in, and "newworker kurulum ekibi" for our robot. The logins' passwords are worked out from the owner's, so they stay the same.
-4. **The image is built and the Worker goes online.** It gets three secrets: the page's own database login and the sign-in's two values. It doesn't get the two research keys yet. They come with the counter that holds the money limit, so nothing in the copy can spend before.
+4. **The image is built and the Worker goes online.** It gets three secrets: the page's own database login and the sign-in's two values. It doesn't get the two research keys yet: nothing in the copy uses them until the part that does the research is in it.
 5. **A visit without a sign-in** must be sent to the sign-in. If it isn't, the job fails. The Worker itself lets nobody in without one.
 
 **Where the address stands:** in Cloudflare, under Workers & Pages. The log doesn't say it.
 
 **Not done:** old images stay in the account. It has room for 50 GB, and one image takes about 0.4 GB.
+
+## The most it may ever spend
+
+One number, in `infra/test/limit.yaml`. It is a total over all months. The limit in the provider's own console starts again each month and is only a second stop.
+
+- **Each deploy puts the number into the copy's database.** The number may not be above 100, and a higher number than today's needs esad's word in the pull request.
+- **Every paid call is counted before it is made**, model calls and web searches alike, at the highest it can cost. When that doesn't fit, the call isn't made and the work stops with the reason.
+- **Calls at the same moment can't pass it together.** They wait for each other at one lock.
+- **Nothing makes room again but a higher number:** no new month, no erase, no tap in the Queue.
+- **A copy without the number spends nothing.** The container starts with `HQ_TOTAL_NEEDED=on`.
+
+The rule in full: [contracts/events.md](contracts/events.md), "Money", rule 3.
 
 ## How a customer's files get in
 

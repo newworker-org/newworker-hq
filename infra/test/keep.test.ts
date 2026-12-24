@@ -19,6 +19,7 @@ const ENV = {
   ACCESS_DATABASE_URL: "postgresql://hq_access:ornek@db.example.com/ornek",
   ANTHROPIC_API_KEY: "sk-ant-ornek",
   PARALLEL_API_KEY: "ornek",
+  HQ_TOTAL_NEEDED: "on",
   DEPLOY: "one",
 };
 const open = (path = "/", init: RequestInit = {}) =>
@@ -265,11 +266,15 @@ describe("its settings", () => {
     const out = settingsFor({ ...ENV, SOMETHING: "else", COPY: {} });
     expect(Object.keys(out).toSorted()).toEqual([
       ...["ACCESS_DATABASE_URL", "ANTHROPIC_API_KEY", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN"],
-      ...["HQ_ENV", "PARALLEL_API_KEY"],
+      ...["HQ_ENV", "HQ_TOTAL_NEEDED", "PARALLEL_API_KEY"],
     ]);
   });
   it("without the database or the sign-in it does not start, and the names are said, no value", () => {
     const { ACCESS_DATABASE_URL: _, CF_ACCESS_AUD: __, ...rest } = ENV;
     expect(() => settingsFor(rest)).toThrow(/ACCESS_DATABASE_URL, CF_ACCESS_AUD/);
+  });
+  it("without the word that a money limit must be there it does not start either", () => {
+    const { HQ_TOTAL_NEEDED: _, ...rest } = ENV;
+    expect(() => settingsFor(rest)).toThrow(/HQ_TOTAL_NEEDED/);
   });
 });

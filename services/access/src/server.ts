@@ -17,7 +17,13 @@ import { copiesDir, nodePlatform, storageDir } from "./platform/node.js";
 import { REPO_ROOT } from "./platform/root.js";
 import { readHouseRules } from "./rules/house-file.js";
 import { readSerperKey, readWebSearchConfig } from "./search/config.js";
-import { readMailSettings, readModelSettings, readSettings, SettingsError } from "./settings.js";
+import {
+  readMailSettings,
+  readModelSettings,
+  readSettings,
+  readTotalNeeded,
+  SettingsError,
+} from "./settings.js";
 import { readStuckMinutes, readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 import { readResearchConfig } from "./work/research-config.js";
@@ -84,7 +90,10 @@ platform.houseRules = readHouseRules();
   const serperKey = readSerperKey(process.env);
   platform.identity = {
     config: readIdentityConfig(),
-    search: serperKey === null ? null : { web: readWebSearchConfig(), serperKey },
+    search:
+      serperKey === null
+        ? null
+        : { web: readWebSearchConfig(), serperKey, totalNeeded: readTotalNeeded(process.env) },
     // A host name may point at a private address: each read's host is looked up and refused unless public.
     fetch: guardedFetch(),
   };

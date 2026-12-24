@@ -63,8 +63,12 @@ export const TOOLS: Tools = {
   wait: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
 
-/** What the container is given, and nothing else of this Worker's environment. It does not start without the first four. */
-const NEEDED = ["ACCESS_DATABASE_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN", "HQ_ENV"];
+/** What the container is given, and nothing else of this Worker's environment. It does not start without NEEDED. */
+const NEEDED = [
+  ...["ACCESS_DATABASE_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN", "HQ_ENV"],
+  // The word that no paid call may be made without a money limit in the database.
+  "HQ_TOTAL_NEEDED",
+];
 const SETTINGS = [
   ...[...NEEDED, "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "HQ_WORK_SLOTS"],
   ...["HQ_SETUP_ROBOT", "HQ_ROBOT_PERSON_EMAIL"],
