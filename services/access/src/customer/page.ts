@@ -135,7 +135,9 @@ function link(address: string, title?: string | null): Html {
 
 const fold = (summary: Part, inside: Part, name = "") =>
   html`<details class="${name}"><summary><span>${summary}</span></summary><div class="in">${inside}</div></details>`;
-const tag = (words: string, name = "") => html` <span class="tag ${name}">${words}</span>`;
+/** A mark after a sentence. The brackets are for whoever hears or copies the page: there it would read like a typo. */
+const tag = (words: string, name = "") =>
+  html` <span class="tag ${name}"><span class="heard">(</span>${words}<span class="heard">)</span></span>`;
 
 // ---------- words ----------
 const VERDICT = {
@@ -208,7 +210,6 @@ const endsIn = (n: number) => ENDS[n % 10 || n % 100] ?? ["e", "ü"];
 const until = (d: string) => `${day(d)}’${endsIn(Number(d.slice(0, 4)))[0]} kadar`;
 const ofThem = (n: number, words: string) => `${n}’${endsIn(n)[1]} ${words}`;
 
-const list = (items: string[]) => new Intl.ListFormat("tr").format(items);
 const day = (d: string) => d.split("-").toReversed().join(".");
 
 // ---------- the page ----------
@@ -324,6 +325,9 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
   };
 
   // ---- the score ----
+  const closed = now?.kind === "closed";
+  /** The case still goes somewhere: then the writer's opening and whom to call belong on its page. */
+  const goesOn = !closed && score?.outcome !== "stopped";
   const answers = w.answers.filter((a) => a.score_id === score?.id);
   const behind = (a: Answer) =>
     w.answer_claims
@@ -359,10 +363,17 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
     ruleOf(key)?.list && rules.find((a) => a.key === key && behind(a).length === 0)?.why;
   const ruleLine = (a: Answer) =>
     html`<li><p class="ask"><span>${ruleOf(a.key)?.name ?? a.key}</span><b>${ANSWER[a.answer]}</b></p><p>${ruleOf(a.key)?.stops_when}.</p>${heldBack(a)}${a.why && html`<p>${a.why}</p>`}${behind(a).map(claim)}</li>`;
-  // The one the customer is asked about stands in the question itself.
-  const open = rules.filter((a) => a.answer === "unknown" && a.key !== score?.asks);
+  // The one the customer is asked about stands in the question itself, and those the team wants to see first above the rest.
+  const first = goesOn
+    ? (team.front?.rules?.rules ?? []).flatMap(
+        (key) => rules.find((a) => a.key === key && key !== score?.asks) ?? [],
+      )
+    : [];
+  const open = rules.filter(
+    (a) => a.answer === "unknown" && a.key !== score?.asks && !first.includes(a),
+  );
   // Those nobody could answer stand above the score. The others wait here, with the ones that are switched off.
-  const answered = rules.filter((a) => a.answer !== "unknown");
+  const answered = rules.filter((a) => a.answer !== "unknown" && !first.includes(a));
   const off = scored.team.stop_rules.filter((r) => !r.active);
   const counted = [
     [answered.filter((a) => a.answer === "yes").length, "geçerli"],
@@ -372,7 +383,7 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
   const otherRules =
     counted.length > 0 &&
     fold(
-      `${open.length > 0 ? "Diğer durdurma" : "Durdurma"} kuralları: ${counted.join(", ")}`,
+      `${open.length + first.length > 0 ? "Diğer durdurma" : "Durdurma"} kuralları: ${counted.join(", ")}`,
       html`<ul>${answered.map(ruleLine)}${off.map(
         (r) =>
           html`<li><p class="ask"><span>${r.name}</span><b>kapalı</b></p><p>${r.stops_when}.${r.needs !== undefined && " Bunun için gereken sayı henüz söylenmedi."}</p></li>`,
@@ -457,7 +468,6 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
   ].toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
   // ---- the answer ----
-  const closed = now?.kind === "closed";
   const verdict = !score
     ? "Henüz puanlanmadı"
     : closed && now.result !== null
@@ -471,12 +481,10 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
     score?.outcome === "one_answer" &&
     html`<div class="you"><p class="label">Sizden tek cevap</p><p class="big">${asks ? asks.customer_question : `${ruleOf(score.asks)?.name}: bu doğru mu?`}</p><p>${
       asks
-        ? `Cevap tam puan getirirse ${score.proven} + ${asks.full.points} = ${score.proven + asks.full.points} olur.`
+        ? `Cevabınız “${asks.full.when}” ise puan ${score.proven + asks.full.points} olur ve sınırı geçer.`
         : `${fromList(score.asks) ?? `${ruleOf(score.asks)?.stops_when}.`} Evet derseniz durur, hayır derseniz sürer.`
     }</p></div>`;
 
-  // The writer's opening and whom to call: for a case that still goes somewhere.
-  const goesOn = !closed && score?.outcome !== "stopped";
   const label = (words: string, inside: Part) =>
     html`<div class="now"><p class="label">${words}</p>${inside}</div>`;
   const front = team.front;
@@ -503,6 +511,19 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
       people.map(claim),
     ]);
 
+  const firstRules =
+    first.length > 0 &&
+    label(
+      team.front?.rules?.name ?? "",
+      first.map((a) => {
+        const rule = ruleOf(a.key);
+        const words =
+          a.why ?? `${rule?.name}${a.answer === "unknown" ? "" : `: ${ANSWER[a.answer]}`}`;
+        const inside = [html`<p>${rule?.stops_when}.</p>`, heldBack(a), behind(a).map(claim)];
+        return fold([words, a.answer === "unknown" && tag("bilinmiyor", "warn")], inside, "claim");
+      }),
+    );
+
   /** The file's own words for a step follow the day. What a person typed may begin with a name, so it stands as it is. */
   const step = (s: WrittenCase["states"][number]) => {
     const words = s.next_step ?? "";
@@ -524,19 +545,22 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
 <p class="under">${[w.case.address && link(w.case.address), ...fields].filter(Boolean).map((x, i) => [i > 0 && ", ", x])}</p>
 <section class="answer">
 <h2>${verdict}</h2>
-${score && html`<p class="big">${score.proven} puan kanıtlı, sınır ${score.line}.${score.possible > score.proven && ` Bilinmeyenlerin hepsi tutarsa en çok ${score.possible}.`}</p>`}
+${score && html`<p class="big">${score.proven} puan kanıtlı, sınır ${score.line}.${score.possible > score.proven && ` Cevabı bilinmeyen sorular en çok ${score.possible - score.proven} puan daha getirebilir.`}</p>`}
 ${now?.stop_rule && html`<p><b>${nameIn(scored.team.stop_rules, now.stop_rule)}.</b> ${fromList(now.stop_rule) ?? `${ruleOf(now.stop_rule)?.stops_when}.`}</p>${stopClaim && claim(stopClaim)}`}
 ${question}
 ${opening}
 ${score && events.length > 0 && html`<div class="now"><p class="label">Neden şimdi</p>${happened.length > 0 ? [...new Set(happened)].map(claim) : html`<p>Süresi içinde, günü belli bir olay bulunamadı.</p>`}</div>`}
+${firstRules}
 ${contact}
 ${now && !closed && label("Sıradaki adım", html`<p>${step(now)}.${now.owner && ` Sorumlu: ${person(now.owner)}`}</p>`)}
 </section>
 ${
   open.length > 0 &&
-  html`<section class="unknown">${fold(
-    `${list(open.map((a) => `“${ruleOf(a.key)?.name ?? a.key}”`))}: ${open.length === 1 ? "bu durdurma kuralına" : `bu ${open.length} durdurma kuralına`} cevap bulunamadı. Karar verirken bunu bilin.`,
-    html`<ul>${open.map(ruleLine)}</ul>`,
+  html`<section class="unknown"><p class="label">Karar verirken bilin</p>${open.map((a) =>
+    fold(
+      `“${ruleOf(a.key)?.name ?? a.key}”: bu durdurma kuralına cevap bulunamadı. ${a.why ?? ""}`,
+      [html`<p>${ruleOf(a.key)?.stops_when}.</p>`, heldBack(a), behind(a).map(claim)],
+    ),
   )}</section>`
 }
 ${

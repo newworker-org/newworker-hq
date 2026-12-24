@@ -210,6 +210,16 @@ describe("a team's file and its profile", () => {
       /front.contact: there is no question "x"/,
     ],
     [
+      "a front rule that is no stop rule",
+      (v) => (v.team.front.rules.rules = ["x"]),
+      /front.rules: there is no stop rule "x"/,
+    ],
+    [
+      "a front rule that is switched off",
+      (v) => (v.team.front.rules.rules = ["too_small"]),
+      /front.rules: "too_small" is switched off/,
+    ],
+    [
       "a question with the name of a reading",
       (v) => (v.team.questions[0].key = "reading_who"),
       /questions.reading_who: "reading_" is kept for the writer/,

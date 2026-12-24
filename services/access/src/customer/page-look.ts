@@ -19,7 +19,7 @@ h1{font-size:48px;line-height:1.1;margin-block-start:48px}
 .says>.claim>summary{font-size:18px}
 summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:24px;padding:16px;border:var(--nw-line) solid var(--nw-yellow)}
-.unknown{margin-block-start:32px;border-block:var(--nw-line) solid var(--nw-grey-3)}
+.unknown{margin-block-start:32px;padding-block:12px;border-block:var(--nw-line) solid var(--nw-grey-3)}
 .score,.file{margin-block-start:56px}
 .score>h2,.file>h2{font-size:24px;margin-block-end:12px}
 h3{font-size:18px;margin-block:32px 4px}
@@ -34,6 +34,7 @@ summary:focus-visible,a:focus-visible{outline:2px solid var(--nw-paper);outline-
 .in{padding:4px 0 16px 16px}
 .tag{font-size:13px;color:var(--nw-grey-5);white-space:nowrap}
 .tag::before{content:"\\00a0 "}
+.heard{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .tag.warn{color:var(--nw-data-2)}
 .tag.bad{color:var(--nw-risk)}
 dl{display:grid;grid-template-columns:144px 1fr;gap:8px 16px;font-size:14px;padding:12px;background:var(--nw-ground-raised)}
