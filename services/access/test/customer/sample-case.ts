@@ -9,6 +9,8 @@ import {
   checksFile,
   claimsFile,
   customerFile,
+  type ReadingFile,
+  readingFile,
   type VersionFile,
 } from "../../src/customer/forms.js";
 import { type WrittenCase, writtenCase } from "../../src/customer/page.js";
@@ -23,6 +25,8 @@ type Change = {
   version?: (v: VersionFile) => void;
   claims?: (f: ClaimsFile) => void;
   checks?: (f: ChecksFile) => void;
+  /** The writer's file, handed in after the check. */
+  reading?: (f: ReadingFile) => void;
   /** What the customer said about a signal or a rule. */
   told?: { key: string; answer: Said["said"]; text: string; test?: boolean };
   /** The state it stands in, over the one "after the score" of this sample. */
@@ -145,6 +149,26 @@ export function sampleCase(change: Change = {}): WrittenCase {
       ].map((l) => ({ ...l, act: "handed_in", cost_usd: 0 })),
     ],
   });
+  if (change.reading) {
+    const lines = readingFile.parse(json("reading.json"));
+    change.reading(lines);
+    write(w, lines, at(33));
+  }
   change.written?.(w);
   return w;
+}
+
+/** The writer's lines in the written case, as the database keeps them: guesses that rest on claims. */
+export function write(w: WrittenCase, { lines }: ReadingFile, at: string): void {
+  const by = { who: "agent:writer", at };
+  const like = w.claims.find((c) => c.mark === "guess");
+  const [none, ids] = [w.claims.length, w.claims.map((c) => c.id)];
+  w.log.push({ ...by, act: "handed_in", result: "reading/1", ms: 240_000, cost_usd: 0 });
+  for (const [i, l] of lines.entries()) {
+    const id = `w${none + i}`;
+    const words = { id, question: `reading_${l.about}`, text: l.text, basis: l.because };
+    w.claims.push({ ...like, ...by, ...words, about_person: null } as (typeof w.claims)[number]);
+    for (const no of l.claims)
+      w.ties.push({ from_claim: id, to_claim: ids[no - 1] ?? "", kind: "rests_on" });
+  }
 }

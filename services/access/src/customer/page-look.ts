@@ -16,6 +16,8 @@ h1{font-size:48px;line-height:1.1;margin-block-start:48px}
 .big{font-size:18px;margin-block-start:8px}
 .label{color:var(--nw-grey-5);font-size:14px}
 .now{margin-block-start:24px}
+.says>.claim>summary{font-size:18px}
+summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:24px;padding:16px;border:var(--nw-line) solid var(--nw-yellow)}
 .unknown{margin-block-start:32px;border-block:var(--nw-line) solid var(--nw-grey-3)}
 .score,.file{margin-block-start:56px}

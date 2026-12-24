@@ -1,0 +1,30 @@
+{
+  "format": "reading/1",
+  "by": { "agent": "writer", "model": "ornek-model-a" },
+  "work": {
+    "started_at": "2026-12-25T10:30:00+03:00",
+    "ended_at": "2026-12-25T10:34:00+03:00",
+    "lookups": 0,
+    "cost_usd": 0
+  },
+  "lines": [
+    {
+      "about": "idea",
+      "text": "Yıllık fiyatı şimdi bağlayalım, ikinci bir zam gelmeden.",
+      "because": "Zam yeni geldi ve şirketin ödeme sorunu görünmüyor.",
+      "claims": [2, 3]
+    },
+    {
+      "about": "first_words",
+      "text": "Yeni kavanoz fiyatınızı bir yıl sabit tutarsanız siparişi bugünden konuşabiliriz.",
+      "because": "Zammı bildiğimizi söylüyor ve karşılığında ne istediğimizi.",
+      "claims": [2]
+    },
+    {
+      "about": "who",
+      "text": "Karşınızda küçük bir atölye değil, bir holdingin şirketi var.",
+      "because": "Kendi sayfası holdingin çatısı altında olduğunu söylüyor.",
+      "claims": [1]
+    }
+  ]
+}

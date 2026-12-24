@@ -5,7 +5,8 @@
 //   pnpm team:load <folder> --product <id> --by <who>         saves it as the product's next version
 //   pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>]...
 //                  [--field <key>=<value>]... [--same-name] --by <who>
-//   pnpm case:add <case> <claims file>                        a researcher's file: claims, answers, then the score
+//   pnpm case:add <case> <file>                               a researcher's file (claims/1): claims, answers, then the score.
+//                                                             Or a writer's (reading/1): what the claims mean. No new score
 //   pnpm case:check <case> <checks file>                      a checker's file, then the score again
 //   pnpm case:answer <case> --about <signal or rule> --answer <full|half|none|yes|no|unknown> [--text <words>] [--test] --by <who>
 //   pnpm case:move <case> --to <state> [--next <step>] [--on <day>] [--owner <who>] [--result <key>] [--rule <key>]
@@ -28,7 +29,7 @@ import { parseArgs } from "node:util";
 import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
 import { readCustomer, readFile, readTeam } from "../customer/folder.js";
-import { checksFile, claimsFile, type Read } from "../customer/forms.js";
+import { checksFile, claimsFile, type Read, readingFile } from "../customer/forms.js";
 import { casePage, writtenCase } from "../customer/page.js";
 import { type After, customers, Refused } from "../data/customer/index.js";
 import { fontFaceCss } from "../deck/fonts.js";
@@ -41,7 +42,7 @@ const USAGE = `usage: pnpm <command>
   team:check <folder>
   team:load <folder> --product <id> --by <who>
   case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>] [--field <key>=<value>] [--same-name] --by <who>
-  case:add <case> <claims file>
+  case:add <case> <claims or reading file>
   case:check <case> <checks file>
   case:answer <case> --about <signal or rule> --answer <${SCORE_ANSWERS.join("|")}> [--text <words>] [--test] --by <who>
   case:move <case> --to <state> [--next <step>] [--on <day>] [--owner <who>] [--result <key>] [--rule <key>] [--reason <words>] --by <who>
@@ -243,6 +244,12 @@ function makePage({ positionals: [file = "", path = ""], values }: Typed, say: S
   return 0;
 }
 
+/** The number each key of a file got in the case: later files name claims by it. */
+const numbersOf = (numbers: Record<string, number>) =>
+  Object.entries(numbers)
+    .map(([key, no]) => `${key} = ${no}`)
+    .join(", ");
+
 async function runIn(
   db: ReturnType<typeof customers>,
   command: string,
@@ -281,9 +288,14 @@ async function runIn(
         }),
       );
     case "case:add": {
+      const { format } = need(readFile(second, z.looseObject({ format: z.string() })));
+      if (format === "reading/1") {
+        const { numbers, without, ...s } = await db.addReading(handIn(readingFile));
+        const none = without.length > 0 ? [`No line for: ${without.join(", ")}`] : [];
+        return [...standing(s), `lines: ${numbersOf(numbers)}`, ...none];
+      }
       const s = await db.addClaims(handIn(claimsFile));
-      const numbers = Object.entries(s.numbers).map(([key, no]) => `${key} = ${no}`);
-      return [...standing(s), `claims: ${numbers.join(", ")}`];
+      return [...standing(s), `claims: ${numbersOf(s.numbers)}`];
     }
     case "case:check":
       return standing(await db.addChecks(handIn(checksFile)));

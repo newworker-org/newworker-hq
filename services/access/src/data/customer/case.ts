@@ -299,7 +299,7 @@ async function notOnAList(tx: CustomerTx, caseId: string, version: Version, mode
 
 // ---------- what is handed in ----------
 /** The case, held until the end of the transaction, with its customer's day zone and the newest version of its team. */
-async function held(tx: CustomerTx, caseId: string) {
+export async function held(tx: CustomerTx, caseId: string) {
   const rows = await tx.query<{ product: string; mode: string }>(
     "select product_id::text as product, mode from customer_case where id = $1 for update",
     [caseId],
@@ -311,10 +311,10 @@ async function held(tx: CustomerTx, caseId: string) {
 export type HandIn<File> = { caseId: string; file: File; sha256: string };
 
 /** The line of the work itself: how long, how much, and which file, so the same one is not taken twice. */
-async function handedIn(
+export async function handedIn(
   tx: CustomerTx,
   version: Version,
-  h: HandIn<ClaimsFile | ChecksFile>,
+  h: HandIn<{ work: ClaimsFile["work"] }>,
   what: string,
 ): Promise<void> {
   const mark = `${what}/${h.sha256.slice(0, 16)}`;
@@ -340,7 +340,7 @@ async function handedIn(
 
 type NewClaim = Partial<HandedClaim> & Pick<HandedClaim, "question" | "mark" | "text">;
 
-async function addClaim(
+export async function addClaim(
   tx: CustomerTx,
   { caseId, version }: Pick<At, "caseId" | "version">,
   no: number,
@@ -377,6 +377,17 @@ async function addClaim(
     ],
   );
   return rows[0]?.id ?? refuse("The claim was not written");
+}
+
+export async function addTie(
+  tx: CustomerTx,
+  caseId: string,
+  t: { from: string | undefined; to: string | undefined; kind: ClaimsFile["ties"][number]["kind"] },
+): Promise<void> {
+  await tx.query(
+    "insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind) values ($1, $2, $3, $4, $5)",
+    [tx.customerId, caseId, t.from, t.to, t.kind],
+  );
 }
 
 const lastClaim = async (tx: CustomerTx, caseId: string) =>
@@ -427,16 +438,11 @@ export async function addClaims(
   }
   const idsOf = (keys: string[]) => [...new Set(keys.flatMap((k) => ids.get(k) ?? []))];
   for (const t of file.ties)
-    await tx.query(
-      "insert into case_claim_tie (customer_id, case_id, from_claim, to_claim, kind) values ($1, $2, $3, $4, $5)",
-      [
-        tx.customerId,
-        caseId,
-        ids.get(t.from),
-        typeof t.to === "number" ? before.get(t.to) : ids.get(t.to),
-        t.kind,
-      ],
-    );
+    await addTie(tx, caseId, {
+      from: ids.get(t.from),
+      to: typeof t.to === "number" ? before.get(t.to) : ids.get(t.to),
+      kind: t.kind,
+    });
   const said: Said[] = [
     ...file.signals.map((s) => ({ kind: "signal" as const, key: s.signal, ...rest(s) })),
     ...file.stops.map((s) => ({ kind: "rule" as const, key: s.rule, ...rest(s) })),

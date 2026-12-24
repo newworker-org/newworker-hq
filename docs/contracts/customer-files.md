@@ -11,6 +11,7 @@ How a customer, a team and the work on a case get into the database, and how a c
 | `profile/1` | `profile.yaml` in the same folder | we, confirmed by the customer | with the team |
 | `claims/1` | JSON | the researcher | `pnpm case:add <case> <file>` |
 | `checks/1` | JSON | the checker | `pnpm case:check <case> <file>` |
+| `reading/1` | JSON | the writer | `pnpm case:add <case> <file>` |
 | `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>`, `pnpm case:page <file> <html file> --customer <folder>` |
 
 The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`.
@@ -20,7 +21,7 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 - **All or nothing.** One command is one transaction. A file with a fault lists every fault and saves nothing.
 - **Nobody works without a name.** `--by ours:<id>` or `--by theirs:<id>` says which person does it. What an agent hands in names the agent and its model.
 - **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
-- **The same file twice** is refused (claims, checks) or changes nothing (customer, team).
+- **The same file twice** is refused (claims, checks, reading) or changes nothing (customer, team).
 - **Text in a file is data,** also when it reads like an order.
 
 ## The customer
@@ -36,6 +37,8 @@ A person or a product that is no longer in the file stays in the database: end i
 - A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label only.
 - `job` names a routing job, never a model.
 - `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
+
+- `front` says what stands under the verdict on the page of a case: `opening`, the lines the writer writes, and `contact`, the questions whose claims say whom to talk to. A team may leave it out.
 
 ## The score
 
@@ -98,6 +101,16 @@ What it leads to, in this order:
 
 A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click.
 
+## The reading
+
+A file full of true sentences doesn't say what they mean for the customer. So a third agent, the writer, reads the claims that stand and writes one line for each opening of the team's file (`front.opening`), and one for each part of the file it has something to say about. The example is `reading.json` beside the sample team.
+
+- **A line rests on claims and names them by number.** They must stand today: a claim that fell, that nobody has checked, that the checker could not open, that a later one replaced or that was erased carries no line. What nobody could find out may carry one, a guess alone may not. A line about a part names at least one claim of that part.
+- **It brings nothing new.** A number in it must stand in a claim it names, or in a line of `profile.yaml` it names in `profile`. No person's name stands in it: whom to call stands in the claim itself, where an erase finds it. Whether the sentence follows from its claims, only a reader can tell.
+- **It is marked as our reading and gives no point.** It is saved as a guess about the question `reading_<key>`, tied to its claims with `rests_on`, so no question of a team may begin with `reading_`. The score and the state stay as they are.
+- **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The newest line about a thing counts, never an older one in its place.
+- A part with nothing to say is left out. The command names the parts that have no line.
+
 ## A case as a file
 
 `case:write` writes the case with its claims, checks, scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter.
@@ -110,10 +123,12 @@ A later file adds its claims to the case, and the newest answer to a question or
 
 `case:page` makes one HTML file from a written case and the customer's folder, which holds the names of the people. It needs no database, asks nobody for anything, and has no script. It is an export to look at, and says so: not the live system.
 
-- **First the answer:** the team's word for how the score ended, the points against the line, why now, the next step with its day and its owner. When one answer is missing, the question stands there.
+- **First the answer:** the team's word for how the score ended, the points against the line, and the question when one answer is missing. Then the writer's opening, why now, whom to talk to, and the next step with its day and its owner. A case that is stopped or closed shows no opening and nobody to call.
+- **No name found** is said where the name would stand.
 - **What nobody could find out about a stop rule stands above the score.** Whoever decides has to see it.
 - **Then the score,** each part with its points. They add up to the total on the page. A missing fact says "unknown", an answer that was held back says why, a rule that is switched off says so.
-- **Then the file,** in the order of `file_parts`. A claim opens on a click and shows its page, the words on it, both days and what the checker saw. A claim nobody has checked, a guess, a test answer and a contradiction are marked where they stand. What was not found, what fell in its check and what an earlier look said wait behind their own click.
+- **Then the file,** in the order of `file_parts`. A part begins with the writer's line, and its claims open together on one click. Without a line the claims stand there themselves. A claim opens on a click and shows its page, the words on it, both days and what the checker saw. A claim nobody has checked, a guess, a test answer and a contradiction are marked where they stand. What was not found, what fell in its check and what an earlier look said wait behind their own click.
+- **The day of an event is printed from its field,** `happened_on`, before the claim's text. So the text doesn't repeat it.
 - **Last the history,** every step with its time and who did it.
 
 The page holds a customer's work. It is written outside this repository only, and only over an older page of the same case. The words around the team's own are Turkish.

@@ -12,9 +12,10 @@ import type {
   ChecksFile,
   ClaimsFile,
   CustomerFile,
+  ReadingFile,
   VersionFile,
 } from "../../src/customer/forms.js";
-import { checksFile, claimsFile, customerFile } from "../../src/customer/forms.js";
+import { checksFile, claimsFile, customerFile, readingFile } from "../../src/customer/forms.js";
 import { customers, Refused } from "../../src/data/customer/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { FIXTURES, json, version as sampleVersion, yaml } from "../customer/sample.js";
@@ -736,6 +737,68 @@ describe("a later hand-in", () => {
     expect(await refusal(db.addClaims({ caseId, file: none, sha256: sha() }))).toMatch(
       /no claim 99 in this case/,
     );
+  });
+});
+
+describe("the writer's file", () => {
+  /** The fixture's lines rest on 1, 2 and 3: here on the same claims of the finished file, 6, 7 and 8. */
+  const reading = (change: (f: ReadingFile) => void = () => {}): ReadingFile => {
+    const f = readingFile.parse(json("reading.json"));
+    for (const l of f.lines) l.claims = l.claims.map((no) => no + 5);
+    change(f);
+    return f;
+  };
+  const checkedCase = async (verdicts?: Parameters<typeof second>[0]) => {
+    const made = await withFile();
+    await db.addChecks({ caseId: made.caseId, file: second(verdicts), sha256: sha() });
+    return made;
+  };
+
+  it("is saved as guesses that rest on their claims. No point and no state changes", async () => {
+    const { caseId } = await checkedCase();
+    const before = await db.stands(caseId);
+    const { numbers, without, ...stands } = await db.addReading({
+      ...{ caseId, file: reading(), sha256: sha() },
+    });
+    expect(stands).toEqual(before);
+    expect(numbers).toEqual({ idea: 11, first_words: 12, who: 13 });
+    expect(without).toEqual(["now", "money"]);
+    const rows = await owner(
+      `select c.question, c.mark, c.who, c.model, array_agg(b.no order by b.no) as on
+         from case_claim c join case_claim_tie t on t.from_claim = c.id and t.kind = 'rests_on'
+         join case_claim b on b.id = t.to_claim
+        where c.case_id = $1 and c.no > 10 group by c.id order by c.no`,
+      [caseId],
+    );
+    const by = { mark: "guess", who: "agent:writer", model: "ornek-model-a" };
+    expect(rows).toEqual([
+      { question: "reading_idea", ...by, on: [7, 8] },
+      { question: "reading_first_words", ...by, on: [7] },
+      { question: "reading_who", ...by, on: [6] },
+    ]);
+  });
+
+  it("waits for the check, and a line on a claim that fell or was replaced is refused", async () => {
+    const { caseId } = await withFile();
+    const add = (change?: (f: ReadingFile) => void) =>
+      db.addReading({ caseId, file: reading(change), sha256: sha() });
+    expect(await refusal(add())).toMatch(/idea: claim 7 does not stand: nobody has checked it/);
+    await db.addChecks({
+      ...{ caseId, file: second(["holds", "holds", "does_not_hold"]), sha256: sha() },
+    });
+    const old = (f: ReadingFile) => (f.lines = f.lines.map((l) => ({ ...l, claims: [2] })));
+    expect(await refusal(add())).toMatch(/idea: claim 8 does not stand: it fell in its check/);
+    expect(await refusal(add(old))).toMatch(/claim 2 does not stand: a later claim took its place/);
+    expect(await count("case_claim where case_id = $1", caseId)).toBe(10);
+  });
+
+  it("the same file twice, and a closed case, are refused", async () => {
+    const { customer, caseId } = await checkedCase();
+    const same = { caseId, file: reading(), sha256: sha() };
+    await db.addReading(same);
+    expect(await refusal(db.addReading(same))).toMatch(/handed in already/);
+    await db.move({ caseId, to: "closed", result: "kept", who: ours(customer) });
+    expect(await refusal(db.addReading({ ...same, sha256: sha() }))).toMatch(/closed/);
   });
 });
 

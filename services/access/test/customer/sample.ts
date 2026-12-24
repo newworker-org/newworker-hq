@@ -19,5 +19,6 @@ export const version = (): VersionFile => ({
   instructions: {
     "researcher.md": text(join(TEAM_FOLDER, "researcher.md")),
     "checker.md": text(join(TEAM_FOLDER, "checker.md")),
+    "writer.md": text(join(TEAM_FOLDER, "writer.md")),
   },
 });
