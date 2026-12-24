@@ -382,6 +382,40 @@ describe("a researcher's file", () => {
   });
 });
 
+describe("a stop rule only a person may look up", () => {
+  const { team, ...rest } = version();
+  const looked = structuredClone(team);
+  for (const r of looked.stop_rules)
+    if (r.key === "bankrupt") r.look_up = "https://ornek-ilan.example";
+  const faults = (answer: "yes" | "no" | "unknown") => {
+    const file = claimsFile.parse(json("claims.json"));
+    for (const s of file.stops) if (s.rule === "bankrupt") s.answer = answer;
+    return claimsFaults(file, { ...rest, team: looked }, new Set());
+  };
+
+  it("takes an agent's yes and unknown, never its no", () => {
+    expect(faults("yes")).toEqual([]);
+    expect(faults("unknown")).toEqual([]);
+    expect(faults("no")).toEqual([
+      "stop bankrupt: only a person may say no to it, after looking it up. Answer yes with a page, or unknown",
+    ]);
+  });
+
+  it("needs no question that feeds it, because nobody of ours can find out", () => {
+    const alone = structuredClone(looked);
+    for (const q of alone.questions) q.feeds = q.feeds.filter((f) => f !== "bankrupt");
+    expect(versionFaults({ ...rest, team: alone })).toEqual([]);
+  });
+
+  it("is never one that code answers from a list", () => {
+    const both = structuredClone(looked);
+    for (const r of both.stop_rules) if (r.list) r.look_up = "https://ornek-ilan.example";
+    expect(versionFaults({ ...rest, team: both }).join()).toMatch(
+      /stop_rules.never_contact: code answers it from a list, so nobody looks it up/,
+    );
+  });
+});
+
 describe("a checker's file", () => {
   const good = json("checks.json");
   it("the example is right", () => expect(faultsOf(readForm(checksFile, good))).toEqual([]));

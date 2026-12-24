@@ -260,6 +260,59 @@ describe("what a score leads to", () => {
   });
 });
 
+describe("a half where only a person knows the rest", () => {
+  /** "steady" (half 20 of 40) and "recent_change" (half 10 of 25) get a question to the customer too. */
+  const asking = version();
+  for (const s of asking.team.score.flatMap((p) => p.signals))
+    if (["steady", "recent_change"].includes(s.key)) s.customer_question = `Örnek soru ${s.key}?`;
+  const claims = [claim("a")];
+  const with_ = (said: Said[], more: ClaimFact[] = []) =>
+    run(said, [...claims, ...more], { version: asking });
+
+  it("an agent's half proves its points and leaves the rest open", () => {
+    const s = with_([signal("steady", "half", ["a"])]);
+    expect(lineOf(s, "steady")).toMatchObject({ answer: "half", proven: 20, possible: 40 });
+    expect([s.proven, s.possible]).toEqual([20, 100]);
+  });
+
+  it("a person's half closes it, and so does an agent's full or none", () => {
+    const told = claim("p", { who: "theirs:x", question: "steady", value: "half" });
+    expect(lineOf(with_([signal("steady", "half", ["p"])], [told]), "steady")).toMatchObject({
+      ...{ proven: 20, possible: 20 },
+    });
+    expect(lineOf(with_([signal("steady", "full", ["a"])]), "steady").possible).toBe(40);
+    expect(lineOf(with_([signal("steady", "none", ["a"])]), "steady").possible).toBe(0);
+  });
+
+  it("asks for the one that can bring the most, while all of them together reach the line", () => {
+    // 20 + 20 proven. Open: 20 of steady, 25 of recent_change, 15 of our_share.
+    const s = with_([signal("steady", "half", ["a"]), signal("backup_plant", "full", ["a"])]);
+    expect(s).toMatchObject({ proven: 40, outcome: "one_answer", asks: "recent_change" });
+    // 20 proven, and 20 + 15 can still come: 55, under the line of 60.
+    const short = with_([
+      signal("steady", "half", ["a"]),
+      signal("backup_plant", "none", ["a"]),
+      signal("recent_change", "none", ["a"]),
+    ]);
+    expect(short).toMatchObject({ proven: 20, outcome: "under_line", asks: null });
+  });
+
+  it("a person who does not know leaves the half as it is, and is not asked again", () => {
+    const none = claim("q", { who: "theirs:x", question: "steady", value: "unknown" });
+    const before = [signal("steady", "half", ["a"])];
+    const said = merge(before, [signal("steady", "unknown", ["q"])], [...claims, none]);
+    expect(said).toEqual(before);
+    const all = [
+      ...[signal("backup_plant", "full", ["a"]), signal("recent_change", "none", ["a"])],
+      signal("our_share", "none", ["a"]),
+    ];
+    expect(with_([...said, ...all]).asks).toBe("steady");
+    expect(with_([...said, ...all], [none])).toMatchObject({
+      ...{ proven: 40, possible: 60, outcome: "under_line", asks: null },
+    });
+  });
+});
+
 describe("stop rules", () => {
   const all: Said[] = [signal("steady", "full", ["a"]), signal("backup_plant", "full", ["a"])];
   const broke = rule("bankrupt", "yes", ["a"]);

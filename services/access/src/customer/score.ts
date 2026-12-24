@@ -4,6 +4,9 @@
 // An agent answers a signal with full, half, none or unknown and names its claims. Code gives the points of the team's
 // file and adds them up. An answer counts only when a claim behind it stands; otherwise it counts as unknown, and the
 // line says why. Unknown proves nothing and stays possible, so a missing fact is never a "no".
+//
+// Where the team's file has a question to the customer, an agent's half says how far a stranger could see. The rest stays
+// possible until a person answers.
 
 import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contracts";
 import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
@@ -167,13 +170,18 @@ export function answerFromList(
   return { line, found };
 }
 
-/** The answers of a new hand-in beside those before it. An agent never replaces what a person said. */
+/**
+ * The answers of a new hand-in beside those before it. An agent never replaces what a person said. A person who does not
+ * know takes no point away that an agent proved.
+ */
 export function merge(before: Said[], now: Said[], claims: readonly ClaimFact[]): Said[] {
   const byPerson = (s: Said) => claims.some((c) => s.claims.includes(c.id) && isPerson(c.who));
   const same = (a: Said, b: Said) => a.kind === b.kind && a.key === b.key;
   const kept = before.map((old) => {
     const next = now.find((n) => same(n, old));
-    return next && (!byPerson(old) || byPerson(next)) ? next : old;
+    if (!next || (byPerson(old) && !byPerson(next))) return old;
+    const knew = old.kind === "signal" && !byPerson(old) && old.said !== "unknown";
+    return knew && byPerson(next) && next.said === "unknown" ? old : next;
   });
   return [...kept, ...now.filter((n) => !before.some((old) => same(n, old)))];
 }
@@ -190,6 +198,26 @@ type Asked = {
   claims: readonly ClaimFact[];
   said: readonly Said[];
 };
+
+/**
+ * What a person can still be asked about, with the points a full answer would add: the most first. A signal somebody has
+ * answered already, if only with "I don't know", is not asked again.
+ */
+export function openQuestions(
+  signals: readonly Signal[],
+  lines: readonly Pick<ScoreLine, "kind" | "key" | "proven" | "possible">[],
+  claims: readonly Pick<ClaimFact, "question" | "who">[],
+): { signal: Signal; brings: number }[] {
+  return signals
+    .filter((s) => s.customer_question)
+    .filter((s) => !claims.some((c) => c.question === s.key && isPerson(c.who)))
+    .map((signal) => {
+      const line = lines.find((l) => l.kind === "signal" && l.key === signal.key);
+      return { signal, brings: line ? line.possible - line.proven : 0 };
+    })
+    .filter((q) => q.brings > 0)
+    .toSorted((a, b) => b.brings - a.brings);
+}
 
 export function score(input: Asked): Scored {
   const { team } = input.version;
@@ -217,7 +245,7 @@ export function score(input: Asked): Scored {
       const said = saidOf("signal", signal.key);
       // "None" says nothing fresh happened, so it can name no event.
       const events = said.said === "none" ? null : (signal.events ?? null);
-      return { signal, ...lineOf(part.key, said, events, pointsOf(signal)) };
+      return { signal, ...lineOf(part.key, said, events, pointsOf(signal, persons(said))) };
     }),
   );
   const rules = team.stop_rules
@@ -260,21 +288,25 @@ export function score(input: Asked): Scored {
   if (proven >= line) return done("passed");
 
   // What only the customer can answer, and has not been asked in vain.
-  const open = signals.filter(
-    ({ signal, line: l }) => signal.customer_question && l.answer === "unknown" && !persons(l),
+  const open = openQuestions(
+    signals.map((s) => s.signal),
+    answers,
+    input.claims,
   );
-  const most = open.toSorted((a, b) => b.signal.full.points - a.signal.full.points)[0];
-  const reach = proven + open.reduce((n, o) => n + o.signal.full.points, 0);
+  const [most] = open;
+  const reach = proven + open.reduce((n, o) => n + o.brings, 0);
   return most && reach >= line ? done("one_answer", most.signal.key) : done("under_line");
 }
 
 type PointsOf = (answer: Answer) => { proven: number; possible: number };
 
 const pointsOf =
-  (signal: Signal): PointsOf =>
+  (signal: Signal, byPerson: boolean): PointsOf =>
   (answer) => {
-    if (answer === "unknown") return { proven: 0, possible: signal.full.points };
-    const points =
-      answer === "full" ? signal.full.points : answer === "half" ? (signal.half?.points ?? 0) : 0;
-    return { proven: points, possible: points };
+    const full = signal.full.points;
+    const proven = answer === "full" ? full : answer === "half" ? (signal.half?.points ?? 0) : 0;
+    const open =
+      answer === "unknown" ||
+      (answer === "half" && signal.customer_question !== undefined && !byPerson);
+    return { proven, possible: open ? full : proven };
   };

@@ -12,7 +12,7 @@ import { type CustomerFile, type Signal, teamFile, type VersionFile } from "./fo
 import { Html, html, type Part, write } from "./html.js";
 import { CSS } from "./page-look.js";
 import { isReading, READING, whyNot } from "./reading.js";
-import type { HeldBack } from "./score.js";
+import { type HeldBack, openQuestions } from "./score.js";
 
 // ---------- the written case, as far as the page reads it ----------
 const text = z.string();
@@ -360,6 +360,9 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
   /** Why an answer is unknown. The reason of one that does not count speaks for a thing we don't know, so it waits inside. */
   const whyOpen = (a: Answer) => heldWords(a) || a.why || "";
   const unknown = html`<i>bilinmiyor</i>`;
+  const signals = scored.team.score.flatMap((p) => p.signals);
+  /** What the customer can still be asked, the question of today first. */
+  const toAsk = openQuestions(signals, answers, w.claims);
 
   function signalOf(signal: Signal): Html {
     const a = answers.find((x) => x.kind === "signal" && x.key === signal.key);
@@ -367,8 +370,10 @@ export function casePage(w: WrittenCase, customer: CustomerFile, look: Look): st
     const meant = signal[a.answer as "full" | "half" | "none"]?.when;
     // The answer stands beside its points: a question that is answered with no would read against them.
     const [first, second] = a.answer === "unknown" ? [signal.ask] : [meant, signal.ask];
+    const rest = a.answer === "half" ? a.possible - a.proven : 0;
+    const theirs = toAsk.some((q) => q.signal === signal);
     return html`<li><p class="ask"><span>${first}</span><b>${a.answer === "unknown" ? unknown : a.proven} / ${signal.full.points}</b></p>
-${second && html`<p>${second}</p>`}${heldBack(a)}${a.why && html`<p>${a.why}</p>`}${behind(a).map((c) => claim(c))}</li>`;
+${second && html`<p>${second}</p>`}${rest > 0 && html`<p>Kalan ${rest} puan ${theirs ? `sizin cevabınıza bağlı: “${signal.customer_question}”` : "açık."}</p>`}${heldBack(a)}${a.why && html`<p>${a.why}</p>`}${behind(a).map((c) => claim(c))}</li>`;
   }
   const parts = scored.team.score.map((part) => {
     const mine = answers.filter((a) => a.kind === "signal" && a.part === part.key);
@@ -399,12 +404,19 @@ ${second && html`<p>${second}</p>`}${heldBack(a)}${a.why && html`<p>${a.why}</p>
   // The one the customer is asked about stands in the question itself, and those the team wants to see first above the rest.
   const first = goesOn
     ? (team.front?.rules?.rules ?? []).flatMap(
-        (key) => rules.find((a) => a.key === key && key !== score?.asks) ?? [],
+        (key) =>
+          rules.find(
+            (a) =>
+              a.key === key &&
+              key !== score?.asks &&
+              !(a.answer === "unknown" && ruleOf(key)?.look_up !== undefined),
+          ) ?? [],
       )
     : [];
-  const open = rules.filter(
-    (a) => a.answer === "unknown" && a.key !== score?.asks && !first.includes(a),
-  );
+  const unknownRules = rules.filter((a) => a.answer === "unknown" && a.key !== score?.asks);
+  // What only a person may look up is unknown on every case. So it is a step with its address, and no warning.
+  const lookUp = unknownRules.filter((a) => ruleOf(a.key)?.look_up !== undefined);
+  const open = unknownRules.filter((a) => !first.includes(a) && !lookUp.includes(a));
   // Those nobody could answer stand above the score. The others wait here, with the ones that are switched off.
   const answered = rules.filter((a) => a.answer !== "unknown" && !first.includes(a));
   const off = scored.team.stop_rules.filter((r) => !r.active);
@@ -544,15 +556,29 @@ ${second && html`<p>${second}</p>`}${heldBack(a)}${a.why && html`<p>${a.why}</p>
     : closed && now.result !== null
       ? nameIn(team.results, now.result)
       : (scored.team.words.verdict?.[score.outcome] ?? VERDICT[score.outcome]);
-  const asks = scored.team.score.flatMap((p) => p.signals).find((s) => s.key === score?.asks);
+  const asks = signals.find((s) => s.key === score?.asks);
   const stopClaim = claims.get(now?.claim_id ?? "");
   const fields = team.fields.flatMap((f) => w.case.fields[f.key] ?? []);
 
+  /** What the points become with a full answer to today's question, and which answers are needed after it. */
+  const becomes = (proven: number, line: number): string => {
+    const [now, ...later] = toAsk;
+    let points = proven + (now?.brings ?? 0);
+    const first = `puan ${points} olur`;
+    if (points >= line) return `${first} ve sınırı geçer.`;
+    const after: string[] = [];
+    for (const q of later) {
+      if (points >= line) break;
+      points += q.brings;
+      after.push(`“${q.signal.customer_question}”`);
+    }
+    return `${first}. Sınır ${line}, geçmesi için ${few(after.length)} cevap daha gerekir: ${after.join(" ")}`;
+  };
   const question =
     score?.outcome === "one_answer" &&
     html`<div class="you"><p class="label">Sizden bir cevap bekliyoruz</p><p class="big">${asks ? asks.customer_question : `${ruleOf(score.asks)?.name}: bu doğru mu?`}</p><p>${
       asks
-        ? `“${asks.full.when}” derseniz puan ${score.proven + asks.full.points} olur ve sınırı geçer.`
+        ? `“${asks.full.when}” derseniz ${becomes(score.proven, score.line)}`
         : `${fromList(score.asks) ?? `${ruleOf(score.asks)?.stops_when}.`} Evet derseniz durur, hayır derseniz sürer.`
     }</p></div>`;
 
@@ -618,13 +644,24 @@ ${second && html`<p>${second}</p>`}${heldBack(a)}${a.why && html`<p>${a.why}</p>
 <p class="under">${[w.case.address && link(w.case.address), ...fields].filter(Boolean).map((x, i) => [i > 0 && ", ", x])}</p>
 <section class="answer">
 <h2>${verdict}</h2>
-${score && html`<p class="big">Kanıtlayabildiğimiz puan ${score.proven}, sınır ${score.line}.${score.possible > score.proven && ` Cevabını bulamadığımız sorular en çok ${score.possible - score.proven} puan ekler.`}</p>`}
+${score && html`<p class="big">Kanıtlayabildiğimiz puan ${score.proven}, sınır ${score.line}.${score.possible > score.proven && ` Açık kalan sorular en çok ${score.possible - score.proven} puan ekler.`}</p>`}
 ${now?.stop_rule && html`<p><b>${nameIn(scored.team.stop_rules, now.stop_rule)}.</b> ${fromList(now.stop_rule) ?? `${ruleOf(now.stop_rule)?.stops_when}.`}</p>${stopClaim && claim(stopClaim)}`}
 ${question}
 ${opening}
 ${score && events.length > 0 && html`<div class="now"><p class="label">Neden şimdi</p>${happened.length > 0 ? [...new Set(happened)].map((c) => claim(c)) : nothingNew}</div>`}
 ${firstRules}
 ${contact}
+${
+  goesOn &&
+  lookUp.length > 0 &&
+  label(
+    "İlk mesajdan önce siz bakın",
+    lookUp.map(
+      (a) =>
+        html`<p>${ruleOf(a.key)?.name}: “${w.case.name}” adını ${link(ruleOf(a.key)?.look_up ?? "")} adresinde arayın, bir dakika sürer.</p>`,
+    ),
+  )
+}
 ${now && !closed && label("Sıradaki adım", html`<p>${step(now)}.${now.owner && ` Sorumlu: ${person(now.owner)}`}</p>`)}
 </section>
 ${
