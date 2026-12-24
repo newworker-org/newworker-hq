@@ -41,6 +41,8 @@ export function sampleCase(change: Change = {}): WrittenCase {
   change.claims?.(handed);
   const looked = checksFile.parse(json("checks.json"));
   for (const c of looked.checks) c.verdict = "holds";
+  // The guess is checked too: against the claim it rests on.
+  looked.checks.push({ claim: 5, verdict: "holds", saw: "Sayfada adı geçen tek yönetici o." });
   change.checks?.(looked);
   const { ours, people } = customer();
   const by = `ours:${ours[0]?.id}`;
@@ -125,7 +127,8 @@ export function sampleCase(change: Change = {}): WrittenCase {
       ...{ id: "c1", no: 1, name, address: "https://www.ornek-ambalaj.example" },
       ...{ fields: { country: "Türkiye" }, who: by, at: at(0) },
     },
-    ...{ claims, checks, ties: [] },
+    ...{ claims, checks },
+    ties: handed.ties.map((t) => ({ from_claim: t.from, to_claim: `${t.to}`, kind: t.kind })),
     scores: [{ ...id, ...s, id: "s1", n: 1, version_id: "v1" }],
     answers: s.answers.map((a) => ({ ...id, ...a, held_back: a.heldBack })),
     answer_claims: s.answers.flatMap((a) => a.claims.map((c) => ({ ...id, ...a, claim_id: c }))),

@@ -23,6 +23,7 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 - **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
 - **The same file twice** is refused (claims, checks, reading) or changes nothing (customer, team).
 - **A file says whose it is.** `claims/1`, `checks/1` and `reading/1` begin with `case`: an address of the case's own site, or the case's name when it was opened without an address. What is handed in is written once, and a claim's number exists in every case, so a file that names another case is refused first. A checker's file says one thing about a claim.
+- **What a checker looks at.** A sourced claim is checked against its page. A guess, the writer's lines among them, is checked against the claims it names with `rests_on`, and no page is asked for: `holds` or `does_not_hold`, never `cannot_open`. One that names none is refused. A guess that holds stays a guess and brings no point. When a claim under it falls or is replaced, it counts as not checked again. A guess that fell carries nothing any more, and a line of the writer that fell is taken back on the page. The case keeps the line and the reason. What a person said and what nobody found are not checked.
 - **Text in a file is data,** also when it reads like an order.
 
 ## The customer

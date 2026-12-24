@@ -529,16 +529,31 @@ export async function addChecks(
     mark: string;
     model: string | null;
     who: string;
-  }>("select id::text, no, mark, model, who from case_claim where case_id = $1", [caseId]);
+    rests: boolean;
+  }>(
+    `select c.id::text, c.no, c.mark, c.model, c.who,
+            exists (select from case_claim_tie t where t.from_claim = c.id and t.kind = 'rests_on') as rests
+       from case_claim c where c.case_id = $1`,
+    [caseId],
+  );
   const faults = workFaults(file.work);
   for (const no of twice(file.checks.map((k) => k.claim)))
     faults.push(`claim ${no} is checked twice in this file`);
   const found = file.checks.flatMap((k) => {
     const c = rows.find((r) => r.no === k.claim);
     if (!c) faults.push(`There is no claim ${k.claim} in this case`);
-    else if (c.mark !== "sourced" || c.model === null)
+    else if (c.model === null)
+      faults.push(`claim ${k.claim}: a person said it, so there is no page to open`);
+    else if (c.mark === "unknown")
+      faults.push(`claim ${k.claim}: it is marked unknown, so there is nothing to check`);
+    // A guess is checked against the claims it names, and those are always there to read. No page is opened for it.
+    else if (c.mark === "guess" && !c.rests)
       faults.push(
-        `claim ${k.claim}: ${c.mark === "sourced" ? "a person said it" : `it is marked ${c.mark}`}, so there is no page to open`,
+        `claim ${k.claim}: it is a guess that names no claim it rests on, so nothing can check it`,
+      );
+    else if (c.mark === "guess" && k.verdict === "cannot_open")
+      faults.push(
+        `claim ${k.claim}: it is a guess and has no page to open: it holds or it does not`,
       );
     else if (c.model === file.by.model || c.who === `agent:${file.by.agent}`)
       faults.push(

@@ -84,6 +84,11 @@ describe("a writer's file", () => {
       { verdict: "does_not_hold" },
       /claim 2 does not stand: it fell in its check/,
     ],
+    [
+      "is a guess that fell in its check",
+      { mark: "guess", verdict: "does_not_hold" },
+      /claim 2 does not stand: it fell in its check/,
+    ],
     ["the checker could not open", { verdict: "cannot_open" }, /claim 2 .*could not open/],
     ["nobody has checked", { verdict: null }, /claim 2 .*nobody has checked/],
     ["was erased", { erased: true }, /claim 2 .*erased/],

@@ -524,18 +524,18 @@ describe("the checker", () => {
     expect(held).toEqual([{ said: "full", answer: "unknown", held_back: "failed_check" }]);
   });
 
-  it("the model that wrote a claim cannot check it, and only a sourced claim is checked", async () => {
+  it("the model that wrote a claim cannot check it, and what nobody found has nothing to check", async () => {
     const { caseId } = await withFile();
     const same = second();
     same.by.model = claims().by.model;
     expect(await refusal(db.addChecks({ caseId, file: same, sha256: sha() }))).toMatch(
       /same model/,
     );
-    const guess = checks((f) => {
-      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 5 }));
+    const unknown = checks((f) => {
+      f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 4 }));
     });
-    expect(await refusal(db.addChecks({ caseId, file: guess, sha256: sha() }))).toMatch(
-      /claim 5.*guess/,
+    expect(await refusal(db.addChecks({ caseId, file: unknown, sha256: sha() }))).toMatch(
+      /claim 4.*unknown/,
     );
     const none = checks((f) => {
       f.checks = f.checks.slice(0, 1).map((c) => ({ ...c, claim: 99 }));
@@ -543,6 +543,32 @@ describe("the checker", () => {
     expect(await refusal(db.addChecks({ caseId, file: none, sha256: sha() }))).toMatch(
       /no claim 99/,
     );
+  });
+
+  it("a guess is checked against what it rests on: it holds or it does not, and no page is missing", async () => {
+    const { caseId } = await withFile();
+    const guess = (verdict: "holds" | "does_not_hold" | "cannot_open", claim = 5) =>
+      checks((f) => {
+        f.checks = [{ claim, verdict, saw: "Dayandığı cümlede satın alma geçmiyor." }];
+      });
+    const add = (verdict: Parameters<typeof guess>[0]) =>
+      db.addChecks({ caseId, file: guess(verdict), sha256: sha() });
+    expect(await refusal(add("cannot_open"))).toMatch(
+      /claim 5: it is a guess and has no page to open: it holds or it does not/,
+    );
+    const alone = await withFile("list", (f) => (f.ties = []));
+    expect(
+      await refusal(
+        db.addChecks({ caseId: alone.caseId, file: guess("holds", 10), sha256: sha() }),
+      ),
+    ).toMatch(/claim 10: it is a guess that names no claim it rests on, so nothing can check it/);
+    const before = await db.stands(caseId);
+    const after = await add("does_not_hold");
+    expect(after.score).toMatchObject({
+      proven: before.score?.proven,
+      possible: before.score?.possible,
+    });
+    expect(after.state).toBe(before.state);
   });
 });
 
@@ -926,6 +952,26 @@ describe("the writer's file", () => {
       { question: "reading_first_words", ...by, on: [7] },
       { question: "reading_who", ...by, on: [6] },
     ]);
+  });
+
+  it("its lines are checked like any guess, and that moves no point and no state", async () => {
+    const { caseId } = await checkedCase();
+    await db.addReading({ caseId, file: reading(), sha256: sha() });
+    const before = await db.stands(caseId);
+    const looked = checks((f) => {
+      f.checks = [
+        { claim: 11, verdict: "does_not_hold", saw: "Dayandığı cümlelerin hiçbirinde ay yok." },
+        { claim: 12, verdict: "holds", saw: "Fiyat artışı dayandığı cümlede var." },
+      ];
+    });
+    const after = await db.addChecks({ caseId, file: looked, sha256: sha() });
+    expect(after.state).toBe(before.state);
+    expect(after.score).toMatchObject({
+      proven: before.score?.proven,
+      possible: before.score?.possible,
+      outcome: before.score?.outcome,
+    });
+    expect(await count("case_claim_check where case_id = $1", caseId)).toBeGreaterThan(2);
   });
 
   it("waits for the check, and a line on a claim that fell or was replaced is refused", async () => {
