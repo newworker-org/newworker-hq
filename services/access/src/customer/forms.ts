@@ -610,6 +610,10 @@ const hostOf = (address: string) => {
   }
 };
 
+/** What must hold inside the times of any agent's work. They are moments: two time zones can stand in one file. */
+export const workFaults = ({ started_at, ended_at }: ClaimsFile["work"]): string[] =>
+  Date.parse(ended_at) < Date.parse(started_at) ? ["work: it ended before it started"] : [];
+
 /**
  * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
  * for already.
@@ -619,7 +623,7 @@ export function claimsFaults(
   { team }: VersionFile,
   answered: ReadonlySet<string>,
 ): string[] {
-  const faults: string[] = [];
+  const faults = workFaults(file.work);
   const say = (text: string) => faults.push(text);
   const questions = new Map(team.questions.map((q) => [q.key, q]));
   const signals = new Map(team.score.flatMap((p) => p.signals).map((s) => [s.key, s]));
@@ -628,7 +632,6 @@ export function claimsFaults(
 
   if (!team.agents.some((a) => a.key === file.by.agent))
     say(`by: the team has no agent "${file.by.agent}"`);
-  if (file.work.ended_at < file.work.started_at) say("work: it ended before it started");
   for (const k of twice(file.claims.map((c) => c.key))) say(`claims: "${k}" stands twice`);
   for (const c of file.claims) {
     const at = `claim ${c.key}`;
@@ -643,6 +646,8 @@ export function claimsFaults(
       say(
         `${at}: this question is about people, so it needs about_person ("p1", the same for one person)`,
       );
+    if (c.read_at && Date.parse(c.read_at) > Date.parse(file.work.ended_at))
+      say(`${at}: read_at is later than the end of the work`);
     if (c.absent && c.mark !== "sourced") say(`${at}: only a sourced claim can be absent`);
     if (c.mark === "sourced" && c.absent) {
       if (!c.looked_at || !c.read_at) say(`${at}: absent needs looked_at and read_at`);
@@ -670,20 +675,29 @@ export function claimsFaults(
       if (typeof k === "string" && !claims.has(k)) say(`ties: there is no claim "${k}"`);
     if (t.from === t.to) say(`ties: "${t.from}" is tied to itself`);
   }
+  /** An answer stands on claims that answer one of its own questions. The team's file says which those are. */
+  const standsOn = (at: string, key: string, keys: readonly string[]) => {
+    for (const k of keys) {
+      const about = claims.get(k)?.question;
+      if (about === undefined) say(`${at}: there is no claim "${k}"`);
+      else if (questions.get(about)?.feeds.includes(key) === false)
+        say(`${at}: claim "${k}" answers "${about}", which says nothing about it`);
+    }
+  };
   for (const k of twice(file.signals.map((s) => s.signal))) say(`signals: "${k}" stands twice`);
   for (const s of file.signals) {
     const known = signals.get(s.signal);
     if (!known) say(`signals: there is no signal "${s.signal}"`);
     else if (s.answer === "half" && !known.half) say(`signal ${s.signal}: it has no half`);
-    for (const k of s.claims)
-      if (!claims.has(k)) say(`signal ${s.signal}: there is no claim "${k}"`);
+    if (known) standsOn(`signal ${s.signal}`, s.signal, s.claims);
   }
   for (const k of twice(file.stops.map((s) => s.rule))) say(`stops: "${k}" stands twice`);
   for (const s of file.stops) {
-    if (!rules.has(s.rule)) say(`stops: there is no stop rule "${s.rule}"`);
-    if (rules.get(s.rule)?.list !== undefined)
+    const known = rules.get(s.rule);
+    if (!known) say(`stops: there is no stop rule "${s.rule}"`);
+    else if (known.list !== undefined)
       say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
-    for (const k of s.claims) if (!claims.has(k)) say(`stop ${s.rule}: there is no claim "${k}"`);
+    else standsOn(`stop ${s.rule}`, s.rule, s.claims);
   }
   const have = new Set([...answered, ...file.claims.map((c) => c.question)]);
   for (const q of team.questions)

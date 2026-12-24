@@ -273,6 +273,41 @@ describe("a claim", () => {
   });
 });
 
+describe("a fact that was corrected", () => {
+  it("does not stand under why now, also in a file whose score is older than the correction", () => {
+    const text = closed(
+      page({
+        written: (w) => {
+          const old = w.claims.find((c) => c.event !== null);
+          if (!old) throw new Error("the sample has no event");
+          const text = "Zam başka bir üründeydi, 2019'da.";
+          const at = "2026-12-25T09:00:00.000000+00:00";
+          w.claims.push({ ...old, id: "y", event: null, happened_on: null, text, at });
+          w.ties.push({ from_claim: "y", to_claim: old.id, kind: "corrects" });
+        },
+      }),
+    );
+    inOrder(
+      text,
+      "Neden şimdi",
+      "Süresi içinde, günü belli bir olay bulunamadı.",
+      "Puan\n",
+      "Zam başka",
+    );
+    expect(text).not.toContain("yüzde 12 zam");
+  });
+
+  it("says why the answer that stood on it no longer counts", () => {
+    const text = seen({
+      written: (w) => {
+        const a = w.answers.find((x) => x.key === "recent_change");
+        Object.assign(a ?? {}, { answer: "unknown", held_back: "replaced", proven: 0 });
+      },
+    });
+    expect(text).toContain("“tam” idi ama sayılmadı: dayandığı bilginin yerini yenisi aldı.");
+  });
+});
+
 describe("a rule that code answered from the customer's list", () => {
   it("not on it: it waits with the other answered rules, with the list and its day", () => {
     expect(closed(page())).toContain("Diğer durdurma kuralları: 1’i geçerli değil, 1’i kapalı");
@@ -286,7 +321,7 @@ describe("a rule that code answered from the customer's list", () => {
       "Önce tek cevap",
       "Sizden tek cevap",
       "Çalışılmayacaklar listesinde: bu doğru mu?",
-      "benzer bir ad var, “Örnek Teneke”.",
+      "“Örnek Teneke” buna benziyor.",
       "Evet derseniz durur, hayır derseniz sürer.",
     );
     expect(text).not.toContain("cevap bulunamadı");

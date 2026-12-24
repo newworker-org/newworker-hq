@@ -52,6 +52,8 @@ async function newCustomer(change: (c: CustomerFile) => void = () => {}) {
   const productId = c.products[0]?.id ?? "";
   const file = version();
   file.profile.customer = c.short;
+  // Here a new head of buying is a recent change too, so a claim that names a person may stand behind points.
+  for (const q of file.team.questions) if (q.key === "buyer") q.feeds.push("recent_change");
   await db.loadTeam({ productId, folder: "2026-12-25-1", version: file, who: by });
   return { customer: c, by, productId };
 }

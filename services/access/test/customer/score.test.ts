@@ -20,6 +20,7 @@ const claim = (id: string, more: Partial<ClaimFact> = {}): ClaimFact => ({
   erased: false,
   value: null,
   verdict: null,
+  current: true,
   ...more,
 });
 const signal = (key: string, said: Said["said"], claims: string[] = []): Said => ({
@@ -132,6 +133,12 @@ describe("an answer is held back to unknown", () => {
     ["nobody could open the page again", [claim("a", { verdict: "cannot_open" })], "cannot_open"],
     ["it was read too long ago", [claim("a", { readOn: "2026-11-24" })], "too_old"],
     ["the claim's words were erased", [claim("a", { erased: true })], "no_claim"],
+    ["a later claim took its place", [claim("a", { current: false })], "replaced"],
+    [
+      "a later claim took the place of one of two",
+      [claim("a", { verdict: "holds" }), claim("b", { current: false })],
+      "replaced",
+    ],
   ])("when %s", (_, claims, why) => {
     expect(held(claims)).toMatchObject({
       said: "full",
@@ -181,7 +188,8 @@ describe("a signal about events counts only while the event is fresh", () => {
     ["on its last fresh day", "price_rise", "2026-10-26", "full", null],
     ["one day later", "price_rise", "2026-10-25", "unknown", "too_old"],
     ["another kind stays fresh longer", "new_owner", "2026-10-25", "full", null],
-    ["a day that is still to come", "price_rise", "2027-01-15", "full", null],
+    ["today", "price_rise", DAY, "full", null],
+    ["tomorrow", "price_rise", "2026-12-26", "unknown", "not_yet"],
   ])("%s", (_, event, happenedOn, answer, heldBack) => {
     expect(change({ event, happenedOn })).toMatchObject({ answer, heldBack });
   });
@@ -312,6 +320,16 @@ describe("stop rules", () => {
     });
   });
 
+  it("a claim whose place a later one took holds no yes, and the yes stays on the other", () => {
+    const old = claim("a", { current: false });
+    const s = run([rule("bankrupt", "yes", ["a"])], [old]);
+    expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "unknown", heldBack: "replaced" });
+    expect(run([rule("bankrupt", "yes", ["a", "b"])], [old, claim("b")]).stop).toEqual({
+      rule: "bankrupt",
+      claim: "b",
+    });
+  });
+
   it("a no to a rule falls with one failed claim, like points do", () => {
     const s = run(
       [...all, rule("bankrupt", "no", ["b", "c"])],
@@ -427,6 +445,7 @@ describe("a stop rule that code answers from the customer's list", () => {
     expect(owner().stop).toEqual({ rule: KEY, claim: null });
     expect(owner({ question: "changed" }).stop).toBeNull();
     expect(owner({ verdict: "does_not_hold" }).stop).toBeNull();
+    expect(owner({ current: false })).toMatchObject({ stop: null, asks: null });
     // A guess is no name to stop on, but enough to ask.
     expect(owner({ mark: "guess" })).toMatchObject({ outcome: "one_answer", asks: KEY });
   });

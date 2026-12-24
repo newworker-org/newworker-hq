@@ -160,6 +160,8 @@ const HELD_BACK: Record<HeldBack, string> = {
   guess: "yalnız tahmine dayanıyor",
   cannot_open: "denetçi sayfayı açamadı",
   too_old: "dayandığı bilgi artık eski",
+  replaced: "dayandığı bilginin yerini yenisi aldı",
+  not_yet: "olayın günü henüz gelmedi",
 };
 const CHECKED: Record<string, string> = {
   holds: "Doğru buldu",
@@ -396,7 +398,7 @@ ${heldBack(a)}<p>${a.why ?? meant}</p>${behind(a).map(claim)}</li>`;
   const happened = answers
     .filter((a) => a.proven > 0 && events.some((s) => s.key === a.key))
     .flatMap(behind)
-    .filter((c) => c.event !== null && !fell(c));
+    .filter((c) => c.event !== null && !fell(c) && current.has(c.id));
 
   // ---- the file ----
   // The current answer to each question is shown, the earlier ones wait behind a click. Where the writer said what a part

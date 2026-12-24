@@ -101,6 +101,7 @@ export function sampleCase(change: Change = {}): WrittenCase {
       readOn: "2026-12-25",
       test: c.test,
       erased: false,
+      current: true,
     },
     verdict: checks.findLast((k) => k.claim_id === c.id)?.verdict ?? null,
   }));

@@ -127,10 +127,11 @@ function same(a: unknown, b: unknown): boolean {
 // ---------- the database ----------
 /**
  * The two people of the test copy. Their ids are fixed, because the customer's file, which never comes here, names them
- * by the same ones: whoever signs in is then the person the file gives a duty to.
+ * by the same ones: whoever signs in is then the person the file gives a duty to. No real name stands in code: these are
+ * words for what they do here.
  */
 export const PEOPLE = {
-  founder: { id: "da0dace6-fd63-42df-ac24-86ec07ea6c01", name: "esad", role: "founder" },
+  founder: { id: "da0dace6-fd63-42df-ac24-86ec07ea6c01", name: "Kurucu", role: "founder" },
   robot: {
     ...{ id: "081112a3-7def-4820-8399-a4f36ed619a3", name: "newworker kurulum ekibi" },
     ...{ role: "engineer", email: "kurulum@hq-test.invalid" },
