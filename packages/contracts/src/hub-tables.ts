@@ -1,4 +1,4 @@
-// The tables of the customer's hub (migrations 0108 and 0109; docs/contracts/data.md, "The hub"). What a screen reads is in
+// The tables of the customer's hub (migrations 0108 to 0111; docs/contracts/data.md, "The hub"). What a screen reads is in
 // hub.ts. As in customer.ts, one place for the schemas, the lists and the checks: tables.ts, values.ts and checks.ts take
 // them from here, so the drift test holds them to the database.
 
@@ -7,13 +7,29 @@ import { bool, dateOnly, int, jsonObject, numeric, text, timestamp, uuid } from 
 import { CONTACT_WAYS } from "./customer.js";
 import {
   HUB_APPROVAL_ANSWERS,
+  HUB_COMING,
   HUB_DATE_STATES,
+  HUB_DECISION_STATES,
   HUB_DELIVERY_STATES,
+  HUB_DIRECTIONS,
+  HUB_DOCUMENT_STATES,
+  HUB_EVERY,
+  HUB_GUIDE_SHELVES,
+  HUB_MEETING_STATES,
+  HUB_NOTE_STATES,
+  HUB_PLACES,
+  HUB_POINT_STATES,
+  HUB_REQUEST_KINDS,
+  HUB_REQUEST_STATES,
+  HUB_SHELVES,
   HUB_STAGE_STATES,
 } from "./hub.js";
 
 /** What a draft may change. Meetings, files, documents, people, requests and tasks are seen at once. */
-export const HUB_DRAFT_OBJECTS = ["stage", "stage_date", "approval", "delivery", "test"] as const;
+export const HUB_DRAFT_OBJECTS = [
+  ...["stage", "stage_date", "approval", "delivery", "test"],
+  ...["measure", "measure_value", "system_access", "letter"],
+] as const;
 /** "clashed": the row changed after the draft was written, so publishing leaves it alone and says so. */
 export const HUB_DRAFT_STATES = ["waiting", "clashed", "published", "dropped"] as const;
 
@@ -95,7 +111,10 @@ export const hubFileRow = z.object({
   /** Starts with the customer's id, so a file never points into another customer's storage. */
   storage_key: line(300),
   shown: bool,
+  /** Its place: one of the three or none. Given once. */
   stage_id: uuid.nullable(),
+  meeting_id: uuid.nullable(),
+  request_id: uuid.nullable(),
   ...stamped,
 });
 
@@ -213,8 +232,240 @@ export const hubPrivateNote = z.object({
   text: line(5000),
   their_person: uuid.nullable(),
   stage_id: uuid.nullable(),
+  meeting_id: uuid.nullable(),
+  request_id: uuid.nullable(),
   corrects: uuid.nullable(),
   ...stamped,
+});
+
+/** What the customer asks, reports or complains about. The database writes who it is from, when the answer is due and when it came. */
+export const hubRequestRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  kind: z.enum(HUB_REQUEST_KINDS),
+  title: line(200),
+  text: line(5000).nullable(),
+  from_person: uuid,
+  product_id: uuid.nullable(),
+  /** The page of the dashboard it was sent from. */
+  page: line(300).nullable(),
+  owner: uuid.nullable(),
+  state: z.enum(HUB_REQUEST_STATES),
+  answer_due: timestamp,
+  first_answer_at: timestamp.nullable(),
+  /** A wish for a meeting: up to three starts, who should come, what it follows from, what it should replace. */
+  times: z.array(timestamp).min(1).max(3).nullable(),
+  people: z.array(uuid).min(1).max(30).nullable(),
+  after_meeting: uuid.nullable(),
+  instead_of: uuid.nullable(),
+  ...stamped,
+});
+
+/** Written once. */
+export const hubRequestLineRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  request_id: uuid,
+  text: line(5000),
+  file_id: uuid.nullable(),
+  ...stamped,
+});
+
+/** A customer reads its notes, decisions and tasks once `note_state` is "shared", which stays. */
+export const hubMeetingRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  title: line(200),
+  product_id: uuid.nullable(),
+  starts_at: timestamp,
+  /** As planned: 5 to 1440, held by the database. */
+  minutes: count,
+  place: z.enum(HUB_PLACES),
+  link: line(2000).nullable(),
+  state: z.enum(HUB_MEETING_STATES),
+  started_at: timestamp.nullable(),
+  ended_at: timestamp.nullable(),
+  /** The start before the last move. */
+  moved_from: timestamp.nullable(),
+  note_state: z.enum(HUB_NOTE_STATES),
+  shared_at: timestamp.nullable(),
+  shared_by: who.nullable(),
+  transcript_ok: bool,
+  request_id: uuid.nullable(),
+  ...stamped,
+});
+
+/** Who comes and who came. No times: `joined` is yes, no or not known. */
+export const hubMeetingPersonRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  meeting_id: uuid,
+  their_person: uuid.nullable(),
+  our_person: uuid.nullable(),
+  coming: z.enum(HUB_COMING).nullable(),
+  joined: bool.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+export const hubMeetingPointRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  meeting_id: uuid,
+  ord: count,
+  text: line(300),
+  file_id: uuid.nullable(),
+  state: z.enum(HUB_POINT_STATES),
+  moved_to: uuid.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** Without a topic it is the summary of the meeting. Once shared it keeps its words, and a correction is a new row. */
+export const hubMeetingNoteRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  meeting_id: uuid,
+  ord: count,
+  topic: line(300).nullable(),
+  text: line(5000),
+  point_id: uuid.nullable(),
+  corrects: uuid.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+export const hubDecisionRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  meeting_id: uuid.nullable(),
+  text: line(1000),
+  reason: line(1000).nullable(),
+  stage_id: uuid.nullable(),
+  /** The question about the stage's date that this decision opened. */
+  date_id: uuid.nullable(),
+  state: z.enum(HUB_DECISION_STATES),
+  corrects: uuid.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** One owner, of one side. */
+export const hubTaskRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  text: line(500),
+  their_person: uuid.nullable(),
+  our_person: uuid.nullable(),
+  due: dateOnly.nullable(),
+  done_at: timestamp.nullable(),
+  done_by: who.nullable(),
+  meeting_id: uuid.nullable(),
+  request_id: uuid.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** What a paper says, in at most three short lines, 600 letters together. */
+const shortLines = z.array(text).max(3);
+
+export const hubDocumentRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  shelf: z.enum(HUB_SHELVES),
+  title: line(200),
+  state: z.enum(HUB_DOCUMENT_STATES),
+  day: dateOnly,
+  ends_on: dateOnly.nullable(),
+  lines: shortLines,
+  file_id: uuid.nullable(),
+  product_id: uuid.nullable(),
+  stage_id: uuid.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** The same for every customer. A new text is a new version `n` of the same `no`. `off` takes the guide away. */
+export const hubGuideRow = z.object({
+  id: uuid,
+  no: count,
+  n: count,
+  shelf: z.enum(HUB_GUIDE_SHELVES),
+  product: text.regex(/^[a-z][a-z0-9_]{1,39}$/).nullable(),
+  title: line(200),
+  lines: shortLines,
+  text: line(20000).nullable(),
+  off: bool,
+  ...stamped,
+});
+
+export const hubMeasureRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  no: count,
+  name: line(200),
+  unit: line(40),
+  goal: numeric.nullable(),
+  direction: z.enum(HUB_DIRECTIONS),
+  every: z.enum(HUB_EVERY),
+  product_id: uuid.nullable(),
+  source: line(300).nullable(),
+  /** Both or none: how the number turns into hours. */
+  times_a_week: numeric.nullable(),
+  minutes_each: numeric.nullable(),
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** Never changed. A correction is a new row for the same day; hub_measure_reading gives the ones that count. */
+export const hubMeasureValueRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  measure_id: uuid,
+  day: dateOnly,
+  value: numeric,
+  corrects: uuid.nullable(),
+  ...stamped,
+});
+
+/** Who of us, or which product, may open a system of the customer. */
+export const hubSystemAccessRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  our_person: uuid.nullable(),
+  product_id: uuid.nullable(),
+  system: line(120),
+  may: line(200),
+  since: dateOnly,
+  until: dateOnly.nullable(),
+  last_used: dateOnly.nullable(),
+  stops: line(300).nullable(),
+  ...stamped,
+});
+
+/** The personal note of the first day. One stands at a time. */
+export const hubLetterRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  text: line(1000),
+  signed_by: uuid,
+  removed_at: timestamp.nullable(),
+  ...stamped,
+});
+
+/** When a person was last here, and the end of the visit before. The database writes it (hub_seen). */
+export const hubVisitRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  their_person: uuid,
+  seen_at: timestamp,
+  since_at: timestamp.nullable(),
+  letter_away_at: timestamp.nullable(),
 });
 
 export const hubTables = {
@@ -233,6 +484,21 @@ export const hubTables = {
   hub_template: hubTemplate,
   hub_draft: hubDraft,
   hub_private_note: hubPrivateNote,
+  hub_request: hubRequestRow,
+  hub_request_line: hubRequestLineRow,
+  hub_meeting: hubMeetingRow,
+  hub_meeting_person: hubMeetingPersonRow,
+  hub_meeting_point: hubMeetingPointRow,
+  hub_meeting_note: hubMeetingNoteRow,
+  hub_decision: hubDecisionRow,
+  hub_task: hubTaskRow,
+  hub_document: hubDocumentRow,
+  hub_guide: hubGuideRow,
+  hub_measure: hubMeasureRow,
+  hub_measure_value: hubMeasureValueRow,
+  hub_system_access: hubSystemAccessRow,
+  hub_letter: hubLetterRow,
+  hub_visit: hubVisitRow,
 } as const;
 
 export const HUB_CHECKED_VALUES = {
@@ -244,6 +510,19 @@ export const HUB_CHECKED_VALUES = {
   "hub_delivery.state": HUB_DELIVERY_STATES,
   "hub_draft.object": HUB_DRAFT_OBJECTS,
   "hub_draft.state": HUB_DRAFT_STATES,
+  "hub_request.kind": HUB_REQUEST_KINDS,
+  "hub_request.state": HUB_REQUEST_STATES,
+  "hub_meeting.place": HUB_PLACES,
+  "hub_meeting.state": HUB_MEETING_STATES,
+  "hub_meeting.note_state": HUB_NOTE_STATES,
+  "hub_meeting_person.coming": HUB_COMING,
+  "hub_meeting_point.state": HUB_POINT_STATES,
+  "hub_decision.state": HUB_DECISION_STATES,
+  "hub_document.shelf": HUB_SHELVES,
+  "hub_document.state": HUB_DOCUMENT_STATES,
+  "hub_guide.shelf": HUB_GUIDE_SHELVES,
+  "hub_measure.direction": HUB_DIRECTIONS,
+  "hub_measure.every": HUB_EVERY,
 } as const;
 
 // ---------- the checks, word for word as PostgreSQL 16 prints them ----------
@@ -255,6 +534,12 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((((answer IS DISTINCT FROM 'sent_back'::text) OR (note IS NOT NULL)) AND ((note IS NULL) OR (answer IS NOT NULL))))",
   ],
   hub_count: ["CHECK ((kind ~ '^[a-z_]{1,40}$'::text))", "CHECK ((last > 0))"],
+  hub_decision: [
+    "CHECK (((date_id IS NULL) OR (stage_id IS NOT NULL)))",
+    "CHECK ((no > 0))",
+    "CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 1000)))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 1000)))",
+  ],
   hub_delivery: [
     "CHECK (((char_length(line) >= 1) AND (char_length(line) <= 300)))",
     "CHECK (((link ~ '^https://'::text) AND (char_length(link) <= 2000)))",
@@ -262,6 +547,12 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((num_nonnulls(file_id, link, page) <= 1))",
     "CHECK ((ord > 0))",
     "CHECK (((page ~ '^/'::text) AND (char_length(page) <= 300)))",
+  ],
+  hub_document: [
+    "CHECK ((ends_on >= day))",
+    "CHECK (((cardinality(lines) <= 3) AND (array_position(lines, NULL::text) IS NULL) AND (char_length(array_to_string(lines, ''::text)) <= 600)))",
+    "CHECK ((no > 0))",
+    "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
   ],
   hub_draft: [
     "CHECK ((jsonb_typeof(change) = 'object'::text))",
@@ -273,9 +564,18 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((bytes >= 1) AND (bytes <= 104857600)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 300)))",
     "CHECK ((no > 0))",
+    "CHECK ((num_nonnulls(stage_id, meeting_id, request_id) <= 1))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK (((storage_key ~ '^[a-z0-9/_.-]+$'::text) AND (char_length(storage_key) <= 300) AND starts_with(storage_key, ((customer_id)::text || '/'::text))))",
     "CHECK (((type ~ '^[a-z0-9.+-]+/[a-z0-9.+-]+$'::text) AND (char_length(type) <= 100)))",
+  ],
+  hub_guide: [
+    "CHECK (((cardinality(lines) <= 3) AND (array_position(lines, NULL::text) IS NULL) AND (char_length(array_to_string(lines, ''::text)) <= 600)))",
+    "CHECK ((n > 0))",
+    "CHECK ((no > 0))",
+    "CHECK ((product ~ '^[a-z][a-z0-9_]{1,39}$'::text))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 20000)))",
+    "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
   ],
   hub_invitation: [
     "CHECK (((expires_at > at) AND (expires_at <= (at + '30 days'::interval))))",
@@ -284,10 +584,49 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((((used_at IS NULL) = (access_id IS NULL)) AND ((used_at IS NULL) OR (revoked_at IS NULL))))",
   ],
+  hub_letter: ["CHECK (((char_length(text) >= 1) AND (char_length(text) <= 1000)))"],
+  hub_measure: [
+    "CHECK ((minutes_each > (0)::numeric))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK ((no > 0))",
+    "CHECK (((times_a_week IS NULL) = (minutes_each IS NULL)))",
+    "CHECK (((char_length(source) >= 1) AND (char_length(source) <= 300)))",
+    "CHECK ((times_a_week > (0)::numeric))",
+    "CHECK (((char_length(unit) >= 1) AND (char_length(unit) <= 40)))",
+  ],
+  hub_meeting: [
+    "CHECK ((((state = 'held'::text) OR ((started_at IS NULL) AND (note_state = 'none'::text))) AND ((ended_at IS NULL) OR (ended_at >= started_at))))",
+    "CHECK (((link ~ '^https://'::text) AND (char_length(link) <= 2000)))",
+    "CHECK (((minutes >= 5) AND (minutes <= 1440)))",
+    "CHECK ((no > 0))",
+    "CHECK ((((note_state = 'shared'::text) = (shared_at IS NOT NULL)) AND ((shared_at IS NULL) = (shared_by IS NULL))))",
+    "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
+  ],
+  hub_meeting_note: [
+    "CHECK ((ord > 0))",
+    "CHECK (((topic IS NOT NULL) OR (point_id IS NULL)))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 5000)))",
+    "CHECK (((char_length(topic) >= 1) AND (char_length(topic) <= 300)))",
+  ],
+  hub_meeting_person: ["CHECK ((num_nonnulls(their_person, our_person) = 1))"],
+  hub_meeting_point: [
+    "CHECK ((((state = 'moved'::text) = (moved_to IS NOT NULL)) AND (moved_to IS DISTINCT FROM meeting_id)))",
+    "CHECK ((ord > 0))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 300)))",
+  ],
   hub_private_note: [
-    "CHECK ((num_nonnulls(their_person, stage_id) <= 1))",
+    "CHECK ((num_nonnulls(their_person, stage_id, meeting_id, request_id) <= 1))",
     "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 5000)))",
   ],
+  hub_request: [
+    "CHECK ((no > 0))",
+    "CHECK (((page ~ '^/'::text) AND (char_length(page) <= 300)))",
+    "CHECK (((cardinality(people) >= 1) AND (cardinality(people) <= 30)))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 5000)))",
+    "CHECK (((cardinality(times) >= 1) AND (cardinality(times) <= 3)))",
+    "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
+  ],
+  hub_request_line: ["CHECK (((char_length(text) >= 1) AND (char_length(text) <= 5000)))"],
   hub_settings: [
     "CHECK (((ask_minutes >= 1) AND (ask_minutes <= 10000)))",
     "CHECK (((complaint_minutes >= 1) AND (complaint_minutes <= 10000)))",
@@ -313,6 +652,20 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 1000)))",
     "CHECK ((((state <> 'declined'::text) OR (note IS NOT NULL)) AND ((note IS NULL) OR (state = ANY (ARRAY['accepted'::text, 'declined'::text])))))",
   ],
+  hub_system_access: [
+    "CHECK (((char_length(may) >= 1) AND (char_length(may) <= 200)))",
+    "CHECK ((num_nonnulls(our_person, product_id) = 1))",
+    "CHECK (((char_length(stops) >= 1) AND (char_length(stops) <= 300)))",
+    "CHECK (((char_length(system) >= 1) AND (char_length(system) <= 120)))",
+    "CHECK ((until >= since))",
+  ],
+  hub_task: [
+    "CHECK (((done_at IS NULL) = (done_by IS NULL)))",
+    "CHECK ((no > 0))",
+    "CHECK ((num_nonnulls(their_person, our_person) = 1))",
+    "CHECK ((num_nonnulls(meeting_id, request_id) <= 1))",
+    "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 500)))",
+  ],
   hub_template: [
     "CHECK (COALESCE((jsonb_typeof((file -> 'stages'::text)) = 'array'::text), false))",
     "CHECK ((n > 0))",
@@ -323,6 +676,7 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 300)))",
   ],
   hub_test_result: ["CHECK (((out_of IS NULL) OR (result IS NOT NULL)))"],
+  hub_visit: ["CHECK ((since_at <= seen_at))"],
   our_card: [
     "CHECK (((char_length(about) >= 1) AND (char_length(about) <= 300)))",
     "CHECK (((email <> ''::text) AND (char_length(email) <= 320) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",

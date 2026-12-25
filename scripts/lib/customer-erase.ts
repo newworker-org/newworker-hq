@@ -380,9 +380,12 @@ const TABLES = [
     "customer_case",
   ],
   "team_version",
-  // The hub (0108, 0109).
-  ...["hub_private_note", "hub_draft", "hub_test_result", "hub_test", "hub_delivery"],
-  ...["hub_approval", "hub_stage_date", "hub_file", "hub_stage"],
+  // The hub (0108 to 0111).
+  ...["hub_private_note", "hub_draft", "hub_visit", "hub_letter", "hub_system_access"],
+  ...["hub_measure_value", "hub_measure", "hub_document", "hub_task", "hub_decision"],
+  ...["hub_meeting_note", "hub_meeting_point", "hub_meeting_person", "hub_request_line"],
+  ...["hub_test_result", "hub_test", "hub_delivery", "hub_approval", "hub_stage_date"],
+  ...["hub_file", "hub_meeting", "hub_request", "hub_stage"],
   ...["hub_invitation", "customer_access", "hub_settings", "hub_count"],
   ...["customer_duty", "customer_product", "customer_person", "customer_short_name", "customer"],
 ];
