@@ -259,8 +259,18 @@ export const teamFile = z.strictObject({
     .strictObject({
       /** Lines the writer writes, beside one for each part of the file: "reading/1". */
       opening: z.array(z.strictObject({ key, name: line(60), ask: line(500) })).default([]),
-      /** The claims that answer these say whom to talk to. */
-      contact: z.strictObject({ name: line(60), questions: z.array(key).min(1) }).optional(),
+      /**
+       * The one sentence the page opens with: why this brand. "line" is one of the opening lines, which then stands there and
+       * not among the others. "questions" are those whose answer ties the brand to the customer: where the writer's line
+       * doesn't stand, the newest of these does.
+       */
+      reason: z.strictObject({ line: key, questions: z.array(key).default([]) }).optional(),
+      /** The part of the file that says why now. It stands under the verdict then, and not a second time in the file. */
+      now: key.optional(),
+      /** The claims that answer these say whom to talk to. "part" stands with them, and not a second time in the file. */
+      contact: z
+        .strictObject({ name: line(60), questions: z.array(key).min(1), part: key.optional() })
+        .optional(),
       /** The stop rules whose answer a reader looks for first. A no is shown as well, with its reason. */
       rules: z.strictObject({ name: line(60), rules: z.array(key).min(1) }).optional(),
     })
@@ -595,12 +605,18 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   }
 
   // the front of the page
-  const { opening = [], contact, rules: first } = team.front ?? {};
+  const { opening = [], reason, now, contact, rules: first } = team.front ?? {};
   for (const k of twice(opening.map((o) => o.key))) say(`front.opening: "${k}" stands twice`);
   for (const o of opening)
     if (keys(team.file_parts).has(o.key))
       say(`front.opening: "${o.key}" is a part of the file already`);
+  if (reason) known("front.reason", reason.line, opening, "opening line");
+  for (const q of reason?.questions ?? []) known("front.reason", q, team.questions, "question");
+  if (now) known("front.now", now, team.file_parts, "file part");
   for (const q of contact?.questions ?? []) known("front.contact", q, team.questions, "question");
+  if (contact?.part) known("front.contact", contact.part, team.file_parts, "file part");
+  if (contact?.part !== undefined && contact.part === now)
+    say(`front.contact: "${now}" stands under why now already`);
   for (const r of first?.rules ?? []) {
     known("front.rules", r, team.stop_rules, "stop rule");
     if (team.stop_rules.some((x) => x.key === r && !x.active))

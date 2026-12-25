@@ -44,6 +44,7 @@ const withLookUp: NonNullable<NonNullable<Change>["version"]> = (v) => {
   for (const r of v.team.stop_rules)
     if (r.key === "bankrupt") r.look_up = "https://ornek-ilan.example/ara";
 };
+const HISTORY = "Bu dosyaya kim, ne zaman baktı";
 const noRule = (f: Parameters<NonNullable<NonNullable<Change>["claims"]>>[0]) => {
   f.stops = [];
 };
@@ -53,11 +54,11 @@ describe("before anything is opened", () => {
     inOrder(
       closed(page()),
       "Örnek Tedarikçi Ekibi, Örnek Mutfak",
-      "Bu sayfa 25.12.2026",
-      "tarihinde alındı, sonraki değişiklikler görünmez.",
+      "25.12.2026",
+      "itibarıyla",
       "Örnek Ambalaj",
       "Değerlendirin",
-      "Puan 65, sınır 60. Açık sorular en çok 35 puan ekler.",
+      "Bu tedarikçi 100 üzerinden 65 puan aldı. 60 ve üstünü aramanızı öneriyoruz. 2 sorunun cevabı kesin değil: puan en çok 100 olabilir.",
       "Neden şimdi",
       "01.12.2026",
       "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
@@ -66,7 +67,7 @@ describe("before anything is opened", () => {
       "Puan",
       "Dosya",
       "Kim",
-      "Geçmiş",
+      "Bu dosyaya kim, ne zaman baktı",
     );
   });
 
@@ -113,18 +114,18 @@ describe("before anything is opened", () => {
     const html = page(change);
     inOrder(
       closed(html),
-      "İlk mesajdan önce siz bakın",
+      "Aramadan önce siz kontrol edin",
       "İflas etmiş:",
       "adını",
       "ornek-ilan.example",
-      "adresinde arayın, bir dakika sürer.",
+      "adresinde arayın, bizim programlarımız oraya giremiyor.",
       "Puan\n",
     );
     expect(html).toContain(`href="${at}"`);
     expect(words(html)).not.toMatch(/cevabını bulamadık|İflas etmiş: bilinmiyor/);
     // A person looked: it is an answer like any other, and the step is gone.
     const looked = page({ ...change, told: { key: "bankrupt", answer: "no", text: "Kayıt yok." } });
-    expect(words(looked)).not.toContain("siz bakın");
+    expect(words(looked)).not.toContain("siz kontrol edin");
   });
 
   it("films nobody saw are named with their page, for somebody to watch before the first call", () => {
@@ -141,7 +142,7 @@ describe("before anything is opened", () => {
     const html = withFilms(4);
     inOrder(
       closed(html),
-      "İlk mesajdan önce siz bakın",
+      "Aramadan önce siz kontrol edin",
       "ornek.example/hakkimizda",
       "sayfasının kodunda 4 film duruyor, sayfada göremedik. Kimse izlemedi, siz izleyin:",
       "film 1",
@@ -152,7 +153,7 @@ describe("before anything is opened", () => {
     expect(html).toContain('href="https://ornek.example/film-1.mp4"');
     expect(closed(withFilms(1))).toMatch(/kodunda bir film duruyor/);
     expect(closed(withFilms(1))).not.toContain("daha.");
-    expect(words(withFilms(0))).not.toContain("siz bakın");
+    expect(words(withFilms(0))).not.toContain("siz kontrol edin");
   });
 
   it("a file nobody could read is one for a person to look at, never one in which nothing was found", () => {
@@ -167,7 +168,7 @@ describe("before anything is opened", () => {
     ]);
     inOrder(
       closed(html),
-      "İlk mesajdan önce siz bakın",
+      "Aramadan önce siz kontrol edin",
       "Bu dosyalarda yazı göremedik, taranmış resim olabilirler. Ne yazdıklarını bilmiyoruz, siz bakın:",
       "Bu dosyanın bazı sayfalarında yazı göremedik, onlara siz bakın:",
       "Bu dosyayı okuyamadık, siz bakın:",
@@ -184,7 +185,7 @@ describe("before anything is opened", () => {
         if (s.signal !== "recent_change") Object.assign(s, { answer: "none", claims: ["c"] });
     };
     const under = withFiles([scan], { claims: low, reading: () => {} });
-    inOrder(closed(under), "Puan 25, sınır 60.", "Dosya\n", "Bu dosyada yazı göremedik");
+    inOrder(closed(under), "100 üzerinden 25 puan aldı.", "Dosya\n", "Bu dosyada yazı göremedik");
     expect(under.split(`href="${scan.address}"`)).toHaveLength(2);
     expect(words(withFiles([]))).not.toContain("siz bakın");
   });
@@ -336,14 +337,14 @@ describe("the score", () => {
     expect(sum(2)).toBe(65);
   });
 
-  it("beside the points stands the answer in its own words, and the question under it", () => {
+  it("the question stands before its points and its answer, and one more click says how they were given", () => {
     const part = opened(page(), "Güvenli mi");
     inOrder(
       part,
-      "Kayıtlarda olay yok.",
-      "40 / 40",
       "Son iki yılda ödeme sorunu ya da durma haberi var mı?",
-      "Puanın ölçüsü",
+      "40 / 40",
+      "Kayıtlarda olay yok.",
+      "Puan nasıl verildi",
       "40 puan: İki yılda hiç kayıt yok",
       "20 puan: Tek ve kapanmış bir olay var",
       "0 puan: Süren bir sorun var",
@@ -355,11 +356,16 @@ describe("the score", () => {
 
   it("a person's answer has no sentence of an agent, so the team's own words for it stand there", () => {
     const told = { key: "our_share", answer: "full" as const, text: "Evet, yarısı." };
-    inOrder(opened(page({ told }), "Şimdi bakmaya"), "Dörtte birden fazla", "15 / 15");
+    inOrder(
+      opened(page({ told }), "Şimdi bakmaya"),
+      "Alımımızın büyük parçası",
+      "15 / 15",
+      "Dörtte birden fazla",
+    );
   });
 
   it("a part says how many of its answers are missing, and one without any answer is unknown, not zero", () => {
-    inOrder(closed(page()), "Güvenli mi", "1’i bilinmiyor", "40 / 60");
+    inOrder(closed(page()), "Güvenli mi", "bir sorunun cevabı yok, 20 puan", "40 / 60");
     const none = closed(
       page({
         claims: (f) => {
@@ -394,7 +400,7 @@ describe("the score", () => {
       checks: (f) => Object.assign(f.checks[2] ?? {}, { verdict: "does_not_hold" }),
     });
     expect(text).toContain("Cevap “tam” idi ama sayılmadı: dayandığı bilgi denetimi geçmedi.");
-    expect(text).toContain("Puan 25,");
+    expect(text).toContain("100 üzerinden 25 puan aldı");
   });
 
   /** Somebody of theirs was asked, and does not know. */
@@ -412,7 +418,7 @@ describe("the score", () => {
       closed(html),
       ...["Önce tek cevap", "Sizden bir cevap bekliyoruz", "İflas etmiş: bu doğru mu?"],
       ...["Karar yayımlanmış.", "Konkordato ya da iflas kaydı bulunmadı."],
-      "Evet derseniz durur, hayır derseniz sürer.",
+      "Evet derseniz dosya kapanır, hayır derseniz sürer.",
     );
     expect(closed(html)).not.toContain("bilmediğini");
     const after = closed(page({ ...broke, told: doesNotKnow("bankrupt") }));
@@ -447,7 +453,7 @@ describe("the score", () => {
     expect(asks(["Örnek Sü"])).toContain("İflas etmiş: bu doğru mu?");
   });
 
-  it("one answer missing: the question to the customer, and what a yes and a no would make of it", () => {
+  it("one answer missing: the question to the customer, and what each answer would make of it", () => {
     const change: Change = {
       claims: (f) => {
         for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
@@ -459,9 +465,12 @@ describe("the score", () => {
       "Önce tek cevap",
       "Sizden bir cevap bekliyoruz",
       "Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?",
-      "“Dörtte birden fazla” derseniz puan 60 olur ve sınırı geçer.",
-      "“Daha az” derseniz puan en çok 65 olabilir, sınırı yine geçebilir.",
+      ...["“Dörtte birden fazla”", "60 puan", "60’a ulaşır."],
+      ...["“Daha az”", "45 puan", "60’a yetmez. Şimdi aranmaz, 60 gün sonra yeniden bakılır."],
+      "Bu tedarikçi 100 üzerinden 45 puan aldı.",
     );
+    // One question needs no word about which one is enough.
+    expect(text).not.toContain("tek başına yeter");
   });
 
   /** An agent proved half of "steady", and only the customer knows the rest. The other 15 open points wait on "our_share". */
@@ -476,52 +485,86 @@ describe("the score", () => {
     },
   });
 
-  it("asks about the rest of a half, and says what the points become", () => {
+  it("names every answer of the question with its points and what follows, also the one counted already", () => {
     const html = page(halfOpen(60));
     inOrder(
       closed(html),
-      "Sizden bir cevap bekliyoruz",
-      "Ödemelerinde hiç gecikme gördünüz mü?",
-      "“İki yılda hiç kayıt yok” derseniz puan 65 olur ve sınırı geçer.",
-      "“Süren bir sorun var” derseniz puan en çok 60 olabilir, sınırı yine geçebilir.",
+      "Sizden 2 cevap bekliyoruz",
+      ...["Ödemelerinde hiç gecikme gördünüz mü?", "tek başına yeter"],
+      ...["“İki yılda hiç kayıt yok”", "65 puan", "60’a ulaşır."],
+      ...["“Tek ve kapanmış bir olay var”", "45 puan", "Puan değişmez, bu 20 puan sayıldı."],
+      ...["“Süren bir sorun var”", "25 puan", "Şimdi aranmaz, 60 gün sonra yeniden bakılır."],
+      ...["dörtte birinden fazla mı?", "tek başına yeter", "Bu tedarikçi 100 üzerinden"],
     );
+    // The other question waits as one line, and opens to its own answers.
+    expect(closed(html)).not.toContain("Daha az");
     inOrder(
-      words(html),
-      "20 / 40",
-      "Son söz sizde: “Ödemelerinde hiç gecikme gördünüz mü?” Cevabınıza göre bu 20 puan 40 olur ya da 0’a düşer.",
+      opened(html, "Bu tedarikçiden alımınız", "first"),
+      ...["“Dörtte birden fazla”", "60 puan", "60’a ulaşır."],
+      ...["“Daha az”", "45 puan", "60’a ulaşmak için öbür sorunun da iyi çıkması gerekir."],
     );
+    inOrder(words(html), "20 / 40", "Cevabınıza bağlı: bu 20 puan 40 olur ya da 0’a düşer.");
   });
 
   it("points a person can still take back are said, and painted apart from the proven ones", () => {
     const html = page(halfOpen(60));
     const text = closed(html);
     expect(text).toContain(
-      "Puan 45, sınır 60. Açık sorular en çok 55 puan ekler, en çok 20 puan götürür.",
+      "Bu tedarikçi 100 üzerinden 45 puan aldı. 60’ın altındakini aramanızı önermiyoruz. 3 sorunun cevabı kesin değil: puan 25’e inebilir, 100’e çıkabilir.",
     );
-    inOrder(text, "Toplam", "kanıtlı", "düşebilir", "bilinmiyor");
+    inOrder(text, "Toplam", "kanıtlı", "cevabınıza bağlı", "bilinmiyor");
     const total = html.split('<span class="name">Toplam')[1] ?? "";
     expect(total).toMatch(
       /class="half" style="inline-size:45%".*?class="full" style="inline-size:25%"/s,
     );
     // Nothing can fall: neither the word nor the bar.
-    expect(page()).not.toMatch(/düşebilir|götürür|class="half"/);
+    expect(page()).not.toMatch(/cevabınıza bağlı|inebilir|class="half"/);
     // Asked, and they didn't know: nobody is asked again, and the points still hang.
     const asked = page({ ...halfOpen(60), told: doesNotKnow("steady") });
     expect(words(asked)).toContain("Kesin değil: bu 20 puan 40 olur ya da 0’a düşer.");
   });
 
-  it("a no with which the case can't pass any more says so", () => {
-    expect(closed(page(halfOpen(75)))).toContain(
-      "“Süren bir sorun var” derseniz puan en çok 60 olabilir, yani sınırı geçemez.",
+  it("says that no single answer is enough, how many it takes, and what becomes of it after the others", () => {
+    const text = closed(page(halfOpen(75)));
+    inOrder(
+      text,
+      ...["“İki yılda hiç kayıt yok”", "65 puan"],
+      "75’e ulaşmak için öbür sorunun da iyi çıkması gerekir.",
+      ...["“Tek ve kapanmış bir olay var”", "Puan değişmez, bu 20 puan sayıldı. 75’e yetmez."],
+      ...["“Süren bir sorun var”", "75’e ulaşamaz. Şimdi aranmaz, 60 gün sonra yeniden bakılır."],
+      "Tek cevap yetmiyor: 75’e ulaşmak için 2 sorunun da iyi çıkması gerekir.",
     );
+    expect(text).not.toMatch(/tek başına yeter|ulaşır\./);
+    // What becomes of it is said once a question, by the last answer that ends there.
+    expect(text.match(/Şimdi aranmaz/g)).toHaveLength(1);
   });
 
-  it("never says that one answer is enough when it is not: it names what is needed after it", () => {
-    const text = closed(page(halfOpen(75)));
-    expect(text).toContain(
-      "“İki yılda hiç kayıt yok” derseniz puan 65 olur. 75’i geçmesi için bir cevap daha gerekir: “Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?”",
-    );
-    expect(text).not.toMatch(/sınırı geçer\b/);
+  it("says who is asked and until when, and then no step says the same again", () => {
+    const step = "Müşteri bir soruyu yanıtlar";
+    const waits = (owner: string, next_step = step): Change => ({
+      ...halfOpen(60),
+      state: { state: "waiting", kind: "active", next_step, next_on: "2027-01-04", owner },
+      version: (v) => {
+        halfOpen(60)?.version?.(v);
+        const [first] = v.team.states;
+        if (first)
+          v.team.states.push({
+            ...first,
+            key: "waiting",
+            name: "Bekliyor",
+            next: step,
+            asks: "answer",
+          });
+      },
+    });
+    const ours = closed(page(waits(`ours:${customer().ours[0]?.id}`)));
+    expect(ours).toContain("Cevabınızı bekleyen: Örnek Kurucu, newworker. Son gün 04.01.2027.");
+    expect(ours).not.toContain("Sıradaki adım");
+    const theirs = closed(page(waits(`theirs:${customer().people[0]?.id}`)));
+    expect(theirs).toContain("Yanıtlayacak kişi: Örnek Yönetici. Son gün 04.01.2027.");
+    // A step a person typed is another one, and stands.
+    const typed = waits(`ours:${customer().ours[0]?.id}`, "Örnek Holding aranır");
+    expect(closed(page(typed))).toContain("Örnek Holding aranır, son gün 04.01.2027.");
   });
 
   it("a test answer is marked by the score and by the claim", () => {
@@ -540,7 +583,7 @@ describe("the score", () => {
         },
       }),
     );
-    inOrder(text, "Örnek Ambalaj", "Sınırı geçti", "Puan 65");
+    inOrder(text, "Örnek Ambalaj", "Sınıra ulaştı", "65 puan aldı");
   });
 });
 
@@ -559,8 +602,7 @@ describe("a claim", () => {
     expect(closed(html)).toMatch(/genel müdür yürütüyor olabilir\.\n\(\ntahmin\n\)/);
     inOrder(
       opened(html, "Satın alma görüşmelerini", "first"),
-      "Altındaki bilgiler bu tahmini destekliyor.",
-      "Sayfada adı geçen tek yönetici o.",
+      "Neye dayanıyor",
       "Dayandığı bilgiler",
       "cam kavanoz üretiyor",
     );
@@ -613,7 +655,7 @@ describe("a claim", () => {
 
   it("we could not find out, and a guess, say so", () => {
     expect(closed(page())).toMatch(/genel müdür yürütüyor olabilir\.\n(\S*\n)?tahmin/);
-    expect(closed(page())).toContain("Bir bilgi daha, bulamadığımız bir şey");
+    expect(closed(page())).toContain("Bir bilgi daha, bir eksik");
     expect(opened(page(), "Satın alma görüşmelerini", "first")).toContain("Neye dayanıyor");
   });
 
@@ -640,11 +682,64 @@ describe("a claim", () => {
         ];
       },
     });
-    expect(closed(html)).toContain("çelişki");
+    expect(closed(html)).toContain("çelişiyor");
     expect(opened(html, "Satın alma görüşmelerini", "first")).toMatch(
       /Dayandığı bilgiler\nÖrnek Ambalaj cam kavanoz/,
     );
-    expect(words(html)).toMatch(/Buna dayanan\nSatın alma görüşmelerini/);
+    expect(words(html)).toMatch(/Bunu kullanan satır\nSatın alma görüşmelerini/);
+  });
+
+  it("one that another source confirms holds it inside, and no list counts it a second time", () => {
+    const html = page({
+      written: (w) => {
+        const text = "Ticaret sicilinde de Örnek Holding yazıyor.";
+        w.claims.push({ ...w.claims[0], id: "x", text } as never);
+        w.checks.push({ ...w.checks[0], claim_id: "x" } as never);
+        w.ties.push({ from_claim: "x", to_claim: "a", kind: "confirms" });
+      },
+    });
+    expect(closed(html)).toContain("Bir bilgi daha, bir eksik");
+    expect(closed(html)).not.toContain("Ticaret sicilinde");
+    inOrder(
+      opened(html, "<summary><span>Örnek Ambalaj cam kavanoz"),
+      ...["İkinci kaynak", "Ticaret sicilinde de Örnek Holding yazıyor.", "Kaynak", "Hakkımızda"],
+    );
+    expect(html.split("Ticaret sicilinde")).toHaveLength(2);
+  });
+
+  it("two that contradict each other stand together, and one sentence says so", () => {
+    const html = page({
+      written: (w) => {
+        const text = "Örnek Ambalaj kimseye ait değil.";
+        w.claims.push({ ...w.claims[0], id: "x", text } as never);
+        w.checks.push({ ...w.checks[0], claim_id: "x" } as never);
+        w.ties.push({ from_claim: "x", to_claim: "a", kind: "conflicts" });
+      },
+    });
+    inOrder(
+      closed(html),
+      ...["Kaynaklar çelişiyor:", "Örnek Holding'e ait.", "kimseye ait değil.", "Bir bilgi daha"],
+    );
+    expect(closed(html).match(/çelişiyor/g)).toHaveLength(1);
+  });
+
+  it("a link inside the page has a way back to the line somebody came from", () => {
+    const html = page();
+    const links = [...html.matchAll(/<a id="(m\d+)" href="#(b\d+-\d+)">/g)];
+    expect(links.length).toBeGreaterThan(5);
+    for (const [, from, to] of links)
+      expect(html).toContain(`<a class="back" id="${to}" href="#${from}">Geldiğiniz satıra dönün<`);
+  });
+
+  it("a phone number in it can be called from a phone, and a year or a sum stays text", () => {
+    const html = page({
+      written: (w) => {
+        const text = "0212 000 00 01 numarası 2024 yılından beri aynı, ciro 12.500.000 TL.";
+        Object.assign(w.claims[0] ?? {}, { text });
+      },
+    });
+    expect(html).toContain('<a href="tel:+902120000001">0212 000 00 01</a>');
+    expect(html.match(/href="tel:/g)).toHaveLength(1);
   });
 
   it("whose words were erased says only that", () => {
@@ -771,7 +866,7 @@ describe("a fact that was corrected", () => {
 describe("a rule that code answered from the customer's list", () => {
   it("not on it: it waits with the other answered rules, with the list and its day", () => {
     expect(closed(page())).toContain(
-      "Aramanıza engel bir şey bulmadık. “Çok küçük” kuralına bakamadık, bunun için gereken sayıyı henüz söylemediniz.",
+      "Aramanıza engel bir şey bulmadık. “Çok küçük” kuralı sizden bir sayı bekliyor. Söylerseniz ona da bakarız.",
     );
     expect(seen()).toContain("Aranmayacaklar listenize bakıldı (25.12.2026): 1 ad var, bu ad yok.");
   });
@@ -784,7 +879,7 @@ describe("a rule that code answered from the customer's list", () => {
       "Sizden bir cevap bekliyoruz",
       "Çalışılmayacaklar listesinde: bu doğru mu?",
       "“Örnek Teneke” buna benziyor.",
-      "Evet derseniz durur, hayır derseniz sürer.",
+      "Evet derseniz dosya kapanır, hayır derseniz sürer.",
     );
     expect(text).not.toContain("cevap bulunamadı");
   });
@@ -865,7 +960,7 @@ describe("a case that is closed or set aside asks nobody anything", () => {
 
   it("one that is set aside says so first, and still shows the rule somebody proved", () => {
     const text = closed(page({ ...broke, state: aside }));
-    inOrder(text, "Örnek Ambalaj", "Sonra", "Puan 65");
+    inOrder(text, "Örnek Ambalaj", "Sonra", "65 puan aldı");
     expect(text).toContain("Karar yayımlanmış.");
     // The score set it aside: then the team's word for that stands there.
     const low: Change = {
@@ -884,7 +979,7 @@ describe("what the writer says", () => {
     inOrder(
       closed(page(written)),
       "Değerlendirin",
-      "Puan 65",
+      "65 puan aldı",
       "Neden şimdi",
       "Kimi arayalım",
       "Önerimiz",
@@ -904,7 +999,7 @@ describe("what the writer says", () => {
     inOrder(
       text,
       ...["Dosya", "Kim\n", "Karşınızda küçük bir atölye değil", "yorumumuz"],
-      "2 bilgi, bulamadığımız bir şey",
+      "2 bilgi, bir eksik",
     );
     expect(text).not.toContain("cam kavanoz üretiyor");
     expect(seen(written)).toContain("cam kavanoz üretiyor");
@@ -927,7 +1022,7 @@ describe("what the writer says", () => {
 
   it("each reason leads to its claim, with the page behind it", () => {
     const html = page(written);
-    const to = /href="#(b\d+)">Örnek Ambalaj cam kavanoz/.exec(html)?.[1];
+    const to = /href="#(b\d+)-\d+">Örnek Ambalaj cam kavanoz/.exec(html)?.[1];
     inOrder(
       words(html.slice(html.indexOf(`<dl id="${to}">`))),
       "Kaynak",
@@ -982,7 +1077,7 @@ describe("what the writer says", () => {
         claims: (f) => Object.assign(f.claims[3] ?? {}, { question: "trouble" }),
       }),
     );
-    inOrder(text, "Mali durum", "Karşınızda küçük", "Bir bilgi, bulamadığımız bir şey");
+    inOrder(text, "Mali durum", "Karşınızda küçük", "Bir bilgi, bir eksik");
   });
 
   it("is taken back when a claim it rests on falls, and the part looks as before", () => {
@@ -1133,11 +1228,11 @@ const recalled = ({ answer, why, checked = true, list }: Said, more: Change = {}
 });
 
 describe("a rule that only warns", () => {
-  it("stands under the points and above why now, with its day, its source and the official address", () => {
+  it("stands under the verdict and above why now, with its day, its source and the official address", () => {
     const html = page(recalled({ answer: "yes", list: LIST }));
     inOrder(
       closed(html),
-      "Puan 65, sınır 60.",
+      "Değerlendirin",
       "Aramadan önce okuyun",
       "Ürünü toplatıldı",
       "05.11.2026",
@@ -1186,7 +1281,7 @@ describe("a rule that only warns", () => {
   it("nobody could say: the step before the first message has the address and the word of the answer", () => {
     const why = "Haberlerde bulamadık. Bir kişi ornek-gida.example’de “Örnek” diye aramalı.";
     const text = closed(page(recalled({ answer: "unknown", why, list: LIST })));
-    inOrder(text, "İlk mesajdan önce siz bakın", `Ürünü toplatıldı. ${why}`, "Sıradaki adım");
+    inOrder(text, "Aramadan önce siz kontrol edin", `Ürünü toplatıldı. ${why}`, "Sıradaki adım");
     expect(text).not.toContain("ornek-liste.example");
   });
 
@@ -1194,7 +1289,7 @@ describe("a rule that only warns", () => {
     const text = closed(
       page(recalled({ answer: "unknown", list: LIST }, { claims: (f) => f.stops.splice(1) })),
     );
-    inOrder(text, "İlk mesajdan önce siz bakın", "Ürünü toplatıldı:", "ornek-liste.example");
+    inOrder(text, "Aramadan önce siz kontrol edin", "Ürünü toplatıldı:", "ornek-liste.example");
   });
 
   it("without an official list, not knowing stays quiet: it waits with the other rules", () => {
@@ -1230,7 +1325,7 @@ describe("under the line", () => {
     },
   };
   const later = { state: "later", kind: "resting", next_step: "Yeniden bakılır" } as const;
-  const CALL = /Kimi arayalım|Önerimiz|Telefonda ilk cümle|Ayakta mı|siz bakın/;
+  const CALL = /Kimi arayalım|Önerimiz|Telefonda ilk cümle|Ayakta mı|siz kontrol edin/;
 
   it("known and not enough: don't call, when it is looked at again, and all about calling in one row", () => {
     const html = page({ ...low, reading: () => {}, state: { ...later, next_on: "2027-02-23" } });
@@ -1238,7 +1333,7 @@ describe("under the line", () => {
     inOrder(
       text,
       "Şimdilik gerek yok",
-      "Puan 25, sınır 60.",
+      "25 puan aldı. 60’ın altındakini aramanızı önermiyoruz.",
       "Taze bir olay var mı",
       "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
       "Sıradaki adım",
@@ -1260,7 +1355,7 @@ describe("under the line", () => {
     inOrder(
       text,
       "Karar verecek kadar bilmiyoruz",
-      "Puan 25, sınır 60. Açık sorular en çok 75 puan ekler.",
+      "25 puan aldı. 60’ın altındakini aramanızı önermiyoruz. 3 sorunun cevabı kesin değil: puan en çok 100 olabilir.",
       "Kararı değiştirebilecek 2 bakış",
       ...[
         "Kaydı açamadık. Bir kişi ornek-kayit",
@@ -1269,7 +1364,7 @@ describe("under the line", () => {
         "ornek-kayit.example",
       ],
       ...["dörtte birinden fazla mı?", "15 puan"],
-      "Hepsi olumlu çıkarsa puan 80 olur ve sınırı geçer.",
+      "Hepsi olumlu çıkarsa puan 80 olur, bu da 60’a yeter.",
       "Sıradaki adım",
       "Yine de aramak isterseniz",
     );
@@ -1365,7 +1460,7 @@ describe("under the line", () => {
     inOrder(
       text,
       "En çok puan getirecek 2 bakış",
-      "Hepsi olumlu çıkarsa puan 55 olur. Sınır için kalan sorular da açılmalı.",
+      "Hepsi olumlu çıkarsa puan 55 olur. 90’a ulaşmak için kalan sorular da açılmalı.",
     );
     expect(text).not.toContain("Kararı değiştirebilecek");
   });
@@ -1436,7 +1531,7 @@ describe("a case that a rule stopped", () => {
     const all = words(page({ ...rival, version: (v) => (rival.version?.(v), withLookUp(v)) }));
     expect(all).not.toMatch(/Puan|puan |sınır|Açık sorular|bilinmiyor \/|Neden şimdi|Çok küçük/);
     expect(all).not.toMatch(/Karar verirken bilin|Yine de aramak|bakış\b/);
-    inOrder(all, "Geçmiş", "Bir kural durdurdu");
+    inOrder(all, HISTORY, "Bir kural durdurdu");
   });
 });
 
@@ -1450,7 +1545,7 @@ describe("who said it", () => {
   it("an agent's claim is never the customer's word, also when its question is gone", () => {
     const text = closed(page(renamed));
     expect(text).not.toMatch(/Sizin söyledikleriniz|Cevap verdi/);
-    inOrder(text, "Dosya", "Artık sorulmayan sorulardan", "Geçmiş");
+    inOrder(text, "Dosya", "Artık sorulmayan sorulardan", HISTORY);
     expect(seen(renamed)).toContain("Konkordato ya da iflas kaydı bulunmadı.");
   });
 
@@ -1471,9 +1566,14 @@ describe("who said it", () => {
 
 describe("the history", () => {
   it("shows when the work was done, as its file says, and what it led to", () => {
-    const text = opened(page({ reading: () => {} }), "Geçmiş");
-    inOrder(text, "25.12.2026 10:12", "Araştırmacı", "5 bilgi yazdı, 12 dakika");
-    inOrder(text, "Denetçi", "4 bilgi denetledi, 6 dakika. Puan 65 oldu");
+    const text = opened(page({ reading: () => {} }), HISTORY);
+    inOrder(
+      text,
+      "25.12.2026 10:12",
+      "Araştırmacı (yazılım)",
+      "4 bilgi yazdı, bir şeyi bulamadı, 12 dakika",
+    );
+    inOrder(text, "Denetçi (yazılım)", "4 bilgi denetledi, 6 dakika. Puan 65 oldu");
     expect(text).not.toMatch(/Sistem|Durum:|satır var|Ekibin ayarı/);
   });
 
@@ -1484,12 +1584,12 @@ describe("the history", () => {
           for (const l of w.log) l.ended_at = null;
         },
       }),
-      "Geçmiş",
+      HISTORY,
     );
     inOrder(
       text,
       "25.12.2026 11:10",
-      "5 bilgi yazdı, 12 dakika. İşin saati yazılı değil, bu saat buraya konduğu an",
+      "4 bilgi yazdı, bir şeyi bulamadı, 12 dakika. İşin saati yazılı değil, bu saat buraya konduğu an",
     );
   });
 
@@ -1498,7 +1598,7 @@ describe("the history", () => {
       page({
         state: { reason: "Önce bütçe konuşulacak", who: `theirs:${customer().people[0]?.id}` },
       }),
-      "Geçmiş",
+      HISTORY,
     );
     inOrder(text, "Örnek Yönetici", "“Karar bekliyor” durumuna aldı: Önce bütçe konuşulacak");
   });
@@ -1514,9 +1614,9 @@ describe("the history", () => {
           w.states.push(move(`2026-12-25T09:${at}.000000+00:00`));
       },
     };
-    const text = opened(page(again), "Geçmiş");
+    const text = opened(page(again), HISTORY);
     expect(text.match(/Eksikler tamamlanıyor/g)).toHaveLength(2);
-    expect(text).toContain("Geçmiş: 5 adım");
+    expect(text.match(/^\d\d\.\d\d\.\d{4} \d\d:\d\d$/gm)).toHaveLength(5);
   });
 
   it("says which part moved the points, and why", () => {
@@ -1538,7 +1638,7 @@ describe("the history", () => {
             Object.assign(w.answers.find((a) => a.key === "steady") ?? {}, change);
           },
         }),
-        "Geçmiş",
+        HISTORY,
       );
     inOrder(
       twice({}),
@@ -1557,12 +1657,24 @@ describe("the history", () => {
         if (last) last.ended_at = "2026-12-25T08:21:30+00:00";
       },
     });
-    expect(closed(html)).toContain("Bu sayfa 25.12.2026 11:21 tarihinde alındı");
-    expect(opened(html, "Geçmiş")).toContain("25.12.2026 11:21");
+    expect(closed(html)).toContain("25.12.2026 11:21 itibarıyla");
+    expect(opened(html, HISTORY)).toContain("25.12.2026 11:21");
   });
 });
 
 describe("whom to call", () => {
+  it("a guess about what to do is our advice, one about who somebody is stays a guess", () => {
+    const text = closed(
+      page({
+        version: (v) => {
+          for (const q of v.team.questions) if (q.key === "buyer") delete q.about;
+        },
+      }),
+    );
+    inOrder(text, "Kimi arayalım", "genel müdür yürütüyor olabilir.", "önerimiz");
+    expect(closed(page())).not.toContain("önerimiz");
+  });
+
   it("a guess is no name: the page says that none was found, and shows the guess", () => {
     inOrder(
       closed(page()),
@@ -1637,7 +1749,8 @@ describe("whom to call", () => {
     const block = text.slice(text.indexOf("Kimi arayalım"), text.indexOf("Ayakta mı"));
     inOrder(
       block,
-      ...["Önce 0212 000 00 01", "tahmin", "Örnek Yetkili genel müdür.", "Santral 0212 000 00 01."],
+      ...["Önce", "0212 000 00 01", "numarasını arayıp", "tahmin", "Örnek Yetkili genel müdür."],
+      ...["Santral", "0212 000 00 01"],
       "Diğer yollar ve ayrıntılar",
     );
     expect(block).not.toMatch(/Örnek Kişi|e-posta|Basın için/);
@@ -1646,15 +1759,122 @@ describe("whom to call", () => {
       ...["Örnek Kişi satış müdürü", "e-posta adresi", "Basın için ayrı bir adres yok."],
     );
   });
+});
 
-  it("comes after the answer we wait for, and says so", () => {
-    const waits: Change = {
+describe("the sentence the page opens with", () => {
+  const opens = (front: object, change: Change = {}): Change => ({
+    ...change,
+    version: (v) => {
+      Object.assign(v.team.front ?? {}, front);
+      change.version?.(v);
+    },
+  });
+  const above = (change: Change) => closed(page(change)).split("Bu tedarikçi 100")[0] ?? "";
+  const OWNER = "Örnek Holding'e ait.";
+  const reason = { line: "idea", questions: ["owner"] };
+
+  it("is the writer's line, over the verdict, and that line stands nowhere else", () => {
+    const html = page(opens({ reason }, { reading: () => {} }));
+    inOrder(
+      closed(html),
+      "Türkiye",
+      "Yıllık fiyatı şimdi bağlayalım",
+      "yorumumuz",
+      "Değerlendirin",
+    );
+    expect(closed(html)).not.toContain("Önerimiz");
+    expect(closed(html).split("Yıllık fiyatı şimdi")).toHaveLength(2);
+    expect(closed(html)).toContain("Telefonda ilk cümle");
+  });
+
+  it("without that line, it is what ties the brand to the customer, a drawn conclusion before a bare fact", () => {
+    inOrder(above(opens({ reason })), OWNER, "Değerlendirin");
+    const both = { ...reason, questions: ["owner", "buyer"] };
+    inOrder(above(opens({ reason: both })), "genel müdür yürütüyor olabilir.", "Değerlendirin");
+  });
+
+  it("with no tie, it is what happened last", () => {
+    const none = { line: "idea", questions: ["plants"] };
+    const text = above(opens({ reason: none }));
+    inOrder(text, "Kavanoz fiyatlarına yüzde 12 zam yaptı.", "Değerlendirin");
+    const no: Change = {
+      claims: (f) => Object.assign(f.claims[0] ?? {}, { value: "no" }),
+    };
+    inOrder(above(opens({ reason }, no)), "Kavanoz fiyatlarına yüzde 12 zam", "Değerlendirin");
+  });
+
+  it("under the line only the tie stands there: the idea for a call waits in its row", () => {
+    const low: Change = {
+      reading: () => {},
       claims: (f) => {
-        for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
+        for (const s of f.signals)
+          if (s.signal !== "recent_change") Object.assign(s, { answer: "none", claims: ["c"] });
       },
     };
-    inOrder(closed(page(waits)), "Sizden bir cevap", "Kimi arayalım, bu cevaptan sonra");
-    expect(closed(page())).toMatch(/Kimi arayalım\n/);
+    const html = page(opens({ reason }, low));
+    inOrder(closed(html), OWNER, "Şimdilik gerek yok");
+    expect(closed(html)).not.toContain("Yıllık fiyatı şimdi");
+    expect(opened(html, "Yine de aramak isterseniz")).toContain("Yıllık fiyatı şimdi bağlayalım");
+    const untied = opens({ reason: { line: "idea", questions: ["plants"] } }, low);
+    expect(above(untied)).not.toContain("Kavanoz");
+  });
+
+  it("a closed case and a team that doesn't ask for it have none", () => {
+    const none = { next_step: null, next_on: null, owner: null };
+    const state = { state: "closed", kind: "closed", result: "dropped", ...none };
+    expect(above(opens({ reason }, { state }))).not.toContain(OWNER);
+    expect(above({})).not.toContain(OWNER);
+  });
+});
+
+describe("one place for each answer", () => {
+  const front =
+    (more: object): NonNullable<NonNullable<Change>["version"]> =>
+    (v) => {
+      const { front } = v.team;
+      if (more && front) Object.assign(front, more);
+      if (front?.contact) front.contact.part = "who";
+    };
+  const NOW = { about: "now", because: "Zam yeni.", claims: [2], profile: [] };
+  const change: Change = {
+    version: front({ now: "now" }),
+    reading: (f) => f.lines.push({ ...NOW, text: "Zam bu ay geldi, teklif istemenin tam sırası." }),
+  };
+
+  it("the part that says why now stands under that heading, its line first, and not in the file again", () => {
+    const text = closed(page(change));
+    inOrder(text, "Neden şimdi", "Zam bu ay geldi", "yorumumuz", "yüzde 12 zam yaptı.", "Kimi ara");
+    expect(text).not.toContain("Son durum");
+    expect(text.split("Zam bu ay geldi")).toHaveLength(2);
+    // Without that word in the team's file it is a part like any other.
+    expect(closed(page({ reading: change.reading ?? (() => {}) }))).toContain("Son durum");
+  });
+
+  it("the part about whom to call waits behind the rest of that answer, and not in the file again", () => {
+    const html = page(change);
+    expect(closed(html)).not.toMatch(/\nKim\n/);
+    inOrder(
+      opened(html, "Diğer yollar ve ayrıntılar"),
+      ...["Karşınızda küçük bir atölye değil", "cam kavanoz üretiyor", "Tesis sayısı bulunamadı."],
+    );
+  });
+
+  it("under the line both stay in the file: nothing above speaks of them", () => {
+    const text = closed(
+      page({
+        ...change,
+        claims: (f) => {
+          for (const s of f.signals)
+            if (s.signal !== "recent_change") Object.assign(s, { answer: "none", claims: ["c"] });
+        },
+      }),
+    );
+    inOrder(text, "Şimdilik gerek yok", "Dosya", "Kim\n", "Son durum");
+  });
+
+  it("no claim is lost: each one still has its place on the page", () => {
+    const ids = (html: string) => new Set(html.match(/<dl id="b\d+"/g));
+    expect(ids(page(change))).toEqual(ids(page({ reading: change.reading ?? (() => {}) })));
   });
 });
 
@@ -1689,7 +1909,7 @@ describe("the file", () => {
       },
     });
     const text = closed(html);
-    const part = text.slice(text.indexOf("Mali durum"), text.indexOf("Geçmiş"));
+    const part = text.slice(text.indexOf("Mali durum"), text.indexOf(HISTORY));
     expect(part).toMatch(/^Mali durum\nKonkordato ya da iflas kaydı bulunmadı\.\n3 bilgi daha\n$/);
     inOrder(opened(html, "3 bilgi daha"), "Bir ağı var.", "İki ağı var.", "Üç ağı var.");
   });
@@ -1753,7 +1973,7 @@ describe("the team's versions", () => {
     expect(text).toContain("Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?");
     expect(text).toContain("Cevap verdi: Bu tedarikçiden alımınız");
     expect(text).toContain("Fiyat artışı, 01.12.2026");
-    expect(text).toMatch(/^Araştırmacı$/m);
+    expect(text).toMatch(/^Araştırmacı \(yazılım\)$/m);
     expect(text.match(KEY)).toBeNull();
   });
 
@@ -1819,7 +2039,7 @@ describe("text from outside", () => {
         c.quote = "<claim 1> <mention 1>";
       },
     });
-    expect(html).not.toMatch(/<img|<script|javascript:|href="(?!https?:|#b\d+")/);
+    expect(html).not.toMatch(/<img|<script|javascript:|href="(?!https?:|#[bm]\d+(-\d+)?")/);
     expect(words(html)).toContain('<img src=x onerror="alert(1)">');
     // The page's own marks for a claim are filled in only where the page itself put them.
     expect(words(html)).toContain("<claim 1> <mention 1>");

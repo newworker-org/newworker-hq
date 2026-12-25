@@ -9,6 +9,7 @@ import type {
   CASE_STATE_KINDS,
 } from "@hq/contracts";
 import { isPerson, type Place, placesOf } from "../../customer/current.js";
+import { workingDay } from "../../customer/days-off.js";
 import {
   type Now,
   nextState,
@@ -246,12 +247,14 @@ async function enter(
 ): Promise<void> {
   const state = stateOf(version.file.team, to.state);
   let step: { next: string; on: string; owner: string } | null = null;
-  if (state.kind !== "closed")
+  if (state.kind !== "closed") {
+    const [at] = await tx.query<{ zone: string }>("select time_zone as zone from customer");
     step = {
       next: to.next ?? state.next ?? "",
-      on: to.on ?? plusDays(today, state.days ?? 0),
+      on: to.on ?? workingDay(plusDays(today, state.days ?? 0), at?.zone ?? ""),
       owner: to.owner ?? ownerOf(state.owner ?? { ours: "daily" }, await openDuties(tx, today)),
     };
+  }
   // Whatever still works on the case ends with it, and when a person takes it out of the team's hands.
   if (state.kind === "closed")
     await stopRuns(

@@ -46,7 +46,7 @@ function isFree(team: TeamFile, now: Now): boolean {
 }
 
 /** Where each outcome of a score leads, in one mode. */
-const flowOf = (team: TeamFile, mode: string, stage: "card" | "file") => ({
+export const flowOf = (team: TeamFile, mode: string, stage: "card" | "file") => ({
   ...team.flow[stage],
   ...team.flow.modes[mode]?.[stage],
 });

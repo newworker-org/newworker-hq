@@ -247,6 +247,34 @@ describe("a team's file and its profile", () => {
       /front.contact: there is no question "x"/,
     ],
     [
+      "a first sentence from a line the writer isn't asked for",
+      (v) => (v.team.front.reason = { line: "x", questions: ["owner"] }),
+      /front.reason: there is no opening line "x"/,
+    ],
+    [
+      "a first sentence from a question that is none",
+      (v) => (v.team.front.reason = { line: "idea", questions: ["x"] }),
+      /front.reason: there is no question "x"/,
+    ],
+    [
+      "a why now that is no part of the file",
+      (v) => (v.team.front.now = "x"),
+      /front.now: there is no file part "x"/,
+    ],
+    [
+      "whom to call with a part that is none",
+      (v) => (v.team.front.contact.part = "x"),
+      /front.contact: there is no file part "x"/,
+    ],
+    [
+      "one part of the file under two headings",
+      (v) => {
+        v.team.front.now = "now";
+        v.team.front.contact.part = "now";
+      },
+      /front.contact: "now" stands under why now already/,
+    ],
+    [
       "a front rule that is no stop rule",
       (v) => (v.team.front.rules.rules = ["x"]),
       /front.rules: there is no stop rule "x"/,

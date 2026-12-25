@@ -196,7 +196,7 @@ describe("the whole way of one case", () => {
     said.push(...lines);
     const html = readFileSync(page, "utf8");
     expect(html).toContain("<h1>Örnek Ambalaj</h1>");
-    expect(html).toContain("Puan 65, sınır 60.");
+    expect(html).toContain("100 üzerinden 65 puan aldı.");
     // The file says when the work was done, and the page shows that hour.
     expect(html).toMatch(/<time>25\.12\.2026 10:12<\/time>/);
     expect(html).toMatch(/Neden şimdi<.*Önerimiz<.*Yıllık fiyatı şimdi bağlayalım/s);
