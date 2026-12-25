@@ -153,7 +153,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 
 ## A case as a file
 
-`case:write` writes the case with its claims, checks, the answers as they were handed in (`said`), scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
+`case:write` writes the case with its claims, checks, the answers as they were handed in (`said`), scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository, also through a link or dots behind one. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
 
 - Load the customer first. People stand in the file by id only.
 - `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same address.
