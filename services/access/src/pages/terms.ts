@@ -26,8 +26,9 @@ const NOTICE = /kvkk|aydinlatma|kisisel veri/;
 /** Pages that are never a site's terms, whatever else their name says. */
 const OTHER =
   /gizlilik|kvkk|aydinlatma|cerez|cookie|privacy|iade|teslimat|kargo|kampanya|garanti|odeme|cekilis/;
-/** A longer name is a headline. */
+/** A longer name is a headline. In letters: enough for these words, also written as %C4%B1. */
 const WORDS_MOST = 6;
+const NAME_MOST = 300;
 
 /** The words of a link's address that name a page: its last pieces, and what a "?" asks for. */
 function namesIn(url: URL): string[] {
@@ -40,7 +41,7 @@ function namesIn(url: URL): string[] {
   };
   const pieces = url.pathname.split("/").filter(Boolean).slice(-2);
   return [...pieces, ...url.searchParams.values()].map((part) =>
-    read(part)
+    read(part.slice(0, NAME_MOST))
       .replace(/\.\w{2,5}$/, "")
       .replace(/[-_]+(pg|id|p|c)?\d*$/i, "")
       .replace(/[-_.]+/g, " "),
@@ -90,7 +91,8 @@ export function termsLinksIn(html: string, at: URL): TermsLink[] {
           found.set(to.href, { address: to.href, rank });
       }
     }
-    if ("childNodes" in node) stack.push(...node.childNodes.toReversed());
+    // One by one: a page may hold more of them side by side than one call can take.
+    if ("childNodes" in node) for (const n of node.childNodes.toReversed()) stack.push(n);
   }
   return plainest(found.values());
 }
@@ -107,7 +109,7 @@ function textIn(from: Tree.ParentNode): string {
   let out = "";
   for (let node = stack.pop(); node; node = stack.pop()) {
     if ("value" in node) out += ` ${node.value}`;
-    else if ("childNodes" in node) stack.push(...node.childNodes.toReversed());
+    else if ("childNodes" in node) for (const n of node.childNodes.toReversed()) stack.push(n);
   }
   return out.replace(/\s+/g, " ").trim();
 }
@@ -118,6 +120,10 @@ const GOODS =
   /product|urun|collection|koleksiyon|kategori|categor|brand|marka|image|gorsel|video|news|haber|blog|post|yazar|author|tag|etiket|galeri|\d{4}-\d\d/;
 const PAGES = /page|sayfa|static|statik|content|icerik|kurumsal|policy|politika|sozlesme/;
 
+/** The longest address we read, and how many of them one map may name. */
+const ADDRESS_MOST = 2_100;
+const ADDRESSES_MOST = 50_000;
+
 export type SiteMap =
   | { kind: "pages"; terms: TermsLink[] }
   /** A map of maps. "first": they name the pages of the site itself. "maybe": nobody can tell what they hold. */
@@ -126,11 +132,18 @@ export type SiteMap =
 export function mapIn(text: string): SiteMap | null {
   const kind = /<(?:\w+:)?(urlset|sitemapindex)\b/i.exec(text)?.[1]?.toLowerCase();
   if (kind === undefined) return null;
-  const all = [
-    ...text.matchAll(/<(?:\w+:)?loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*</gi),
-  ]
-    .map((m) => (m[1] ?? "").replaceAll("&amp;", "&"))
-    .filter((address) => /^https?:\/\//i.test(address) && URL.canParse(address));
+  const all: string[] = [];
+  // Only the beginning is a pattern. One that looks for the end too would start anew at every letter.
+  for (const m of text.matchAll(/<(?:\w+:)?loc>/gi)) {
+    const from = m.index + m[0].length;
+    const rest = text.slice(from, from + ADDRESS_MOST).trimStart();
+    const packed = rest.startsWith("<![CDATA[");
+    const [said = "", end] = (packed ? rest.slice(9) : rest).split(packed ? "]]>" : "<", 2);
+    const address = said.trim().replaceAll("&amp;", "&");
+    if (end === undefined || !/^https?:\/\//i.test(address) || !URL.canParse(address)) continue;
+    // More than a map may name (sitemaps.org). What stands after them we wouldn't see.
+    if (all.push(address) > ADDRESSES_MOST) return null;
+  }
   if (kind === "urlset") {
     const terms = [...new Set(all)].flatMap((address): TermsLink[] => {
       const rank = termsRank("", new URL(address));
@@ -144,8 +157,12 @@ export function mapIn(text: string): SiteMap | null {
 export function mapsWorthAsking(all: readonly string[]): { first: string[]; maybe: string[] } {
   const name = (address: string) => plain(new URL(address).pathname + new URL(address).search);
   const known = all.filter((a) => URL.canParse(a));
-  const first = known.filter((a) => PAGES.test(name(a)));
-  return { first, maybe: known.filter((a) => !first.includes(a) && !GOODS.test(name(a))) };
+  const [first, maybe]: [string[], string[]] = [[], []];
+  for (const address of known) {
+    if (PAGES.test(name(address))) first.push(address);
+    else if (!GOODS.test(name(address))) maybe.push(address);
+  }
+  return { first, maybe };
 }
 
 // ---------- sentences that forbid ----------
@@ -228,8 +245,17 @@ function forbidsPrograms(said: string, isFrame: boolean): boolean {
   if (isFrame) return NOT.test(said) && (THE_SITE.test(said) || new RegExp(NO_LEAVE).test(said));
   return NOT.test(said) || (DOING.test(said) && (isRobot || !OWN_MACHINES.test(said)));
 }
+/** A longer sentence is read in pieces. Each begins a little before the last one ended, so nothing is cut in two. */
+const PIECE = 1_500;
+const OVERLAP = 400;
 const sentencesOf = (text: string) =>
-  text.split(/\n|(?<=[.!?;])\s+/).flatMap((s) => (s.trim() === "" ? [] : [s.trim()]));
+  text.split(/\n|(?<=[.!?;])\s+/).flatMap((all) => {
+    const s = all.trim();
+    const pieces: string[] = s === "" ? [] : [s.slice(0, PIECE)];
+    for (let end = PIECE; end < s.length; end += PIECE - OVERLAP)
+      pieces.push(s.slice(end - OVERLAP, end - OVERLAP + PIECE).trim());
+    return pieces;
+  });
 
 // ---------- the verdict ----------
 const SENTENCE_MOST = 600;
@@ -288,11 +314,12 @@ export function lineOf(seen: TermsSeen, charsMost: number): TermsLine | "ask_mod
 /** The line once a model looked for what code doesn't know the words of. */
 export function lineWith(seen: TermsSeen, said: readonly Finding[]): TermsLine {
   const found = said.filter((f) => !EXCHANGE.test(plain(f.sentence)));
-  const all = allOf(seen);
+  // Once for each page, however many sentences a model names.
+  const all = allOf(seen).map((look) => ({ look, text: even(textOf(look)) }));
   const proven = found.flatMap((f) => {
     const sentence = even(f.sentence);
-    const page = sentence && all.find((look) => even(textOf(look)).includes(sentence));
-    return page ? [{ ...f, address: at(page) }] : [];
+    const page = sentence && all.find((p) => p.text.includes(sentence));
+    return page ? [{ ...f, address: at(page.look) }] : [];
   });
   if (proven.length > 0) return shutBy(proven);
   if (found.length > 0) return { verdict: "ask", why: "not_proven", address: null, sentence: null };

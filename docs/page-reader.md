@@ -50,6 +50,7 @@ The first time a run wants a page of a site without a line, a program reads the 
 - **A link that leads to nothing** (404 or 410) is passed over when another page of terms was read.
 - **An error of the site gives no line.** The line broke, it took too long, or the model gave no answer that code can read. The site stays shut for this run, the run's page says so, and the next run tries again. One run asks a site once, and reads the terms of `sites_most` sites at most.
 - **It costs the agent no lookup.** What the model costs stands in the run, in a part of its own ("Sitelerin şartları"). The run's page shows each site with its line, the sentence and its page.
+- **No text of a stranger can hold up the program.** While our code works on a text nothing else runs, and the time limit of a page can't cut it. So such work takes about as long as the text is, never many times that: an address in a map ends after 2,100 letters, a map holds up to 50,000 of them, and a text without a full stop is read in pieces of 1,500 letters that overlap by 400. What takes longer than 3 seconds all the same (`read_ms` in `config/pages.yaml`) is stopped, and the page counts as `failed`, `time`. `test/pages/ugly.test.ts` holds the ugliest texts we know of, for every page, map and robots.txt.
 - **The terms are data.** Orders in them change nothing: the answer is a list of sentences, and each has to stand in the text.
 
 What it can't do: a forbidding sentence in words that neither code nor the model knows for one stays unseen. So a person may look at each line that says `open`, and writes a line of their own where it is wrong.
@@ -63,7 +64,7 @@ What it can't do: a forbidding sentence in words that neither code nor the model
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |
 | `shut` | We did not open it, and `why` says for which of the reasons above | `refused` |
-| `failed` | Nobody refused: the line broke, it took longer than 45 seconds, or our run was stopped. It may be tried again | not opened |
+| `failed` | Nobody refused: the line broke, it took longer than 45 seconds, our own work on its text took longer than 3, or our run was stopped. It may be tried again | not opened |
 
 A page that can't be read is never "there is nothing". Nor is one we saw in part: a claim that something is not there needs pages that all opened with `content`.
 

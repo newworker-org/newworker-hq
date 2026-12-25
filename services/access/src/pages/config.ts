@@ -18,6 +18,7 @@ const shape = z
     host_pause_ms: z.number().int().min(0).max(60000),
     site_pause_most_s: z.number().int().min(0).max(120),
     page_ms: z.number().int().min(1000).max(120000),
+    read_ms: z.number().int().min(100).max(10000),
     max_bytes: z.number().int().min(100_000),
     max_chars: z.number().int().min(1000),
     min_chars: z.number().int().min(1),
@@ -37,6 +38,7 @@ const shape = z
       sitePauseMostMs: c.site_pause_most_s * 1000,
     },
     ...{
+      readMs: c.read_ms,
       maxBytes: c.max_bytes,
       maxChars: c.max_chars,
       minChars: c.min_chars,

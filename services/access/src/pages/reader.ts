@@ -20,6 +20,7 @@ import { lookAt } from "./look.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "./robots.js";
 import { readTerms } from "./site-terms.js";
 import type { Asked, Look, TermsSeen } from "./types.js";
+import { TooLong, within } from "./within.js";
 
 /** Reads one page. Never throws: a page that can't be read says why. */
 export type PageReader = {
@@ -149,9 +150,12 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
   ): Promise<{ shut: "robots" | "robots_unread" | "pause" } | { shut: null; pauseMs: number }> {
     const text = await rulesOf(url, signal);
     if (text === null) return { shut: "robots_unread" };
-    if (robotsClosedTo(text, url.pathname + url.search, config.robotsNames) !== null)
-      return { shut: "robots" };
-    const pauseMs = robotsPauseFor(text, config.robotsNames) * 1000;
+    const rule = within(config.readMs, () => ({
+      isShut: robotsClosedTo(text, url.pathname + url.search, config.robotsNames) !== null,
+      pauseMs: robotsPauseFor(text, config.robotsNames) * 1000,
+    }));
+    if (rule.isShut) return { shut: "robots" };
+    const { pauseMs } = rule;
     return pauseMs > config.sitePauseMostMs ? { shut: "pause" } : { shut: null, pauseMs };
   }
 
@@ -220,7 +224,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       }
       if (status >= 400 || headers["cf-mitigated"] !== undefined)
         return { ...there, opened: "refused" };
-      const seen = see(got, url, there);
+      const seen = within(config.readMs, () => see(got, url, there));
       const led = seen instanceof URL ? readable(seen.href) : null;
       if (led === null) return seen as T;
       url = led;
@@ -270,8 +274,9 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       work.catch(() => {});
       // A name that is looked up can't be stopped, so the page doesn't wait for it.
       return await Promise.race([work, over]);
-    } catch {
-      const why = stopped?.aborted ? "stopped" : late.signal.aborted ? "time" : "network";
+    } catch (cause) {
+      const isLate = late.signal.aborted || cause instanceof TooLong;
+      const why = stopped?.aborted ? "stopped" : isLate ? "time" : "network";
       return { ...asked, opened: "failed", why };
     } finally {
       limit.end();

@@ -729,6 +729,19 @@ describe("the terms of a site, before anything else is read on it", () => {
     });
   });
 
+  it("don't hold up anybody else, when a page or a map takes too long to be read", async () => {
+    const slow = Array.from({ length: 60_000 }, (_, i) => `<p><font a=${i}>`).join("");
+    sites = {
+      "www.ornek-marka.example/": page(`<p>${LONG}</p><a href="/yasal">Yasal uyarı</a>`),
+      "www.ornek-marka.example/yasal": page(slow),
+      "www.ornek-marka.example/sitemap.xml": text(`<urlset><loc>${" ".repeat(400_000)}`),
+    };
+    const r = start({ readMs: 100 });
+    const terms = await r.terms("http://www.ornek-marka.example/", doors());
+    expect(terms.home.opened).toBe("content");
+    expect(terms.pages).toMatchObject([{ opened: "failed", why: "time" }]);
+  });
+
   it("are read together with the notice on personal data where a site has no privacy page", async () => {
     sites = {
       "www.ornek-marka.example/": page(

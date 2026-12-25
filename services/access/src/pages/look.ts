@@ -57,7 +57,14 @@ function isSmall(has: Record<string, string | undefined>): boolean {
   if (/\.(svg|gif)([?#]|$)/i.test(from)) return true;
   return Number.parseInt(has.width ?? "", 10) < 300 || Number.parseInt(has.height ?? "", 10) < 150;
 }
-const BEHIND = /background(-image)?\s*:[^;]*url\((?!\s*['"]?(data:|[^)]*\.(svg|gif)\b))/i;
+/** The address of a picture that a style puts behind an element. */
+const BEHIND = /^\s*background(?:-image)?\s*:/i;
+const isBehind = (style: string) =>
+  style
+    .split(";")
+    .flatMap((rule) => (BEHIND.test(rule) ? rule.split(/url\(/i).slice(1) : []))
+    .map((rest) => rest.slice(0, 2_100).split(")", 1)[0]?.trim() ?? "")
+    .some((address) => !/^['"]?data:/i.test(address) && !/\.(svg|gif)\b/i.test(address));
 
 /** What stands where a script has not been: a name in braces, a line that says it is loading, an empty grey row. */
 const BRACES = /\{\{[^{}]{1,60}\}\}/;
@@ -83,7 +90,7 @@ function holds(from: Tree.ParentNode, tags: RegExp): boolean {
   const stack: Tree.ChildNode[] = [...from.childNodes];
   for (let n = stack.pop(); n; n = stack.pop()) {
     if (isElement(n) && tags.test(n.tagName)) return true;
-    if ("childNodes" in n) stack.push(...n.childNodes);
+    if ("childNodes" in n) for (const child of n.childNodes) stack.push(child);
   }
   return false;
 }
@@ -143,7 +150,7 @@ export function lookAt(html: string, at: URL): Page {
       if (isElement(n) && SHOWS.test(n.tagName)) out += picture;
       if ("value" in n) out += ` ${n.value}`;
       else if ("childNodes" in n && !(isElement(n) && n !== from && HIDDEN.has(n.tagName)))
-        stack.push(...n.childNodes.toReversed());
+        for (const child of n.childNodes.toReversed()) stack.push(child);
     }
     return one(out);
   };
@@ -234,7 +241,7 @@ export function lookAt(html: string, at: URL): Page {
         if (words) said.add(words);
         else seen.pictures.silent += 1;
       }
-      if (BEHIND.test(has.style ?? "")) seen.pictures.silent += 1;
+      if (isBehind(has.style ?? "")) seen.pictures.silent += 1;
       const to = tag === "a" ? address(has.href) : null;
       if (to) {
         if (CHANNEL.test(to.href) && !/share|intent/i.test(to.href)) channels.add(to.href);
@@ -262,7 +269,8 @@ export function lookAt(html: string, at: URL): Page {
     const steps = placed(node.childNodes, came).map((child, i, all) => ({
       ...{ node: child, inMenu, inFrame, inPage, inMain, inText, beside: isLink(all[i - 1]) },
     }));
-    stack.push(...steps.toReversed());
+    // One by one: a page may hold more of them side by side than one call can take.
+    for (const next of steps.toReversed()) stack.push(next);
   }
 
   const inData = (key: string) =>
@@ -270,7 +278,7 @@ export function lookAt(html: string, at: URL): Page {
   const listed = (from: Iterable<[string, string]>, most: number) =>
     [...from].slice(0, most).map(([to, words]) => ({ words, address: to }));
   // In code an address may be written "https:\/\/", also twice over.
-  const plain = html.replace(/\\+(?=["'/])/g, "");
+  const plain = html.replace(/\\+(["'/]?)/g, (all, next) => next || all);
   const inCode = [...plain.matchAll(FILM_IN_CODE)].flatMap((m) => address(m[1])?.href ?? []);
   const inside = [...links].filter(([to]) => !menu.has(to));
   const inOrder = [true, false].flatMap((inText) =>
