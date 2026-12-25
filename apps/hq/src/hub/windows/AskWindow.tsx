@@ -259,7 +259,7 @@ export function AskFoot({ after, sent, onSent }: Asking) {
               ...(form.from?.product ? { product_id: form.from.product.id } : {}),
             },
             {
-              onSuccess: () => {
+              taken: () => {
                 onSent(form.times);
                 form.clear();
               },

@@ -3,7 +3,7 @@
 // its first meeting and its plan, and looks whole.
 
 import type { HubHome, HubMeetingShort, HubNews, HubProduct, HubWait } from "@hq/contracts";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { H1 } from "../ui/bits.js";
@@ -41,13 +41,6 @@ export function Home() {
   const files = fileWord(useSending());
   const open = (kind: "ask" | "newRequest" | "file") => () => nav.open({ kind });
   const next = home?.next_meeting;
-  // The page comes whole: the agenda of the next meeting is a second question, and a card that grows moves the page.
-  const agenda = useQuery({
-    ...meetingQuery(next?.no ?? 0),
-    enabled: next != null,
-    placeholderData: keepPreviousData,
-  });
-  const whole = home && (!next || !agenda.isPending);
   const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
   const news = home ? newsLines(home, me.id) : [];
@@ -74,7 +67,7 @@ export function Home() {
           <Button label={files} onPress={open("file")} className={THIRD} />
         </div>
       </div>
-      {!whole ? (
+      {!home ? (
         <Reading query={query} blocks={["h-40 w-full", "h-60 w-full"]} />
       ) : (
         <div
@@ -225,8 +218,6 @@ function WaitRow({ wait: w }: { wait: HubWait }) {
 function NextMeeting({ meeting: m }: { meeting: HubMeetingShort }) {
   const { today } = useFrame();
   const { day, time } = placeInTime(m.starts_at);
-  const { data } = useQuery(meetingQuery(m.no));
-  const points = data?.points ?? [];
   const coming = m.people.filter((one) => one.coming !== "no");
   return (
     <section
@@ -253,16 +244,7 @@ function NextMeeting({ meeting: m }: { meeting: HubMeetingShort }) {
           {howFar(day, today)}
         </span>
       </div>
-      {points.length > 0 && (
-        <ul aria-label={W.agenda} className="grid gap-1 border-t border-grey-2 pt-3">
-          {points.slice(0, 4).map((one) => (
-            <li key={one.id} className="truncate">
-              {one.text}
-            </li>
-          ))}
-          {points.length > 4 && <li className="text-grey-5">{W.moreOf(points.length - 4)}</li>}
-        </ul>
-      )}
+      {m.points > 0 && <NextAgenda meeting={m} />}
       <ul aria-label={W.invited} className="grid grid-cols-2 gap-x-4 gap-y-1.5">
         {coming.map(({ person }) => (
           <li key={person.id} className="min-w-0">
@@ -271,6 +253,45 @@ function NextMeeting({ meeting: m }: { meeting: HubMeetingShort }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Lines of the agenda in sight. */
+const LINES = [0, 1, 2, 3];
+/**
+ * What the next meeting is about. Its words are a second question, which may take long or fail: the card stands without
+ * them, as tall as it will be, and says how many there are when they do not come.
+ */
+function NextAgenda({ meeting: m }: { meeting: HubMeetingShort }) {
+  const { data, isError } = useQuery(meetingQuery(m.no));
+  const all = data?.points.length ?? m.points;
+  const over = all - LINES.length;
+  if (all === 0) return null;
+  return (
+    <ul
+      aria-label={W.agenda}
+      aria-busy={!data && !isError}
+      className="grid gap-1 border-t border-grey-2 pt-3"
+    >
+      {isError && !data ? (
+        <li className="text-grey-6">{W.count.points(all)}</li>
+      ) : (
+        <>
+          {LINES.slice(0, all).map((i) =>
+            data ? (
+              <li key={i} className="truncate">
+                {data.points[i]?.text}
+              </li>
+            ) : (
+              <li key={i} aria-hidden="true">
+                <i className="block w-3/5 bg-grey-2">&nbsp;</i>
+              </li>
+            ),
+          )}
+          {over > 0 && <li className="text-grey-5">{W.moreOf(over)}</li>}
+        </>
+      )}
+    </ul>
   );
 }
 

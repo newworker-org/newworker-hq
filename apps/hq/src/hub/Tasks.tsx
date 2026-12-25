@@ -26,7 +26,7 @@ export function Tasks({ tasks }: { tasks: HubTask[] }) {
               <Tick
                 on={!open(task)}
                 label={`${W.markDone}: ${task.text}`}
-                busy={tick.isPending && tick.variables?.task_id === task.id}
+                busy={tick.isPending && tick.variables?.body.task_id === task.id}
                 onPress={open(task) && mine ? () => tick.mutate({ task_id: task.id }) : undefined}
               />
             </span>
@@ -37,7 +37,7 @@ export function Tasks({ tasks }: { tasks: HubTask[] }) {
                 {task.done_at !== null
                   ? `, ${W.doneOn(dayMonth(placeInTime(task.done_at).day))}`
                   : null}
-                {tick.error && tick.variables?.task_id === task.id && (
+                {tick.error && tick.variables?.body.task_id === task.id && (
                   <span role="alert" className="block text-(--nw-late-word)">
                     {sayFailure(tick.error)}
                   </span>

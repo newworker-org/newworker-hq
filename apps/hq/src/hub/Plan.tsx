@@ -212,14 +212,14 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
   return (
     <WinLink
       to={{ kind: "stage", no: stage.no, step: null }}
-      className={`grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-2 py-2.5 hov:bg-grey-1 prs:bg-grey-2 ${COLUMNS} ${closed ? "text-grey-6" : ""}`}
+      className={`grid grid-cols-[34px_minmax(0,1fr)_fit-content(50%)] items-center gap-x-4 gap-y-1 px-2 py-2.5 hov:bg-grey-1 prs:bg-grey-2 ${COLUMNS} ${closed ? "text-grey-6" : ""}`}
     >
       <Mark look={look} n={stage.order} product={product} />
-      <span className={closed ? "" : "font-medium"}>{stage.name}</span>
+      <span className={`min-w-0 wrap-anywhere ${closed ? "" : "font-medium"}`}>{stage.name}</span>
       <span className="max-side:col-start-2 max-side:row-start-2">
         <StageTag stage={stage} />
       </span>
-      <span className="flex flex-wrap items-center gap-x-2 max-side:col-start-3 max-side:row-start-1 max-side:justify-end">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-side:col-start-3 max-side:row-start-1 max-side:justify-end">
         <StageDay stage={stage} />
         {(late || isSoon(stage, today)) && (
           <span
@@ -245,7 +245,7 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
 export function StageDay({ stage }: { stage: HubStageShort }) {
   const day = dayOf(stage);
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-x-2 max-side:justify-end">
       {stage.first_date !== stage.date && (
         <s className="text-grey-5">
           <span className="sr-only">{W.firstPlan} </span>

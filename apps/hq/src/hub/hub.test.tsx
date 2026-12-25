@@ -406,10 +406,14 @@ describe("the main page", () => {
     }
   });
 
-  it("shows the next meeting together with its agenda, never the card first", async () => {
+  it("keeps the place of the agenda until its words are there", async () => {
     open(HOME);
     const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
-    expect(within(meeting).getByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+    const agenda = meeting.querySelector("ul") as HTMLElement;
+    expect(agenda.getAttribute("aria-busy")).toBe("true");
+    expect(agenda.children).toHaveLength(3);
+    expect(await within(agenda).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+    expect(agenda.children).toHaveLength(3);
   });
 
   it("leads from the news to what can be opened, and gives no link where no page is yet", async () => {
@@ -894,5 +898,113 @@ describe("files", () => {
     const zone = (await screen.findByLabelText(choose)).closest("label") as Element;
     fireEvent.drop(zone, { dataTransfer: { files: [paper("a.txt")] } });
     expect(await screen.findByText("a.txt")).toBeTruthy();
+  });
+});
+
+describe("a question to the service that fails", () => {
+  const HOME = "/c/is-birligi";
+  const PLACES = [
+    HOME,
+    `${HOME}/plan`,
+    `${HOME}/gorusmeler`,
+    `${HOME}?ac=gorusme-9`,
+    `${HOME}?ac=gorusme-6`,
+    `${HOME}?ac=gorusme-6.sonraki`,
+    `${HOME}?ac=gorusme-yeni`,
+    `${HOME}?ac=asama-8`,
+    `${HOME}?ac=asama-8.tarih`,
+    `${HOME}?ac=talep-5`,
+    `${HOME}?ac=talep-yeni`,
+    `${HOME}?ac=dosya-yeni`,
+  ];
+  const refuse = (status: number, error: string) => () =>
+    Promise.resolve(new Response(JSON.stringify({ error }), { status }));
+  const FAILS = {
+    "404": refuse(404, "not_found"),
+    "500": refuse(500, "failed"),
+    "no network": () => Promise.reject(new TypeError("line down")),
+  };
+  /** Opens the hub where every question whose path `broken` names fails, and counts the questions. */
+  function openBroken(at: string, broken: RegExp, fail: () => Promise<Response>) {
+    const opened = open(at);
+    const served = globalThis.fetch;
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      asked.push(path);
+      return broken.test(path) ? fail() : served(path, init);
+    });
+    return { ...opened, asked };
+  }
+  const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+
+  describe.each(Object.entries(FAILS))("%s", (_, fail) => {
+    it.each(PLACES)("is not asked again and again, at %s", async (at) => {
+      // Everything but who the person is.
+      const { asked } = openBroken(at, /\/hub\/(?!frame)/, fail);
+      await settled();
+      const often = asked.filter((path) => asked.filter((one) => one === path).length > 2);
+      expect(often).toEqual([]);
+    });
+
+    it("leaves the main page standing without the agenda", async () => {
+      const { asked } = openBroken(HOME, /\/hub\/meetings\//, fail);
+      const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
+      expect(await within(meeting).findByText("3 konu")).toBeTruthy();
+      for (const name of ["Sizi bekleyenler", "Plan", "saat kazanıldı"])
+        expect(screen.getByRole("region", { name })).toBeTruthy();
+      await settled();
+      expect(asked.filter((path) => path.includes("/meetings/"))).toHaveLength(1);
+    });
+  });
+});
+
+describe("the word after an answer", () => {
+  const PLAN = "/c/is-birligi/plan";
+  /** The new state of the stage comes first and takes the buttons away, everything else comes later. */
+  function openSlow(at: string, who?: Who) {
+    const opened = open(at, who);
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const answer = await served(path, init);
+      if (!init?.body && !path.includes("/stages/")) await new Promise((go) => setTimeout(go, 80));
+      return answer;
+    });
+    return opened;
+  }
+  const read = () => act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  const said = async () => (await screen.findByRole("status")).textContent;
+
+  it("stays when a stage was sent back", async () => {
+    const { user } = openSlow(`${PLAN}?ac=asama-11`);
+    await user.click(await screen.findByRole("button", { name: "Düzeltme iste" }));
+    await user.type(await screen.findByRole("textbox"), "Yetki tablosu eksik");
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(await said()).toBe("Düzeltme isteğiniz iletildi");
+    await read();
+    expect(await said()).toBe("Düzeltme isteğiniz iletildi");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("stays when the last stage of a product was approved", async () => {
+    const { user } = openSlow("/c/is-birligi", "many");
+    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
+    await user.click(within(waits).getByRole("link", { name: /^Kabul/ }));
+    await user.click(await screen.findByRole("button", { name: "Onayla" }));
+    expect(await said()).toBe("Onaylandı");
+    await read();
+    expect(await said()).toBe("Onaylandı");
+    expect(screen.getByText("Bu ürünün bütün aşamaları tamamlandı.")).toBeTruthy();
+  });
+
+  it("stays when a new date was declined, and the reason is not kept", async () => {
+    const { user } = openSlow(`${PLAN}?ac=asama-8.tarih`);
+    await user.click(await screen.findByRole("button", { name: "Uygun değil" }));
+    await user.type(await screen.findByRole("textbox"), "Sunumumuz 11 Ocak’ta");
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    const word = await said();
+    await read();
+    expect(await said()).toBe(word);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith("hub.typed"))).toEqual([]);
   });
 });
