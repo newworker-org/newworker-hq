@@ -27,7 +27,7 @@ const of = (more: Partial<After>, score: Partial<Score> = {}): string =>
     ...more,
   } as After).join("\n");
 
-const lookUp = { rule: "bankrupt", said: "unknown", heldBack: null, lookUp: true } as const;
+const lookUp = { rule: "bankrupt", said: "unknown", heldBack: null, lookUp: true, warns: false } as const;
 
 describe("where a case stands", () => {
   it("sends one to the customer for what only they know", () => {

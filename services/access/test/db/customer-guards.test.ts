@@ -101,13 +101,19 @@ async function sample(): Promise<{ made: CustomerFile; who: string }> {
   return { made, who };
 }
 
-beforeAll(async () => {
-  const { made, who } = await sample();
-  customer = made;
+/** The sample team as this customer's, where only the customer knows the rest of "steady". */
+function ofTheirs() {
   const version = sampleVersion();
   version.profile.customer = customer.short;
   for (const s of version.team.score.flatMap((p) => p.signals))
     if (s.key === "steady") s.customer_question = "Ödemelerinde gecikme gördünüz mü?";
+  return version;
+}
+
+beforeAll(async () => {
+  const { made, who } = await sample();
+  customer = made;
+  const version = ofTheirs();
   const productId = customer.products[0]?.id ?? "";
   await db.loadTeam({ productId, folder: "2026-12-25-1", version, who });
   const opened = { productId, mode: "list", who };
@@ -212,6 +218,39 @@ describe("a score fits the team's file", () => {
   ];
   it.each(wrong)("%s is refused", async (_, change) => {
     expect(await again(change)).toBe("23514");
+  });
+});
+
+describe("a stop rule that only warns", () => {
+  it("lets a score pass although it holds, and one that stops or asks doesn't", async () => {
+    /** The same team, with another word for "bankrupt" in the case's mode. */
+    const saying = async (word: "ask" | "stop" | "warn", n: number) => {
+      const version = ofTheirs();
+      for (const r of version.team.stop_rules)
+        if (r.key === "bankrupt") r.modes = { ...r.modes, list: word };
+      const productId = customer.products[0]?.id ?? "";
+      const who = `ours:${customer.ours[0]?.id}`;
+      const folder = `2026-12-26-${n}`;
+      return (await db.loadTeam({ productId, folder, version, who })).id;
+    };
+    const yes =
+      (outcome: string, versionId: string): Change =>
+      (lines, score) => {
+        Object.assign(line(lines, "bankrupt"), { said: "yes", answer: "yes", held_back: null });
+        Object.assign(score, { outcome, asks: null, version_id: versionId });
+        return lines;
+      };
+    const [warns = "", stops = "", asks = ""] = [
+      await saying("warn", 1),
+      await saying("stop", 2),
+      await saying("ask", 3),
+    ];
+    expect(await again(yes("passed", warns))).toBe("");
+    expect(await again(yes("stopped", warns))).toBe("23514");
+    for (const id of [stops, asks]) {
+      expect(await again(yes("passed", id))).toBe("23514");
+      expect(await again(yes("stopped", id))).toBe("");
+    }
   });
 });
 

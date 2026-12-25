@@ -159,6 +159,16 @@ describe("a team's file and its profile", () => {
       /no mode "x"/,
     ],
     [
+      "a rule with an event that is none",
+      (v) => (v.team.stop_rules[0].events = ["x"]),
+      /stop_rules.bankrupt: there is no event "x"/,
+    ],
+    [
+      "a rule answered from a list that only warns",
+      (v) => (v.team.stop_rules[2].modes.one = "warn"),
+      /never_contact: a name on a list stops or asks, it can't only warn/,
+    ],
+    [
       "an open state without a next step",
       (v) => delete v.team.states[1].next,
       /reading: an open state needs/,
@@ -491,6 +501,33 @@ describe("a stop rule only a person may look up", () => {
     expect(versionFaults({ ...rest, team: both }).join()).toMatch(
       /stop_rules.never_contact: code answers it from a list, so nobody looks it up/,
     );
+  });
+});
+
+describe("a stop rule that only warns", () => {
+  it("is one more word for a mode, and may take the events a signal takes", () => {
+    const v = version();
+    const file = structuredClone(v.team);
+    Object.assign(file.stop_rules[0] ?? {}, { events: ["new_owner"], modes: { one: "warn" } });
+    const read = teamFile.parse(file);
+    expect(versionFaults({ ...v, team: read })).toEqual([]);
+    expect(read.stop_rules[0]).toMatchObject({ events: ["new_owner"], modes: { one: "warn" } });
+  });
+
+  it("leaves a version that doesn't use it as it was, so its id stays", () => {
+    const read = teamFile.parse(version().team);
+    expect(read.stop_rules.some((r) => "events" in r)).toBe(false);
+    expect(read.words).not.toHaveProperty("verdict.too_little_known");
+  });
+
+  it("a team may name the second ending under the line", () => {
+    const { team } = version();
+    const verdict = { passed: "a", one_answer: "b", under_line: "c", stopped: "d" };
+    const said = { ...verdict, too_little_known: "e" };
+    for (const words of [verdict, said])
+      expect(
+        teamFile.parse({ ...team, words: { ...team.words, verdict: words } }).words.verdict,
+      ).toEqual(words);
   });
 });
 

@@ -249,8 +249,8 @@ export function score(input: Asked): Scored {
     const heldOf = (s: Said) =>
       s.said === "unknown"
         ? { stand: [], why: null }
-        : // "None" says nothing fresh happened, so it can name no event.
-          standing(s, input.claims, team, input.day, s.said === "none" ? null : events);
+        : // "None" and "no" say that nothing fresh happened, so they can name no event.
+          standing(s, input.claims, team, input.day, /^no/.test(s.said) ? null : events);
     const mine = input.said.filter((s) => s.kind === kind && s.key === key);
     const said = counts(mine, input.claims, (s) => heldOf(s).why) ?? {
       ...{ kind, key, said: "unknown" as const, claims: [], why: null },
@@ -276,7 +276,7 @@ export function score(input: Asked): Scored {
       const none = () => ({ proven: 0, possible: 0 });
       return {
         ...{ rule, similar: false },
-        ...lineOf({ kind: "rule", key: rule.key, part: null }, null, none),
+        ...lineOf({ kind: "rule", key: rule.key, part: null }, rule.events ?? null, none),
       };
     });
 
@@ -296,10 +296,11 @@ export function score(input: Asked): Scored {
   });
 
   // A stop rule comes first. Where the rule only asks, a person's yes stops the case and a person's no lets it go on.
-  const holds = rules.filter((r) => r.line.answer === "yes");
-  const stops = (r: (typeof rules)[number], mode: StopRule["modes"][string]) =>
-    mode === "stop" || r.stand.some((c) => isPerson(c.who));
-  const stopped = holds.find((r) => stops(r, r.rule.modes[input.mode] ?? "ask"));
+  // One that only warns does neither, whoever says yes.
+  const holds = rules.filter((r) => r.line.answer === "yes" && !onlyWarns(r.rule, input.mode));
+  const stopped = holds.find(
+    (r) => r.rule.modes[input.mode] === "stop" || r.stand.some((c) => isPerson(c.who)),
+  );
   if (stopped)
     return done("stopped", null, {
       rule: stopped.rule.key,
@@ -319,6 +320,10 @@ export function score(input: Asked): Scored {
   const reach = proven + open.reduce((n, o) => n + o.brings, 0);
   return most && reach >= line ? done("one_answer", most.signal.key) : done("under_line");
 }
+
+/** A rule that stands on the page of a case and holds nothing back. */
+export const onlyWarns = (rule: Pick<StopRule, "modes"> | undefined, mode: string) =>
+  rule?.modes[mode] === "warn";
 
 type Points = { proven: number; possible: number };
 

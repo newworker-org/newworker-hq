@@ -407,6 +407,54 @@ describe("stop rules", () => {
   });
 });
 
+describe("a stop rule that only warns", () => {
+  const warns = (events?: string[]) => {
+    const v = version();
+    for (const r of v.team.stop_rules)
+      if (r.key === "bankrupt") Object.assign(r, { events, modes: { ...r.modes, list: "warn" } });
+    return v;
+  };
+  const high = [signal("steady", "full", ["a"]), signal("backup_plant", "full", ["a"])];
+  const yes = rule("bankrupt", "yes", ["b"]);
+  const owner = (more: Partial<ClaimFact> = {}) =>
+    claim("b", { event: "new_owner", happenedOn: "2026-12-01", ...more });
+
+  it("stops nothing, asks nobody and brings no points, and its yes stands there", () => {
+    const s = run([...high, yes], [claim("a"), claim("b")], { version: warns() });
+    expect(s).toMatchObject({ outcome: "passed", proven: 60, stop: null, asks: null });
+    expect(lineOf(s, "bankrupt")).toMatchObject({ answer: "yes", proven: 0, possible: 0 });
+    const low = run([yes], [claim("b")], { version: warns() });
+    expect(low).toMatchObject({ outcome: "under_line", stop: null });
+    expect(run([yes], [claim("b")]).outcome).toBe("stopped");
+  });
+
+  it("not even when a person says yes", () => {
+    const s = run([...high, yes], [claim("a"), claim("b", { who: "theirs:x" })], {
+      version: warns(),
+    });
+    expect(s).toMatchObject({ outcome: "passed", stop: null });
+  });
+
+  it("another rule that asks still asks", () => {
+    const v = warns();
+    for (const r of v.team.stop_rules) if (r.key === "nothing_new") r.modes = { list: "ask" };
+    const s = run([...high, yes, rule("nothing_new", "yes", ["a"])], [claim("a"), claim("b")], {
+      version: v,
+    });
+    expect(s).toMatchObject({ outcome: "one_answer", asks: "nothing_new" });
+  });
+
+  it("with events its yes needs one of them, on a day that still counts", () => {
+    const answer = (c: ClaimFact, said = yes) =>
+      lineOf(run([said], [c], { version: warns(["new_owner"]) }), "bankrupt");
+    expect(answer(owner())).toMatchObject({ answer: "yes", heldBack: null });
+    expect(answer(claim("b"))).toMatchObject({ answer: "unknown", heldBack: "no_claim" });
+    expect(answer(owner({ event: "price_rise" }))).toMatchObject({ heldBack: "no_claim" });
+    expect(answer(owner({ happenedOn: "2026-01-01" }))).toMatchObject({ heldBack: "too_old" });
+    expect(answer(claim("b"), rule("bankrupt", "no", ["b"]))).toMatchObject({ answer: "no" });
+  });
+});
+
 describe("a test answer", () => {
   it("marks the score it stands behind, and no other", () => {
     const tested = claim("t", { question: "our_share", who: "ours:1", test: true });

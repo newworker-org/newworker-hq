@@ -33,6 +33,7 @@ import {
   type ClaimFact,
   type HeldBack,
   type Outcome,
+  onlyWarns,
   type Said,
   type Scored,
   score,
@@ -92,7 +93,11 @@ export type Stands = {
       heldBack: HeldBack | null;
       /** Only a person may look it up: the team's file has the address. */
       lookUp: boolean;
+      /** It would hold nothing up, whatever the answer. */
+      warns: boolean;
     }[];
+    /** The rules that hold and only warn: whoever contacts the brand reads them first. */
+    warnings: string[];
     /** The signals with points still open: without an answer that counts, or half proven where only a person knows more. */
     openSignals: {
       signal: string;
@@ -109,7 +114,11 @@ export type After = Stands & { stays?: Stays };
 
 export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
   const rows = await tx.query<Stands>(
-    `select c.id::text, c.no, s.state, s.kind, s.asks_for as "asksFor", s.because, s.next_step as "nextStep",
+    `with word as (
+       select v.id as version_id, r as rule, r ->> 'key' as key, coalesce(r #>> array['modes', c.mode] = 'warn', false) as warns
+         from customer_case c, team_version v, jsonb_array_elements(v.file -> 'team' -> 'stop_rules') r
+        where c.id = $1 and v.id = (select z.version_id from case_score z where z.case_id = c.id order by z.n desc limit 1))
+     select c.id::text, c.no, s.state, s.kind, s.asks_for as "asksFor", s.because, s.next_step as "nextStep",
             s.next_on::text as "nextOn", s.owner, s.result, s.result_kind as "resultKind", s.stop_rule as "stopRule",
             (select x.no from case_claim x where x.id = s.claim_id) as "stopClaim",
             (select json_build_object('n', z.n, 'stage', z.stage, 'proven', z.proven, 'possible', z.possible, 'line', z.line,
@@ -117,9 +126,13 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
                                       'unsure', (select x.who from case_claim x where x.case_id = c.id and x.question = z.asks and x.value = 'unknown'
                                                     and x.who not like 'agent:%' order by x.no desc limit 1),
                                       'claims', b.claims, 'checked', b.checked,
-                                      'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back, 'lookUp', coalesce((select r ? 'look_up' from team_version v, jsonb_array_elements(v.file -> 'team' -> 'stop_rules') r where v.id = z.version_id and r ->> 'key' = a.key), false)) order by a.key), '[]')
-                                                         from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
-                                                           and a.key is distinct from z.asks),
+                                      'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back,
+                                                                                                    'lookUp', w.rule ? 'look_up', 'warns', w.warns) order by a.key), '[]')
+                                                         from case_score_answer a, word w where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
+                                                           and w.key = a.key and a.key is distinct from z.asks),
+                                      'warnings', (select coalesce(json_agg(a.key order by a.key), '[]')
+                                                     from case_score_answer a, word w where a.score_id = z.id and a.kind = 'rule' and a.answer = 'yes'
+                                                      and w.key = a.key and w.warns),
                                       'openSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible - a.proven, 'said', a.said, 'heldBack', a.held_back,
                                                                                                       'askedInVain', exists (select from case_claim x where x.case_id = c.id and x.question = a.key and x.who not like 'agent:%')) order by a.possible - a.proven desc, a.key), '[]')
                                                            from case_score_answer a where a.score_id = z.id and a.kind = 'signal' and a.possible > a.proven))
@@ -401,7 +414,16 @@ const yesOrNo = (caseId: string, rule: string) =>
 
 /** A stop rule somebody proved holds a case back until somebody else says no, or the proof falls. */
 function nothingHolds(asked: Asked, caseId: string): void {
-  const holds = score(asked).answers.find((a) => a.kind === "rule" && a.answer === "yes");
+  const { stop_rules } = asked.version.team;
+  const holds = score(asked).answers.find(
+    (a) =>
+      a.kind === "rule" &&
+      a.answer === "yes" &&
+      !onlyWarns(
+        stop_rules.find((r) => r.key === a.key),
+        asked.mode,
+      ),
+  );
   if (holds)
     refuse(
       `The stop rule "${holds.key}" holds, so the case goes no further`,

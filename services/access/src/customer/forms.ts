@@ -199,6 +199,8 @@ export const teamFile = z.strictObject({
         one_answer: line(60),
         under_line: line(60),
         stopped: line(60),
+        /** Under the line, when what nobody could answer would bring it over. Left out: as "under_line". */
+        too_little_known: line(60).optional(),
       })
       .optional(),
   }),
@@ -296,8 +298,11 @@ export const teamFile = z.strictObject({
       names_from: z.array(key).min(1).optional(),
       /** Only a person may look it up, here: the site forbids programs, or only the official list can say no. */
       look_up: web().optional(),
+      /** As a signal's: a yes needs one of these, on a day that still counts. */
+      events: z.array(key).min(1).optional(),
       stops_when: line(),
-      modes: z.record(key, z.enum(["ask", "stop"])),
+      /** "warn" stops nothing and asks nobody: a person reads it before they do something. */
+      modes: z.record(key, z.enum(["ask", "stop", "warn"])),
     }),
   ),
   states: z.array(state).min(2),
@@ -626,6 +631,9 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`stop_rules.${r.key}: code answers it from the list, so nothing else feeds it`);
     if (r.list === undefined && r.names_from !== undefined)
       say(`stop_rules.${r.key}: names_from belongs to a rule with a list`);
+    if (r.list !== undefined && Object.values(r.modes).includes("warn"))
+      say(`stop_rules.${r.key}: a name on a list stops or asks, it can't only warn`);
+    for (const e of r.events ?? []) known(`stop_rules.${r.key}`, e, team.events, "event");
     if (r.list !== undefined && r.look_up !== undefined)
       say(`stop_rules.${r.key}: code answers it from a list, so nobody looks it up`);
     for (const q of r.names_from ?? []) known(`stop_rules.${r.key}`, q, team.questions, "question");

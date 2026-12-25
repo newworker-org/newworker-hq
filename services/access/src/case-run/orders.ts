@@ -61,8 +61,8 @@ function teamFor(team: TeamFile, mode: string, depth: Depth) {
     signals: team.score.flatMap((p) => p.signals.filter((s) => fed.has(s.key)).map(lessPoints)),
     stop_rules: team.stop_rules
       .filter((r) => r.active && r.list === undefined && mode in r.modes)
-      .map(({ key, name, needs, look_up, stops_when, modes }) =>
-        said({ key, name, needs, look_up, stops_when, in_this_mode: modes[mode] }),
+      .map(({ key, name, needs, look_up, events, stops_when, modes }) =>
+        said({ key, name, needs, look_up, events, stops_when, in_this_mode: modes[mode] }),
       ),
   });
 }
