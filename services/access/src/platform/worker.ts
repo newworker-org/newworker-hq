@@ -54,7 +54,12 @@ export type R2BucketBinding = {
   get?(
     key: string,
     options?: { range?: { offset: number; length: number } },
-  ): Promise<{ body: ReadableStream<Uint8Array>; text(): Promise<string> } | null>;
+  ): Promise<{
+    body: ReadableStream<Uint8Array>;
+    /** Of the whole object, also when a range was asked for. */
+    size: number;
+    text(): Promise<string>;
+  } | null>;
 };
 
 /** One open multipart upload of the R2 binding. */
@@ -170,6 +175,12 @@ export function r2Store(
       if (!bucket.get) throw new Error("This bucket binding cannot read a kept file back.");
       const got = await bucket.get(key, { range: { offset: 0, length: maxBytes } });
       return got === null ? null : firstBytes(got.body, maxBytes);
+    },
+    async open(key) {
+      plain(key);
+      if (!bucket.get) throw new Error("This bucket binding cannot read a kept file back.");
+      const got = await bucket.get(key);
+      return got === null ? null : { body: got.body, bytes: got.size };
     },
   };
 }

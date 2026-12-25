@@ -5,6 +5,7 @@
 //
 // No key, no internet, no money. It reads no .env: a key or a real database written there can't reach it. It makes a
 // database of its own on the local server and drops it at the end. The server itself is stopped only when this started it.
+// The customer's hub stands in it too, with two invented customers. No mail leaves: a sign-in code is printed here.
 // The pages, the runner, the money counter and the checks are HQ's own. Only the model, the search and the web are played
 // (world.ts).
 
@@ -41,6 +42,8 @@ import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 
 /** What every page of the demo says on top. */
 const NOTE = `<p style="position:sticky;top:0;z-index:1;margin:0;padding:8px 16px;background:var(--nw-yellow,#ffd400);color:var(--nw-night,#111);font:600 14px/1.4 var(--nw-sans,sans-serif)">Deneme: model, arama ve web uydurma. Buradaki hiçbir bilgi gerçek değil, para harcanmaz.</p>`;
+/** One person of each invented customer of the hub (packages/contracts/samples/hub/data). */
+const HUB_PEOPLE = ["derya@ornek-ajans.example", "orhan@ornek-uretim.example"];
 /** The run of this brand is ordered at the start, with so little money that it stops on its way. */
 const STOPS_FOR_MONEY = { brand: "Örnek Matbaa", limitUsd: "0.3" };
 
@@ -171,12 +174,14 @@ async function fill(owner: string, access: string) {
 /** The access service's own app, on this machine only, with the note on every page. */
 async function web(
   access: string,
+  hub: string | undefined,
   email: string,
   files: string,
 ): Promise<[Server, () => Promise<void>]> {
   const platform = nodePlatform({
     settings: readSettings({ HQ_ENV: "development", DEV_SIGN_IN_EMAIL: email }),
     databaseUrl: access,
+    ...(hub ? { hubDatabaseUrl: hub } : {}),
     pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
     storageFolder: files,
     teams: readTeams(),
@@ -184,6 +189,10 @@ async function web(
     stuckMinutes: readStuckMinutes(),
     log: () => {},
   });
+  // Instead of the real sender, which this program never makes: whoever signs in reads the code in the terminal.
+  platform.mail = {
+    send: async (to, _subject, text) => say(`Mail to ${to}: ${text.split("\n", 1)[0]}`),
+  };
   platform.research = readResearchConfig();
   platform.things = readThingsConfig();
   platform.houseRules = readHouseRules();
@@ -213,7 +222,7 @@ async function web(
     if (cause.code !== "EADDRINUSE" || flags.port !== undefined) throw cause;
     return listen(0);
   });
-  return [server, () => platform.db.end()];
+  return [server, async () => void (await Promise.all([platform.db.end(), platform.hubDb?.end()]))];
 }
 
 async function demo() {
@@ -236,11 +245,11 @@ async function demo() {
     await migrate(owner);
     await seed(owner);
     await ensureLogins(owner, {});
-    const { ACCESS_DATABASE_URL: access } = loginUrls(owner, {});
+    const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, {});
     const email = await fill(owner, access);
-    // The hub's two customers too. No page shows them yet.
+    // The hub's two customers too.
     await loadHubSamples(owner);
-    const [server, endPool] = await web(access, email, files);
+    const [server, endPool] = await web(access, hub, email, files);
     const { port } = server.address() as { port: number };
     close = async () => {
       server.close();
@@ -255,6 +264,8 @@ async function demo() {
     say(
       `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
     );
+    say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
+    say("The code of a sign-in is printed here. No mail leaves.");
     say("Ctrl-C ends it.\n");
 
     const world = demoWorld(seconds, stop.signal);

@@ -39,7 +39,9 @@ export async function hubWork<T>(
       query: async <R>(sql: string, values?: unknown[]) =>
         (await client.query<R>(sql, values)).rows,
     };
-    const open = await tx.query("select 1 from public.customer_door() d where d.hub");
+    // The row rules show this one row, and only to a sign-in with the right to the hub. From here on "today" and the
+    // hours of every answer are the customer's.
+    const open = await tx.query("select set_config('timezone', c.time_zone, true) from customer c");
     if (open.length === 0) throw new NotOpen();
     const result = await run(tx);
     const done = await client.query("commit");
@@ -57,4 +59,16 @@ export async function hubWork<T>(
   } finally {
     client.release(broken);
   }
+}
+
+/**
+ * The rows of a query as JSON: days as "2026-12-25", moments with the customer's own hours ("2026-12-25T09:00:00+03:00"),
+ * numbers as numbers. `sql` is a text of this folder's own; values go as parameters.
+ */
+export async function rowsOf<R>(tx: Tx, sql: string, values: unknown[] = []): Promise<R[]> {
+  const found = await tx.query<{ rows: R[] }>(
+    `select coalesce(json_agg(x), '[]') as rows from (${sql}) x`,
+    values,
+  );
+  return found[0]?.rows ?? [];
 }

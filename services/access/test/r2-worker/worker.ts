@@ -1,7 +1,7 @@
 // The Worker test/r2-store.test.ts starts locally. POST /put?key=…&bytes=… keeps the request's
 // body through r2Store, then says what R2 holds under the key. Only for that test.
 
-import { type R2BucketBinding, r2Store } from "../../src/platform/worker.js";
+import { type R2BucketBinding, r2Store, webCrypto } from "../../src/platform/worker.js";
 import { copyStoreCheck } from "../support/copy-check.js";
 
 type Env = {
@@ -13,6 +13,16 @@ type Env = {
     list(options: { prefix: string }): Promise<{ objects: { key: string }[] }>;
   };
 };
+
+/** POST /open?key=…&bytes=… : keeps the body (GET: nothing), then reads it back as a stream: its size, and the hash as it passes. */
+async function openAgain(request: Request, url: URL, env: Env): Promise<Response> {
+  const store = r2Store(env.FILES as unknown as R2BucketBinding);
+  const key = url.searchParams.get("key") ?? "";
+  if (request.body) await store.put(key, request.body, Number(url.searchParams.get("bytes")));
+  const got = await store.open?.(key);
+  if (!got) return Response.json(null);
+  return Response.json({ bytes: got.bytes, sha256: await webCrypto.sha256Stream(got.body) });
+}
 
 /** POST /parts?key=…&claim=…&plan=… : plan is "n:bytes,n:bytes,…" in the order to send them; a
  *  "!" after the bytes sends a body one byte shorter than said. Part n is filled with byte n. */
@@ -90,6 +100,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/parts") return parts(url, env);
+    if (url.pathname === "/open") return openAgain(request, url, env);
     if (url.pathname === "/copies") return Response.json(await copyStoreCheck(r2Store(env.COPIES)));
     const key = url.searchParams.get("key") ?? "";
     const bytes = Number(url.searchParams.get("bytes"));
