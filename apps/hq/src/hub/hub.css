@@ -197,6 +197,10 @@
 [data-look="light"] [data-part="button"][data-kind="quiet"]:not([aria-disabled]):hover {
   border-color: var(--color-paper);
 }
+/* The frame of the focus stands 4 px outside the box: the label above it keeps its own air. */
+[data-look="light"] [data-part="field"] {
+  row-gap: 10px;
+}
 [data-look="light"] [data-part="field"] > div {
   min-block-size: 40px;
   border-color: var(--color-grey-4);

@@ -536,6 +536,7 @@ describe("the source", () => {
       "frame/PayTab.tsx",
       "frame/YolTab.tsx",
       "hub/Bar.tsx",
+      "hub/Mark.tsx",
       "hub/People.tsx",
       "ui/parts/BrainButton.tsx",
       "ui/parts/Composer.tsx",
@@ -573,6 +574,8 @@ describe("the source", () => {
       // The customer's hub (design/hub.md): the number of what waits on the other side (needs you), and the square of a
       // person of ours, which is the hub's own use of yellow.
       'hub/Bar.tsx: className="num grid h-4.5 min-w-4.5 place-items-center bg-yellow px-1 font-medium text-(--nw-on-yellow)"',
+      // The mark of a stage that waits for the customer's answer (needs you).
+      'hub/Mark.tsx: box: "fill-yellow stroke-(color:--nw-on-yellow) stroke-2",',
       'hub/People.tsx: ? "bg-yellow text-(--nw-on-yellow)"',
       // The Map's Durum (B2): the swatch and the dots of a fact whose question waits for the person, "Size soruluyor" (needs you).
       "map/look.ts:138",

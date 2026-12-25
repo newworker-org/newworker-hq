@@ -1,7 +1,7 @@
 // The customer's side of newworker: İş birliğimiz and the Panel, under /c.
 //
-//   /c/is-birligi               Ana sayfa (round 2)
-//   /c/is-birligi/plan          Plan (round 2)
+//   /c/is-birligi               Ana sayfa
+//   /c/is-birligi/plan          Plan, or one product of it: ?urun=newshift
 //   /c/is-birligi/gorusmeler    Görüşmeler
 //   /c/is-birligi/sonuclar ... talepler, belgeler, kisiler (later rounds)
 //   /c/panel                    the dashboard (its own work)
@@ -16,13 +16,16 @@ import {
   type RouterHistory,
   RouterProvider,
 } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { H1 } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageEmpty } from "../ui/parts/PageState.js";
 import { searchOf } from "./address.js";
 import { HUB, HubFrame, PAGES, PANEL, usePageTitle } from "./Frame.js";
+import { Home } from "./Home.js";
 import { Meetings } from "./Meetings.js";
 import { BASE, useHubNav } from "./nav.js";
+import { Plan } from "./Plan.js";
 import { W } from "./words.js";
 import "./hub.css";
 
@@ -50,6 +53,13 @@ function NoPage() {
   );
 }
 
+/** The pages that are there. The others say that they are being made. */
+const MADE: Partial<Record<string, () => ReactNode>> = {
+  [W.tabs.home]: Home,
+  [W.tabs.plan]: Plan,
+  [W.tabs.meetings]: Meetings,
+};
+
 const root = createRootRoute({
   component: HubFrame,
   notFoundComponent: NoPage,
@@ -60,8 +70,7 @@ const tree = root.addChildren([
     createRoute({
       getParentRoute: () => root,
       path: page.to,
-      component:
-        page.label === W.tabs.meetings ? Meetings : () => <Soon name={page.label} line={W.soon} />,
+      component: MADE[page.label] ?? (() => <Soon name={page.label} line={W.soon} />),
     }),
   ),
   createRoute({

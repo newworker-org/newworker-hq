@@ -4,7 +4,7 @@
 import { type AnyRouter, createMemoryHistory } from "@tanstack/react-router";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { play, type Who } from "../../preview/played.js";
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
@@ -31,14 +31,17 @@ function open(at: string, who: Who = "agency", day = "2026-12-24") {
   render(<HubApp router={router} queries={makeQueryClient()} />);
   return { router: router as AnyRouter, sent, user: userEvent.setup() };
 }
-const address = (router: AnyRouter) => {
-  const { pathname, search } = router.state.location;
-  return `/c${pathname}${(search as { ac?: string }).ac ? `?ac=${(search as { ac?: string }).ac}` : ""}`;
-};
+const address = (router: AnyRouter) =>
+  `/c${router.state.location.pathname}${router.state.location.searchStr}`;
 const window_ = () => screen.findByRole("dialog");
 const row = (name: RegExp) => screen.findByRole("link", { name });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+// A test presses as soon as it sees; the half second a window stands still has its own test below.
+const STAND = windows.standMs;
+beforeEach(() => {
+  windows.standMs = 0;
+});
 afterEach(() => {
   act(() => windows.reset());
   forgetTyped();
@@ -126,6 +129,29 @@ describe("the one window", () => {
     await user.click(screen.getByRole("button", { name: "Kapat" }));
     await gone();
     await waitFor(() => expect(address(router)).toBe(MEETINGS));
+  });
+
+  it("stays when a press is made twice, and the second one answers nothing", async () => {
+    windows.standMs = STAND;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    try {
+      const { router, user, sent } = open("/c/is-birligi/plan?ac=asama-8");
+      const answer = await screen.findByRole("button", { name: "Tarihi yanıtla" });
+      clock.mockReturnValue(20_000);
+      await user.click(answer);
+      const accept = await screen.findByRole("button", { name: "Kabul et" });
+      clock.mockReturnValue(20_200);
+      await user.click(accept);
+      await user.click(document.querySelector("[data-win-dim]") as Element);
+      expect(sent).toEqual([]);
+      expect(address(router)).toBe("/c/is-birligi/plan?ac=asama-8.tarih");
+      clock.mockReturnValue(20_600);
+      await user.click(accept);
+      await screen.findByText("Yeni tarih kabul edildi");
+      expect(sent).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("keeps Tab inside", async () => {
@@ -220,6 +246,253 @@ describe("a meeting to come", () => {
   });
 });
 
+describe("the main page", () => {
+  const HOME = "/c/is-birligi";
+  it("says the state, and a waiting day is answered from its row", async () => {
+    const { router, user } = open(HOME);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Üç konu sizi bekliyor" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Birlikte 102. gün")).toBeTruthy();
+    const waits = screen.getByRole("region", { name: "Sizi bekleyenler" });
+    expect(within(waits).getAllByRole("link")).toHaveLength(3);
+    expect(within(waits).queryByRole("button")).toBeNull();
+    await user.click(within(waits).getByRole("link", { name: /^Yeni sektörler.*8 Ocak.*14 Ocak/ }));
+    expect(address(router)).toBe(`${HOME}?ac=asama-8.tarih`);
+    await user.click(await screen.findByRole("button", { name: "Kabul et" }));
+    await screen.findByRole("status");
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "İki konu sizi bekliyor" }),
+    ).toBeTruthy();
+    expect(within(waits).getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("opens the next meeting, a stage of the plan and a page behind a row", async () => {
+    const { router, user } = open(HOME);
+    const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
+    expect(await within(meeting).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+    expect(within(meeting).getByText("Örnek Kerem")).toBeTruthy();
+    await user.click(within(meeting).getByRole("link", { name: "İki haftalık görüşme" }));
+    await window_();
+    expect(address(router)).toBe(`${HOME}?ac=gorusme-9`);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^3\. Rakip fiyatları/ }));
+    await window_();
+    expect(address(router)).toBe(`${HOME}?ac=asama-7`);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^Yeni çalışanımız raporu/ }));
+    expect(address(router)).toBe(`${HOME}/talepler`);
+  });
+
+  it("reads the hours of a week with the arrow keys, and has them all in a table", async () => {
+    const { user } = open(HOME);
+    const week = await screen.findByRole("slider", { name: "Hafta" });
+    expect(week.getAttribute("aria-valuetext")).toBe(
+      "21 Aralık haftası, 25 saat: newmill 16, newshift 9",
+    );
+    act(() => week.focus());
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(week.getAttribute("aria-valuetext")).toBe(
+      "7 Aralık haftası, 24 saat: newmill 16, newshift 8",
+    );
+    await user.keyboard("{Home}");
+    expect(week.getAttribute("aria-valuetext")).toMatch(/^14 Eylül haftası, 0 saat/);
+    const table = screen.getByRole("table", { name: "saat kazanıldı" });
+    expect(within(table).getAllByRole("row")).toHaveLength(16);
+  });
+
+  it("tells the news without a link where no page is yet", async () => {
+    open(HOME);
+    const news = await screen.findByRole("region", { name: "Son ziyaretinizden beri" });
+    expect(within(news).getByText("Rapor kendi sunum şablonumuzla gelsin")).toBeTruthy();
+    expect(within(news).queryByRole("link")).toBeNull();
+  });
+
+  it("has the door of the meeting on its day only", async () => {
+    open(HOME, "agency", "2027-01-05");
+    const door = await screen.findByRole("link", { name: "Google Meet ile katıl" });
+    expect(door.getAttribute("href")).toMatch(/^https:\/\/meet\.google\.com\//);
+  });
+
+  it("is whole on the first day: the note, the meeting, the plan, and the note can be put away", async () => {
+    const { user, sent } = open(HOME, "maker");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Sizi bekleyen konu yok" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Birlikte ilk gün")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
+    for (const name of ["Sizi bekleyenler", "Son ziyaretinizden beri", "saat kazanıldı"])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Google Meet ile katıl" })).toBeNull();
+    await user.click(
+      within(screen.getByRole("region", { name: "Size not" })).getByRole("button", {
+        name: "Notu kaldır",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Size not" })).toBeNull());
+    expect(sent).toEqual([{ path: "/api/c/hub/acts/put_letter_away", body: {} }]);
+  });
+
+  it("has one quiet line before anything is planned", async () => {
+    open(HOME, "none");
+    expect(await screen.findByText("Plan hazırlanıyor.")).toBeTruthy();
+  });
+});
+
+describe("a stage", () => {
+  const PLAN = "/c/is-birligi/plan";
+  it("opens from its mark and from its row, and a link and a reload hold it", async () => {
+    const { router, user } = open(PLAN);
+    const lane = await screen.findByRole("group", { name: "newshift" });
+    await user.click(
+      within(lane).getByRole("link", { name: "3. Rakip fiyatları, 20 Kasım, Tamamlandı" }),
+    );
+    expect(await within(await window_()).findByRole("heading", { name: "Testler" })).toBeTruthy();
+    expect(address(router)).toBe(`${PLAN}?ac=asama-7`);
+    act(() => router.history.back());
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^Yeni sektörler/ }));
+    await window_();
+    expect(address(router)).toBe(`${PLAN}?ac=asama-8`);
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(address(router)).toBe(PLAN);
+  });
+
+  it("shows the day it had, what is handed over, and a test against its limit with the tries before", async () => {
+    const { user } = open(`${PLAN}?ac=asama-7`);
+    const win = await window_();
+    expect(await within(win).findByText("13 Kasım")).toBeTruthy();
+    expect(within(win).getByText("Bir kaynak kapandı, yenisi bulundu.")).toBeTruthy();
+    const file = within(win).getByRole("link", { name: /^Fiyat bölümü(?! bir hafta)/ });
+    expect(file.getAttribute("href")).toBe("/api/c/hub/files/12");
+    expect(within(win).getByText("sınır 18")).toBeTruthy();
+    expect(within(win).queryByText("Geçmedi")).toBeNull();
+    await user.click(within(win).getByRole("button", { name: "Önceki 2 deneme" }));
+    expect(within(win).getByText("Geçmedi")).toBeTruthy();
+  });
+
+  it("leads from a decision to its meeting, and back", async () => {
+    const { router, user } = open(`${PLAN}?ac=asama-7`);
+    await user.click(await screen.findByRole("link", { name: /^Rakip fiyatları rapora girecek/ }));
+    await screen.findByRole("heading", { name: /^Konuşulan/ });
+    expect(address(router)).toBe(`${PLAN}?ac=gorusme-4`);
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    await screen.findByRole("heading", { name: "Testler" });
+  });
+
+  it("is approved, says what comes next, and is done after a reload", async () => {
+    const { user, sent } = open(`${PLAN}?ac=asama-11`);
+    await user.click(await screen.findByRole("button", { name: "Onayla" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Onaylandı");
+    expect(sent.map((one) => one.body)).toEqual([
+      { approval_id: expect.any(String), answer: "approved" },
+    ]);
+    const next = await within(await window_()).findByRole("link", { name: /İlk bölüm/ });
+    expect(next.textContent).toContain("22 Ocak 2027, Cuma");
+    await user.click(next);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2, name: "İlk bölüm" })).toBeTruthy(),
+    );
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    expect(await screen.findByRole("button", { name: "Sıradaki aşama: İlk bölüm" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+
+  it("goes back only with what to correct, and keeps the words when it is closed", async () => {
+    const { user, sent } = open(`${PLAN}?ac=asama-11`);
+    await user.click(await screen.findByRole("button", { name: "Düzeltme iste" }));
+    const words = "Neyin düzeltilmesini istiyorsunuz?";
+    const field = await screen.findByLabelText(words);
+    expect(document.activeElement).toBe(field);
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+    await user.type(field, "Yetki tablosu eksik");
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(await screen.findByRole("link", { name: /^Kapsam ve kaynaklar.*bekliyor/ }));
+    await user.click(await screen.findByRole("button", { name: "Düzeltme iste" }));
+    expect(((await screen.findByLabelText(words)) as HTMLInputElement).value).toBe(
+      "Yetki tablosu eksik",
+    );
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Düzeltme isteğiniz iletildi");
+    expect(sent.map((one) => one.body)).toEqual([
+      { approval_id: expect.any(String), answer: "sent_back", note: "Yetki tablosu eksik" },
+    ]);
+  });
+
+  it("leads to the window of the date while a new one waits", async () => {
+    const { router, user } = open(`${PLAN}?ac=asama-8`);
+    await user.click(await screen.findByRole("button", { name: "Tarihi yanıtla" }));
+    await screen.findByRole("button", { name: "Kabul et" });
+    expect(address(router)).toBe(`${PLAN}?ac=asama-8.tarih`);
+  });
+
+  it("names who approves and has no button where it is not mine", async () => {
+    open(`${PLAN}?ac=asama-12`);
+    const win = await window_();
+    expect(await within(win).findByRole("heading", { name: "Onay yetkisi" })).toBeTruthy();
+    expect(within(win).getByText("Örnek Kerem")).toBeTruthy();
+    expect(within(win).queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+});
+
+describe("the plan", () => {
+  const PLAN = "/c/is-birligi/plan";
+  it("shows one product alone, keeps it in the address and under a window", async () => {
+    const { router, user } = open(PLAN);
+    await user.click(await screen.findByRole("button", { name: "newengine" }));
+    expect(address(router)).toBe(`${PLAN}?urun=newengine`);
+    expect(screen.queryByRole("group", { name: "newshift" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: /^İlk bölüm/ }));
+    await window_();
+    expect(address(router)).toBe(`${PLAN}?urun=newengine&ac=asama-12`);
+    await user.click(screen.getByRole("button", { name: "Kapat" }));
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(`${PLAN}?urun=newengine`));
+    await user.click(screen.getByRole("button", { name: "Tümü" }));
+    expect(address(router)).toBe(PLAN);
+  });
+
+  it("opens with a window from a link, and closing it keeps the product", async () => {
+    const { router, user } = open(`${PLAN}?urun=newshift&ac=asama-8`);
+    await screen.findByRole("button", { name: "Tarihi yanıtla" });
+    await user.keyboard("{Escape}");
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(`${PLAN}?urun=newshift`));
+  });
+
+  it("folds the finished stages into one row, and says what is late and what comes in two weeks", async () => {
+    const { user } = open(PLAN, "many");
+    expect(await screen.findByText("1 aşama gecikti")).toBeTruthy();
+    expect(screen.getByText("İki hafta içinde 4 aşama")).toBeTruthy();
+    expect(screen.getByText("6 gün gecikti")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Tüm arşiv/ })).toBeNull();
+    const mill = screen.getByRole("region", { name: "newmill" });
+    const fold = within(mill).getByRole("button", { name: "4 aşama tamamlandı" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await user.click(fold);
+    expect(within(mill).getByRole("link", { name: /^Tüm arşiv/ })).toBeTruthy();
+  });
+
+  it("lets me tick my own task only", async () => {
+    const { user } = open(PLAN);
+    expect(await screen.findByText("Yeni çalışanların listesi")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Tamamlandı olarak işaretle/ })).toBeNull();
+    void user;
+  });
+
+  it("says one thing when nothing is planned yet", async () => {
+    open(PLAN, "none");
+    expect(await screen.findByText("Plan hazırlanıyor.")).toBeTruthy();
+  });
+});
+
 describe("a new date", () => {
   const DATE = `${MEETINGS}?ac=asama-8.tarih`;
   it("is accepted, and then goes into the calendar with the new day", async () => {
@@ -273,7 +546,12 @@ describe("asking for a meeting", () => {
     await user.type(await screen.findByLabelText("Konu"), "Yeni rapor");
     await user.click(await screen.findByRole("button", { name: "29 Aralık 2026, Salı, 10.00" }));
     await user.click(await screen.findByRole("button", { name: /^Örnek Mert/ }));
-    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    // Two presses in one go: the second comes before the button can say that it works.
+    const send = screen.getByRole("button", { name: "Gönder" });
+    act(() => {
+      send.click();
+      send.click();
+    });
     expect(await screen.findByText("Görüşme isteğiniz iletildi")).toBeTruthy();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
