@@ -5,3 +5,8 @@ export function isDoorPage(path: string): boolean {
   const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
   return clean === "/c" || clean === "/c/giris" || clean.startsWith("/c/davet/");
 }
+
+/** The customer's hub and the Panel beside it (src/hub/HubApp.tsx): one app of their own, with their own look. */
+export function isHubPage(path: string): boolean {
+  return /^\/c\/(is-birligi|panel)(\/|$)/.test(path);
+}

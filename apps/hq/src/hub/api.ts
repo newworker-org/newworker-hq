@@ -1,0 +1,96 @@
+// What the hub asks the access service, and what it sends. The shapes are the contract's (@hq/contracts, hub.ts); every
+// answer is checked against them. All paths stand under the customer's own door, /api/c, and never name the customer: the
+// service knows them from the sign-in.
+//
+//   GET  /api/c/hub/frame              who I am, my company, my sides
+//   GET  /api/c/hub/meetings           the list
+//   GET  /api/c/hub/meetings/<no>      one meeting whole
+//   GET  /api/c/hub/stages/<no>        one stage whole
+//   GET  /api/c/hub/people             the people of both sides
+//   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body, answered { ok: true }
+//
+// A refusal is { error: "<word>" } with the words of HUB_COMMON_REFUSALS and HUB_ACTS.
+
+import {
+  HUB_ACTS,
+  HUB_COMMON_REFUSALS,
+  type HubAct,
+  type HubRefusal,
+  hubFrame,
+  hubMeeting,
+  hubMeetings,
+  hubPeople,
+  hubStage,
+} from "@hq/contracts";
+import { type QueryKey, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { ApiFailure, ask } from "../api/client.js";
+import { W } from "./words.js";
+
+const KEY = "hub";
+export const frameQuery = queryOptions({
+  queryKey: [KEY, "frame"],
+  queryFn: ({ signal }) => ask(hubFrame, "/hub/frame", undefined, signal),
+});
+export const meetingsQuery = queryOptions({
+  queryKey: [KEY, "meetings"],
+  queryFn: ({ signal }) => ask(hubMeetings, "/hub/meetings", undefined, signal),
+});
+export const meetingQuery = (no: number) =>
+  queryOptions({
+    queryKey: [KEY, "meeting", no],
+    queryFn: ({ signal }) => ask(hubMeeting, `/hub/meetings/${no}`, undefined, signal),
+  });
+export const stageQuery = (no: number) =>
+  queryOptions({
+    queryKey: [KEY, "stage", no],
+    queryFn: ({ signal }) => ask(hubStage, `/hub/stages/${no}`, undefined, signal),
+  });
+export const peopleQuery = queryOptions({
+  queryKey: [KEY, "people"],
+  queryFn: ({ signal }) => ask(hubPeople, "/hub/people", undefined, signal),
+});
+
+export type ActBody<A extends HubAct> = z.input<(typeof HUB_ACTS)[A]["body"]>;
+const done = z.looseObject({ ok: z.literal(true) });
+
+/** Sends one act. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
+export function useAct<A extends HubAct>(act: A) {
+  const queries = useQueryClient();
+  const readAgain = () => queries.invalidateQueries({ queryKey: [KEY] as QueryKey });
+  return useMutation({
+    mutationFn: (body: ActBody<A>) =>
+      ask(done, `/hub/acts/${act}`, { method: "POST", body: HUB_ACTS[act].body.parse(body) }),
+    onSuccess: readAgain,
+    onError: (error) => {
+      if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain();
+    },
+  });
+}
+
+export type HubCode = HubRefusal | "offline" | "no_answer";
+const KNOWN = new Set<string>([
+  ...HUB_COMMON_REFUSALS,
+  ...Object.values(HUB_ACTS).flatMap((act) => [...act.refusals]),
+  "offline",
+]);
+/** What we show was changed by somebody else a moment ago. */
+const BEHIND = new Set<HubCode>(["already_answered", "already_done", "meeting_over"]);
+
+/** The one word for what went wrong. A word this page does not know is "no_answer". */
+export function codeOf(error: unknown): HubCode {
+  if (!(error instanceof ApiFailure)) return "no_answer";
+  const word = error.said?.error ?? error.code;
+  return KNOWN.has(word) ? (word as HubCode) : "no_answer";
+}
+
+export function sayFailure(error: unknown): string {
+  const code = codeOf(error);
+  if (BEHIND.has(code)) return W.changed;
+  if (code === "not_found") return W.gone;
+  if (code === "not_yours") return W.notYours;
+  if (code === "not_signed_in") return W.signedOut;
+  if (code === "not_open") return W.notOpen;
+  if (code === "offline") return W.offline;
+  return W.failed;
+}

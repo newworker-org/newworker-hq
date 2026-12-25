@@ -1,0 +1,143 @@
+// The frame of the customer's pages: the bar both sides share, the hub's seven pages as tabs, the page, and over all of
+// it the windows. Who the person is, their company and what they may open come from the service (HubFrame), which reads
+// them from the sign-in, never from the address.
+
+import { useQuery } from "@tanstack/react-query";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { Button } from "../ui/parts/Button.js";
+import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
+import { Tabs } from "../ui/parts/Tabs.js";
+import { WindowLayer } from "../ui/parts/Window.js";
+import { codeOf, frameQuery, sayFailure } from "./api.js";
+import { Bar, type Side } from "./Bar.js";
+import { useLook } from "./look.js";
+import { useNarrow } from "./narrow.js";
+import { useHrefs, useHubNav } from "./nav.js";
+import { HubWindows } from "./Windows.js";
+import { W } from "./words.js";
+
+export const HUB = "/is-birligi";
+export const PANEL = "/panel";
+export const PAGES = [
+  { to: HUB, label: W.tabs.home },
+  { to: `${HUB}/plan`, label: W.tabs.plan },
+  { to: `${HUB}/gorusmeler`, label: W.tabs.meetings },
+  { to: `${HUB}/sonuclar`, label: W.tabs.results },
+  { to: `${HUB}/talepler`, label: W.tabs.requests },
+  { to: `${HUB}/belgeler`, label: W.tabs.documents },
+  { to: `${HUB}/kisiler`, label: W.tabs.people },
+] as const;
+
+/** Where the person was on each side, for this visit: the switch goes back there. */
+const lastAt: Record<Side, string> = { hub: HUB, panel: PANEL };
+export const forgetPlaces = () => {
+  lastAt.hub = HUB;
+  lastAt.panel = PANEL;
+};
+
+/** The order of the switch, the same on both sides. */
+const SIDES: Side[] = ["hub", "panel"];
+
+const sideOf = (path: string): Side =>
+  path === PANEL || path.startsWith(`${PANEL}/`) ? "panel" : "hub";
+
+/** The name in the browser's tab. */
+export function usePageTitle(name: string) {
+  useEffect(() => {
+    document.title = name;
+  }, [name]);
+}
+
+export function HubFrame() {
+  const frame = useQuery(frameQuery);
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const href = useHrefs();
+  const nav = useHubNav();
+  const side = sideOf(path);
+  useLook(side === "hub" ? "light" : "dark");
+  useEffect(() => {
+    lastAt[side] = path;
+  }, [side, path]);
+
+  if (!frame.data) {
+    return (
+      <div className="p-6">
+        {frame.error ? (
+          codeOf(frame.error) === "not_signed_in" ? (
+            <PageEmpty line={W.signedOut} action={<Button label={W.signIn} href="/c/giris" />} />
+          ) : (
+            <PageEmpty
+              line={sayFailure(frame.error)}
+              action={
+                <Button
+                  label={W.retry}
+                  loading={frame.isFetching}
+                  onPress={() => void frame.refetch()}
+                />
+              }
+            />
+          )
+        ) : (
+          <PageLoading blocks={["h-10 w-60", "h-60 w-full"]} />
+        )}
+      </div>
+    );
+  }
+  const { company, me, sides } = frame.data;
+  return (
+    <div className="relative flex h-full flex-col overflow-clip" data-frame="hub">
+      <Bar
+        company={company}
+        person={me}
+        at={side}
+        sides={SIDES.flatMap((one) => {
+          const open = sides[one];
+          return open
+            ? [{ side: one, href: href(one === "hub" ? HUB : PANEL), waiting: open.waits }]
+            : [];
+        })}
+        onSide={(to) => nav.page(lastAt[to])}
+      />
+      {side === "hub" && <PageTabs path={path} go={nav.page} />}
+      <main
+        tabIndex={-1}
+        className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
+      >
+        <Outlet />
+      </main>
+      <WindowLayer follow={false} />
+      <HubWindows />
+    </div>
+  );
+}
+
+/** The seven pages, as tabs under the bar. On a phone the first ones, the rest in "Daha". */
+function PageTabs({ path, go }: { path: string; go: (to: string) => void }) {
+  const href = useHrefs();
+  const narrow = useNarrow();
+  const at =
+    [...PAGES].reverse().find((p) => path === p.to || path.startsWith(`${p.to}/`))?.to ?? HUB;
+  // The page one is on always stands in sight: on a phone it takes the last place before "Daha".
+  const fit = narrow ? 3 : PAGES.length;
+  const first = PAGES.slice(0, fit);
+  const shown = first.some((p) => p.to === at)
+    ? [...PAGES]
+    : [
+        ...first.slice(0, -1),
+        ...PAGES.filter((p) => p.to === at),
+        ...PAGES.filter((p) => p.to !== at && !first.slice(0, -1).includes(p)),
+      ];
+  const items = shown.map((p) => ({ label: p.label, href: href(p.to), to: p.to }));
+  return (
+    <div className="flex h-11 flex-none items-center border-b border-grey-2 bg-grey-1 px-4.5 max-rail:px-4">
+      <Tabs
+        items={items}
+        fit={fit}
+        value={href(at)}
+        onChange={(next) => go(items.find((i) => i.href === next)?.to ?? HUB)}
+        label={W.pages}
+      />
+    </div>
+  );
+}

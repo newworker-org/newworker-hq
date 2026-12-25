@@ -1,0 +1,126 @@
+// The one window of the hub: what the address names (address.ts), drawn by the window layer of ui/parts/Window.tsx.
+// Its inside is replaced as the person goes on, so there is never a window over a window.
+
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { type Win, type WinSize, windows } from "../ui/parts/Window.js";
+import type { HubWindow } from "./address.js";
+import { meetingQuery, peopleQuery, stageQuery } from "./api.js";
+import { fullDay, placeInTime } from "./dates.js";
+import { useHere, useHubNav } from "./nav.js";
+import { ProductName } from "./ProductName.js";
+import { AskBody, AskFoot } from "./windows/AskWindow.js";
+import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
+import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
+import { W } from "./words.js";
+
+const ID = "hub";
+/** Three sizes, for a question, a form and a thing to read. As tall as what is in them. */
+const SMALL: WinSize = { w: 480, h: "auto" };
+const MEDIUM: WinSize = { w: 680, h: "auto" };
+const LARGE: WinSize = { w: 1120, h: "auto", wl: 1240 };
+
+/**
+ * `now`: what it shows (still reading, a form, the answer). When that changes its height does too, and it is placed again.
+ * Each inside names all of these: what the one before it said must not stay.
+ */
+type Inside = { [K in "title" | "sub" | "size" | "focus" | "body" | "foot"]: Win[K] } & {
+  now: string;
+};
+
+/** What a window says and holds. `ac` tells one inside from the next: what was sent or begun in one stays there. */
+function useInside(win: HubWindow | null, ac: string | undefined, steps: number): Inside | null {
+  const meeting = useQuery({
+    ...meetingQuery(win?.kind === "meeting" ? win.no : 0),
+    enabled: win?.kind === "meeting",
+  }).data;
+  const stage = useQuery({
+    ...stageQuery(win?.kind === "stage" ? win.no : 0),
+    enabled: win?.kind === "stage",
+  }).data;
+  const asks = win?.kind === "ask" || (win?.kind === "meeting" && win.step === "next");
+  const people = useQuery({ ...peopleQuery, enabled: asks }).data;
+  const [saying, say] = useState(false);
+  const [sent, onSent] = useState<string[] | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another inside starts anew.
+  useEffect(() => {
+    say(false);
+    onSent(null);
+  }, [ac]);
+
+  if (!win) return null;
+  if (win.kind === "stage")
+    return {
+      now: stage ? (doable(stage) ?? "answered") : "reading",
+      title: W.newDate,
+      sub: stage?.name,
+      size: SMALL,
+      focus: "window",
+      body: <DateBody key={ac} no={win.no} saying={saying} say={say} />,
+      foot: doable(stage)
+        ? { actions: <DateFoot no={win.no} saying={saying} say={say} /> }
+        : undefined,
+    };
+  if (win.kind === "ask" || win.step === "next") {
+    const asking = { after: win.kind === "ask" ? null : win.no, sent, onSent };
+    return {
+      now: sent ? "sent" : people ? "form" : "reading",
+      title: win.kind === "ask" ? W.askMeeting : W.nextMeeting,
+      sub: undefined,
+      size: MEDIUM,
+      focus: "field",
+      body: <AskBody key={ac} {...asking} />,
+      foot: sent ? undefined : { actions: <AskFoot {...asking} /> },
+    };
+  }
+  return {
+    now: meeting ? "read" : "reading",
+    title: meeting?.title ?? W.meeting,
+    sub: meeting && (
+      <span className="flex items-center gap-3 max-rail:hidden">
+        {meeting.state !== "planned" && fullDay(placeInTime(meeting.starts_at).day)}
+        {meeting.product && <ProductName product={meeting.product.product} />}
+      </span>
+    ),
+    size: LARGE,
+    // Reached from another one ("5 Ocak gündemine ekle"): the line to write in is under the hand.
+    focus: steps > 1 && meeting?.state === "planned" ? "field" : "window",
+    body: <MeetingBody key={ac} no={win.no} />,
+    foot: { actions: <MeetingFoot no={win.no} /> },
+  };
+}
+
+export function HubWindows() {
+  const { win, ac, steps, deep } = useHere();
+  const nav = useHubNav();
+  const inside = useInside(win, ac, steps);
+  /** Closed by hand: the address still names it for a moment, and it must not come back. */
+  const leaving = useRef(false);
+
+  // Runs after every draw on purpose: the window shows what this part says now.
+  useEffect(() => {
+    if (!ac || !inside) {
+      leaving.current = false;
+      windows.close(ID, "page");
+      return;
+    }
+    if (leaving.current) return;
+    const { now, ...shown } = inside;
+    windows.open({
+      ...shown,
+      id: ID,
+      mode: "odak",
+      over: "all",
+      step: `${ac} ${now}`,
+      back: steps > 1 || (deep && steps > 0) ? { label: W.back, run: nav.back } : undefined,
+      onClose: (why) => {
+        if (why === "page") return;
+        leaving.current = true;
+        nav.close();
+      },
+    });
+  });
+  // Another person, another frame: nothing of it stays.
+  useEffect(() => () => windows.remove(ID), []);
+  return null;
+}
