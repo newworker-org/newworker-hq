@@ -1,7 +1,8 @@
 // The plan: the products of a customer with their stages, one stage whole, and the tasks of both sides.
 
-import type { HubPlan, HubProduct, HubStage, HubStageShort, HubTask } from "@hq/contracts";
+import type { HubPlan, HubProduct, HubStage, HubStageShort } from "@hq/contracts";
 import { type Names, names } from "./people.js";
+import { fileOut, type TaskRow, tasksOut } from "./rows.js";
 import { type HubTx, rowsOf } from "./tx.js";
 
 type StageRow = Omit<HubStageShort, "approver"> & { approver: string | null; product_id: string };
@@ -26,12 +27,6 @@ export async function products(tx: HubTx, who: Names): Promise<HubProduct[]> {
     };
   });
 }
-
-type TaskRow = Omit<HubTask, "owner" | "done_by"> & {
-  their_person: string | null;
-  our_person: string | null;
-  done_by: string | null;
-};
 
 export async function plan(tx: HubTx): Promise<HubPlan> {
   const who = await names(tx);
@@ -59,10 +54,7 @@ export async function plan(tx: HubTx): Promise<HubPlan> {
         deliveries: deliveries.filter((d) => d.stage_id === s.id),
       })),
     })),
-    tasks: tasks.flatMap(({ their_person, our_person, done_by, ...t }) => {
-      const owner = who.of(their_person, our_person);
-      return owner ? [{ ...t, owner, done_by: who.by(done_by) }] : [];
-    }),
+    tasks: tasksOut(tasks, who),
   };
 }
 
@@ -145,10 +137,4 @@ export async function stage(tx: HubTx, no: number): Promise<HubStage | null> {
       answer_approval: may_answer && approvals.some((a) => a.answer === null),
     },
   };
-}
-
-/** A file with the person who sent it. One that a rule or an agent of ours made has a sender without a name. */
-function fileOut<T extends { id: string; by: string | null }>(file: T, who: Names) {
-  const nameless = { id: file.id, name: null, title: null, side: "ours" as const };
-  return { ...file, by: who.by(file.by) ?? nameless };
 }

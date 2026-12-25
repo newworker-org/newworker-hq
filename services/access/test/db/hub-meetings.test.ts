@@ -1,0 +1,196 @@
+// The customer's meetings: what of an unshared note reaches them (nothing), another customer's numbers, a point added to
+// an agenda, and what the meetings before left open. Örnek data only.
+
+import { randomUUID } from "node:crypto";
+import { type HubMeeting, hubMeeting, hubMeetings } from "@hq/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inCustomer } from "../../src/data/customer/tx.js";
+import { hubPool } from "../../src/platform/node.js";
+import { hubHarness } from "./hub-support.js";
+import { asOwner } from "./support.js";
+
+let real: ReturnType<typeof hubPool>;
+let h: Awaited<ReturnType<typeof hubHarness>>;
+let a: Awaited<ReturnType<typeof company>>;
+let b: Awaited<ReturnType<typeof company>>;
+
+/** A customer with a held meeting whose notes are shared, one whose notes are a draft, and one to come. */
+async function company(name: string) {
+  const c = await h.customer(name, 2);
+  const cookie = await h.walkIn(c.short, c.first);
+  const [shared, draft, planned] = [randomUUID(), randomUUID(), randomUUID()];
+  const [done, open] = [randomUUID(), randomUUID()];
+  const ours = <T>(run: Parameters<typeof inCustomer<T>>[3]) =>
+    inCustomer(h.pool, c.id, `ours:${h.founder.id}`, run);
+  await ours(async (tx) => {
+    await tx.query(
+      `insert into hub_meeting (id, customer_id, title, starts_at, minutes, place, state, note_state) values
+         ($2, $1, 'Örnek ilk', now() - interval '14 days', 45, 'meet', 'held', 'draft'),
+         ($3, $1, 'Örnek ikinci', now() - interval '7 days', 45, 'meet', 'held', 'draft'),
+         ($4, $1, 'Örnek gelecek', now() + interval '7 days', 45, 'meet', 'planned', 'none')`,
+      [c.id, shared, draft, planned],
+    );
+    for (const [meeting, word] of [
+      [shared, "açık"],
+      [draft, "gizli"],
+    ]) {
+      await tx.query(
+        `insert into hub_meeting_point (customer_id, meeting_id, text) values ($1, $2, $3)`,
+        [c.id, meeting, `Örnek madde ${word}`],
+      );
+      await tx.query(
+        `insert into hub_meeting_note (customer_id, meeting_id, topic, text) values
+           ($1, $2, null, $3), ($1, $2, 'Örnek konu', $4)`,
+        [c.id, meeting, `Örnek özet ${word}`, `Örnek not ${word}`],
+      );
+      await tx.query(
+        "insert into hub_decision (customer_id, meeting_id, text) values ($1, $2, $3)",
+        [c.id, meeting, `Örnek karar ${word}`],
+      );
+    }
+    await tx.query(
+      `insert into hub_task (id, customer_id, meeting_id, text, our_person) values
+         ($2, $1, $4, 'Örnek görev açık', $5), ($3, $1, $4, 'Örnek görev biten', $5),
+         (gen_random_uuid(), $1, $6, 'Örnek görev gizli', $5)`,
+      [c.id, open, done, shared, h.founder.id, draft],
+    );
+    await tx.query("update hub_task set done_at = now() - interval '13 days' where id = $1", [
+      done,
+    ]);
+    await tx.query("update hub_meeting set note_state = 'shared' where id = $1", [shared]);
+  });
+  const nos = await asOwner<{ id: string; no: number }>(
+    "select id, no from hub_meeting where customer_id = $1",
+    [c.id],
+    true,
+  );
+  const noOf = (id: string) => nos.find((m) => m.id === id)?.no as number;
+  return { ...c, cookie, ours, shared, draft, planned, noOf };
+}
+
+const get = (cookie: string | undefined, path: string) =>
+  h.call(`/api/c/hub/${path}`, cookie ? { cookie } : {});
+const meetingOf = async (cookie: string, no: number): Promise<HubMeeting> => {
+  const reply = await get(cookie, `meetings/${no}`);
+  expect(reply.status, reply.text).toBe(200);
+  return hubMeeting.parse(reply.json);
+};
+const act = async (cookie: string, name: string, body: unknown) => {
+  const reply = await h.call(`/api/c/hub/acts/${name}`, { method: "POST", body, cookie });
+  return { status: reply.status, json: reply.json as Record<string, unknown> };
+};
+const OK = { status: 200, json: { ok: true } };
+const said = (status: number, error: string) => ({ status, json: { error } });
+
+beforeAll(async () => {
+  real = hubPool(process.env.HUB_DATABASE_URL as string, () => {});
+  h = await hubHarness({ hubDb: real });
+  a = await company("Örnek Bir");
+  b = await company("Örnek İki");
+}, 60_000);
+afterAll(async () => {
+  await h.end();
+  await real.end();
+});
+
+describe("a note that is not shared", () => {
+  it("is in no answer: not its words, not its decisions, not even their count", async () => {
+    const list = await get(a.cookie, "meetings");
+    const home = await get(a.cookie, "home");
+    const draft = await get(a.cookie, `meetings/${a.noOf(a.draft)}`);
+    const next = await get(a.cookie, `meetings/${a.noOf(a.planned)}`);
+    for (const reply of [list, home, draft, next]) {
+      expect(reply.status, reply.text).toBe(200);
+      expect(reply.text).not.toMatch(/özet gizli|not gizli|karar gizli|görev gizli/);
+    }
+    const [, second] = hubMeetings.parse(list.json).meetings;
+    expect(second).toMatchObject({ notes: "draft", about: null, decisions: 0, points: 1 });
+    const whole = hubMeeting.parse(draft.json);
+    expect(whole.notes).toMatchObject({ state: "draft", shared_at: null, items: [] });
+    expect([whole.decisions, whole.tasks]).toEqual([[], []]);
+  });
+
+  it("once shared: the summary tells what it was about, and all of it is there", async () => {
+    const [, , first] = hubMeetings.parse((await get(a.cookie, "meetings")).json).meetings;
+    expect(first).toMatchObject({ notes: "shared", about: "Örnek özet açık", decisions: 1 });
+    const whole = await meetingOf(a.cookie, a.noOf(a.shared));
+    expect(whole.notes.items.map((n) => [n.topic, n.text])).toEqual([
+      [null, "Örnek özet açık"],
+      ["Örnek konu", "Örnek not açık"],
+    ]);
+    expect(whole.decisions.map((d) => d.text)).toEqual(["Örnek karar açık"]);
+    expect(whole.tasks).toHaveLength(2);
+  });
+});
+
+describe("the meeting to come", () => {
+  it("brings what the earlier meetings with shared notes left open, and says that the last note is coming", async () => {
+    const next = await meetingOf(a.cookie, a.noOf(a.planned));
+    expect(next.last_time).toMatchObject({ no: a.noOf(a.draft), notes: "draft" });
+    expect(next.last_time?.points.map((p) => p.text)).toEqual(["Örnek madde açık"]);
+    expect(next.last_time?.tasks.map((t) => t.text)).toEqual(["Örnek görev açık"]);
+    expect(next.can).toEqual({ add_point: true, add_file: true });
+  });
+
+  it("takes a point, once for one double press, and shows who added it", async () => {
+    const body = { meeting_id: a.planned, text: "Örnek yeni madde" };
+    expect(await act(a.cookie, "add_point", body)).toEqual(OK);
+    expect(await act(a.cookie, "add_point", body)).toEqual(OK);
+    const points = (await meetingOf(a.cookie, a.noOf(a.planned))).points;
+    expect(points.map((p) => [p.text, p.by?.name, p.state])).toEqual([
+      ["Örnek yeni madde", a.first.name, "open"],
+    ]);
+  });
+
+  it("takes a file with the point, and lists a sent file of the meeting", async () => {
+    const bytes = new TextEncoder().encode("Örnek dosya");
+    const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+    const fileId = randomUUID();
+    await a.ours((tx) =>
+      tx.query(
+        `insert into hub_file (id, customer_id, name, type, bytes, sha256, storage_key, shown, meeting_id)
+         values ($1, $2, 'Örnek ek.pdf', 'application/pdf', 5, $3, $4, true, $5)`,
+        [fileId, a.id, sha256, `${a.id}/hub/${fileId}`, a.planned],
+      ),
+    );
+    const listed = await meetingOf(a.cookie, a.noOf(a.planned));
+    expect(listed.files.map((f) => [f.name, f.by?.id])).toEqual([["Örnek ek.pdf", h.founder.id]]);
+    const body = { meeting_id: a.planned, text: "Örnek ekli madde", file_id: fileId };
+    expect(await act(a.cookie, "add_point", body)).toEqual(OK);
+    const after = await meetingOf(a.cookie, a.noOf(a.planned));
+    expect(after.points.at(-1)?.file?.name).toBe("Örnek ek.pdf");
+    expect(after.files).toEqual([]);
+  });
+
+  it("takes no point once it is over, and none from another customer", async () => {
+    const late = { meeting_id: a.shared, text: "Örnek geç" };
+    expect(await act(a.cookie, "add_point", late)).toEqual(said(409, "meeting_over"));
+    const foreign = { meeting_id: b.planned, text: "Örnek yabancı" };
+    expect(await act(a.cookie, "add_point", foreign)).toEqual(said(404, "not_found"));
+    const file = { meeting_id: a.planned, text: "Örnek", file_id: randomUUID() };
+    expect(await act(a.cookie, "add_point", file)).toEqual(said(404, "not_found"));
+  });
+});
+
+describe("another customer", () => {
+  it("answers as a meeting that is not there, and none of theirs is in the list", async () => {
+    // Both have numbers 1 to 3. A fourth for the first only, to ask for by its number from the second.
+    await a.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting (customer_id, title, starts_at, minutes, place) values
+           ($1, 'Örnek yalnız bir', now() + interval '20 days', 30, 'phone')`,
+        [a.id],
+      ),
+    );
+    const theirs = await get(b.cookie, "meetings/4");
+    const nowhere = await get(b.cookie, "meetings/999");
+    expect([theirs.status, theirs.text]).toEqual([404, '{"error":"not_found"}']);
+    expect(nowhere.text).toBe(theirs.text);
+    for (const no of ["0", "01", "gorusme-1", "1%27"]) {
+      expect([no, (await get(b.cookie, `meetings/${no}`)).status]).toEqual([no, 404]);
+    }
+    const list = await get(b.cookie, "meetings");
+    expect(list.text).not.toContain("Örnek yalnız bir");
+    expect(list.text).not.toContain(a.planned);
+  });
+});

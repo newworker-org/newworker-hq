@@ -285,6 +285,11 @@ describe("its settings", () => {
     const { ACCESS_DATABASE_URL: _, CF_ACCESS_AUD: __, ...rest } = ENV;
     expect(() => settingsFor(rest)).toThrow(/ACCESS_DATABASE_URL, CF_ACCESS_AUD/);
   });
+  it("the customer's hub has its login when there is one, and the copy starts without", () => {
+    const hub = "postgresql://hq_customer:ornek@db.example.com/ornek";
+    expect(settingsFor({ ...ENV, HUB_DATABASE_URL: hub }).HUB_DATABASE_URL).toBe(hub);
+    expect(settingsFor(ENV)).not.toHaveProperty("HUB_DATABASE_URL");
+  });
   it("without the word that a money limit must be there it does not start either", () => {
     const { HQ_TOTAL_NEEDED: _, ...rest } = ENV;
     expect(() => settingsFor(rest)).toThrow(/HQ_TOTAL_NEEDED/);

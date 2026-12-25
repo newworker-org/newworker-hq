@@ -8,7 +8,7 @@ A small second copy of the HQ for the customer research team: one container, one
 
 1. **The five keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
 2. **The sign-in.** It finds or makes the Cloudflare Access application for `hq-test.<name>.workers.dev`, with two rules: the one person in `TEST_PERSON_EMAIL`, and any service token of that account (a sign-in for a robot). So a robot's token that is made later works without another deploy. The job owns the sign-in: somebody added by hand in Cloudflare is taken out at the next deploy.
-3. **The database** gets our mark, the migrations, the seed, the three logins and two people: the one who signs in, and "newworker kurulum ekibi" for our robot. The logins' passwords are worked out from the owner's, so they stay the same.
+3. **The database** gets our mark, the migrations, the seed, the four logins and two people: the one who signs in, and "newworker kurulum ekibi" for our robot. The logins' passwords are worked out from the owner's, so they stay the same.
 4. **The image is built and the Worker goes online.** It gets three secrets: the page's own database login and the sign-in's two values. It doesn't get the two research keys yet: nothing in the copy uses them until the part that does the research is in it.
 5. **A visit without a sign-in** must be sent to the sign-in. If it isn't, the job fails. The Worker itself lets nobody in without one.
 

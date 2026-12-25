@@ -747,7 +747,7 @@ The page where a customer and we work together. The shapes are in `packages/cont
 
 | Call, for a signed-in customer | Success | Refusals |
 |---|---|---|
-| `GET /api/c/hub/frame`, `home`, `plan`, `stages/:no`, `people` | `200` with `hubFrame`, `hubHome`, `hubPlan`, `hubStage`, `hubPeople` | `401 not_signed_in`. `403 not_open`: no right to the hub. `404 not_found` |
+| `GET /api/c/hub/frame`, `home`, `plan`, `stages/:no`, `people`, `meetings`, `meetings/:no` | `200` with `hubFrame`, `hubHome`, `hubPlan`, `hubStage`, `hubPeople`, `hubMeetings`, `hubMeeting` | `401 not_signed_in`. `403 not_open`: no right to the hub. `404 not_found` |
 | `POST /api/c/hub/acts/:act` with the body of `HUB_ACTS` | `200` with the act's `answer` | the same, `400 bad_request`, and the act's own words: `403 not_yours`, `409 already_answered`, `already_done` and `meeting_over`, `413 too_large`, `415 type_not_taken` |
 | `PUT /api/c/hub/files/:id`, the bytes of a file that `add_file` announced | `200 hubFileSent` with its `no`. Only now the file exists | the same. `400 bad_request`: other bytes than announced, and nothing is kept. `404 not_found`: this `id` is unknown, used, of another sign-in, or older than an hour |
 | `GET /api/c/hub/files/:no` | `200`, the bytes, always as a download | `404 not_found` |
