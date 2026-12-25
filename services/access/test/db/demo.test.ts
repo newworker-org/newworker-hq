@@ -31,6 +31,7 @@ it("starts, takes each brand to its end, and leaves nothing behind", async () =>
     await expect.poll(() => said, { timeout: 60_000 }).toMatch(address);
     const base = address.exec(said)?.[0] ?? "";
 
+    const wait = { timeout: 30_000, interval: 250 };
     /** A page as a browser gets it. Each one says what is made up. */
     const look = async (path: string, form?: Record<string, string>) => {
       const body = form && new FormData();
@@ -53,10 +54,17 @@ it("starts, takes each brand to its end, and leaves nothing behind", async () =>
     /** How a case stands on the list. */
     const stands = async (name: string) =>
       new RegExp(`>${name}</a><span>([^<]*)`).exec(await look("/cases"))?.[1] ?? "";
-    const wait = { timeout: 30_000, interval: 250 };
 
     for (const name of ["Örnek Ambalaj", "Örnek Cam"])
       await look("/api/cases/run", { case: idOf(name), setup: "deneme", limit: "5" });
+    // One that the person adds, with no web address: the model finds nothing, and the run still ends well.
+    const product = /name="product" value="([0-9a-f-]{36})"/.exec(list)?.[1] ?? "";
+    await look("/api/cases/start", { product, name: "Örnek Halat", mode: "list" });
+    const added =
+      /href="\/cases\/([0-9a-f-]{36})">Örnek Halat</.exec(await look("/cases"))?.[1] ?? "";
+    await look("/api/cases/run", { case: added, setup: "deneme", limit: "5" });
+    const nothing = `/cases/runs/${/\/cases\/runs\/([0-9a-f-]{36})/.exec(await look(`/cases/${added}`))?.[1]}`;
+    await expect.poll(() => look(nothing), wait).toContain("sınırın altında kaldı");
     // Ordered at the start, with little money: it stops on its way, and goes on with more.
     const short = await runOn("Örnek Matbaa");
     await expect.poll(() => look(`/cases/runs/${short}`), wait).toContain("para sınırına geldi");

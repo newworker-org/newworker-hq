@@ -23,6 +23,7 @@ import {
   WRITE,
 } from "../../services/access/test/support/case-play.js";
 import {
+  does,
   makeWorld,
   page,
   type Turn,
@@ -130,6 +131,13 @@ function bankrupt(name: string, host: string): Brand {
   };
 }
 
+/** The one page a brand that a person added themselves can be looked up on. It has nothing about them. */
+const DIRECTORY = "https://ornek-dergi.example/rehber";
+const EMPTY_DIRECTORY = page(DIRECTORY, {
+  title: "Rehber",
+  text: "Bu rehberde aradığınız firma için bir kayıt yok.",
+});
+
 export const BRANDS: Brand[] = [
   goesThrough("Örnek Ambalaj", "ornek-ambalaj.example", "cam kavanoz", "zam"),
   bankrupt("Örnek Cam", "ornek-cam.example"),
@@ -203,10 +211,14 @@ export function turnFor(request: ModelRequest): Turn {
     const brand = BRANDS.find((b) => b.name === name);
     const address = /^address: (.+)$/m.exec(order)?.[1];
     if (order.includes("The repair round")) turns = brand?.repair ?? [];
-    else if (/^stage: card$/m.test(order))
-      // A case a person opened just now: the model finds nothing about it.
-      turns = brand?.quick ?? (address ? [open(address)] : []);
-    else turns = brand?.gather ?? [];
+    else if (brand) turns = /^stage: card$/m.test(order) ? brand.quick : brand.gather;
+    // A case a person added: the model finds nothing about it. Code writes "unknown" from the pages it opened.
+    else
+      turns = [
+        ...(address ? [open(address)] : []),
+        does("search", { words: [name ?? "firma"], where: "web" }),
+        open(DIRECTORY),
+      ];
   }
   return turns[answered] ?? done;
 }
@@ -216,7 +228,7 @@ export function turnFor(request: ModelRequest): Turn {
  * nothing waits any longer.
  */
 export function demoWorld(seconds: number, stop: AbortSignal) {
-  const world = makeWorld(...BRANDS.flatMap((b) => b.pages));
+  const world = makeWorld(...BRANDS.flatMap((b) => b.pages), EMPTY_DIRECTORY);
   const wait = (seconds * 1000) / CALLS_A_RUN;
   /** A rough count of tokens: four letters each. The money counter does the rest as it always does. */
   const tokens = (value: unknown) => Math.ceil(JSON.stringify(value ?? "").length / 4);
@@ -240,7 +252,9 @@ export function demoWorld(seconds: number, stop: AbortSignal) {
   const search = world.fetch;
   const fetch = (async (url: string, init: RequestInit) => {
     const words = String(JSON.parse(String(init.body)).search_queries).toLocaleLowerCase("tr");
-    world.finds = BRANDS.find((b) => words.includes(b.name.toLocaleLowerCase("tr")))?.finds ?? [];
+    world.finds = BRANDS.find((b) => words.includes(b.name.toLocaleLowerCase("tr")))?.finds ?? [
+      DIRECTORY,
+    ];
     return search(url, init);
   }) as unknown as typeof globalThis.fetch;
   return { provider: world.fake, reader: world.reader, fetch };
