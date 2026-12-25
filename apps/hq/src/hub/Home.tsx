@@ -105,7 +105,7 @@ export function Home() {
 /** The button says how the files are doing while their window is closed. */
 function fileWord(files: Sending[]): string {
   if (files.some((one) => one.state === "sending")) return W.filesGoing;
-  const failed = files.filter((one) => one.state === "failed").length;
+  const failed = files.filter((one) => one.state === "failed" && !one.told).length;
   return failed > 0 ? W.filesFailed(failed) : W.sendFile;
 }
 

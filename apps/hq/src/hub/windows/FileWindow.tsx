@@ -11,7 +11,7 @@ import { type ActBody, homeQuery, readAgain, requestsQuery, sayCode } from "../a
 import { addWorking, dayMonth, placeInTime } from "../dates.js";
 import { useTyped } from "../kept.js";
 import { ProductMark } from "../ProductName.js";
-import { allSent, isLeft, isRefused, outbox, type Sending, useSending } from "../sending.js";
+import { atEnd, isLeft, isRefused, outbox, type Sending, useSending } from "../sending.js";
 import { sizeOf } from "../size.js";
 import { nextOf } from "../stages.js";
 import { W } from "../words.js";
@@ -70,7 +70,7 @@ function useTo() {
 export function FileBody() {
   const files = useSending();
   const { places, chosen, setKey } = useTo();
-  if (allSent(files)) return <Sent files={files} />;
+  if (atEnd(files)) return <Sent files={files} />;
   const busy = files.some((one) => one.state === "sending");
   // While they go, where they go is settled: it stays in sight.
   const pick = (key: string) => {
@@ -133,6 +133,8 @@ export function FileBody() {
   );
 }
 
+const sayWhy = (why: NonNullable<Sending["why"]>) => (why === "empty" ? W.emptyFile : sayCode(why));
+
 function FileRow({ one }: { one: Sending }) {
   const { file, state, why } = one;
   const percent = Math.round(one.part * 100);
@@ -143,7 +145,7 @@ function FileRow({ one }: { one: Sending }) {
           <span className="truncate font-medium">{file.name}</span>
           {why ? (
             <span role="alert" className="text-(--nw-late-word)">
-              {why === "empty" ? W.emptyFile : sayCode(why)}
+              {sayWhy(why)}
             </span>
           ) : (
             <span className="text-grey-5">{sizeOf(file.size)}</span>
@@ -192,13 +194,15 @@ function Sent({ files }: { files: Sending[] }) {
   const { today } = useFrame();
   const { data } = useQuery(requestsQuery);
   const [time] = useState(() => placeInTime(new Date().toISOString()).time);
+  const sent = files.filter((one) => one.state === "sent");
+  const refused = files.filter((one) => one.state === "failed");
   return (
     <div className="grid gap-5 p-6 max-rail:p-4">
       <p role="status" className="text-lead font-medium text-(--nw-good-word)">
-        {W.filesSent(files.length)}
+        {W.filesSent(sent.length)}
       </p>
       <ul className="grid gap-1">
-        {files.map((one) => (
+        {sent.map((one) => (
           <li key={one.key} className="truncate">
             {one.file.name}
           </li>
@@ -206,6 +210,22 @@ function Sent({ files }: { files: Sending[] }) {
       </ul>
       {data && (
         <AnswerBy {...addWorking(today, time, data.answer_minutes.ask, data.working_hours)} />
+      )}
+      {refused.length > 0 && (
+        <section
+          aria-label={W.filesFailed(refused.length)}
+          className="grid gap-2 border-t border-grey-2 pt-5"
+        >
+          <h3 className="font-medium">{W.filesFailed(refused.length)}</h3>
+          <ul className="grid gap-2">
+            {refused.map((one) => (
+              <li key={one.key} className="grid">
+                <span className="truncate">{one.file.name}</span>
+                {one.why && <span className="text-(--nw-late-word)">{sayWhy(one.why)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );
@@ -215,7 +235,7 @@ export function FileFoot() {
   const files = useSending();
   const queries = useQueryClient();
   const { chosen, setKey } = useTo();
-  if (allSent(files)) return null;
+  if (atEnd(files)) return null;
   const busy = files.some((one) => one.state === "sending");
   const left = files.filter(isLeft);
   const kept = files.filter((one) => !isRefused(one));
@@ -230,7 +250,7 @@ export function FileFoot() {
         loading={busy}
         onPress={() =>
           void outbox.send(chosen?.to, () => {
-            if (allSent(outbox.get())) setKey("");
+            if (atEnd(outbox.get())) setKey("");
             void readAgain(queries);
           })
         }

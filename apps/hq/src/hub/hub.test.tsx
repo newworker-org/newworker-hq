@@ -725,7 +725,7 @@ describe("files", () => {
   it("that cannot go are told at once, and are taken out", async () => {
     const { user, sent } = open(`${HOME}?ac=dosya-yeni`);
     const large = paper("buyuk.zip");
-    Object.defineProperty(large, "size", { value: 101 * 1024 * 1024 });
+    Object.defineProperty(large, "size", { value: 100_000_001 });
     await user.upload(await screen.findByLabelText(choose), [large, paper("bos.txt", "")]);
     expect(screen.getByText("Bu dosya 100 MB sınırını aşıyor.")).toBeTruthy();
     expect(screen.getByText("Bu dosya boş.")).toBeTruthy();
@@ -733,6 +733,41 @@ describe("files", () => {
     expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "bos.txt, çıkar" }));
     expect(screen.queryByText("bos.txt")).toBeNull();
+  });
+
+  it("that cannot go do not hold up the end of the others", async () => {
+    const { user, sent } = open(`${HOME}?ac=dosya-yeni`);
+    await user.upload(await screen.findByLabelText(choose), [
+      paper("a.txt"),
+      paper("b.txt"),
+      paper("bos.txt", ""),
+    ]);
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("2 dosyanız iletildi");
+    expect(await screen.findByText("En geç yanıt")).toBeTruthy();
+    const refused = within(screen.getByRole("region", { name: "1 dosya gönderilemedi" }));
+    expect(refused.getByText("bos.txt")).toBeTruthy();
+    expect(refused.getByText("Bu dosya boş.")).toBeTruthy();
+    expect(sent).toHaveLength(2);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("button", { name: "Dosya gönder" }));
+    expect(await screen.findByText("Dosya seçilmedi")).toBeTruthy();
+  });
+
+  it("that ended while the window was closed are told when it opens", async () => {
+    const { user } = open(HOME);
+    await screen.findByRole("button", { name: "Dosya gönder" });
+    await act(async () => {
+      outbox.add([paper("a.txt"), paper("bos.txt", "")]);
+      await outbox.send(undefined, () => {});
+    });
+    await user.click(await screen.findByRole("button", { name: "1 dosya gönderilemedi" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Dosyanız iletildi");
+    expect(screen.getByText("Bu dosya boş.")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(screen.getByRole("button", { name: "Dosya gönder" })).toBeTruthy();
   });
 
   it("are taken when they are dropped", async () => {

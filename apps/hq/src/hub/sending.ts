@@ -15,6 +15,8 @@ export type Sending = {
   /** From 0 to 1. */
   part: number;
   why?: HubCode | "empty";
+  /** The end was shown and closed: nothing more is said about it. */
+  told?: boolean;
 };
 type SendTo = ActBody<"add_file">["to"];
 
@@ -57,9 +59,13 @@ export const outbox = {
   },
   drop: (key: string) => set(list.filter((one) => one.key !== key)),
   clear: () => set([]),
-  /** Starts anew once everything has gone. */
-  clearSent() {
-    if (allSent(list)) set([]);
+  /** The window opens. It starts anew after an end that was seen, or where there is nothing to tell. */
+  open() {
+    if (atEnd(list) && list.every((one) => one.told || one.state === "sent")) set([]);
+  },
+  /** The window closes: an end it showed has been told. */
+  leave() {
+    if (atEnd(list)) set(list.map((one) => ({ ...one, told: true })));
   },
   /** Sends what is left, one after another. `after`: at the end, when at least one has gone. */
   async send(to: SendTo, after: () => void) {
@@ -82,8 +88,10 @@ export const outbox = {
     if (gone) after();
   },
 };
-export const allSent = (all: Sending[]) =>
-  all.length > 0 && all.every((one) => one.state === "sent");
+/** At least one has gone and nothing is left to go. One that was refused for good does not hold up the end. */
+export const atEnd = (all: Sending[]) =>
+  all.some((one) => one.state === "sent") &&
+  all.every((one) => one.state === "sent" || (one.state === "failed" && isRefused(one)));
 
 /** The page is left while a file goes: the browser asks first. */
 const hold = (event: BeforeUnloadEvent) => event.preventDefault();

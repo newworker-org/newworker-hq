@@ -9,7 +9,7 @@ import { meetingQuery, peopleQuery, planQuery, requestQuery, stageQuery } from "
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
-import { allSent, outbox, useSending } from "./sending.js";
+import { atEnd, outbox, useSending } from "./sending.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
 import { FileBody, FileFoot } from "./windows/FileWindow.js";
@@ -62,7 +62,9 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
     onSent(null);
     onRequest(null);
     onAnswered(null);
-    if (win?.kind === "file") outbox.clearSent();
+    if (win?.kind !== "file") return;
+    outbox.open();
+    return outbox.leave;
   }, [ac]);
 
   if (!win) return null;
@@ -118,15 +120,15 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
     };
   }
   if (win.kind === "file") {
-    const sentAll = allSent(files);
+    const ended = atEnd(files);
     return {
-      now: sentAll ? "sent" : "form",
+      now: ended ? "sent" : "form",
       title: W.sendFile,
       sub: undefined,
-      size: sentAll ? SMALL : MEDIUM,
+      size: ended ? SMALL : MEDIUM,
       focus: "field",
       body: <FileBody key={ac} />,
-      foot: sentAll ? undefined : { actions: <FileFoot /> },
+      foot: ended ? undefined : { actions: <FileFoot /> },
     };
   }
   if (win.kind === "ask" || win.step === "next") {
