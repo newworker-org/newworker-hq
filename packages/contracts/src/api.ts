@@ -3521,6 +3521,42 @@ export const customerSignInReply = z.object({
   brain: z.object({ slug: z.string(), name: z.string() }),
   role: z.enum(MEMBER_ROLES),
 });
+/**
+ * The same two calls (sign-in and GET /api/c/session) for a person who may open the customer's hub: `hub` is there and
+ * true. With a Brain it is today's answer and that word, without one `brain` and `role` are null.
+ */
+export const customerPlaceReply = z.union([
+  customerSignInReply.extend({ hub: z.literal(true).optional() }),
+  z.object({ brain: z.null(), role: z.null(), hub: z.literal(true) }),
+]);
+export type CustomerPlace = z.infer<typeof customerPlaceReply>;
+/**
+ * Our side of a customer's sign-in, a founder's three presses (/api/customers/<short name>/hub/...). Each names one of
+ * the customer's people: a person has at most one open invitation and one open access.
+ */
+export const hubInviteBody = z
+  .strictObject({ person_id: id, hub: z.boolean(), panel: z.boolean() })
+  .refine((b) => b.hub || b.panel, { message: "at least one side", path: ["hub"] });
+export const hubPersonBody = z.strictObject({ person_id: id });
+/** `mail` says whether the invitation's mail went out. */
+export const hubInviteReply = z.object({
+  invitation: z.object({ id, expires_at: moment }),
+  mail: z.enum(["sent", "not_sent"]),
+});
+export const hubPersonReply = z.object({ ok: z.literal(true) });
+/**
+ * Why no invitation was made. "no_address": the person has no e-mail on their card. "not_a_customer": the address is one
+ * of us or a guest. "signs_in_already": it opens a customer's side today, so end that access first.
+ */
+export const HUB_INVITE_REFUSALS = [
+  "not_allowed",
+  "not_found",
+  "no_address",
+  "not_a_customer",
+  "signs_in_already",
+  "already_invited",
+] as const;
+export type HubInviteRefusal = (typeof HUB_INVITE_REFUSALS)[number];
 export const customerSignOutReply = z.object({ ok: z.literal(true) });
 /**
  * POST /api/c/invitations (the Sahip's own door): always this, the same bytes, whoever the address belongs to (one of

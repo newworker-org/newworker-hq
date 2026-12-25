@@ -737,6 +737,29 @@ A customer's person signs in with a six-digit code sent to their address, on a p
 
 A removed person's sessions end at once (0052); their next call answers `401 not_signed_in`, and the page says "Oturumunuz kapandı". The shapes are in `packages/contracts/src/api.ts`.
 
+## The customer's hub (25 Dec 2026)
+
+The page where a customer and we work together. The shapes are in `packages/contracts/src/hub.ts`, the tables in [data.md](data.md), "The hub". Code: `services/access/src/routes/hub.ts`.
+
+**One sign-in for both sides.** The door is the one above, with the same cookie. A code also goes to an address with an open invitation to the hub, or with an open access (`customer_access`). For a person who may open the hub, `POST /api/c/sign-in` and `GET /api/c/session` answer `customerPlaceReply`: today's answer and `hub: true`, or `{ brain: null, role: null, hub: true }` for a person without a Brain. The link of an invitation to the hub is the same `/c/davet/<token>`: `invitationReply` names the company in `brain.name`. A person whose access opens the hub only gets `403 no_access` from every call of the dashboard.
+
+**No call names the customer.** The database takes it from the session. A thing of another customer and one that is not there answer the same: `404 not_found`.
+
+| Call, for a signed-in customer | Success | Refusals |
+|---|---|---|
+| `GET /api/c/hub/frame`, `home`, `plan`, `stages/:no`, `people` | `200` with `hubFrame`, `hubHome`, `hubPlan`, `hubStage`, `hubPeople` | `401 not_signed_in`. `403 not_open`: no right to the hub. `404 not_found` |
+| `POST /api/c/hub/acts/:act` with the body of `HUB_ACTS` | `200` with the act's `answer` | the same, `400 bad_request`, and the act's own words: `403 not_yours`, `409 already_answered`, `already_done` and `meeting_over`, `413 too_large`, `415 type_not_taken` |
+| `PUT /api/c/hub/files/:id`, the bytes of a file that `add_file` announced | `200 hubFileSent` with its `no`. Only now the file exists | the same. `400 bad_request`: other bytes than announced, and nothing is kept. `404 not_found`: this `id` is unknown, used, of another sign-in, or older than an hour |
+| `GET /api/c/hub/files/:no` | `200`, the bytes, always as a download | `404 not_found` |
+
+| Call, for a founder (our door) | Success | Refusals |
+|---|---|---|
+| `POST /api/customers/:short/hub/invite` `hubInviteBody` | `201 hubInviteReply`. The mail goes to the address on the person's card and holds the company, who invited and the link | `403 not_allowed` (not a founder). `400 bad_request`. `404 not_found`. `409` with a word of `HUB_INVITE_REFUSALS` |
+| `POST /api/customers/:short/hub/take-back` `hubPersonBody` | `200 hubPersonReply`. The person's open invitation works no more | `403`, `400`, `404` (no open invitation) |
+| `POST /api/customers/:short/hub/end-access` `hubPersonBody` | `200 hubPersonReply`. The person's access and every session of it have ended | `403`, `400`, `404` (no open access) |
+
+An invitation with the side `panel` opens the sign-in and makes nobody a member of a Brain. That is still `POST /api/brains/:slug/invitations`.
+
 ## A customer's cases (24 Dec 2026)
 
 Files and new cases come in here, a run is ordered here, and all of it can be looked at. For our own people only: a founder or an engineer. The forms and their rules are in [customer-files.md](customer-files.md). Code: `services/access/src/routes/cases.ts`.
