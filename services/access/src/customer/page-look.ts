@@ -16,6 +16,7 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .reason>.claim>summary{font-size:20px;line-height:1.4}
 .answer h2{font-size:32px;line-height:1.2}
 .big{font-size:18px;margin-block-start:4px}
+.found~.big{margin-block-start:16px}
 .label{color:var(--nw-grey-5);font-size:14px}
 .now{margin-block-start:16px}
 .says>.claim>summary{font-size:18px}

@@ -19,6 +19,7 @@ import { looksOf, sitesIn } from "./looks.js";
 import { CSS, FORMS } from "./page-look.js";
 import { withPhones } from "./phone.js";
 import { isReading, READING, whyNot } from "./reading.js";
+import { speakOfOneEvent } from "./same-event.js";
 import { type HeldBack, onlyWarns, openQuestions } from "./score.js";
 import type { ShutSite, ShutWhy } from "./shut-sites.js";
 import { isHome } from "./site.js";
@@ -209,7 +210,10 @@ const HELD_BACK: Record<HeldBack, string> = {
   too_old: "dayandığı bilgi artık eski",
   replaced: "dayandığı bilginin yerini yenisi aldı",
   not_yet: "olayın günü henüz gelmedi",
+  fell_with: "bağlı olduğu sorunun cevabı hayır",
 };
+/** What the checker writes to us and not to the reader: it stands first in its sentence (the checker's instructions). */
+const FOR_US = /^(?:(?:Kişi etiketi eksik|Kişi hakkında fazla bilgi)\.\s*)+/;
 const CHECKED: Record<string, string> = {
   holds: "Doğruladı",
   does_not_hold: "Doğrulayamadı",
@@ -503,7 +507,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
             c.mark === "guess" && check.verdict === "does_not_hold"
               ? `Altındaki bilgiler ${it} desteklemiyor. `
               : `${CHECKED[check.verdict]}. `,
-            check.saw,
+            check.saw?.replace(FOR_US, ""),
           ]),
         unchecked(c) &&
           row(
@@ -557,16 +561,38 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     w.answer_claims
       .filter((x) => x.score_id === a.score_id && x.kind === a.kind && x.key === a.key)
       .flatMap((x) => claims.get(x.claim_id) ?? []);
-  const heldWords = (a: Answer) =>
-    a.held_back !== null &&
-    `Cevap “${ANSWER[a.said]}” idi ama sayılmadı: ${HELD_BACK[a.held_back as HeldBack]}.`;
+  const signals = signalsOf(scored.team);
+  /** The other question whose no takes this answer along, as the team's file has it. */
+  const tiedTo = (a: Answer) => {
+    const own = a.kind === "signal" && signals.find((s) => s.key === a.key)?.falls_with;
+    return own ? signals.find((s) => s.key === own) : undefined;
+  };
+  const heldWords = (a: Answer) => {
+    if (a.held_back === null) return false;
+    const other = a.held_back === "fell_with" && tiedTo(a);
+    const why = other
+      ? `“${other.ask}” sorusunun cevabı hayır`
+      : HELD_BACK[a.held_back as HeldBack];
+    return `Cevap “${ANSWER[a.said]}” idi ama sayılmadı: ${why}.`;
+  };
   const heldBack = (a: Answer) => a.held_back !== null && html`<p class="warn">${heldWords(a)}</p>`;
   /** Why an answer is unknown. The reason of one that does not count speaks for a thing we don't know, so it waits inside. */
   const whyOpen = (a: Answer) => heldWords(a) || a.why || "";
   const unknown = html`<i>bilinmiyor</i>`;
-  const signals = signalsOf(scored.team);
+  const eventsOf = (a: Answer) =>
+    behind(a).map((c) => ({ id: c.id, event: c.event, on: c.happened_on }));
+  const correctedBy = (id: string) =>
+    w.ties.filter((t) => t.kind === "corrects" && t.from_claim === id).map((t) => t.to_claim);
+  /** The question that can still take this answer's points along: nobody said the last word to it, and both speak of one event. */
+  const hangsOn = (a: Answer) => {
+    const other = tiedTo(a);
+    const its = other && answers.find((x) => x.kind === "signal" && x.key === other.key);
+    const isOpen = its !== undefined && its.possible > its.proven;
+    return isOpen && speakOfOneEvent(eventsOf(a), eventsOf(its), correctedBy) ? other : undefined;
+  };
   /** An agent's half where a person has the last word: these points can still go up, and still fall. */
-  const canFall = (a: Answer) => (a.answer === "half" && a.possible > a.proven ? a.proven : 0);
+  const isHalf = (a: Answer) => a.answer === "half" && a.possible > a.proven;
+  const canFall = (a: Answer) => (isHalf(a) || hangsOn(a) ? a.proven : 0);
   const falls = answers.reduce((n, a) => n + canFall(a), 0);
   /** What the customer can still be asked, the question of today first. */
   const toAsk = mayAsk ? openQuestions(signals, answers, w.claims) : [];
@@ -599,9 +625,14 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     const last = isAbove
       ? "Cevabınıza bağlı"
       : `Son söz sizde: “${signal.customer_question}” Cevabınıza göre`;
+    const by = a.proven > 0 ? hangsOn(a) : undefined;
+    const asked = toAsk.some((q) => q.signal === by);
+    const hanging =
+      by &&
+      html`<p>${asked ? "Cevabınıza bağlı" : "Kesin değil"}: “${by.ask}” ${asked ? "sorusuna hayır derseniz" : "sorusunun cevabı hayırsa"} bu ${a.proven} puan da düşer.</p>`;
     const scale = [full, half, none].flatMap((m) => m ?? []);
     return html`<li><p class="ask"><span>${signal.ask}</span><b>${a.answer === "unknown" ? unknown : a.proven} / ${full.points}</b></p>
-${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 && html`<p>${theirs ? last : "Kesin değil"}${theirs && !isAbove ? "" : ":"} bu ${a.proven} puan ${mayGo}</p>`}${behind(a).map((c) => claim(c))}${fold(
+${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${isHalf(a) && html`<p>${theirs ? last : "Kesin değil"}${theirs && !isAbove ? "" : ":"} bu ${a.proven} puan ${mayGo}</p>`}${hanging}${behind(a).map((c) => claim(c))}${fold(
   "Puan nasıl verildi",
   scale.map((m) => html`<p>${m.points ?? 0} puan: ${m.when}</p>`),
   "rest",
@@ -699,22 +730,19 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
   const holding = rules.filter(
     (a) => a.answer === "yes" && a.key !== askedNow && !isWarning(a),
   ).length;
-  const beside = (words: string) =>
-    ruleOf(askedNow)
-      ? `Yukarıdaki soru dışında ${words.slice(0, 1).toLocaleLowerCase("tr")}${words.slice(1)}`
-      : words;
+  const isAskedNow = ruleOf(askedNow) !== undefined;
   const notLooked = (r: StopRule) =>
     r.needs === undefined
       ? `“${r.name}” kuralına bakmıyoruz.`
       : `“${r.name}” kuralı sizden bir sayı bekliyor. Söylerseniz ona da bakarız.`;
   const others = [
+    // What the points say of a call is another question, so this speaks of the rules only.
     answered.length > 0 &&
-      beside(
-        holding > 0
-          ? `Aramanıza engel ${few(holding)} kural var.`
-          : // What the points say of a call is another question, so this speaks of the rules only.
-            "Kurallarınıza takılan bir şey yok.",
-      ),
+      (holding > 0
+        ? `${isAskedNow ? "Yukarıdaki soru dışında aramanıza" : "Aramanıza"} engel ${few(holding)} kural var.`
+        : isAskedNow
+          ? "Kurallarınızda yukarıdaki soru dışında bir engel yok."
+          : "Kurallarınıza takılan bir şey yok."),
     quiet.length > 0 && `${quiet.length === 1 ? "Bir" : quiet.length} kuralın cevabını bulamadık.`,
     warnings.length > 0 &&
       `Aramadan önce yukarıdaki ${warnings.length === 1 ? "uyarıyı" : "uyarıları"} okuyun.`,
@@ -967,8 +995,13 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const line = toThe(s.line);
     const half = signal.half?.agent_only ? undefined : signal.half;
     const each = [signal.full, half, signal.none].flatMap((m) => m ?? []);
-    const all = each.map(({ when, points = 0 }) => {
-      const after = afterAnswer({ gives: points, ...has }, others, s);
+    /** The answers whose points a no to this question takes along. */
+    const falling = answers.filter((a) => a.proven > 0 && hangsOn(a) === signal);
+    const along = falling.reduce((n, a) => n + a.proven, 0);
+    const all = each.map((mark) => {
+      const { when, points = 0 } = mark;
+      const takes = mark === signal.none ? along : 0;
+      const after = afterAnswer({ gives: points, takes, ...has }, others, s);
       const more = ofTheOthers(after.needs, others.length);
       const then = {
         passed: `${line} ulaşır.`,
@@ -976,7 +1009,10 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
         under_line: `${line} ${after.canReach ? "yetmez" : "ulaşamaz"}.`,
       }[after.outcome];
       const same = points === has.has && points > 0;
-      const said = `${same ? `Puan değişmez, bu ${points} puan sayıldı. ` : ""}${then}`;
+      const asks = falling.flatMap((a) => signals.find((x) => x.key === a.key)?.ask ?? []);
+      const lost =
+        takes > 0 && `${asks.map((q) => `“${q}”`).join(", ")} sorusunun ${takes} puanı da düşer. `;
+      const said = `${same ? `Puan değişmez, bu ${points} puan sayıldı. ` : ""}${lost || ""}${then}`;
       return { when, said, ...after };
     });
     // What becomes of the brand is said once, by the last answer that ends there.
@@ -1010,30 +1046,30 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
       )
     );
   };
-  /**
-   * With the client it is about, where the reason names one: "a client of yours" alone is a riddle. It asks whether the
-   * customer minds, and not whether the fact is true: to say yes to a fact and close the case with it surprises.
-   */
-  const ruleQuestion = (key: string) => {
+  /** The rule's name, with the client it is about where the reason names one: "a client of yours" alone is a riddle. */
+  const ruleNamed = (key: string) => {
     const line = rules.find((a) => a.key === key);
     const names = line && !ruleOf(key)?.list ? clientsIn(line).map((c) => c.name) : [];
-    const about = names.length > 0 ? `: ${names.join(", ")}` : "";
-    return `${ruleOf(key)?.name}${about}. Bu durum, bu markayla çalışmanıza engel mi?`;
+    return `${ruleOf(key)?.name}${names.length > 0 ? `: ${names.join(", ")}` : ""}.`;
   };
   /** An agent's reason without its "yes": under a question to a person it would read like the answer to that. */
   const withoutYes = (why: string) => {
     const rest = why.replace(/^evet\s*[:,.]\s*/i, "");
     return rest.slice(0, 1).toLocaleUpperCase("tr") + rest.slice(1);
   };
-  /** A stop rule somebody proved, or a name close to one on a list: what was found, and who was asked and didn't know. */
+  /**
+   * A stop rule somebody proved, or a name close to one on a list: what was found, and then the question. It asks whether the
+   * customer minds, and not whether the fact is true: to say yes to a fact and close the case with it surprises.
+   */
   const ruleAsked = (key: string) => {
     const line = rules.find((a) => a.key === key);
     const unsure = told.findLast((c) => c.question === key && c.value === "unknown");
     return [
-      html`<p>${fromList(key) || withoutYes(line?.why ?? `${ruleOf(key)?.stops_when}.`)}</p>`,
+      html`<p class="found"><b>${ruleNamed(key)}</b> ${fromList(key) || withoutYes(line?.why ?? `${ruleOf(key)?.stops_when}.`)}</p>`,
       line && behind(line).map((c) => claim(c)),
       line && clientsOf(line),
-      html`<ul class="choices"><li><p class="ask"><span>“Engel”</span><b>dosya kapanır</b></p></li><li><p class="ask"><span>“Engel değil”</span><b>dosya sürer</b></p></li></ul>`,
+      html`<p class="big">Bu, ${w.case.name} ile çalışmanıza engel mi?</p>`,
+      html`<ul class="choices"><li><p class="ask"><span>“Evet, engel”</span><b>dosya kapanır</b></p></li><li><p class="ask"><span>“Hayır, değil”</span><b>dosya sürer</b></p></li></ul>`,
       unsure &&
         html`<p class="warn">${person(unsure.who)} bilmediğini söyledi (${dayOf(unsure.at)}). Bilen başka biri yanıtlayana kadar dosya burada bekler.</p>`,
     ];
@@ -1094,33 +1130,36 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
   const box = (s: NonNullable<typeof score>, key: string) => {
     const all = inBox.length + ofRule;
     const takes = needed(s);
-    /** One answer of several that is enough. Beside a rule none is. */
-    const marks = (q: (typeof toAsk)[number]) => all > 1 && !ofRule && isEnough(q, s) && alone;
-    // The first question stands open, whichever it is. The others wait as one line each.
-    const [first, ...others] = ofRule ? [undefined, ...inBox] : inBox;
+    /** One answer of several that is enough: beside a rule, once the rule is out of the way. */
+    const marks = (q: (typeof toAsk)[number]) => all > 1 && isEnough(q, s) && alone;
+    const line = (q: (typeof toAsk)[number]) =>
+      fold([q.signal.customer_question, marks(q), aboutOf(q.signal)], answersTo(q, s), "rest");
+    const label = html`<p class="label">Sizden ${few(all)} cevap bekliyoruz</p>`;
+    if (ofRule) {
+      const some = takes - 1;
+      const each = inBox.length;
+      return [
+        ...[label, ruleAsked(key)],
+        each > 0 && html`<p class="label">Engel değilse</p>`,
+        some > 1 &&
+          html`<p>${toThe(s.line)} ulaşmak için bu ${each} sorunun${some < each ? ` en az ${few(some)} tanesinin` : " da"} iyi çıkması gerekir.</p>`,
+        inBox.map(line),
+      ];
+    }
+    // The first question stands open. The others wait as one line each.
+    const [first, ...others] = inBox;
     return [
-      html`<p class="label">Sizden ${few(all)} cevap bekliyoruz</p>`,
+      label,
       first
         ? [
             html`<p class="big">${first.signal.customer_question}${marks(first)}</p>`,
             aboutOf(first.signal),
             answersTo(first, s),
           ]
-        : [
-            html`<p class="big">${asks ? asks.customer_question : ruleQuestion(key)}</p>`,
-            asks ? aboutOf(asks) : ruleAsked(key),
-          ],
-      others.map(
-        (q) =>
-          q &&
-          fold([q.signal.customer_question, marks(q), aboutOf(q.signal)], answersTo(q, s), "rest"),
-      ),
+        : asks && [html`<p class="big">${asks.customer_question}</p>`, aboutOf(asks)],
+      others.map(line),
       takes > 1 &&
-        html`<p>${
-          ofRule
-            ? `Engel değilse ${toThe(s.line)} ulaşmak için ${ofTheOthers(takes - 1, inBox.length)}`
-            : `Tek cevap yetmiyor: ${toThe(s.line)} ulaşmak için ${takes} sorunun${takes === all ? " da" : ""}`
-        } iyi çıkması gerekir.</p>`,
+        html`<p>Tek cevap yetmiyor: ${toThe(s.line)} ulaşmak için ${takes} sorunun${takes === all ? " da" : ""} iyi çıkması gerekir.</p>`,
     ];
   };
   const question =

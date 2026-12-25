@@ -701,6 +701,40 @@ describe("the customer's one answer", () => {
     expect(await refusal(answer("half"))).toMatch(/what an agent says that couldn't look/);
     expect((await answer("none")).score).toMatchObject({ proven: 25 });
   });
+
+  it("a no takes the points along that hang on it, also after the day of the event was put right", async () => {
+    const { customer, caseId } = await withCase("list", (v) => {
+      for (const s of v.team.score.flatMap((p) => p.signals))
+        if (s.key === "recent_change") s.falls_with = "our_share";
+      for (const q of v.team.questions) if (q.key === "changed") q.feeds.push("our_share");
+    });
+    const rise = claims((f) => {
+      for (const s of f.signals) if (s.signal === "our_share") s.claims = ["b"];
+    });
+    const before = await db.addClaims({ caseId, file: rise, sha256: sha() });
+    const none = { caseId, key: "our_share", answer: "none", who: theirs(customer) } as const;
+    const after = await db.answer(none);
+    expect([before.score?.proven, after.score?.proven]).toEqual([65, 40]);
+    const lineNow = () =>
+      owner(
+        `select a.said, a.answer, a.held_back, a.proven, a.possible from case_score_answer a join case_score s on s.id = a.score_id
+          where a.case_id = $1 and a.key = 'recent_change' order by s.n desc limit 1`,
+        [caseId],
+      );
+    const fell = { said: "full", answer: "unknown", held_back: "fell_with" };
+    expect(await lineNow()).toEqual([{ ...fell, proven: 0, possible: 25 }]);
+    // The researcher finds the right day and answers again with it. It is still the event they spoke of.
+    const again = claims((f) => {
+      f.claims = f.claims
+        .filter((c) => c.key === "b")
+        .map((c) => ({ ...c, happened_on: "2026-11-28" }));
+      f.ties = [{ from: "b", to: 2, kind: "corrects" }];
+      f.signals = f.signals.filter((s) => s.signal === "recent_change");
+      f.stops = [];
+    });
+    await db.addClaims({ caseId, file: again, sha256: sha() });
+    expect(await lineNow()).toEqual([{ ...fell, proven: 0, possible: 25 }]);
+  });
 });
 
 describe("a stop rule", () => {

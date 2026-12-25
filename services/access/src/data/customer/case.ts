@@ -964,6 +964,7 @@ async function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
   const claims = await tx.query<Omit<ClaimFact, "place">>(
     `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test, c.value,
             to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
+            array(select t.to_claim::text from case_claim_tie t where t.from_claim = c.id and t.kind = 'corrects') as corrects,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
        from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,
     [caseId],

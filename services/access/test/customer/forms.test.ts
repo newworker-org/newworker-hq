@@ -140,6 +140,35 @@ describe("a team's file and its profile", () => {
       /signal backup_plant: no question/,
     ],
     [
+      "a signal that falls with one that is none",
+      (v) => (v.team.score[1].signals[0].falls_with = "x"),
+      /signal recent_change: there is no signal "x"/,
+    ],
+    [
+      "a signal that falls with itself",
+      (v) => (v.team.score[1].signals[0].falls_with = "recent_change"),
+      /signal recent_change: it can't fall with itself/,
+    ],
+    [
+      "a signal that falls and has no event",
+      (v) => (v.team.score[0].signals[0].falls_with = "recent_change"),
+      /signal steady: falls_with belongs to a signal with events/,
+    ],
+    [
+      "a signal that falls with one that falls itself",
+      (v) => {
+        v.team.score[1].signals[0].falls_with = "steady";
+        v.team.score[0].signals[0].events = ["price_rise"];
+        v.team.score[0].signals[0].falls_with = "backup_plant";
+      },
+      /signal recent_change: "steady" falls with another itself/,
+    ],
+    [
+      "two that fall together and never speak of the same event",
+      (v) => (v.team.score[1].signals[0].falls_with = "our_share"),
+      /signal recent_change: no question feeds it and "our_share", so they never name the same event/,
+    ],
+    [
       "a signal that takes names from a question that is none",
       (v) => (v.team.score[1].signals[1].names_from = ["x"]),
       /signal our_share: there is no question "x"/,

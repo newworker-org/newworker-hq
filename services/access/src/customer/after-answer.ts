@@ -14,13 +14,16 @@ export type After = {
 };
 
 export function afterAnswer(
-  /** The points this answer gives, those counted already for its question, and the most the question could give. */
-  { gives, has, could }: Record<"gives" | "has" | "could", number>,
+  /**
+   * The points this answer gives, those counted already for its question, and the most the question could give. "takes":
+   * those of another question that fall with this answer.
+   */
+  { gives, has, could, takes = 0 }: Record<"gives" | "has" | "could", number> & { takes?: number },
   /** What the other questions a person can answer would add. */
   others: readonly number[],
   { proven, possible, line }: Record<"proven" | "possible" | "line", number>,
 ): After {
-  const points = proven - has + gives;
+  const points = proven - has + gives - takes;
   const canReach = possible - could + gives >= line;
   if (points >= line) return { points, outcome: "passed", needs: 0, canReach };
   let [most, needs] = [points, 0];

@@ -12,6 +12,7 @@ import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contrac
 import { isPerson, type Place } from "./current.js";
 import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
 import { type Brand, type Found, findListed, saysOf } from "./listed.js";
+import { speakOfOneEvent } from "./same-event.js";
 
 type Answer = (typeof SCORE_ANSWERS)[number];
 export type HeldBack = (typeof SCORE_HELD_BACK)[number];
@@ -36,6 +37,8 @@ export type ClaimFact = {
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
   /** Whether a later claim took its place (current.ts). */
   place: Place;
+  /** The claims it was handed in to put right. */
+  corrects?: readonly string[];
 };
 
 /** One answer as it was handed in: to a signal, or to a stop rule. */
@@ -241,16 +244,26 @@ export function score(input: Asked): Scored {
   const { team } = input.version;
   const byId = new Map(input.claims.map((c) => [c.id, c]));
   const persons = (l: Said) => l.claims.some((id) => isPerson(byId.get(id)?.who ?? ""));
+  const told = (s: Said) =>
+    s.claims
+      .flatMap((id) => byId.get(id) ?? [])
+      .map((c) => ({ id: c.id, event: c.event, on: c.happenedOn }));
+  const correctedBy = (id: string) => byId.get(id)?.corrects ?? [];
   const lineOf = (
     { kind, key, part }: Pick<ScoreLine, "kind" | "key" | "part">,
     events: string[] | null,
     points: (answer: Answer, said: Said) => Points,
+    /** The answer that takes this one along, if one does. */
+    fallen: Said | null = null,
   ) => {
-    const heldOf = (s: Said) =>
-      s.said === "unknown"
-        ? { stand: [], why: null }
-        : // "None" and "no" say that nothing fresh happened, so they can name no event.
-          standing(s, input.claims, team, input.day, /^no/.test(s.said) ? null : events);
+    const heldOf = (s: Said): ReturnType<typeof standing> => {
+      if (s.said === "unknown") return { stand: [], why: null };
+      // "None" and "no" say that nothing fresh happened, so they can name no event.
+      const isNo = /^no/.test(s.said);
+      const held = standing(s, input.claims, team, input.day, isNo ? null : events);
+      const falls = !isNo && fallen && speakOfOneEvent(told(s), told(fallen), correctedBy);
+      return falls && held.why === null ? { stand: [], why: "fell_with" } : held;
+    };
     const mine = input.said.filter((s) => s.kind === kind && s.key === key);
     const said = counts(mine, input.claims, (s) => heldOf(s).why) ?? {
       ...{ kind, key, said: "unknown" as const, claims: [], why: null },
@@ -258,16 +271,32 @@ export function score(input: Asked): Scored {
     const { stand, why: heldBack } = heldOf(said);
     const answer = heldBack ? "unknown" : said.said;
     const line: ScoreLine = { ...said, part, answer, heldBack, ...points(answer, said) };
-    return { stand, line };
+    return { stand, said, line };
   };
-  const signals = team.score.flatMap(({ key: part, signals }) =>
-    signals.map((signal) => ({
-      signal,
-      ...lineOf({ kind: "signal", key: signal.key, part }, signal.events ?? null, (answer, said) =>
-        pointsOf(signal, answer, persons(said)),
-      ),
-    })),
+  const answered = ({ part, signal }: { part: string; signal: Signal }, fallen?: Said | null) => ({
+    signal,
+    ...lineOf(
+      { kind: "signal", key: signal.key, part },
+      signal.events ?? null,
+      (answer, said) => pointsOf(signal, answer, persons(said)),
+      fallen,
+    ),
+  });
+  const all = team.score.flatMap((p) => p.signals.map((signal) => ({ part: p.key, signal })));
+  const first = new Map(
+    all.filter((x) => !x.signal.falls_with).map((x) => [x.signal.key, answered(x)]),
   );
+  /** What a "none" to this signal speaks of. A person was asked about the event the agent's answer named. */
+  const none = (key: string | undefined): Said | null => {
+    const by = first.get(key ?? "");
+    if (by?.line.answer !== "none") return null;
+    if (!persons(by.said)) return by.said;
+    const before = input.said.slice(0, input.said.indexOf(by.said));
+    const asked = (s: Said) =>
+      s.kind === "signal" && s.key === key && told(s).some((c) => c.event !== null);
+    return before.findLast(asked) ?? null;
+  };
+  const signals = all.map((x) => first.get(x.signal.key) ?? answered(x, none(x.signal.falls_with)));
   const rules = team.stop_rules
     .filter((r) => r.active && r.modes[input.mode] !== undefined)
     .map((rule) => {
