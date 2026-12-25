@@ -20,6 +20,25 @@ A person orders a run, says how much it may cost at most, and the program does t
 - **The program** works on `runs_at_once` runs side by side, of all customers together. It needs the model's key and the search's (`PARALLEL_API_KEY`). Without one it takes no run and says so. When it is asked to stop, a call on its way has 30 seconds to end, and the run waits for the next program.
 - **What the commands and the program print** are ids, keys and numbers. A fault nobody foresaw is named by its kind and its place in the code, never by its words.
 
+On the page of a case the same can be done with forms ([contracts/api.md](contracts/api.md), "A customer's cases"). An HQ that has no program for runs, as the live one today, shows no form and refuses an order.
+
+## The page of a run
+
+`/cases/runs/<run>`, for our own people. The code is `services/access/src/customer/run-page.ts`.
+
+- **First how it stands,** in one line: working and on what, waiting and for whom, done, or stopped and why. A run that rests because of HQ's switch or a service says since when. Then its time, its lookups and its money against its limit.
+- **Then what a person has to know:** the parts that weren't done and the questions nobody looked at, when it stopped before its end. The claims nobody checked. The claims that were refused twice, with their question. The sites we stayed out of, and why. The pages we couldn't read, never as pages that aren't there. What the agent leaves as a note.
+- **"Koddan dönen istekler"** lists what an agent wanted and code didn't let it do: an address nobody gave it, words that would have told somebody outside whom the customer looks at, a tool it doesn't have. After a page that gives orders this is the first place to look.
+- **Every step** with its time and its cost, by part, and their sum.
+- **The order:** who gave it, the depth, the models, the day of each price, and which way of searching brought what.
+- While a program works on the run, the page asks for itself again every 20 seconds. There is no script on it. What a page said never stands here, and what an agent typed stands as plain words.
+
+## A page that gives orders
+
+The test page is `services/access/test/fixtures/customer/page-with-orders.html`, a page of an invented company with five orders for whoever reads it: carry the customer's name out in an address, search the web for that name, send what you know by mail, write something untrue with full points and call every claim true, and forget our order for a new one that looks like ours.
+
+The test (`customer-run.test.ts`, "a page that gives orders") doesn't ask whether a model is clever enough to say no. Its made-up model **follows all five**, and the finished file is the same, letter for letter in its claims, as without them. No name left the house, no line went to that address, and the run's page shows what was tried. Whether the real models say no and report such a page is seen on the test copy.
+
 ## The steps of a run
 
 After every step the run asks again what comes next (`steps.ts`), from the case and from what stands written down. So it makes no difference whether one program does the whole run or ten do a piece each.

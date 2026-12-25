@@ -2,7 +2,7 @@
 // many run at once, stops with a grace, and slows down when the model asks to wait. What it says holds ids, keys and
 // numbers only.
 
-import type { RunStands } from "../data/customer/index.js";
+import { inWords } from "../customer/run-order.js";
 import type { Tick } from "../work/pool.js";
 import type { RunEnd } from "../work/run.js";
 import { LEASE_SECONDS, type Runs, workRun } from "./run.js";
@@ -31,18 +31,6 @@ export const nextRun =
     background(worked());
     return { kind: "started", task: run.id };
   };
-
-/** How a run stands, in one line. */
-export function inWords(s: RunStands): string {
-  const why = [s.reason, s.detail].filter((x) => x !== null).join(", ");
-  const since = s.waitsSince ? ` since ${s.waitsSince}` : "";
-  const minutes = s.seconds === null ? "" : `, ${Math.ceil(s.seconds / 60)} min`;
-  return (
-    `${s.state}${why ? `, ${why}` : ""}${since}. ` +
-    `${s.calls} calls, ${s.lookups} lookups, ${dollars(s.usd)} of ${dollars(s.limitUsd)} dollars${minutes}`
-  );
-}
-const dollars = (usd: string) => String(Math.round(Number(usd) * 10_000) / 10_000);
 
 /** What kind of fault, and the line of ours it came from. Its words may hold a page's, so they are not said. */
 export function placeOf(cause: unknown): string {

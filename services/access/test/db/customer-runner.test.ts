@@ -68,6 +68,8 @@ describe("an order that is typed", () => {
     expect(planned.status).toBe(0);
     expect(planned.out).toMatch(/Nothing was ordered/);
     expect(await owner("select 1 from case_run where case_id = $1", [caseId])).toEqual([]);
+    const quick = await types(...order, "--goal", "card", "--dry");
+    expect(quick.out).toMatch(/only the quick look was ordered, so the run ends after it/);
 
     const ordered = await types(...order);
     expect(ordered.status).toBe(0);

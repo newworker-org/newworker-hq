@@ -135,6 +135,10 @@ describe("what counts as use", () => {
     ["of the queues", open("/api/queues?brain=x"), false],
     ["of a company's teams", open("/api/brains/x/teams"), false],
     ["of a team's jobs", open("/api/brains/x/teams/finders/jobs"), false],
+    ["opening the page of a run", page("/cases/runs/5f0c"), true],
+    ["that page asking for itself again", page("/cases/runs/5f0c?again=1"), false],
+    ["another page with that word", page("/cases/5f0c?again=1"), true],
+    ["stopping a run", open("/api/cases/run/stop", { method: "POST" }), true],
     ["stopping a job", open("/api/jobs/5f0c/stop", { method: "POST" }), true],
   ])("%s", (_, request, expected) => {
     expect(counts(request)).toBe(expected);
@@ -172,6 +176,14 @@ describe("a visit", () => {
     expect(await res.json()).toEqual({ error: "asleep" });
     expect(copy.done).toEqual([]);
     expect(alarm).toBeNull();
+  });
+
+  it("the page of a run that asked for itself again doesn't either, and tells a person how", async () => {
+    const res = await asks(page("/cases/runs/5f0c?again=1"));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("content-type")).toMatch(/text\/html/);
+    expect(await res.text()).toContain('href="/cases/runs/5f0c"');
+    expect(copy.done).toEqual([]);
   });
 
   it("says so when the container does not answer in time", async () => {

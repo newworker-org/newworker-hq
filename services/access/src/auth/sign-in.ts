@@ -16,7 +16,7 @@
 //
 // The test copy has another robot (HQ_SETUP_ROBOT): our own sessions hand in files and start work with it, so any service
 // token that its Cloudflare account let through is "newworker kurulum ekibi". It reads like the live one, and may send
-// exactly two forms: SETUP_WAYS.
+// exactly these forms: SETUP_WAYS.
 //
 // On a laptop (DEV_SIGN_IN_EMAIL): a session cookie with an open session is that person.
 // Otherwise the dev address, which must be a person in the HQ, gets a new session.
@@ -76,7 +76,10 @@ export function mayEnter(person: Person | null): person is Person {
 }
 
 /** What the set-up robot may send. Everything else it can only read. */
-const SETUP_WAYS = ["/api/cases/files", "/api/cases/start"];
+const SETUP_WAYS = [
+  ...["/api/cases/files", "/api/cases/start"],
+  ...["/api/cases/run", "/api/cases/run/stop", "/api/cases/run/go-on"],
+];
 
 const refuse = (c: Context, status: 401 | 403, error: "not_signed_in" | "not_on_the_list") =>
   c.json({ error }, status);

@@ -143,13 +143,15 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
     if (call) {
       idle = 0;
       if (talk.done)
-        return write("note", { tool: call.id, text: "The work is handed in already." });
+        return write("note", {
+          ...{ tool: call.id, text: "The work is handed in already.", no: "handed_in" },
+        });
       const tool = tools[call.name];
       if (tool) return tool.run(call, talk);
       return write("note", {
         tool: call.id,
         text: `There is no tool "${call.name}".`,
-        failed: true,
+        ...{ no: "no_tool", failed: true },
       });
     }
     if (talk.done) return "done";
@@ -158,6 +160,7 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
       if (idle > 1) return { fail: "nothing_handed_in" };
       return write("note", {
         text: `Your work is not handed in yet. ${work.still(talk)} Hand in what you have with hand_in, and "done": true with the last piece.`,
+        no: "idle",
       });
     }
     if (talk.turns >= t.lookups + config.turnsOverLookups) return { fail: "too_many_turns" };

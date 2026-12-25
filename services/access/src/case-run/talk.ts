@@ -39,6 +39,8 @@ export type Said = {
   failed?: true;
 
   // What code learnt with it.
+  /** Why a call did nothing, for whoever reads the run. */
+  no?: No;
   lookup?: 1;
   /** A search: where it looked, and how much it found. */
   where?: "our_sites" | "web";
@@ -55,6 +57,35 @@ export type Said = {
   note?: string;
   /** The work is handed in. */
   done?: true;
+};
+
+/**
+ * "secret": its words would have told somebody outside whom the customer looks at, or held a number of a person.
+ * "not_given": an address nobody gave the agent. "idle": it asked for nothing, and was told what is open.
+ */
+export type No =
+  | "form"
+  | "secret"
+  | "none_left"
+  | "no_list"
+  | "words"
+  | "not_given"
+  | "had"
+  | "no_page"
+  | "no_tool"
+  | "handed_in"
+  | "idle";
+
+export type Way = NonNullable<Said["where"]>;
+/** What stays of a run when its words are gone (tally.ts). It stands here because the page of a run names it, on a Worker too. */
+export type Tally = {
+  /**
+   * The researcher's searches, by where they looked: how many, what they found, how many of these pages opened, and how many
+   * claims stand on one of them and held in their check. A page that both ways found counts for the first.
+   */
+  searches: Record<Way, { made: number; found: number; opened: number; held: number }>;
+  /** Claims left out after two refusals, by question. */
+  left: Record<string, number>;
 };
 
 export type LeftOut = { key: string; question: string; page: number | null };

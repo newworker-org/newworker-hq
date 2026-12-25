@@ -5,6 +5,7 @@
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
 import type { JWTVerifyGetKey } from "jose";
+import type { RunsHere } from "../customer/run-page.js";
 import type { IdentityConfig } from "../identity/config.js";
 import type { Mail } from "../mail/types.js";
 import type { HouseRules } from "../rules/house.js";
@@ -227,6 +228,11 @@ export interface Platform {
    * and the file reader through its service bindings. Missing on Node and in tests: there the loop runs on its own.
    */
   wake?: Wake;
+  /**
+   * What an order for a run of a customer's team may ask for here (config/case-run.yaml), and what the program that works
+   * on runs still misses. Left out where no such program is: then no run can be ordered from a screen.
+   */
+  caseRuns?: RunsHere;
   /** config/research.yaml (the plan line, R3.2). Missing: GET /api/research/plan answers 503 research_down. */
   research?: ResearchConfig;
   /**

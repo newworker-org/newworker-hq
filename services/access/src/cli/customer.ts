@@ -43,8 +43,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
-import { readCaseRunConfig } from "../case-run/config.js";
-import { inWords } from "../case-run/runner.js";
+import { readRunOffer } from "../case-run/config.js";
 import {
   customerFiles,
   filesOf,
@@ -55,6 +54,7 @@ import {
 } from "../customer/folder.js";
 import { DEPTHS } from "../customer/forms.js";
 import { casePage, writtenCase } from "../customer/page.js";
+import { GOALS, inWords, limitOf, Mistyped, orderOf, planned } from "../customer/run-order.js";
 import {
   customerIn,
   NO_NAMES,
@@ -84,7 +84,7 @@ const USAGE = `usage: pnpm <command>
   case:show <case>
   case:write <case> <file>
   case:page <written case> <html file> --customer <folder>
-  case:run <case> --setup <key> --limit <dollars> [--depth <${DEPTHS.join("|")}>] [--lookups <number>] [--goal card|file] [--dry] --by <who>
+  case:run <case> --setup <key> --limit <dollars> [--depth <${DEPTHS.join("|")}>] [--lookups <number>] [--goal <${GOALS.join("|")}>] [--dry] --by <who>
   run:show <run>
   run:stop <run> --by <who>
   run:go-on <run> [--limit <dollars>] --by <who>
@@ -351,19 +351,10 @@ async function runIn(
       ];
     }
     case "case:run": {
-      const { setup = "", depth = "standard", goal = "file", dry = false } = v;
-      const config = readCaseRunConfig();
-      const models = config.setups[setup];
-      if (!models) throw new Usage(`--setup is one of ${Object.keys(config.setups).join(", ")}`);
-      const order = {
-        ...{ caseId: first, who, models, searchPriced: config.search.validFrom },
-        goal: oneOf("goal", ["card", "file"] as const, goal),
-        depth: oneOf("depth", DEPTHS, depth),
-        limitUsd: dollars(v.limit, config.limitUsdMost),
-        ...(v.lookups === undefined ? {} : { lookups: lookups(v.lookups) }),
-      };
-      const says = (plan: RunPlan) => ordered(setup, order.limitUsd, plan);
-      if (dry)
+      const offer = readRunOffer();
+      const order = { ...typed(() => orderOf(v, offer)), caseId: first, who };
+      const says = (plan: RunPlan) => planned(v.setup ?? "", order, plan);
+      if (v.dry)
         return [
           "Nothing was ordered. This is what it would start:",
           ...says(await db.planRun(order)),
@@ -378,8 +369,9 @@ async function runIn(
         throw new Refused([`This run is ${(await db.runStands(first)).state} already`]);
       return runLines(await db.runStands(first));
     case "run:go-on": {
-      const most = readCaseRunConfig().limitUsdMost;
-      await db.goOnRun(first, who, v.limit === undefined ? undefined : dollars(v.limit, most));
+      const { limitUsdMost } = readRunOffer();
+      const limit = v.limit === undefined ? undefined : typed(() => limitOf(v.limit, limitUsdMost));
+      await db.goOnRun(first, who, limit);
       return runLines(await db.runStands(first));
     }
     default:
@@ -387,37 +379,14 @@ async function runIn(
   }
 }
 
-function oneOf<T extends string>(option: string, all: readonly T[], given: string): T {
-  const one = all.find((x) => x === given);
-  if (one === undefined) throw new Usage(`--${option} is one of ${all.join(", ")}`);
-  return one;
-}
-function dollars(given = "", most: number): string {
-  // Ten thousandths of a dollar: a call costs that little.
-  if (!/^\d{1,4}(\.\d{1,4})?$/.test(given) || Number(given) === 0 || Number(given) > most)
-    throw new Usage(
-      `--limit is dollars, such as 4 or 2.50, and at most ${most} for one run (config/case-run.yaml)`,
-    );
-  return given;
-}
-function lookups(given: string): number {
-  if (!/^[1-9]\d{0,2}$/.test(given)) throw new Usage("--lookups is a number from 1 to 999");
-  return Number(given);
-}
-
-/** What an order starts, before anything is paid. */
-function ordered(name: string, limit: string, { mode, setup: s, cardEnds }: RunPlan): string[] {
-  const { gather, check, write } = s.models;
-  const priced = Object.entries(s.prices).map(([what, day]) => `${what} ${day}`);
-  return [
-    `set-up ${name}, depth ${s.depth}: ${s.questions} questions, ${s.lookups} lookups, at most ${limit} dollars`,
-    `gathers ${gather}, checks ${check}, writes ${write}. Prices of ${priced.join(", ")}`,
-    cardEnds === null
-      ? `mode ${mode}: this case is past its quick look, so the run goes to the finished file`
-      : cardEnds.length === 0
-        ? `mode ${mode}: the run goes on to the finished file, whatever the quick look says. Only a stop rule ends it`
-        : `mode ${mode}: the run ends after the quick look, without a file, when that says ${cardEnds.join(" or ")}. A stop rule ends it too`,
-  ];
+/** Reads an option that was typed, and names it as it was typed. */
+function typed<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (cause) {
+    if (cause instanceof Mistyped) throw new Usage(`--${cause.message}`);
+    throw cause;
+  }
 }
 const runLines = (r: RunStands) => [`run ${r.id}: ${inWords(r)}`];
 

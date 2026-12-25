@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import type { RunOffer } from "../customer/run-order.js";
 import { MAX_TOKENS_LIMIT } from "../model/index.js";
 
 export const CONFIG = join(import.meta.dirname, "..", "..", "..", "..", "config");
@@ -109,4 +110,10 @@ export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
       if (!prices.some((p) => p.model === model))
         throw new Error(`config/models.yaml: case_setups.${name}: there is no price for ${model}`);
   return { ...read("case-run.yaml", shape), setups };
+}
+
+/** What an order may ask for here. */
+export function readRunOffer(dir = CONFIG): RunOffer {
+  const { setups, search, limitUsdMost } = readCaseRunConfig(dir);
+  return { setups, searchPriced: search.validFrom, limitUsdMost };
 }

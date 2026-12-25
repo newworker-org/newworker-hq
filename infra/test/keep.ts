@@ -91,10 +91,13 @@ const POLLS = [
   /^\/api\/brains\/[^/]+\/teams(\/.*)?$/,
   /^\/api\/teams\/[^/]+\/jobs$/,
 ];
+/** The page of a run, when it asks for itself again (src/customer/run-page.ts). */
+const RUN_AGAIN = /^\/cases\/runs\/[0-9a-f-]+$/;
 /** Whether a person did something: opened a page, read something new, changed something. */
 export function counts(request: Request): boolean {
   if (!["GET", "HEAD"].includes(request.method)) return true;
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
+  if (RUN_AGAIN.test(pathname)) return !searchParams.has("again");
   return !POLLS.some((p) => p.test(pathname));
 }
 
@@ -157,6 +160,16 @@ async function untilReady(state: StateLike, port: Port, tools: Tools): Promise<b
   return true;
 }
 
+/** What asks by itself doesn't wake it. A page that did is told how a person does. */
+function asleep(request: Request): Response {
+  const { pathname } = new URL(request.url);
+  if (!RUN_AGAIN.test(pathname)) return Response.json({ error: "asleep" }, { status: 503 });
+  return new Response(
+    `<!doctype html><title>Uyuyor</title><p>Deneme kopyası uyuyor. <a href="${pathname}">Uyandır ve sayfayı aç</a></p>`,
+    { status: 503, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
 export async function visit(
   state: StateLike,
   env: Env,
@@ -174,7 +187,7 @@ export async function visit(
     }
     await up;
   }
-  if (!container.running) return Response.json({ error: "asleep" }, { status: 503 });
+  if (!container.running) return asleep(request);
   await container.setInactivityTimeout(QUIET);
   if ((await state.storage.getAlarm()) === null)
     await state.storage.setAlarm(tools.now() + LOOK_EVERY);

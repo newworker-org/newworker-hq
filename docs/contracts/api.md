@@ -739,21 +739,25 @@ A removed person's sessions end at once (0052); their next call answers `401 not
 
 ## A customer's cases (24 Dec 2026)
 
-Two ways in, one step for a person and two pages, for our own people only: a founder or an engineer. The forms and their rules are in [customer-files.md](customer-files.md). Code: `services/access/src/routes/cases.ts`.
+Files and new cases come in here, a run is ordered here, and all of it can be looked at. For our own people only: a founder or an engineer. The forms and their rules are in [customer-files.md](customer-files.md). Code: `services/access/src/routes/cases.ts`.
 
 | Call | Answer | Refusals |
 | --- | --- | --- |
 | `POST /api/cases/files`, a form (`multipart/form-data`): `file` (one or more), `to` (the id of a product or a case, or left out), `folder` (the name of a team's folder) | `200 { ok, lines, case }` (`caseWayReply`). The files say what they are. `customer.yaml` alone: the customer. `team.yaml` and the rest of its folder, `to` a product: the team's next version. One file of an agent (`claims/1`, `checks/1`, `reading/1`), `to` a case: its work. `lines` is what the command would print | `422 { error: "refused", lines }` (`caseWayRefusal`): nothing was written, and `lines` says why. `400 bad_request`: no form. `413 too_large`: over 2 MB |
 | `POST /api/cases/start`, a form: `product`, `mode`, `name`, `address`, `other_name` (any number), `field.<key>`, `same_name=yes`. Or only `case` | `200 { ok, lines, case }`. A new case is opened, or the old one goes back into the hands of the team | the same. A closed case is not opened again here |
 | `POST /api/cases/open-again`, a form: `case`, `reason` | `200 { ok, lines, case }`. A closed case goes back to work, by the way the team's file has from its closed state | the same. A case that is not closed, and one without a reason |
+| `POST /api/cases/run`, a form: `case`, `setup`, `limit` (dollars), and if wanted `depth`, `lookups`, `goal`. With `dry=yes` nothing is ordered | `200 { ok, lines, case, run }`. A run of the team on the case waits for the program that works on it. `lines` says what it is and what it may cost, as `case:run` does ([case-run.md](../case-run.md)) | the same: a limit above `limit_usd_most`, a set-up nobody wrote down, a run that is open already. Also where no program works on runs, or where it still lacks a key |
+| `POST /api/cases/run/stop`, a form: `run` | `200 { ok, lines, case, run }`. It is stopped. A call on its way still counts | the same. A run that is over |
+| `POST /api/cases/run/go-on`, a form: `run`, and if wanted a new `limit` | `200 { ok, lines, case, run }`. A stopped or failed run waits to go on where it stood | the same. A run whose words are gone |
 | `GET /cases` | the list as a page: every customer, its teams, its cases, and both forms | `401`, `403` |
-| `GET /cases/:id` | the page of a case, at its own address. A closed one says who closed it, when and why, and has the form to open it again | `404` |
+| `GET /cases/:id` | the page of a case, at its own address. A closed one says who closed it, when and why, and has the form to open it again. It lists the runs, and has the form that orders one | `404` |
+| `GET /cases/runs/:id` | the page of a run ([case-run.md](../case-run.md), "The page of a run") | `404` |
 
 - A browser's own form (`Accept: text/html`) gets the answer as a page.
 - **A file lets nobody new of ours into HQ,** here as with the commands ([customer-files.md](customer-files.md), "The customer").
 - **No script on these pages,** nothing from another host, and nothing keeps a copy (`no-store`).
 
-**The set-up robot** exists only in the test copy (`HQ_SETUP_ROBOT=on`). Any service token that the copy's own Cloudflare account lets through comes in as the person `HQ_ROBOT_PERSON_EMAIL`, an engineer. It reads, and it may send exactly the first two forms. To open a closed case again is a person's decision. Everything else it sends is `403 not_allowed` before a route runs. The service does not start when this stands beside the live HQ's robot.
+**The set-up robot** exists only in the test copy (`HQ_SETUP_ROBOT=on`). Any service token that the copy's own Cloudflare account lets through comes in as the person `HQ_ROBOT_PERSON_EMAIL`, an engineer. It reads, and it may send exactly five forms: files, a new case, and to order, stop and go on with a run. Each order carries its limit. To open a closed case again is a person's decision. Everything else it sends is `403 not_allowed` before a route runs. The service does not start when this stands beside the live HQ's robot.
 
 ## Later phases
 

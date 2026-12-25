@@ -135,7 +135,7 @@ type Answer = WrittenCase["answers"][number];
 
 // ---------- pieces ----------
 /** An address as a link, or as plain words when it is no web address. */
-function link(address: string, title?: string | null): Html {
+export function link(address: string, title?: string | null): Html {
   const url = URL.parse(address);
   if (url === null || !/^https?:$/.test(url.protocol)) return html`${title ?? address}`;
   const words = title ?? url.host.replace(/^www\./, "") + url.pathname.replace(/\/$/, "");
@@ -231,7 +231,7 @@ const past = (n: number) => `${n}’${endsIn(n)[1].replace("s", "y")}`;
 /** A count inside a sentence: "bir bilgi", "3 bilgi". */
 const few = (n: number) => (n === 1 ? "bir" : String(n));
 
-const day = (d: string) => d.split("-").toReversed().join(".");
+export const day = (d: string) => d.split("-").toReversed().join(".");
 
 const signalsOf = (t: Team) => t.score.flatMap((p) => p.signals);
 
@@ -242,6 +242,8 @@ export type Look = {
   fonts: string;
   /** Shown by HQ itself, at the case's own address. Left out: a file somebody keeps, which says so. */
   live?: boolean;
+  /** The team's runs on this case, and the form that starts one. Before the first score they stand at the top. */
+  runs?: (c: { id: string; team: Team; isClosed: boolean }) => Html | null;
 };
 
 export function casePage(w: WrittenCase, customer: Names, look: Look): string {
@@ -791,6 +793,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
         : ruleAsked(askedNow)
     }</div>`;
 
+  const runs = look.runs?.({ id: w.case.id, team, isClosed: Boolean(closed) });
   const label = (words: string, inside: Part) =>
     html`<div class="now"><p class="label">${words}</p>${inside}</div>`;
   /** A decision, so it stands with its name, its day and its reason. Opened again it is only on HQ's own page. */
@@ -935,6 +938,7 @@ ${parts}
 <p class="key"><span class="full"></span> kanıtlı ${falls > 0 && html`<span class="half"></span> düşebilir `}<span class="open"></span> bilinmiyor <span class="line"></span> sınır, ${score.line}</p>
 ${otherRules}</section>`
 }
+${!score && runs}
 <section class="file"><h2>Dosya</h2>${waiting > 0 && html`<p class="warn">${waiting} bilgiyi henüz kimse denetlemedi. Yanlarında yazıyor.</p>`}
 ${team.file_parts.map((p) => partOf(p.key, p.name))}
 ${
@@ -947,6 +951,7 @@ ${
 }
 ${sayings("Sizin söyledikleriniz", saidBy("theirs"))}
 ${sayings("newworker’ın ekledikleri", saidBy("ours"))}</section>
+${score && runs}
 <section class="history">${fold(
       `Geçmiş: ${history.length} adım`,
       html`<ol>${history.map((h) => html`<li><time>${time(h.shown)}</time><span>${person(h.who)}</span><span>${h.what}${h.points && [". ", h.points]}</span></li>`)}</ol>`,
