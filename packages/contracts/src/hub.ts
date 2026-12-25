@@ -570,9 +570,11 @@ export type HubHome = z.infer<typeof hubHome>;
 /** The largest file that is taken: 100 MB as the screen says it, and as much as Cloudflare lets through. */
 export const HUB_FILE_MAX_BYTES = 100_000_000;
 const files = z.array(id).max(10).optional();
-/** What one person can send in an hour: requests (a wish for a meeting is one), and files announced. More is "too_many". */
+/** What one person can send in an hour: more is "too_many". A wish for a meeting is a request, a file counts when announced. */
 export const HUB_REQUESTS_AN_HOUR = 30;
 export const HUB_FILES_AN_HOUR = 60;
+export const HUB_LINES_AN_HOUR = 60;
+export const HUB_POINTS_AN_HOUR = 60;
 
 /** Yes or no to a new day. A no takes a note, so that we know what to offer next. */
 export const hubAnswerDateBody = z
@@ -666,7 +668,7 @@ export const HUB_ACTS = {
     refusals: ["not_yours", "already_answered"],
     answer: ok,
   },
-  add_point: { body: hubAddPointBody, refusals: ["meeting_over"], answer: ok },
+  add_point: { body: hubAddPointBody, refusals: ["meeting_over", "too_many"], answer: ok },
   add_file: {
     body: hubAddFileBody,
     refusals: ["too_large", "type_not_taken", "meeting_over", "too_many"],
@@ -674,7 +676,7 @@ export const HUB_ACTS = {
   },
   tick_task: { body: hubTickTaskBody, refusals: ["not_yours", "already_done"], answer: ok },
   send_request: { body: hubSendRequestBody, refusals: ["too_many"], answer: okNo },
-  write_line: { body: hubWriteLineBody, refusals: [], answer: ok },
+  write_line: { body: hubWriteLineBody, refusals: ["too_many"], answer: ok },
   ask_meeting: {
     body: hubAskMeetingBody,
     refusals: ["meeting_over", "too_many"],

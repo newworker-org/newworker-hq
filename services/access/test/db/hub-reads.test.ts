@@ -163,7 +163,16 @@ describe.each(["ajans", "uretim"] as const)(
       for (const [no, sample] of Object.entries(screens(name).request)) {
         const reply = await get(cookies[name], `requests/${no}`);
         expect(reply.status, `request ${no}: ${reply.text}`).toBe(200);
-        expect(hubRequest.parse(reply.json), `request ${no}`).toEqual(hubRequest.parse(sample));
+        const read = hubRequest.parse(reply.json);
+        // The samples know no public holiday, and the week they are moved to may have one. The database works the hour out.
+        const [due] = await asOwner<{ at: Date }>(
+          "select hub_answer_due(customer_id, kind, at) as at from hub_request where id = $1",
+          [read.id],
+          true,
+        );
+        expect(Date.parse(read.answer_due), `request ${no}`).toBe(due?.at.getTime());
+        const written = hubRequest.parse(sample);
+        expect(read, `request ${no}`).toEqual({ ...written, answer_due: read.answer_due });
       }
     });
 

@@ -2,7 +2,13 @@
 // either, and one person sends so many in an hour and no more. Örnek data only.
 
 import { randomUUID } from "node:crypto";
-import { HUB_REQUESTS_AN_HOUR, type HubRequest, hubRequest } from "@hq/contracts";
+import {
+  HUB_LINES_AN_HOUR,
+  HUB_POINTS_AN_HOUR,
+  HUB_REQUESTS_AN_HOUR,
+  type HubRequest,
+  hubRequest,
+} from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCustomer } from "../../src/data/customer/tx.js";
 import { hubPool } from "../../src/platform/node.js";
@@ -181,4 +187,28 @@ describe("how many in an hour", () => {
     // The next person of the same customer has thirty of their own.
     expect((await act(c.two, "send_request", { kind: "ask", title: "Örnek" })).status).toBe(200);
   });
+
+  it("sixty lines, and sixty points for meetings, of one person", async () => {
+    const c = await company("Örnek Yazan");
+    const { id } = await c.ask("Örnek uzun");
+    const meeting = randomUUID();
+    await c.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting (id, customer_id, title, starts_at, minutes, place, state)
+         values ($1, $2, 'Örnek toplantı', now() + interval '2 days', 45, 'meet', 'planned')`,
+        [meeting, c.id],
+      ),
+    );
+    for (const [name, to, most] of [
+      ["write_line", { request_id: id }, HUB_LINES_AN_HOUR],
+      ["add_point", { meeting_id: meeting }, HUB_POINTS_AN_HOUR],
+    ] as const) {
+      const send = (cookie: string, i: number) => act(cookie, name, { ...to, text: `Örnek ${i}` });
+      // All at once: whoever comes sixty-first is told, whatever the order.
+      const all = await Promise.all(Array.from({ length: most + 1 }, (_, i) => send(c.one, i)));
+      expect(all.filter((r) => r.status === 200)).toHaveLength(most);
+      expect(all.filter((r) => r.status !== 200)).toEqual([said(429, "too_many")]);
+      expect(await send(c.two, 0)).toEqual(OK);
+    }
+  }, 30_000);
 });
