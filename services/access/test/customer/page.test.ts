@@ -1,6 +1,7 @@
 // What a reader sees on the page of a case (src/customer/page.ts). The words are read out of the HTML as they stand there.
 
 import { describe, expect, it } from "vitest";
+import type { ClaimsFile } from "../../src/customer/forms.js";
 import { casePage } from "../../src/customer/page.js";
 import { inOrder, words } from "../support/html-words.js";
 import { customer, sampleCase, write } from "./sample-case.js";
@@ -1173,16 +1174,64 @@ describe("under the line", () => {
       text,
       "Karar verecek kadar bilmiyoruz",
       "Puan 25, sınır 60. Açık sorular en çok 75 puan ekler.",
-      "Kararı değiştirebilecek 3 bakış",
-      ...["ödeme sorunu ya da durma haberi", "40 puan", "ornek-kayit.example", "Neden"],
-      ...["Birden fazla üretim yeri", "20 puan", "ornek-ambalaj.example/iletisim"],
+      "Kararı değiştirebilecek 2 bakış",
+      ...[
+        "Kaydı açamadık. Bir kişi ornek-kayit",
+        "40 puan",
+        "Bakılacak yer",
+        "ornek-kayit.example",
+      ],
       ...["dörtte birinden fazla mı?", "15 puan"],
-      "Hepsi olumlu çıkarsa puan 100 olur ve sınırı geçer.",
+      "Hepsi olumlu çıkarsa puan 80 olur ve sınırı geçer.",
       "Sıradaki adım",
       "Yine de aramak isterseniz",
     );
     expect(text).not.toMatch(CALL);
+    // The sentence says itself what to look at and why we don't know, so the question it would answer isn't there.
+    expect(text).not.toMatch(/Neden bilmiyoruz|ödeme sorunu ya da durma haberi/);
+  });
+
+  it("a look the customer can answer shows their question, and why we don't know behind a click", () => {
+    const asks = (more: (f: ClaimsFile) => void = () => {}) =>
+      page({
+        claims: (f) => {
+          tooLittle.claims?.(f);
+          more(f);
+        },
+        version: (v) => {
+          const steady = v.team.score.flatMap((p) => p.signals).find((s) => s.key === "steady");
+          if (steady) steady.customer_question = "Kayda bakar mısınız: adı geçiyor mu?";
+          // One answer alone doesn't bring it over.
+          v.team.limits.line = 95;
+        },
+      });
+    const html = asks();
+    const where = ["Bakılacak yer", "ornek-kayit.example"];
+    inOrder(closed(html), "Kayda bakar mısınız", "40 puan", ...where, "Neden bilmiyoruz");
+    expect(closed(html).split("Sıradaki adım")[0]).not.toContain("Kaydı açamadık.");
     expect(opened(html, "Neden bilmiyoruz", "first")).toContain("Kaydı açamadık. Bir kişi");
+    // Two signals wait on it, and one of them has no question of its own: then the sentence stands there too.
+    const both = closed(
+      asks((f) => {
+        for (const s of f.signals) if (s.signal === "backup_plant") s.claims = ["c"];
+      }),
+    );
+    inOrder(both, "Kayda bakar mısınız", "60 puan", "Kaydı açamadık. Bir kişi", ...where);
+    expect(both.split("dörtte birinden")[0]).not.toContain("Neden bilmiyoruz");
+  });
+
+  it("a page the checker couldn't open is a look at that page, with the question it answers", () => {
+    const html = page({
+      claims: tooLittle.claims,
+      checks: (f) => {
+        for (const k of f.checks) if (k.claim === 2) k.verdict = "cannot_open";
+      },
+    });
+    inOrder(
+      closed(html),
+      ...["3 bakış", "25 puan"],
+      ...["Bakılacak yer", "ornek-haber.example/kavanoz-zammi", "Neden bilmiyoruz"],
+    );
   });
 
   it("the team's own words for that stand there, and set aside it says the same", () => {
@@ -1194,10 +1243,10 @@ describe("under the line", () => {
         state: later,
       }),
     );
-    inOrder(text, "Az biliyoruz", "3 bakış", "Yine de aramak isterseniz");
+    inOrder(text, "Az biliyoruz", "2 bakış", "Yine de aramak isterseniz");
   });
 
-  it("looks that are not enough together say that too", () => {
+  it("looks that are not enough together promise no other decision", () => {
     const text = closed(
       page({
         version: (v) => (v.team.limits.line = 90),
@@ -1207,7 +1256,12 @@ describe("under the line", () => {
         },
       }),
     );
-    expect(text).toContain("Hepsi olumlu çıkarsa puan 85 olur, sınırı yine geçemez.");
+    inOrder(
+      text,
+      "En çok puan getirecek 2 bakış",
+      "Hepsi olumlu çıkarsa puan 55 olur. Sınır için kalan sorular da açılmalı.",
+    );
+    expect(text).not.toContain("Kararı değiştirebilecek");
   });
 
   it("a warning stays above the row, where nobody has to open anything", () => {

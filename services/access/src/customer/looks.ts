@@ -32,29 +32,28 @@ export type Look<C> = {
   points: number;
 };
 
-/** The page a person should open: the one the claim's words name, or else the first that did not open for us. */
-function addressOf({ source_address, looked_at, text }: Fact): string | null {
-  if (source_address !== null) return source_address;
-  const pages = looked_at ?? [];
-  const placeOf = (address: string) => {
-    const host = URL.parse(address)?.host.replace(/^www\./, "");
-    if (!host) return -1;
-    const plain = host.replace(/[^\w-]/g, "\\$&");
-    const name = new RegExp(`(?<![\\w.-])(?:www\\.)?${plain}(?![\\w-]|\\.\\w)`, "i");
-    return (text ?? "").search(name);
-  };
-  const [named] = pages
-    .map((p) => ({ ...p, place: placeOf(p.address) }))
-    .filter((p) => p.place >= 0)
-    .toSorted((a, b) => a.place - b.place);
-  return (named ?? pages.find((p) => p.opened !== "content"))?.address ?? null;
+/** A site's name in running text: "ornek.example’de". A capital after the dot is the next sentence. */
+const SITE = /(?<![\p{L}\w@.-])(?:[\w-]+\.)+[a-z]{2,}(?![\p{L}\w-]|\.\w)/gu;
+const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+
+/**
+ * The page a person should open: the one the checker couldn't, or the one the claim's words send them to. Which other page
+ * stayed shut for us says nothing about where the answer stands. A brand may be called like its site ("Ornek.example").
+ */
+function addressOf(c: Fact, wasShut: boolean, names: readonly string[]): string | null {
+  if (c.mark !== "unknown") return wasShut ? c.source_address : null;
+  const site = c.text?.match(SITE)?.find((s) => !names.includes(s));
+  if (site === undefined) return null;
+  const page = c.looked_at?.find((l) => bare(URL.parse(l.address)?.host ?? "") === bare(site));
+  return page?.address ?? `https://${site.toLowerCase()}`;
 }
 
-/** The most points first. What no look can change today is left out. */
+/** The most points first. What no look can change today is left out. "names" are the brand's own. */
 export function looksOf<C extends Fact>(
   signals: readonly Signal[],
   lines: readonly Line[],
   claims: readonly C[],
+  names: readonly string[],
 ): Look<C>[] {
   const looks = new Map<string, Look<C>>();
   for (const signal of signals) {
@@ -70,9 +69,9 @@ export function looksOf<C extends Fact>(
           )
         : [];
     const claim = behind.find((c) => c.mark === "unknown") ?? behind[0] ?? null;
-    const address = claim && addressOf(claim);
+    const address = claim && addressOf(claim, line.held_back === "cannot_open", names);
     const wasAsked = claims.some((c) => c.question === signal.key && isPerson(c.who));
-    if (address === null && (wasAsked || (claim === null && !signal.customer_question))) continue;
+    if (address === null && (wasAsked || !signal.customer_question)) continue;
     const key = claim ? `claim ${claim.id}` : `signal ${signal.key}`;
     const look = looks.get(key) ?? { signals: [], claim, address, points: 0 };
     looks.set(key, {

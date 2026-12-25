@@ -19,13 +19,15 @@ const line = (key: string, claims: string[], more: object = {}) => ({
   ...more,
 });
 const refused = (address: string) => ({ address, opened: "refused" });
+const WHERE = "Bir kişi magaza.example’de aramalı.";
 
 describe("looksOf", () => {
   it("one look carries every signal that waits on the same claim, and the most points come first", () => {
     const looks = looksOf(
       [signal("a"), signal("b"), signal("c")],
       [line("a", ["1"], { possible: 12 }), line("b", ["2"]), line("c", ["2"], { possible: 8 })],
-      [fact("1"), fact("2")],
+      [fact("1", { text: WHERE }), fact("2", { text: WHERE })],
+      [],
     );
     expect(looks.map((l) => [l.signals.map((s) => s.key), l.claim?.id, l.points])).toEqual([
       [["b", "c"], "2", 18],
@@ -33,29 +35,63 @@ describe("looksOf", () => {
     ]);
   });
 
-  it("leads to the page the claim names, or else to the first that did not open for us", () => {
+  it("leads to the page the claim names, and never to one it doesn't name", () => {
     const looked_at = [
       { address: "https://ornek.example/", opened: "content" },
       refused("https://raf.example/kap"),
       refused("https://www.magaza.example/ara?q=kap"),
     ];
-    const at = (text: string, more: Partial<Fact> = {}) =>
-      looksOf([signal("a")], [line("a", ["1"])], [fact("1", { text, looked_at, ...more })])[0]
-        ?.address;
-    expect(at("Bir kişi magaza.example’de aramalı.")).toBe("https://www.magaza.example/ara?q=kap");
-    expect(at("Bir kişi ornek.example’nin ana sayfasına bakmalı.")).toBe("https://ornek.example/");
-    expect(at("Bir kişi yeni-ornek.example.com’a bakmalı.")).toBe("https://raf.example/kap");
-    expect(at("Bulamadık.", { looked_at: looked_at.slice(0, 1) })).toBeNull();
+    const at = (text: string, question?: string) =>
+      looksOf(
+        [signal("a", question)],
+        [line("a", ["1"])],
+        [fact("1", { text, looked_at })],
+        ["Ornek.example"],
+      ).map((l) => l.address);
+    expect(at(WHERE)).toEqual(["https://www.magaza.example/ara?q=kap"]);
+    expect(at("Bir kişi ornek.example’nin ana sayfasına bakmalı.")).toEqual([
+      "https://ornek.example/",
+    ]);
+    expect(at("Bir kişi www.yeni-ornek.example.com’a bakmalı.")).toEqual([
+      "https://www.yeni-ornek.example.com",
+    ]);
+    // Without words that say where, only a question to the customer is worth their minute. A brand called like its site
+    // is no address either, and a missing space makes none.
+    for (const text of [
+      "Bulamadık.",
+      "Ornek.example’nin haberi yok.",
+      "Haber yok.Bir kişi bakmalı.",
+    ]) {
+      expect(at(text)).toEqual([]);
+      expect(at(text, "Biliyor musunuz?")).toEqual([null]);
+    }
+  });
+
+  it("a guess says nothing about where to look", () => {
+    const text = "Rakibi magaza.example olabilir.";
+    const looks = (question?: string) =>
+      looksOf(
+        [signal("a", question)],
+        [line("a", ["1"])],
+        [fact("1", { mark: "guess", text })],
+        [],
+      );
+    expect(looks()).toEqual([]);
+    expect(looks("Biliyor musunuz?")).toMatchObject([{ address: null }]);
   });
 
   it("a page the checker could not open is one to look at", () => {
     const source_address = "https://haber.example/film";
-    const [look] = looksOf(
-      [signal("a")],
-      [line("a", ["1"], { held_back: "cannot_open" })],
-      [fact("1", { mark: "sourced", source_address })],
-    );
-    expect(look?.address).toBe(source_address);
+    const looks = (held_back: string | null) =>
+      looksOf(
+        [signal("a")],
+        [line("a", ["1"], { held_back })],
+        [fact("1", { mark: "sourced", source_address })],
+        [],
+      );
+    expect(looks("cannot_open")).toMatchObject([{ address: source_address }]);
+    // It opened, and the answer isn't on it.
+    expect(looks(null)).toEqual([]);
   });
 
   it("the rest of a half is a question to the customer, not a page", () => {
@@ -63,14 +99,15 @@ describe("looksOf", () => {
       [signal("a", "Biliyor musunuz?")],
       [line("a", ["1"], { answer: "half", proven: 5, possible: 20 })],
       [fact("1", { mark: "sourced", source_address: "https://haber.example/film" })],
+      [],
     );
     expect(look).toMatchObject({ claim: null, address: null, points: 15 });
   });
 
   it("leaves out what no look can change today", () => {
     const none = (lines: ReturnType<typeof line>[], claims: Fact[] = [], question?: string) =>
-      expect(looksOf([signal("a", question)], lines, claims)).toEqual([]);
-    none([line("a", ["1"], { proven: 10 })], [fact("1")]);
+      expect(looksOf([signal("a", question)], lines, claims, [])).toEqual([]);
+    none([line("a", ["1"], { proven: 10 })], [fact("1", { text: WHERE })]);
     // Its day has not come. Nobody has looked yet, and nothing says where. Its words were erased.
     none([line("a", ["1"], { held_back: "not_yet" })], [fact("1", { mark: "sourced" })]);
     none([line("a", [])]);
