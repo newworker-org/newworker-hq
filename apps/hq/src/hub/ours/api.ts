@@ -13,9 +13,11 @@ import {
 } from "@hq/contracts";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
-import { ask } from "../../api/client.js";
-import { homeQuery, stageQuery, useWrite } from "../api.js";
+import { ApiFailure, ask } from "../../api/client.js";
+import { homeQuery, planQuery, sayFailure, stageQuery, useWrite } from "../api.js";
 import { place } from "../place.js";
+import { marksOf } from "./drafts.js";
+import { O } from "./words.js";
 
 export const customersQuery = queryOptions({
   queryKey: ["customers"],
@@ -43,3 +45,9 @@ export const useOursAct = <A extends HubOursAct>(act: A) =>
       },
     ),
   );
+
+/** Every change that is not published, on whatever page. */
+export const useDrafts = () => marksOf(useQuery(planQuery).data);
+
+export const sayOurs = (error: unknown): string =>
+  (error instanceof ApiFailure && O.refused[error.said?.error ?? ""]) || sayFailure(error);

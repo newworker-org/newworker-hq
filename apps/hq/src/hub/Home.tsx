@@ -8,7 +8,7 @@ import { ArrowRight, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { H1 } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
-import type { HubWindow } from "./address.js";
+import { type HubWindow, stageWindow } from "./address.js";
 import { homeQuery, meetingQuery, useAct } from "./api.js";
 import { dayMonth, dayName, daysBetween, fullDay, howFar, placeInTime } from "./dates.js";
 import { usePageTitle } from "./Frame.js";
@@ -38,7 +38,7 @@ export function Home() {
   const nav = useHubNav();
   const tools = useTools();
   const { today, company, me } = useFrame();
-  const query = useQuery(homeQuery);
+  const query = useQuery({ ...homeQuery, select: tools?.over.home });
   const home = query.data;
   const files = fileWord(useSending());
   const open = (kind: "ask" | "newRequest" | "file") => () => nav.open({ kind });
@@ -47,7 +47,7 @@ export function Home() {
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
   const news = home ? newsLines(home, me.id) : [];
   const left = home && (tools || home.waits.length > 0 || next || news.length > 0);
-  const right = home && (home.products.length > 0 || home.hours);
+  const right = home && (tools || home.products.length > 0 || home.hours);
   return (
     <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
@@ -99,6 +99,7 @@ export function Home() {
             <div className="grid min-w-0 gap-6">
               {home.products.length > 0 && <PlanBlock products={home.products} />}
               {home.hours && home.hours.total > 0 && <Hours hours={home.hours} />}
+              {tools && <tools.Aside home={home} />}
             </div>
           )}
         </div>
@@ -370,10 +371,7 @@ function PlanLine({ product: p, today }: { product: HubProduct; today: string })
         )}
       </p>
       {next && (
-        <WinLink
-          to={{ kind: "stage", no: next.no, step: null }}
-          className="flex items-center gap-3 prs:bg-grey-2"
-        >
+        <WinLink to={stageWindow(next)} className="flex items-center gap-3 prs:bg-grey-2">
           <Mark look={lookOf(next, today)} n={next.order} product={p.product} />
           <span className="min-w-0 flex-1 font-medium">{next.name}</span>
           <StageDay stage={next} />

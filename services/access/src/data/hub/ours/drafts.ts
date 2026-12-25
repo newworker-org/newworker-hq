@@ -258,9 +258,10 @@ async function edit(tx: OursTx, e: Edit): Promise<string | null> {
     e.id,
   ]);
   if (made) {
-    // A new row that is taken out again was never there.
-    if ("removed" in e.change && e.change.removed) {
-      await drop(tx, [made.id]);
+    // A new row that is taken out again was never there, and nobody heard the question or knew of the stage.
+    const { removed, taken_back, state } = e.change as Change;
+    if (removed || taken_back || state === "dropped") {
+      await takeBack(tx, [made.id]);
       return null;
     }
     const next = { ...made.change, ...e.change };
