@@ -466,8 +466,8 @@ describe("the batch door (CA4)", () => {
       go = r;
     });
     const sending = lane.flush();
-    await new Promise((r) => setTimeout(r, 50));
-    expect((await rowsOf(taskId))[0]?.state).toBe("sending");
+    // Waited for, and no fixed time: on a busy machine the send takes longer than any number written here.
+    await expect.poll(async () => (await rowsOf(taskId))[0]?.state).toBe("sending");
     // This process's own look, with any stale limit, leaves its send alone.
     const quick = createBatchLane({ data, door, clock, log: () => {}, staleSeconds: 0 });
     await lane.poll();
