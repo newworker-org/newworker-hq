@@ -1,8 +1,10 @@
 // robots.txt, read the way RFC 9309 asks: the groups that name a robot win over the group for every robot, and of a
-// group's rules the longest that matches wins, "allow" on a tie. Pure: no network.
+// group's rules the longest that matches wins, "allow" on a tie. "Crawl-delay" is not in that RFC, and sites use it: the
+// seconds a robot should leave between two pages. Pure: no network.
 
 type Rule = { allow: boolean; path: string };
-type Group = { names: string[]; rules: Rule[] };
+/** `pause`: how many seconds each of its names is asked to wait. */
+type Group = { names: string[]; rules: Rule[]; pause: Map<string, number> };
 
 function groupsOf(text: string): Group[] {
   const groups: Group[] = [];
@@ -15,7 +17,7 @@ function groupsOf(text: string): Group[] {
     const value = (m[2] as string).trim();
     if (key === "user-agent") {
       if (group === null || !naming) {
-        group = { names: [], rules: [] };
+        group = { names: [], rules: [], pause: new Map() };
         groups.push(group);
       }
       group.names.push(value.toLowerCase());
@@ -24,9 +26,22 @@ function groupsOf(text: string): Group[] {
       naming = false;
       // An empty rule closes and opens nothing.
       if (group !== null && value !== "") group.rules.push({ allow: key === "allow", path: value });
+    } else if (key === "crawl-delay") {
+      // It ends no group, but it was meant for the names above it only.
+      const seconds = /^\d+(\.\d+)?/.exec(value);
+      for (const name of group !== null && seconds ? group.names : [])
+        group?.pause.set(name, Math.max(group.pause.get(name) ?? 0, Number(seconds?.[0])));
     }
   }
   return groups;
+}
+
+/** The groups that speak to a robot: those that name it, or those for every robot ("*") when none does. */
+function speakingTo(name: string, groups: readonly Group[]) {
+  const own = groups.filter((g) => g.names.includes(name.toLowerCase()));
+  return own.length > 0
+    ? { as: name, groups: own }
+    : { as: "*", groups: groups.filter((g) => g.names.includes("*")) };
 }
 
 /** One way of writing a path: letters outside ASCII as %XX, in capitals. */
@@ -55,7 +70,7 @@ function matches(rule: string, path: string): boolean {
 
 /**
  * The name whose rules close `path` (with its query) to us, or null when it is open. Each of our names has to be let
- * in: by the groups that name it, or by the group for every robot ("*") when none does.
+ * in.
  */
 export function robotsClosedTo(
   text: string,
@@ -65,18 +80,25 @@ export function robotsClosedTo(
   const groups = groupsOf(text);
   const asked = written(path);
   for (const name of names) {
-    const own = groups.filter((g) => g.names.includes(name.toLowerCase()));
-    const rules = (own.length > 0 ? own : groups.filter((g) => g.names.includes("*"))).flatMap(
-      (g) => g.rules,
-    );
+    const to = speakingTo(name, groups);
     let best: Rule | null = null;
-    for (const r of rules) {
+    for (const r of to.groups.flatMap((g) => g.rules)) {
       const rule = { ...r, path: written(r.path) };
       if (!matches(rule.path, asked)) continue;
       const longer = best === null ? 1 : rule.path.length - best.path.length;
       if (longer > 0 || (longer === 0 && rule.allow)) best = rule;
     }
-    if (best !== null && !best.allow) return own.length > 0 ? name : "*";
+    if (best !== null && !best.allow) return to.as;
   }
   return null;
+}
+
+/** How many seconds the site asks us to leave between two of its pages: the most that any of our names is asked for. */
+export function robotsPauseFor(text: string, names: readonly string[]): number {
+  const groups = groupsOf(text);
+  const asked = names.flatMap((name) => {
+    const to = speakingTo(name, groups);
+    return to.groups.map((g) => g.pause.get(to.as.toLowerCase()) ?? 0);
+  });
+  return Math.max(0, ...asked);
 }

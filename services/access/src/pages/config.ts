@@ -16,6 +16,7 @@ const shape = z
     never_hosts: z.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)).min(1),
     pages_at_once: z.number().int().min(1).max(8),
     host_pause_ms: z.number().int().min(0).max(60000),
+    site_pause_most_s: z.number().int().min(0).max(120),
     page_ms: z.number().int().min(1000).max(120000),
     max_bytes: z.number().int().min(100_000),
     max_chars: z.number().int().min(1000),
@@ -33,6 +34,7 @@ const shape = z
       pagesAtOnce: c.pages_at_once,
       pageMs: c.page_ms,
       hostPauseMs: c.host_pause_ms,
+      sitePauseMostMs: c.site_pause_most_s * 1000,
     },
     ...{
       maxBytes: c.max_bytes,

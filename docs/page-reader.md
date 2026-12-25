@@ -13,12 +13,13 @@ In this order, before the page is asked for:
 3. **Has somebody read its terms?** `ask` means nobody opens it until we asked and got a yes, not for the first brand either. A site without a line may be opened for one brand, across all customers. Before the second one somebody has to read its terms and write the line. The brand's own site and the customer's need none.
    **A customer's run is stricter:** it opens no site without a line, the brand's own included, and doesn't even ask for its robots.txt. Such a page is kept as `shut`, `terms`, costs no lookup, and stands on the run's page for a person.
 4. **What does its robots.txt say?** It is read first, once for a site, and every name in `robots_names` has to be let in. When it can't be read, the site stays shut. When there is none, it is open.
+   **It may ask for a pause** between two pages (`Crawl-delay`, in seconds). We keep it up to 60 seconds (`site_pause_most_s`), and the longest that any of our names is asked for counts. A site that asks for more stays shut. A page that leads on within its site is one page.
 
 Whether a brand is the first on a site without a line is asked last, right before the page itself, and a yes is kept at once (`site_first`). So of two brands that ask at the same moment one gets it. A site counts with everything above and below it: `haber.ornek.example` is `ornek.example`. It counts as opened from the moment we ask for a page, also when the site then says no.
 
 When the address leads somewhere else, 1 to 4 are asked again for that place. If the answer is no, nothing of the page is kept.
 
-After a refusal it never tries another name or another way in. Between two requests to one host it waits a second.
+After a refusal it never tries another name or another way in. Between two requests to one host it waits a second, and between two pages of a site as long as the site asks. Two pages that wait for the same site go one after the other. The pause doesn't count against the 45 seconds a page may take, and a run keeps its hold while it waits.
 
 ## What it says
 

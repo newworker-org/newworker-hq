@@ -1,27 +1,51 @@
 // The page reader of a customer's team: opens one public page with a plain request and says what stands there.
 //
 // The order, for every page: is it an address at all; may this site be opened (doors.ts); what does its robots.txt say
-// (robots.ts); then the page itself, and the same questions again for wherever it leads. It says who we are, signs in
-// nowhere, keeps no cookie, and never tries another name or another way in after a refusal.
+// (robots.ts), and the pause it asks for between two pages; then the page itself, and the same questions again for
+// wherever it leads. It says who we are, signs in nowhere, keeps no cookie, and never tries another name or another way in
+// after a refusal.
 //
 // There is no browser in it, so nothing on a page runs. A page that only a script would fill says "needs_browser", and one
 // on which a box still waits for its script says "part": there may be more, and we could not see it.
 //
 // What is read is data. Nothing here looks at what the words say. Node only.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { textOf } from "../identity/fetch-site.js";
 import { checkAddress, onNeverList } from "../search/address.js";
 import type { PagesConfig } from "./config.js";
 import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
 import { lookAt } from "./look.js";
-import { robotsClosedTo } from "./robots.js";
+import { robotsClosedTo, robotsPauseFor } from "./robots.js";
 import type { Asked, Look } from "./types.js";
 
 /** Reads one page. Never throws: a page that can't be read says why. */
 export type PageReader = {
   open(address: string, doors: Doors, stopped?: AbortSignal): Promise<Look>;
 };
+
+/** Runs a wait that doesn't count against the time of a page. */
+type Aside = (wait: Promise<void>) => Promise<void>;
+/** A time limit that stands still during such a wait. */
+function limitOf(ms: number, over: () => void): { aside: Aside; end(): void } {
+  let left = ms;
+  let began = performance.now();
+  let timer = setTimeout(over, left);
+  return {
+    async aside(wait) {
+      clearTimeout(timer);
+      left -= performance.now() - began;
+      try {
+        await wait;
+      } finally {
+        began = performance.now();
+        timer = setTimeout(over, Math.max(0, left));
+      }
+    },
+    end: () => clearTimeout(timer),
+  };
+}
 
 /** A wall that asks for a person, whatever status it comes with. */
 const WALL =
@@ -34,6 +58,8 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
   const rules = new Map<string, { text: Promise<string | null>; until: number }>();
   /** When a host may be asked again. */
   const next = new Map<string, number>();
+  /** When a page of a site was asked for last. */
+  const lastPage = new Map<string, number>();
   let free = config.pagesAtOnce;
   const waiting: (() => void)[] = [];
 
@@ -98,16 +124,43 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     return text;
   }
 
-  /** Null when robots.txt lets us in. */
-  async function robots(url: URL, signal: AbortSignal): Promise<"robots" | "robots_unread" | null> {
+  /** Why its robots.txt keeps us out, or the pause it asks for. */
+  async function robots(
+    url: URL,
+    signal: AbortSignal,
+  ): Promise<{ shut: "robots" | "robots_unread" | "pause" } | { shut: null; pauseMs: number }> {
     const text = await rulesOf(url, signal);
-    if (text === null) return "robots_unread";
-    const closed = robotsClosedTo(text, url.pathname + url.search, config.robotsNames);
-    return closed === null ? null : "robots";
+    if (text === null) return { shut: "robots_unread" };
+    if (robotsClosedTo(text, url.pathname + url.search, config.robotsNames) !== null)
+      return { shut: "robots" };
+    const pauseMs = robotsPauseFor(text, config.robotsNames) * 1000;
+    return pauseMs > config.sitePauseMostMs ? { shut: "pause" } : { shut: null, pauseMs };
   }
 
-  async function read(first: URL, doors: Doors, asked: Asked, signal: AbortSignal): Promise<Look> {
+  /** Waits until a page of this site may be asked for, and takes the moment. Two that wait go one after the other. */
+  async function turn(url: URL, pauseMs: number, signal: AbortSignal): Promise<void> {
+    const site = bareHost(url.hostname);
+    for (;;) {
+      const now = Date.now();
+      const left = (lastPage.get(site) ?? 0) + pauseMs - now;
+      if (left <= 0) {
+        lastPage.set(site, Math.max(now, next.get(url.hostname) ?? 0));
+        return;
+      }
+      await sleep(left, undefined, { signal });
+    }
+  }
+
+  async function read(
+    first: URL,
+    doors: Doors,
+    asked: Asked,
+    signal: AbortSignal,
+    aside: Aside,
+  ): Promise<Look> {
     let url = first;
+    /** The sites this page led through. A page that leads on within its site is one page of it. */
+    const been = new Set<string>();
     for (let hop = 0; hop <= HOPS_MOST; hop += 1) {
       const final = url.href;
       const shut = (why: Extract<Look, { opened: "shut" }>["why"]): Look => ({
@@ -121,10 +174,12 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       if (door === "unread" && doors.first === null) return shut("terms");
       let got: Got;
       try {
-        const why = await robots(url, signal);
-        if (why !== null) return shut(why);
-        if (door === "unread" && !(await doors.first?.(bareHost(url.hostname))))
-          return shut("terms");
+        const rule = await robots(url, signal);
+        if (rule.shut !== null) return shut(rule.shut);
+        const site = bareHost(url.hostname);
+        await aside(turn(url, been.has(site) ? 0 : rule.pauseMs, signal));
+        been.add(site);
+        if (door === "unread" && !(await doors.first?.(site))) return shut("terms");
         got = await ask(url, config.maxBytes, signal);
       } catch (cause) {
         if (cause instanceof NotPublic) return shut("address");
@@ -175,8 +230,9 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       asked.address = url.href;
       if (free > 0) free -= 1;
       else await new Promise<void>((go) => waiting.push(go));
-      const late = AbortSignal.timeout(config.pageMs);
-      const signal = stopped ? AbortSignal.any([late, stopped]) : late;
+      const late = new AbortController();
+      const limit = limitOf(config.pageMs, () => late.abort());
+      const signal = stopped ? AbortSignal.any([late.signal, stopped]) : late.signal;
       const over = new Promise<never>((_, end) => {
         if (signal.aborted) end(signal.reason);
         signal.addEventListener("abort", () => end(signal.reason), { once: true });
@@ -184,14 +240,15 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       over.catch(() => {});
       try {
         signal.throwIfAborted();
-        const work = read(url, doors, asked, signal);
+        const work = read(url, doors, asked, signal, limit.aside);
         work.catch(() => {});
         // A name that is looked up can't be stopped, so the page doesn't wait for it.
         return await Promise.race([work, over]);
       } catch {
-        const why = stopped?.aborted ? "stopped" : late.aborted ? "time" : "network";
+        const why = stopped?.aborted ? "stopped" : late.signal.aborted ? "time" : "network";
         return { ...asked, opened: "failed", why };
       } finally {
+        limit.end();
         const go = waiting.shift();
         if (go) go();
         else free += 1;

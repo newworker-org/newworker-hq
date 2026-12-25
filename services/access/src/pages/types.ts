@@ -38,7 +38,11 @@ export type Look = Asked &
     /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
     | (There & { opened: "empty"; why: "needs_browser" | "not_a_page" | "no_words" })
     /** We did not open it. */
-    | { opened: "shut"; why: "address" | Shut | "robots" | "robots_unread"; final?: string }
+    | {
+        opened: "shut";
+        why: "address" | Shut | "robots" | "robots_unread" | "pause";
+        final?: string;
+      }
     /** Nobody refused: the line broke, it took too long, or our run was stopped. It may be tried again. */
     | { opened: "failed"; why: "network" | "time" | "stopped" }
   );

@@ -404,6 +404,51 @@ describe("a run that ends early", () => {
   });
 });
 
+describe("a page that lets a run wait", () => {
+  /** A site that asks for a long pause: the page comes when "until" says so, or when the run breaks it off. */
+  const slowly = (until: () => Promise<unknown>): Runs["reader"] => ({
+    open: async (address, doors, stopped) => {
+      const cut = new Promise((done) => stopped?.addEventListener("abort", done, { once: true }));
+      await Promise.race([until(), cut]);
+      return w.reader.open(address, doors);
+    },
+  });
+
+  it("doesn't cost it its hold", async () => {
+    const { id } = await ordered({ goal: "card" });
+    w.plays(...QUICK);
+    const left = async () =>
+      (
+        await owner(
+          "select extract(epoch from lease_until - now())::int as left from case_run where id = $1",
+          [id],
+        )
+      )[0]?.left;
+    let waited = 0;
+    const reader = slowly(async () => {
+      await owner("update case_run set lease_until = now() + interval '5 seconds' where id = $1", [
+        id,
+      ]);
+      await expect.poll(left).toBeGreaterThan(100);
+      waited += 1;
+    });
+    await works({ reader, keepEveryMs: 50 });
+    expect(waited).toBeGreaterThan(0);
+    expect(await state(id)).toMatchObject({ state: "done" });
+  });
+
+  it("is broken off when a person stops the run", async () => {
+    const { mine, id } = await ordered({ goal: "card" });
+    w.plays(...QUICK);
+    const reader = slowly(async () => {
+      await db.stopRun(id, mine.by);
+      await new Promise(() => {});
+    });
+    await works({ reader, keepEveryMs: 50 });
+    expect(await state(id)).toEqual({ state: "stopped", reason: "person", detail: null });
+  });
+});
+
 describe("a site nobody has read the terms of", () => {
   it("stays shut, costs no lookup, and is kept for a person to read", async () => {
     const { id } = await ordered({ goal: "card" });

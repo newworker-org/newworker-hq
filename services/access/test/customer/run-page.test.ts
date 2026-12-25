@@ -230,6 +230,7 @@ describe("what a person has to know", () => {
         pageAt("https://ornek-dergi.example/a", "refused"),
         pageAt("https://ornek-kanal.example/b", "shut", "terms"),
         pageAt("https://ornek-kayit.example/c", "shut", "robots"),
+        pageAt("https://ornek-yavas.example/e", "shut", "pause"),
         pageAt("https://ornek-magaza.example/d", "empty", "needs_browser"),
       ),
     });
@@ -238,6 +239,7 @@ describe("what a person has to know", () => {
       text,
       ...["Şartları okununca açılabilecek siteler", "ornek-kanal.example: şartlarını kimse"],
       ...["Girmediğimiz siteler", "ornek-kayit.example: robots.txt programlara kapatıyor"],
+      "ornek-yavas.example: iki sayfa arasında bekleyebileceğimizden uzun bir ara istiyor",
       ...["Okunamayan sayfalar", "okunamadı: site izin vermedi (403)"],
       "okunamadı: sayfayı bir betik yazıyor, okunamadı",
     );

@@ -444,6 +444,65 @@ describe("the page reader", () => {
     expect(asked).toHaveLength(4);
   });
 
+  describe("when a site asks for a pause", () => {
+    const slow = (pause: string) => ({
+      "ornek-agir.example/robots.txt": text(`User-agent: *\nCrawl-delay: ${pause}`),
+      "ornek-agir.example/": page(`<p>${LONG}</p>`),
+      "ornek-agir.example/iki": page(`<p>${LONG}</p>`),
+      "ornek-agir.example/eski": to("/iki"),
+    });
+    const home = "http://ornek-agir.example/";
+
+    it("keeps it between two pages, and not before the first", async () => {
+      sites = slow("0.8");
+      const r = start();
+      const from = performance.now();
+      expect((await r.open(home, doors())).opened).toBe("content");
+      expect(performance.now() - from).toBeLessThan(700);
+      // One that leads to another address of the site is still one page.
+      expect((await r.open(`${home}eski`, doors())).opened).toBe("content");
+      const second = performance.now() - from;
+      expect(second).toBeGreaterThan(780);
+      expect(second).toBeLessThan(1_500);
+      expect((await r.open(`${home}iki`, doors())).opened).toBe("content");
+      expect(performance.now() - from).toBeGreaterThan(1_580);
+    });
+
+    it("doesn't count the wait against the time a page may take", async () => {
+      sites = slow("1.5");
+      const r = start({ pageMs: 1_000 });
+      const from = performance.now();
+      const all = await Promise.all([home, `${home}iki`].map((a) => r.open(a, doors())));
+      expect(all.map((l) => l.opened)).toEqual(["content", "content"]);
+      // Two that ask at the same moment go one after the other.
+      expect(performance.now() - from).toBeGreaterThan(1_480);
+    });
+
+    it("ends the wait at once when the run is stopped, and the place is free for the next one", async () => {
+      sites = slow("2");
+      const r = start();
+      await r.open(home, doors());
+      const stop = new AbortController();
+      const from = performance.now();
+      const look = r.open(`${home}iki`, doors(), stop.signal);
+      setTimeout(() => stop.abort(), 100);
+      expect(await look).toMatchObject({ opened: "failed", why: "stopped" });
+      expect(performance.now() - from).toBeLessThan(1_000);
+      expect((await r.open(`${home}iki`, doors())).opened).toBe("content");
+      expect(performance.now() - from).toBeLessThan(3_000);
+    });
+
+    it("stays out when it asks for more than we wait", async () => {
+      sites = slow("61");
+      expect(await start().open(home, doors())).toEqual({
+        ...{ address: home, at: expect.any(String), opened: "shut", why: "pause" },
+      });
+      expect(askedAt()).toEqual(["ornek-agir.example/robots.txt"]);
+      sites = slow("60");
+      expect((await start().open(home, doors())).opened).toBe("content");
+    });
+  });
+
   it("asks robots.txt itself when the page that was asking for it is stopped", async () => {
     let held = 0;
     sites = {

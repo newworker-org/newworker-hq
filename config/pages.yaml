@@ -18,7 +18,9 @@ never_hosts:
 
 pages_at_once: 4          # requests in one process at the same moment
 host_pause_ms: 1000       # at most one request to one host in this time
-page_ms: 45000            # one page from start to end, its robots.txt and the waiting for its host included
+site_pause_most_s: 60     # a site may ask in its robots.txt (Crawl-delay) for a pause between two pages. We keep it up to
+                          # this many seconds. A site that asks for more stays shut
+page_ms: 45000            # one page from start to end, its robots.txt included. The pause a site asks for doesn't count
 max_bytes: 5242880        # 5 MiB of one page, unpacked. What stands after that is left out
 max_chars: 200000         # the text kept of one page
 min_chars: 80             # a page with less text than this showed nothing
