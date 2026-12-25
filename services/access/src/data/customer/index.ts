@@ -31,7 +31,9 @@ export type {
   RunEnd,
   RunHeld,
   RunPart,
+  RunPlan,
   RunSetup,
+  RunStands,
   RunStep,
   StepSaid,
   TakenRun,
@@ -127,8 +129,19 @@ export function customers(pool: DbPool, clock: Clock) {
     stands: (caseId: string) => inCase(caseId, null, (tx) => cases.stands(tx, caseId)),
 
     // ---------- a run on a case. What it spends: run-money.ts ----------
-    /** An order for one case. Its id. */
-    orderRun: (o: runs.NewRun) => inCase(o.caseId, o.who, (tx) => runs.orderRun(tx, o)),
+    /** What an order would start. Nothing is written. */
+    planRun: (o: runs.NewRun) =>
+      inCase(o.caseId, o.who, async (tx, day): Promise<runs.RunPlan> => {
+        const { versionId: _, ...plan } = await runs.planRun(tx, o, day);
+        return plan;
+      }),
+    /** An order for one case. */
+    orderRun: (o: runs.NewRun) => inCase(o.caseId, o.who, (tx, day) => runs.orderRun(tx, o, day)),
+    /** Where a run stands, in numbers and keys. */
+    runStands: async (runId: string) =>
+      inCustomer(pool, await customerWith(pool, "run", runId), null, (tx) =>
+        runs.runStands(tx, runId),
+      ),
     stopRun: async (runId: string, who: string) =>
       inCustomer(pool, await customerWith(pool, "run", runId), who, (tx) =>
         runs.stopRuns(tx, { runId }, { reason: "person" }),

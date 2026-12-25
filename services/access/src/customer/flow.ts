@@ -45,6 +45,20 @@ function isFree(team: TeamFile, now: Now): boolean {
   return s.kind !== "waiting" || s.asks === "answer";
 }
 
+/** Where each outcome of a score leads, in one mode. */
+const flowOf = (team: TeamFile, mode: string, stage: "card" | "file") => ({
+  ...team.flow[stage],
+  ...team.flow.modes[mode]?.[stage],
+});
+
+/** The outcomes of the quick score after which nobody works on the case any more, beside a stop rule. */
+export function cardEnds(team: TeamFile, mode: string): Exclude<Outcome, "stopped">[] {
+  const flow = flowOf(team, mode, "card");
+  return (["passed", "one_answer", "under_line"] as const).filter(
+    (o) => stateOf(team, flow[o]).kind !== "working",
+  );
+}
+
 export function nextState(input: {
   team: TeamFile;
   mode: string;
@@ -63,7 +77,7 @@ export function nextState(input: {
   // The quick score decides only whether research is worth it, so it does not wait for the checker. The file does.
   if (stage === "file" && input.atWork && scored.outcome !== "stopped") return { stays: "at_work" };
   if (stage === "file" && input.unchecked > 0) return { stays: "unchecked" };
-  const flow = { ...team.flow[stage], ...team.flow.modes[input.mode]?.[stage] };
+  const flow = flowOf(team, input.mode, stage);
   const { outcome } = scored;
   const move: Move =
     outcome === "stopped"

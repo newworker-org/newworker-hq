@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries a built image of the test copy the way the Worker in front runs it: both programs with a real, empty database.
+# Tries a built image of the test copy the way the Worker in front runs it: its three programs with a real, empty database.
 # Does the page server give the page, does it refuse a visitor without a sign-in, does it say whether a job runs, does its
 # browser open, and does all of it stop when asked. Numbers only.
 #   pnpm with-db bash infra/test/try-image.sh <image>

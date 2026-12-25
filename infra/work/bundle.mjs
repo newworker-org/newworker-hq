@@ -2,7 +2,8 @@
 //
 //   node infra/work/bundle.mjs [out-file [entry]]      default: services/access/dist/cli/work-run.mjs
 //
-// The test copy's image (infra/test/Dockerfile) makes a second one, with the entry server.ts: the page and its API.
+// The test copy's image (infra/test/Dockerfile) makes two more: the page and its API (server.ts), and the program that works
+// on the runs of customers' teams (cli/case-runner.ts).
 //
 // The bundle must stand four folders below the folder that holds config/ and workers/
 // (in the image: /app/services/access/dist/cli/work-run.mjs under /app). Every reader of a
@@ -20,6 +21,8 @@ const SRC = join(ROOT, "services", "access", "src");
 const ENTRY = join(SRC, "cli", "work-run.ts");
 /** The page and its API on Node. It starts by being read, so it has no guard to look for. */
 export const SERVER = join(SRC, "server.ts");
+/** The program that works on the runs of customers' teams. */
+export const RUNNER = join(SRC, "cli", "case-runner.ts");
 export const DEFAULT_OUT = join(ROOT, "services", "access", "dist", "cli", "work-run.mjs");
 
 /**

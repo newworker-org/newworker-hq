@@ -4,7 +4,12 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CONFIG, readCaseRunConfig } from "../../src/case-run/config.js";
+import {
+  CONFIG,
+  EXAMPLE_PARALLEL_KEY,
+  readCaseRunConfig,
+  readParallelKey,
+} from "../../src/case-run/config.js";
 import { MAX_TOKENS_LIMIT } from "../../src/model/index.js";
 
 /** The two files as they stand, with one of them changed. */
@@ -55,6 +60,28 @@ describe("how a customer's run asks and searches", () => {
     expect(c).toMatchObject({ absentNeedsChars: 600, checkClaims: 10, checkLookups: 30 });
     expect(c).toMatchObject({ repairLookups: 10, waitHours: 6 });
     expect(changed("case-run.yaml", /^wait_hours: .*/m, "wait_hours: 0")).toThrow(/wait_hours/);
+  });
+  it("knows how many runs go at once, and the highest limit an order may ask for", () => {
+    expect(c).toMatchObject({ runsAtOnce: 3, limitUsdMost: 10 });
+    for (const [key, wrong] of [
+      ["runs_at_once", "0"],
+      ["limit_usd_most", "0"],
+    ])
+      expect(changed("case-run.yaml", new RegExp(`^${key}: .*`, "m"), `${key}: ${wrong}`)).toThrow(
+        new RegExp(String(key)),
+      );
+  });
+  it("takes the search's key from its setting, and neither a missing nor the example's one", () => {
+    const read = (PARALLEL_API_KEY?: string) => readParallelKey({ PARALLEL_API_KEY });
+    expect(read(" ornek-key ")).toEqual({ key: "ornek-key", missing: null });
+    expect(read()).toEqual({ key: null, missing: "PARALLEL_API_KEY is not set." });
+    expect(read(EXAMPLE_PARALLEL_KEY).missing).toMatch(/still the fake value/);
+    const example = readFileSync(join(CONFIG, "..", ".env.example"), "utf8");
+    expect(example).toContain(`PARALLEL_API_KEY=${EXAMPLE_PARALLEL_KEY}\n`);
+    // Two lines pasted together. What is said about it holds none of it.
+    expect(read("ornek\nkey").missing).toBe(
+      "PARALLEL_API_KEY holds a space or a sign that is not printable ASCII.",
+    );
   });
   it("refuses a key nobody knows", () => {
     expect(changed("case-run.yaml", /^page_chars/m, "extra: 1\npage_chars")).toThrow(/extra/);

@@ -19,6 +19,12 @@
 //   pnpm case:page <written case> <html file> --customer <folder>
 //                                                             its page, to look at. No database
 //   (pnpm case:read <file> --by <who> puts it back: scripts/case-read.ts, as the owner)
+//   pnpm case:run <case> --setup <a|b> --limit <dollars> [--depth quick|standard|deep] [--lookups <number>] [--goal card|file]
+//                  [--dry] --by <who>                         orders a run of the team (docs/case-run.md). "--dry" only says what
+//                                                             it would start. pnpm run:work is the program that works on it
+//   pnpm run:show <run>                                       where it stands, and what it cost so far
+//   pnpm run:stop <run> --by <who>
+//   pnpm run:go-on <run> [--limit <dollars>] --by <who>       a stopped or failed run goes on where it stood
 //
 // <who> is ours:<id> or theirs:<id>: the person who does it. What an agent hands in names the agent itself.
 // They sign in as the access service (ACCESS_DATABASE_URL). They print ids, keys, numbers and counts, never the name of a
@@ -37,6 +43,8 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
+import { readCaseRunConfig } from "../case-run/config.js";
+import { inWords } from "../case-run/runner.js";
 import {
   customerFiles,
   filesOf,
@@ -45,6 +53,7 @@ import {
   readTeam,
   textOf,
 } from "../customer/folder.js";
+import { DEPTHS } from "../customer/forms.js";
 import { casePage, writtenCase } from "../customer/page.js";
 import {
   customerIn,
@@ -55,7 +64,7 @@ import {
   teamIn,
   workIn,
 } from "../customer/take-in.js";
-import { customers, Refused } from "../data/customer/index.js";
+import { customers, Refused, type RunPlan, type RunStands } from "../data/customer/index.js";
 import { fontFaceCss } from "../deck/fonts.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { Clock } from "../platform/types.js";
@@ -75,6 +84,10 @@ const USAGE = `usage: pnpm <command>
   case:show <case>
   case:write <case> <file>
   case:page <written case> <html file> --customer <folder>
+  case:run <case> --setup <key> --limit <dollars> [--depth <${DEPTHS.join("|")}>] [--lookups <number>] [--goal card|file] [--dry] --by <who>
+  run:show <run>
+  run:stop <run> --by <who>
+  run:go-on <run> [--limit <dollars>] --by <who>
 <who> is ours:<id> or theirs:<id>`;
 
 /** Typed wrong. */
@@ -109,6 +122,7 @@ function read(args: readonly string[]) {
       reason: text,
     },
     ...{ "other-name": many, field: many, "same-name": yes, test: yes },
+    ...{ setup: text, limit: text, depth: text, lookups: text, goal: text, dry: yes },
   };
   try {
     return parseArgs({ args: [...args], options, allowPositionals: true });
@@ -138,6 +152,13 @@ const COMMANDS: Readonly<Record<string, { files: number; takes: string[] }>> = {
   "case:show": { files: 1, takes: [] },
   "case:write": { files: 2, takes: [] },
   "case:page": { files: 2, takes: ["customer!"] },
+  "case:run": {
+    files: 1,
+    takes: ["setup!", "limit!", "depth", "lookups", "goal", "dry", "by!"],
+  },
+  "run:show": { files: 1, takes: [] },
+  "run:stop": { files: 1, takes: ["by!"] },
+  "run:go-on": { files: 1, takes: ["limit", "by!"] },
 };
 
 const WHO_TYPED = /^(ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -159,7 +180,7 @@ function checkTyped(command: string, { values, positionals }: Typed): void {
     throw new Usage("--owner is ours:<id>, theirs:<id> or agent:<key>");
   if (values.on !== undefined && !z.iso.date().safeParse(values.on).success)
     throw new Usage("--on is a day such as 2026-12-31");
-  const id = command.startsWith("case:") && command !== "case:page" ? positionals[0] : undefined;
+  const id = /^(case|run):/.test(command) && command !== "case:page" ? positionals[0] : undefined;
   for (const x of [id, values.product])
     if (x !== undefined && !z.guid().safeParse(x).success) throw new Usage(`${x} is not an id`);
 }
@@ -329,10 +350,76 @@ async function runIn(
         `case ${c.case.no}, ${first}: ${c.claims.length} claims, ${c.checks.length} checks, ${c.scores.length} scores, ${c.states.length} states, ${c.log.length} log lines, ${c.versions.length} team versions`,
       ];
     }
+    case "case:run": {
+      const { setup = "", depth = "standard", goal = "file", dry = false } = v;
+      const config = readCaseRunConfig();
+      const models = config.setups[setup];
+      if (!models) throw new Usage(`--setup is one of ${Object.keys(config.setups).join(", ")}`);
+      const order = {
+        ...{ caseId: first, who, models, searchPriced: config.search.validFrom },
+        goal: oneOf("goal", ["card", "file"] as const, goal),
+        depth: oneOf("depth", DEPTHS, depth),
+        limitUsd: dollars(v.limit, config.limitUsdMost),
+        ...(v.lookups === undefined ? {} : { lookups: lookups(v.lookups) }),
+      };
+      const says = (plan: RunPlan) => ordered(setup, order.limitUsd, plan);
+      if (dry)
+        return [
+          "Nothing was ordered. This is what it would start:",
+          ...says(await db.planRun(order)),
+        ];
+      const run = await db.orderRun(order);
+      return [`run ${run.id} is ordered`, ...says(run)];
+    }
+    case "run:show":
+      return runLines(await db.runStands(first));
+    case "run:stop":
+      if ((await db.stopRun(first, who)) === 0)
+        throw new Refused([`This run is ${(await db.runStands(first)).state} already`]);
+      return runLines(await db.runStands(first));
+    case "run:go-on": {
+      const most = readCaseRunConfig().limitUsdMost;
+      await db.goOnRun(first, who, v.limit === undefined ? undefined : dollars(v.limit, most));
+      return runLines(await db.runStands(first));
+    }
     default:
       return standing(await db.stands(first));
   }
 }
+
+function oneOf<T extends string>(option: string, all: readonly T[], given: string): T {
+  const one = all.find((x) => x === given);
+  if (one === undefined) throw new Usage(`--${option} is one of ${all.join(", ")}`);
+  return one;
+}
+function dollars(given = "", most: number): string {
+  // Ten thousandths of a dollar: a call costs that little.
+  if (!/^\d{1,4}(\.\d{1,4})?$/.test(given) || Number(given) === 0 || Number(given) > most)
+    throw new Usage(
+      `--limit is dollars, such as 4 or 2.50, and at most ${most} for one run (config/case-run.yaml)`,
+    );
+  return given;
+}
+function lookups(given: string): number {
+  if (!/^[1-9]\d{0,2}$/.test(given)) throw new Usage("--lookups is a number from 1 to 999");
+  return Number(given);
+}
+
+/** What an order starts, before anything is paid. */
+function ordered(name: string, limit: string, { mode, setup: s, cardEnds }: RunPlan): string[] {
+  const { gather, check, write } = s.models;
+  const priced = Object.entries(s.prices).map(([what, day]) => `${what} ${day}`);
+  return [
+    `set-up ${name}, depth ${s.depth}: ${s.questions} questions, ${s.lookups} lookups, at most ${limit} dollars`,
+    `gathers ${gather}, checks ${check}, writes ${write}. Prices of ${priced.join(", ")}`,
+    cardEnds === null
+      ? `mode ${mode}: this case is past its quick look, so the run goes to the finished file`
+      : cardEnds.length === 0
+        ? `mode ${mode}: the run goes on to the finished file, whatever the quick look says. Only a stop rule ends it`
+        : `mode ${mode}: the run ends after the quick look, without a file, when that says ${cardEnds.join(" or ")}. A stop rule ends it too`,
+  ];
+}
+const runLines = (r: RunStands) => [`run ${r.id}: ${inWords(r)}`];
 
 function pair(field: string): [string, string] {
   const at = field.indexOf("=");
@@ -340,7 +427,7 @@ function pair(field: string): [string, string] {
   return [field.slice(0, at), field.slice(at + 1)];
 }
 
-// Run as a script: pnpm customer:load, team:check, team:load, sites:load, sites:to-read, case:…
+// Run as a script: pnpm customer:load, team:check, team:load, sites:load, sites:to-read, case:…, run:…
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const envFile = join(REPO_ROOT, ".env");
   if (existsSync(envFile)) process.loadEnvFile(envFile);

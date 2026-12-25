@@ -24,6 +24,9 @@ repair_lookups: 10        # what the researcher gets on top for the claims that 
 
 wait_hours: 6             # a run that waits so long for the model or the search stops, so that a person hears of it
 
+runs_at_once: 3           # how many runs the program works on at the same time, of all customers together
+limit_usd_most: 10        # an order may not ask for a higher limit for one run: a typing error can't cost more than this
+
 # Parallel's search. One request can hold two or three ways to say the same thing, and is one lookup.
 search:
   url: https://api.parallel.ai/v1/search

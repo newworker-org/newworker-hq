@@ -75,10 +75,8 @@ async function ordered(limitUsd = "100") {
   const caseId = await mine.newCase("Örnek Ambalaj", SITE);
   await db.orderRun({
     ...{ caseId, goal: "card", limitUsd, who: mine.by },
-    setup: {
-      models: { gather: MODEL, check: MODEL, write: MODEL },
-      ...{ depth: "quick", questions: 8, lookups: 10 },
-    },
+    models: { gather: MODEL, check: MODEL, write: MODEL },
+    ...{ depth: "quick", lookups: 10, searchPriced: "2026-12-25" },
   });
   const run = await taken();
   return { mine, caseId, run };

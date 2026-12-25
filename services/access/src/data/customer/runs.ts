@@ -5,8 +5,11 @@
 // write names the take ("tries"), so a runner that was given up can do nothing more. The tables are the customer's own,
 // so the SQL is too.
 
+import { cardEnds } from "../../customer/flow.js";
+import { isAsked } from "../../customer/forms.js";
 import type { DbPool } from "../../platform/types.js";
 import { MAX_TAKES } from "../loop.js";
+import { priceOn } from "../money.js";
 import { type Tx, work } from "../tx.js";
 import { newestVersion } from "./customer.js";
 import { kept, keptAll } from "./kept.js";
@@ -18,8 +21,8 @@ export const CASE_RUN = "case-run";
 export type RunSetup = {
   /** Which model does which part, as config names it on the day of the order. */
   models: { gather: string; check: string; write: string };
-  /** The day of each price it is paid at: of a model, by its name, and of a search. */
-  prices?: Record<string, string>;
+  /** The day of each price it is paid at: of a model, by its name, and of a search ("search"). */
+  prices: Record<string, string>;
   depth: "quick" | "standard" | "deep";
   /** How many questions are asked, and how often an agent may look something up. */
   questions: number;
@@ -28,10 +31,22 @@ export type RunSetup = {
 export type NewRun = {
   caseId: string;
   goal: "card" | "file";
-  setup: RunSetup;
+  models: RunSetup["models"];
+  depth: RunSetup["depth"];
+  /** How often an agent may look something up. Left out: what the team's file says for this depth. */
+  lookups?: number;
+  /** The day of the price of a search. The days of the models' prices are read here. */
+  searchPriced: string;
   /** The most this run may cost, in dollars. */
   limitUsd: string;
   who: string;
+};
+/** What an order means, said before anything is paid. */
+export type RunPlan = {
+  mode: string;
+  setup: RunSetup;
+  /** What the quick look may say that ends the run without a finished file. Null: there is no quick look before the work. */
+  cardEnds: string[] | null;
 };
 export type TakenRun = {
   id: string;
@@ -55,13 +70,14 @@ export const isOff = async (tx: Tx) =>
 async function takesWork(tx: CustomerTx, caseId: string) {
   const rows = await tx.query<{
     product: string;
+    mode: string;
     state: string;
     kind: string;
     asks: string | null;
     month: string | null;
     shut: string | null;
   }>(
-    `select c.product_id::text as product, s.state, s.kind, s.asks_for as asks, p.month_usd::text as month,
+    `select c.product_id::text as product, c.mode, s.state, s.kind, s.asks_for as asks, p.month_usd::text as month,
             case when u.state in ('paused', 'ended') then 'customer is ' || u.state
                  when p.state in ('paused', 'ended') then 'product is ' || p.state end as shut
        from customer_case c join case_state s on s.case_id = c.id and s.until is null
@@ -93,19 +109,46 @@ async function hasNoRun(tx: CustomerTx, caseId: string) {
   if (open[0]) refuse(`This case has a run already: ${open[0].id}`);
 }
 
-export async function orderRun(tx: CustomerTx, o: NewRun): Promise<string> {
-  const { product } = await takesWork(tx, o.caseId);
+/** What this order would start. It refuses what the order would refuse, and writes nothing. */
+export async function planRun(
+  tx: CustomerTx,
+  o: NewRun,
+  day: string,
+): Promise<RunPlan & { versionId: string }> {
+  const { product, mode, kind } = await takesWork(tx, o.caseId);
   await hasNoRun(tx, o.caseId);
   const version = await newestVersion(tx, product);
+  const { team } = version.file;
   for (const job of ["case_research", "case_check"])
-    if (!version.file.team.agents.some((a) => a.job === job))
+    if (!team.agents.some((a) => a.job === job))
       refuse(`The team has no agent for the job ${job}, so nothing can run for it`);
+  const prices: Record<string, string> = { search: o.searchPriced };
+  for (const model of new Set(Object.values(o.models)))
+    prices[model] =
+      (await priceOn(tx, model, day))?.valid_from ?? refuse(`There is no price for ${model}`);
+  return {
+    ...{ versionId: version.id, mode },
+    cardEnds: kind === "working" && o.goal === "file" ? null : cardEnds(team, mode),
+    setup: {
+      ...{ models: o.models, prices, depth: o.depth },
+      questions: team.questions.filter((q) => isAsked(q.depth, o.depth)).length,
+      lookups: o.lookups ?? team.limits.lookups[o.depth],
+    },
+  };
+}
+
+export async function orderRun(
+  tx: CustomerTx,
+  o: NewRun,
+  day: string,
+): Promise<RunPlan & { id: string }> {
+  const { versionId, ...plan } = await planRun(tx, o, day);
   const rows = await tx.query<{ id: string }>(
     `insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd)
      values ($1, $2, $3, $4, $5::jsonb, $6::numeric) returning id::text`,
-    [tx.customerId, o.caseId, version.id, o.goal, JSON.stringify(o.setup), o.limitUsd],
+    [tx.customerId, o.caseId, versionId, o.goal, JSON.stringify(plan.setup), o.limitUsd],
   );
-  return rows[0]?.id ?? refuse("The run was not written");
+  return { id: rows[0]?.id ?? refuse("The run was not written"), ...plan };
 }
 
 /** A stopped or failed run goes on, for somebody who said so. With "limitUsd" it may cost more from now on. */
@@ -287,6 +330,45 @@ export const claimsOfRun = (tx: CustomerTx, runId: string) =>
        from case_claim c where c.run_id = $1 order by c.no`,
     [runId],
   );
+
+/** How a run stands: keys and numbers only, so anybody may print it. */
+export type RunStands = {
+  id: string;
+  caseId: string;
+  goal: "card" | "file";
+  state: "waiting" | "running" | "done" | "stopped" | "failed";
+  reason: string | null;
+  detail: string | null;
+  /** Since when the service it waits for doesn't answer. */
+  waitsSince: string | null;
+  tries: number;
+  limitUsd: string;
+  /** What it cost so far, with what is held for calls on their way. */
+  usd: string;
+  steps: number;
+  calls: number;
+  /** Its searches, and the pages it opened. A page we stayed out of is none. */
+  lookups: number;
+  /** From its first take to its end, or until now. Its waits count too. */
+  seconds: number | null;
+};
+export async function runStands(tx: CustomerTx, runId: string): Promise<RunStands> {
+  const rows = await tx.query<RunStands>(
+    `select r.id::text, r.case_id::text as "caseId", r.goal, r.state, r.reason, r.detail, r.tries,
+            to_json(r.waits_since) #>> '{}' as "waitsSince", r.limit_usd::text as "limitUsd",
+            (coalesce(s.usd, 0) + (select coalesce(sum(h.usd), 0) from spend_held h where h.run_id = r.id))::text as usd,
+            s.steps, s.calls,
+            s.searches + (select count(*) from case_page p where p.run_id = r.id and p.opened <> 'shut')::int as lookups,
+            round(extract(epoch from coalesce(r.ended_at, clock_timestamp()) - r.started_at))::int as seconds
+       from case_run r,
+            lateral (select sum(cost_usd) as usd, count(*)::int as steps, count(*) filter (where kind = 'model')::int as calls,
+                            count(*) filter (where kind = 'search' and state = 'ok')::int as searches
+                       from case_step where run_id = r.id) s
+      where r.id = $1`,
+    [runId],
+  );
+  return rows[0] ?? refuse(`There is no such run: ${runId}`);
+}
 
 /** Stops whatever of a case is open: for a person, or because the case was closed. A call on its way still writes its step. */
 export async function stopRuns(
