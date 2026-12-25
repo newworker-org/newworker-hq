@@ -6001,7 +6001,7 @@ select pg_temp.same('p780 a report body is the old form or a sheet with its topi
   '1: ok 2: ok 3: ok 4: ok 5: ok 6: ok 7: ok 8: ok 9: ok');
 rollback to savepoint probe_report_sheet;
 
--- ---------- 0093: a customer above its products, its cases and their log. Probes p781 to p794. ----------
+-- ---------- 0093: a customer above its products, its cases and their log. Probes p781 to p795. ----------
 -- Two sample customers, A and B, each with a person, a product, a version, a case, claims, a score, a state and log lines.
 -- cust() runs one statement as a role with a customer, a writer and a sign-in session named, brings every rule that waits
 -- for the end of the transaction forward, undoes everything, and answers the statement's one value, or the error's code.
@@ -6239,12 +6239,17 @@ select pg_temp.same('p790 a state is one of the version''s, its kind comes from 
    end $d$$q$) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into customer_case (customer_id, product_id, no, name, mode, version_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a2', 2, 'Örnek', 'list', '00000000-0000-0000-0000-0000000093a3')$q$),
   '23514 23514 23514 closed/good 23514 0 42501 42501 23514');
-create function pg_temp.cust_score(proven int, possible int, outcome text, steady text, share text, line int default 60) returns text language sql as $$
+-- "ground" is the claim behind each answer that counted.
+create function pg_temp.cust_score(proven int, possible int, outcome text, steady text, share text, line int default 60,
+                                   ground uuid default '00000000-0000-0000-0000-0000000093a6') returns text language sql as $$
   select format($q$with z as (insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome)
-       values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 2, '00000000-0000-0000-0000-0000000093a3', 'card', current_date, %s, %s, %s, %L) returning id)
-     insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, proven, possible)
-     select '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', z.id, 'signal', v.* from z, (values ('steady', %s), ('our_share', %s)) v returning 'taken'$q$,
-    proven, possible, line, outcome, steady, share)
+       values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 2, '00000000-0000-0000-0000-0000000093a3', 'card', current_date, %s, %s, %s, %L) returning id),
+     a as (insert into case_score_answer (customer_id, case_id, score_id, kind, key, part, said, answer, proven, possible)
+       select '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', z.id, 'signal', v.* from z, (values ('steady', %s), ('our_share', %s)) v returning *),
+     c as (insert into case_score_claim (customer_id, case_id, score_id, kind, key, claim_id)
+       select a.customer_id, a.case_id, a.score_id, a.kind, a.key, g from a, (select %L::uuid) x (g) where a.answer <> 'unknown' and g is not null)
+     select distinct 'taken' from a$q$,
+    proven, possible, line, outcome, steady, share, ground)
 $$;
 select pg_temp.same('p791 a score is the sum of its signals and each has the team file''s part and points (unknown proves nothing, none gives nothing), its line and outcome fit, a second case with the same address is refused, a checker is never the model or the agent that wrote the claim, and a held-back answer counts as unknown',
   pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
@@ -6265,6 +6270,18 @@ select pg_temp.same('p791 a score is the sum of its signals and each has the tea
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', 'holds', 'ornek-model-1')$q$, who => 'agent:checker') || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_claim_check (customer_id, case_id, claim_id, verdict, model) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a6', 'holds', 'ornek-model-2')$q$),
   '23514 taken 23514 23505 23514 23514');
+select pg_temp.same('p795 no answer that counts stands without a sourced claim behind it: not a full, not a none, and not on a guess; an unknown needs none',
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    pg_temp.cust_score(60, 100, 'passed', $w$'safe', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$, ground => null),
+    pg_temp.cust_score(0, 40, 'under_line', $w$'safe', 'none', 'none', 0, 0$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$, ground => null),
+    $q$do $d$ begin
+       insert into case_claim (id, customer_id, case_id, no, question, mark, text, basis, model, version_id) values
+         ('00000000-0000-0000-0000-0000000093a8', '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 3, 'changed', 'guess', 'Zam yapacak.', 'Eğilim', 'ornek-model-1', '00000000-0000-0000-0000-0000000093a3');
+       execute $e$$q$ || pg_temp.cust_score(60, 100, 'passed', $w$'safe', 'full', 'full', 60, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$, ground => '00000000-0000-0000-0000-0000000093a8') || $q$$e$;
+     end $d$$q$]) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_score(0, 40, 'under_line', $w$'safe', 'none', 'none', 0, 0$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$)) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', pg_temp.cust_score(0, 100, 'under_line', $w$'safe', 'unknown', 'unknown', 0, 60$w$, $w$'urgency', 'unknown', 'unknown', 0, 40$w$, ground => null)),
+  '23514 taken taken');
 select pg_temp.same('p792 the erase right alone empties the words of a claim about a person and writes its line; it cannot change what the claim says otherwise, and the services cannot erase',
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$with e as (update case_claim set text = null, value = null, quote = null, basis = null, looked_at = null, searched = null, source_address = null, source_title = null, erased_at = now()
      where about_person = 'p1' and customer_id = '00000000-0000-0000-0000-0000000093a0' returning id) select count(*) from e$q$, 'hq_maint', 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
