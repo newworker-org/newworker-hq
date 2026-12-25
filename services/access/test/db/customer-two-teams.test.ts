@@ -179,7 +179,8 @@ describe("two teams with different jobs", () => {
       expect(shop).toContain(words);
       expect(supplier).not.toContain(words);
     }
-    expect(shop).toContain("24.01.2027’ye kadar ilana yeniden bakılır. Sorumlu: Gezgin");
+    // 30 days on is a Sunday, so the day is the Monday after it.
+    expect(shop).toContain("25.01.2027’ye kadar ilana yeniden bakılır. Sorumlu: Gezgin");
     // This team has no "front" in its file: no opening, and nobody to call.
     expect(shop).not.toMatch(/Kimi arayalım|Önerimiz/);
   });

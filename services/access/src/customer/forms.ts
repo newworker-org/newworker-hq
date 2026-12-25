@@ -164,8 +164,16 @@ const signal = z.strictObject({
   ask: line(),
   events: z.array(key).min(1).optional(),
   customer_question: line().optional(),
+  /** Questions whose answers are names: they stand under the customer's question, so it is clear whom it means. */
+  names_from: z.array(key).min(1).optional(),
   full: mark.extend({ points: z.number().int().min(1) }),
-  half: mark.extend({ points: z.number().int().min(1) }).optional(),
+  half: mark
+    .extend({
+      points: z.number().int().min(1),
+      /** What an agent says that got only so far. A person who looked can't say it, so nobody offers it to them. */
+      agent_only: z.literal(true).optional(),
+    })
+    .optional(),
   none: mark,
 });
 const owner = z.union([
@@ -259,8 +267,18 @@ export const teamFile = z.strictObject({
     .strictObject({
       /** Lines the writer writes, beside one for each part of the file: "reading/1". */
       opening: z.array(z.strictObject({ key, name: line(60), ask: line(500) })).default([]),
-      /** The claims that answer these say whom to talk to. */
-      contact: z.strictObject({ name: line(60), questions: z.array(key).min(1) }).optional(),
+      /**
+       * The one sentence the page opens with: why this brand. "line" is one of the opening lines, which then stands there and
+       * not among the others. "questions" are those whose answer ties the brand to the customer: where the writer's line
+       * doesn't stand, the newest of these does.
+       */
+      reason: z.strictObject({ line: key, questions: z.array(key).default([]) }).optional(),
+      /** The part of the file that says why now. It stands under the verdict then, and not a second time in the file. */
+      now: key.optional(),
+      /** The claims that answer these say whom to talk to. "part" stands with them, and not a second time in the file. */
+      contact: z
+        .strictObject({ name: line(60), questions: z.array(key).min(1), part: key.optional() })
+        .optional(),
       /** The stop rules whose answer a reader looks for first. A no is shown as well, with its reason. */
       rules: z.strictObject({ name: line(60), rules: z.array(key).min(1) }).optional(),
     })
@@ -595,12 +613,18 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   }
 
   // the front of the page
-  const { opening = [], contact, rules: first } = team.front ?? {};
+  const { opening = [], reason, now, contact, rules: first } = team.front ?? {};
   for (const k of twice(opening.map((o) => o.key))) say(`front.opening: "${k}" stands twice`);
   for (const o of opening)
     if (keys(team.file_parts).has(o.key))
       say(`front.opening: "${o.key}" is a part of the file already`);
+  if (reason) known("front.reason", reason.line, opening, "opening line");
+  for (const q of reason?.questions ?? []) known("front.reason", q, team.questions, "question");
+  if (now) known("front.now", now, team.file_parts, "file part");
   for (const q of contact?.questions ?? []) known("front.contact", q, team.questions, "question");
+  if (contact?.part) known("front.contact", contact.part, team.file_parts, "file part");
+  if (contact?.part !== undefined && contact.part === now)
+    say(`front.contact: "${now}" stands under why now already`);
   for (const r of first?.rules ?? []) {
     known("front.rules", r, team.stop_rules, "stop rule");
     if (team.stop_rules.some((x) => x.key === r && !x.active))
@@ -618,9 +642,15 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       if (!feedable.has(f))
         say(`questions.${q.key}: it feeds "${f}", which is no signal or stop rule`);
   }
-  for (const s of signals)
+  for (const s of signals) {
     if (!fed.has(s.key) && !s.customer_question)
       say(`signal ${s.key}: no question feeds it and it has no customer_question`);
+    if (s.names_from !== undefined && !s.customer_question)
+      say(`signal ${s.key}: names_from belongs to a signal with a customer_question`);
+    if (s.half?.agent_only && !s.customer_question)
+      say(`signal ${s.key}: agent_only belongs to a signal with a customer_question`);
+    for (const q of s.names_from ?? []) known(`signal ${s.key}`, q, team.questions, "question");
+  }
 
   // stop rules
   for (const r of team.stop_rules) {
@@ -735,15 +765,18 @@ export function siteFaults(file: ClaimsFile, sites: readonly SiteLine[]): string
   });
 }
 
+/** What an answer needs to know of a claim it names. */
+export type Earlier = Pick<ClaimsFile["claims"][number], "question" | "mark" | "absent">;
+
 /**
  * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
- * for already, "before" the number of each claim that is in it, with its question. "known" are the people it named so far.
+ * for already, "before" each claim that is in it, by its number. "known" are the people it named so far.
  */
 export function claimsFaults(
   file: ClaimsFile,
   { team }: VersionFile,
   answered: ReadonlySet<string>,
-  before: ReadonlyMap<number, string> = new Map(),
+  before: ReadonlyMap<number, Earlier> = new Map(),
   known: Known = { people: [], company: [] },
 ): string[] {
   const faults = workFaults(file.work);
@@ -804,11 +837,12 @@ export function claimsFaults(
         say(`ties: there is no claim ${k} in this case`);
     if (t.from === t.to) say(`ties: "${t.from}" is tied to itself`);
   }
+  const claimOf = (k: string | number) => (typeof k === "string" ? claims.get(k) : before.get(k));
   /** An answer stands on claims that answer one of its own questions. The team's file says which those are. */
   const standsOn = (at: string, key: string, keys: readonly (string | number)[]) => {
     for (const k of keys) {
       const isNew = typeof k === "string";
-      const about = isNew ? claims.get(k)?.question : before.get(k);
+      const about = claimOf(k)?.question;
       const name = isNew ? `"${k}"` : `${k}`;
       if (about === undefined)
         say(`${at}: there is no claim ${name}${isNew ? "" : " in this case"}`);
@@ -831,9 +865,14 @@ export function claimsFaults(
       say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
     else {
       standsOn(`stop ${s.rule}`, s.rule, s.claims);
-      if (known.look_up !== undefined && s.answer === "no")
+      // "It is a bank, and banks sell no goods" is proven by a page. "Its name is not on the list" is not.
+      const isShown = s.claims.some((k) => {
+        const c = claimOf(k);
+        return c?.mark === "sourced" && !c.absent;
+      });
+      if (known.look_up !== undefined && s.answer === "no" && !isShown)
         say(
-          `stop ${s.rule}: only a person may say no to it, after looking it up. Answer yes with a page, or unknown`,
+          `stop ${s.rule}: only a person may say no to it, after looking it up. A no of yours needs a claim with a page that says why the rule can't meet this brand. Otherwise it is unknown`,
         );
     }
   }

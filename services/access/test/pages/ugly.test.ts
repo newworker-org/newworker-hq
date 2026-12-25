@@ -38,8 +38,12 @@ const each = (piece: (i: number) => string, size: number, before = "") => {
   }
   return out.join("");
 };
-/** Runs it for so long. What takes longer is stopped, so a fault here fails one test and doesn't hang them all. */
-const ends = (work: () => unknown, ms = SECOND) => expect(() => within(ms, work)).not.toThrow();
+/**
+ * Runs it as long as the reader lets our work on one text run (config/pages.yaml). What takes longer is stopped, so a fault
+ * here fails one test and doesn't hang them all.
+ */
+const ends = (work: () => unknown, ms = readPagesConfig().readMs) =>
+  expect(() => within(ms, work)).not.toThrow();
 
 const LOC = "<urlset><url><loc>https://ornek.example/";
 describe("a site map", () => {
@@ -59,9 +63,16 @@ describe("a site map", () => {
       "as many maps as fit",
       () => each((i) => `<loc>https://ornek.example/page-${i}.xml</loc>`, PAGE, "<sitemapindex>"),
     ],
+    ["addresses that are none", () => full("<loc>http:// ", PAGE, "<urlset>")],
   ])("%s", (_, text) => {
     const map = text();
     ends(() => mapIn(map));
+  });
+
+  it("is no map from more marks on than a map may have, whatever stands in them", () => {
+    const of = (n: number) => mapIn(`<urlset>${"<loc> ".repeat(n)}`);
+    expect(of(50_000)).toEqual({ kind: "pages", terms: [] });
+    expect(of(50_001)).toBeNull();
   });
 });
 

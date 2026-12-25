@@ -12,6 +12,8 @@ header{display:flex;flex-wrap:wrap;gap:0 24px;justify-content:space-between;colo
 h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .under{color:var(--nw-grey-6);margin-block-start:4px}
 .answer{margin-block-start:24px}
+.reason{margin-block-end:16px}
+.reason>.claim>summary{font-size:20px;line-height:1.4}
 .answer h2{font-size:32px;line-height:1.2}
 .big{font-size:18px;margin-block-start:4px}
 .label{color:var(--nw-grey-5);font-size:14px}
@@ -19,6 +21,11 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .says>.claim>summary{font-size:18px}
 summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-yellow)}
+.whom{display:block;margin-block-start:4px;font-size:14px}
+.choices{margin-block:8px}
+.choices li{padding-block:6px;border-block-start:var(--nw-line) solid var(--nw-grey-2)}
+.due{margin-block-start:8px;font-size:14px}
+.points{margin-block-start:12px}
 .alarm{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-risk)}
 .alarm>.label{color:var(--nw-risk)}
 .looks li{padding-block:8px}
@@ -39,14 +46,17 @@ summary:hover{background:var(--nw-ground-hover)}
 summary:focus-visible,a:focus-visible{outline:2px solid var(--nw-paper);outline-offset:2px}
 .in{padding:4px 0 16px 16px}
 .tag{font-size:13px;color:var(--nw-grey-5);white-space:nowrap}
-.tag::before{content:"\\00a0 "}
+.tag{margin-inline-start:4px}
 .heard{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .tag.warn{color:var(--nw-data-2)}
 .see{display:grid;grid-template-columns:16px 1fr;align-items:baseline;padding-block:4px}
 .see::before{content:"\\2192";color:var(--nw-grey-5);font-size:12px}
 .see a{text-decoration-color:var(--nw-grey-3)}
 dd>.see{padding-block:0}
-dl:target{border-inline-start:2px solid var(--nw-paper);scroll-margin-block-start:96px}
+.back{display:none;font-size:14px;margin-block-end:4px;scroll-margin-block-start:96px}
+.back:target{display:block}
+.back:target~dl,.see a:target{outline:2px solid var(--nw-paper);outline-offset:2px}
+.see a:target{scroll-margin-block-start:96px}
 dl{display:grid;grid-template-columns:144px 1fr;gap:8px 16px;font-size:14px;padding:12px;background:var(--nw-ground-raised)}
 dt{color:var(--nw-grey-5)}
 dd{grid-column:-2/-1}
@@ -72,6 +82,7 @@ q{quotes:"“" "”"}
 .ask b{font-weight:500}
 .part i,.total i,.ask i{font-style:normal;color:var(--nw-grey-5);font-weight:400}
 .ask~p{color:var(--nw-grey-6);font-size:14px}
+.ask~p.said{color:inherit;font-size:inherit}
 .ask~p.warn{color:var(--nw-data-2)}
 .rest>summary{color:var(--nw-grey-6)}
 .asked{color:var(--nw-grey-5);font-size:14px;margin-block-start:8px}

@@ -42,6 +42,16 @@ const wordsOf = (name: string) =>
     .split(" ")
     .filter((w) => w !== "");
 
+/** Names for a person to read in a row: each company once, as it was first written, with its form or without. */
+export function eachOnce(names: readonly string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const n of names) {
+    const bare = wordsOf(n).join(" ");
+    if (bare !== "" && !seen.has(bare)) seen.set(bare, n.trim());
+  }
+  return [...seen.values()];
+}
+
 /** How a word stands to one of the other name: the same, the same with an ending, or its first letter alone. */
 function wordIs(a: string, b: string): "same" | "ending" | "initial" | null {
   if (a.length > b.length) return wordIs(b, a);

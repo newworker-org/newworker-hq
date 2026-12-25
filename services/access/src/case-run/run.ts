@@ -155,7 +155,7 @@ async function talkOf(
   const stands = live(c).filter((k) => !fallen.has(k.no) && (isPerson(k.who) || k.grounded));
   const work = claimsWork({
     ...{ ...author, stage: isQuick ? "card" : "file", depth, version: c.version, mode: c.mode },
-    before: new Map(live(c).map((k) => [k.no, k.question])),
+    before: new Map(live(c).map((k) => [k.no, k])),
     has: new Set(stands.map((k) => k.question)),
     said: new Set(
       answersNow(c)

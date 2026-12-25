@@ -303,7 +303,7 @@ describe("opening a case", () => {
       state: "new",
       kind: "new",
       nextStep: "Kısa bakış yapılır",
-      nextOn: "2026-12-26",
+      nextOn: "2026-12-28",
       owner: "agent:researcher",
       score: null,
     });
@@ -366,7 +366,7 @@ describe("a researcher's hand-in", () => {
     expect(s.score).toMatchObject({ n: 1, proven: 65, possible: 100, line: 60, outcome: "passed" });
     // Behind the points stand claims 2 and 3. Claim 1 only fills the file.
     expect(s.score).toMatchObject({ claims: 2, checked: 0 });
-    expect(s).toMatchObject({ state: "reading", because: "passed", nextOn: "2026-12-27" });
+    expect(s).toMatchObject({ state: "reading", because: "passed", nextOn: "2026-12-28" });
     expect(s.numbers).toEqual({ a: 1, b: 2, c: 3, d: 4, e: 5 });
   });
 
@@ -410,7 +410,7 @@ describe("a researcher's hand-in", () => {
       stays: "same",
     });
     const again = await later.addClaims({ caseId, file: under, sha256: sha() });
-    expect(again).toMatchObject({ state: "later", nextOn: "2027-03-11" });
+    expect(again).toMatchObject({ state: "later", nextOn: "2027-03-12" });
     expect(again.stays).toBeUndefined();
   });
 
@@ -685,6 +685,21 @@ describe("the customer's one answer", () => {
     expect(await answer("steady", "full")).toMatch(/no question to the customer/);
     expect(await answer("our_share", "half")).toMatch(/no half/);
     expect(await answer("x", "full")).toMatch(/no signal or active stop rule "x"/);
+  });
+
+  it("a half that only an agent can say is refused, and full or none is taken", async () => {
+    const { customer, caseId } = await withCase("list", (v) => {
+      for (const s of v.team.score.flatMap((p) => p.signals))
+        if (s.key === "steady" && s.half) {
+          s.customer_question = "Ödemelerinde gecikme gördünüz mü?";
+          s.half.agent_only = true;
+        }
+    });
+    await db.addClaims({ caseId, file: claims(), sha256: sha() });
+    const answer = (said: "half" | "none") =>
+      db.answer({ caseId, key: "steady", answer: said, who: theirs(customer) });
+    expect(await refusal(answer("half"))).toMatch(/what an agent says that couldn't look/);
+    expect((await answer("none")).score).toMatchObject({ proven: 25 });
   });
 });
 

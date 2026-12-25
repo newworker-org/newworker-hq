@@ -11,7 +11,7 @@
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r typecheck",
-    "test": "vitest run && pnpm -r test",
+    "test": "vitest run && pnpm -r --workspace-concurrency=1 test",
     "build": "pnpm -r build",
     "maker": "tsx eval/maker/cli.ts",
     "links:measure": "tsx eval/links/measure.ts",

@@ -9,6 +9,7 @@ import type {
   CASE_STATE_KINDS,
 } from "@hq/contracts";
 import { isPerson, type Place, placesOf } from "../../customer/current.js";
+import { workingDay } from "../../customer/days-off.js";
 import {
   type Now,
   nextState,
@@ -21,6 +22,7 @@ import {
   type ChecksFile,
   type ClaimsFile,
   claimsFaults,
+  type Earlier,
   type HandedClaim,
   siteFaults,
   twice,
@@ -246,12 +248,14 @@ async function enter(
 ): Promise<void> {
   const state = stateOf(version.file.team, to.state);
   let step: { next: string; on: string; owner: string } | null = null;
-  if (state.kind !== "closed")
+  if (state.kind !== "closed") {
+    const [at] = await tx.query<{ zone: string }>("select time_zone as zone from customer");
     step = {
       next: to.next ?? state.next ?? "",
-      on: to.on ?? plusDays(today, state.days ?? 0),
+      on: to.on ?? workingDay(plusDays(today, state.days ?? 0), at?.zone ?? ""),
       owner: to.owner ?? ownerOf(state.owner ?? { ours: "daily" }, await openDuties(tx, today)),
     };
+  }
   // Whatever still works on the case ends with it, and when a person takes it out of the team's hands.
   if (state.kind === "closed")
     await stopRuns(
@@ -607,8 +611,8 @@ export async function addClaims(
     ...file.ties.map((t) => t.to),
     ...[...file.signals, ...file.stops].flatMap((s) => s.claims),
   ].filter((k) => typeof k === "number");
-  const there = await tx.query<{ id: string; no: number; who: string; question: string }>(
-    "select id::text, no, who, question from case_claim where case_id = $1 and no = any($2::int[])",
+  const there = await tx.query<{ id: string; no: number; who: string } & Earlier>(
+    "select id::text, no, who, question, mark, absent from case_claim where case_id = $1 and no = any($2::int[])",
     [caseId, named],
   );
   const before = new Map(there.map((c) => [c.no, c.id]));
@@ -623,7 +627,7 @@ export async function addClaims(
     file,
     version.file,
     new Set(answered.map((a) => a.question)),
-    new Map(there.map((c) => [c.no, c.question])),
+    new Map(there.map((c) => [c.no, c])),
     {
       people: peopleIn(labelled, version.file.team),
       company: (await brandOf(tx, caseId)).names,
@@ -768,6 +772,8 @@ function whatTheySaid(
     if (said === "yes" || said === "no")
       refuse(`"${key}" is answered with full, half, none or unknown`);
     if (said === "half" && !signal.half) refuse(`"${key}" has no half`);
+    if (said === "half" && signal.half?.agent_only)
+      refuse(`The half of "${key}" is what an agent says that couldn't look. Answer full or none`);
     const words = { full: signal.full, half: signal.half, none: signal.none, unknown: undefined };
     return { kind: "signal", words: words[said as keyof typeof words]?.when };
   }
