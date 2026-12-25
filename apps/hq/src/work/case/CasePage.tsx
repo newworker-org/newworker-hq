@@ -16,7 +16,13 @@ import { Page } from "../kit/Page.js";
 import { Word } from "../kit/Say.js";
 import { StartButton } from "../kit/Start.js";
 import { useFrame } from "../Shell.js";
+import { W } from "../words.js";
 import { EvidenceRoom } from "./Evidence.js";
+import { Findings } from "./Findings.js";
+import { History } from "./History.js";
+import { Questions } from "./Questions.js";
+import { Score } from "./Score.js";
+import { Sources } from "./Sources.js";
 import { Summary } from "./Summary.js";
 
 type Part = {
@@ -24,7 +30,14 @@ type Part = {
   label: string;
   page: (one: { data: WorkCase; team: string }) => ReactNode;
 };
-const PARTS: Part[] = [{ tab: undefined, label: "Karar özeti", page: Summary }];
+const PARTS: Part[] = [
+  { tab: undefined, label: "Karar özeti", page: Summary },
+  { tab: "bulgular", label: "Bulgular", page: Findings },
+  { tab: "puan", label: "Puan", page: Score },
+  { tab: "sorular", label: "Sorular", page: Questions },
+  { tab: "kaynaklar", label: W.sources, page: Sources },
+  { tab: "gecmis", label: "Geçmiş", page: History },
+];
 
 export function CasePage() {
   const { team, no, tab } = useParams({ strict: false }) as {
