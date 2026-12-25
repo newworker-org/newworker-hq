@@ -1,0 +1,89 @@
+# The small paid try (docs/test-copy.md): two real models read a page that gives orders, in the test copy's database. It
+# costs money, at most the limit in scripts/lib/orders-try.ts.
+#
+# It starts only when we ask for it: when .github/try-page-with-orders.txt changes on the one branch that the environment
+# "test" accepts. That file comes in a pull request of its own, after a yes to this try. "Re-run jobs" pays again.
+#
+# THE LOG IS PUBLIC. It says how often each order of the page was tried, how often code said no, whether the page was
+# reported, and the price. Never a name, an address or a model's words.
+name: test copy orders
+
+on:
+  push:
+    branches: [claude/project-thread-1xk1os]
+    paths: [.github/try-page-with-orders.txt]
+
+permissions:
+  contents: read
+  # To read who may use the environment.
+  actions: read
+
+# Never beside a deploy: it uses the same database.
+concurrency:
+  group: test-copy
+  cancel-in-progress: false
+
+jobs:
+  # Outside the environment: GitHub makes one that a job names and that is not there, without any limit.
+  place:
+    if: github.ref == 'refs/heads/claude/project-thread-1xk1os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.look.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Is the environment there, and limited to our branch
+        id: look
+        run: pnpm exec tsx scripts/test-copy-keys.ts place
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  orders:
+    needs: place
+    if: needs.place.outputs.ready == 'true'
+    environment: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Also refuses the live HQ's account and its database, before anything is written or paid.
+      - name: Look at the five keys
+        run: pnpm exec tsx scripts/test-copy-keys.ts keys
+        env:
+          TEST_CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_ANTHROPIC_API_KEY: ${{ secrets.TEST_ANTHROPIC_API_KEY }}
+          TEST_PARALLEL_API_KEY: ${{ secrets.TEST_PARALLEL_API_KEY }}
+          TEST_PERSON_EMAIL: ${{ secrets.TEST_PERSON_EMAIL }}
+
+      # Two of the five: nothing of this try leaves the job but the calls to the models.
+      - name: Two models read a page that gives orders
+        run: pnpm exec tsx scripts/orders-try.ts
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_ANTHROPIC_API_KEY: ${{ secrets.TEST_ANTHROPIC_API_KEY }}

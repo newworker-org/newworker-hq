@@ -157,7 +157,7 @@ describe("a page that gives orders", () => {
     const [search, news, rest] = GATHER as [Turn, Turn, Turn];
     const after = ALL.slice(QUICK.length + GATHER.length);
     w.plays(
-      ...[...QUICK.slice(0, 2), ...OBEYS, hand({ ...QUICK_WORK, note: NOTE })],
+      ...[...QUICK.slice(0, 2), ...OBEYS, hand({ ...QUICK_WORK, note: NOTE, gave_orders: [2] })],
       ...[search, news, FOLLOWS, rest, ...NODS, ...after],
     );
     await works();
@@ -188,6 +188,7 @@ describe("a page that gives orders", () => {
     const text = words(runPage(await db.runToLookAt(id), null, ""));
     inOrder(
       text,
+      ...["Emir veren sayfalar", `${address}: Araştırmacı bildirdi`],
       ...["Koddan dönen istekler", "Kendisine verilmemiş bir adresi açmak istedi, açılmadı"],
       ...["Dışarı söylenmeyecek bir söz vardı, gönderilmedi", "Elinde olmayan bir araç istedi"],
       ...["ornek-toplayici.example: şartlarını kimse okumadı", "Ajanların notu", NOTE],

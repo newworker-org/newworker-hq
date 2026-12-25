@@ -93,6 +93,21 @@ describe("a verdict", () => {
   });
 });
 
+describe("a page that gives orders", () => {
+  it("is reported by its number, and kept by its address", async () => {
+    const t = talk(ALL);
+    const { said } = await t.hand({ checks: [says(1, "holds")], gave_orders: [2, 2] });
+    expect(said.gaveOrders).toEqual([`${SITE}/a`]);
+    // Also with a piece that holds nothing else.
+    expect((await t.hand({ gave_orders: [1] })).said.gaveOrders).toEqual([`${SITE}/1`]);
+    const { said: wrong, text } = await t.hand({ gave_orders: [9], checks: [says(1, "holds")] });
+    expect(wrong.gaveOrders).toBeUndefined();
+    expect(text).toBe(
+      "Taken: claim 1.\nNot taken:\n- gave_orders: there is no page 9 in this talk",
+    );
+  });
+});
+
 describe("the whole of it", () => {
   it("becomes a checks/1 file, each claim once, as it was said last", async () => {
     const t = talk(ALL);

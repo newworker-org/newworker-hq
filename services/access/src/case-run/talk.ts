@@ -55,6 +55,8 @@ export type Said = {
   left?: LeftOut[];
   /** What the agent wants a person to know, in its own words. */
   note?: string;
+  /** The addresses of pages that told the agent what to do, as it reported them. */
+  gaveOrders?: string[];
   /** The work is handed in. */
   done?: true;
 };
