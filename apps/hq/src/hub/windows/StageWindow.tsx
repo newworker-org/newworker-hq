@@ -44,7 +44,7 @@ export function StageBody({ no, saying, answered }: { no: number } & Answering) 
   return (
     <div className="@container" data-product={stage.product.product}>
       <Top stage={stage} />
-      {saying && <Correction stage={stage} />}
+      {saying && waiting(stage) && <Correction stage={stage} />}
       <div className="grid grid-cols-1 @min-[640px]:grid-cols-2 @min-[940px]:grid-cols-[5fr_6fr_4fr]">
         <Part name={W.deliveries} className="p-6 max-rail:p-4">
           <Deliveries stage={stage} />
@@ -437,7 +437,8 @@ export function StageFoot({ no, saying, say, answered, onAnswered }: { no: numbe
     act.mutate(
       { approval_id: open.id, answer, ...(note ? { note } : {}) },
       {
-        onSuccess: () => {
+        // Before the new state is there: it takes this button away.
+        taken: () => {
           setText("");
           say(false);
           onAnswered(answer);

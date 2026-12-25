@@ -149,7 +149,7 @@ export function RequestFoot({ sent, onSent }: Requesting) {
               ...(form.product ? { product_id: form.product.id } : {}),
             },
             {
-              onSuccess: ({ no }) => {
+              taken: ({ no }) => {
                 onSent(no);
                 form.clear();
               },

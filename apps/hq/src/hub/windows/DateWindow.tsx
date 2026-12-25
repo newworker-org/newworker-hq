@@ -121,7 +121,7 @@ function useAnswer(stage: HubStage | undefined, say: (on: boolean) => void) {
       act.mutate(
         { date_id: id, answer: "declined", note },
         {
-          onSuccess: () => {
+          read: () => {
             setWhy("");
             say(false);
           },

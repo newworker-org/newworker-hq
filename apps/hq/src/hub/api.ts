@@ -104,16 +104,34 @@ export const fileHref = (no: number) => `${place().files}${no}`;
 export type ActBody<A extends HubAct> = z.input<(typeof HUB_ACTS)[A]["body"]>;
 type ActAnswer<A extends HubAct> = z.output<(typeof HUB_ACTS)[A]["answer"]>;
 
-/** Sends one act. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
-export function useAct<A extends HubAct>(act: A) {
+/**
+ * What a part does once its act is taken: at once, or when the pages have been read again. Both run even if the part has
+ * gone meanwhile, because the new state took its button away.
+ */
+type Then<Answer> = {
+  taken?: (answer: Answer) => void;
+  read?: () => void;
+};
+
+/** Sends one act of the customer. */
+export const useAct = <A extends HubAct>(act: A) =>
+  useWrite((body: ActBody<A>) =>
+    ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, hub(`acts/${act}`), {
+      method: "POST",
+      body: HUB_ACTS[act].body.parse(body),
+    }),
+  );
+
+/** Sends one thing. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
+export function useWrite<Body, Answer>(send: (body: Body) => Promise<Answer>) {
   const queries = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (body: ActBody<A>) =>
-      ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, hub(`acts/${act}`), {
-        method: "POST",
-        body: HUB_ACTS[act].body.parse(body),
-      }),
-    onSuccess: () => readAgain(queries),
+    mutationFn: ({ body }: { body: Body; then: Then<Answer> }) => send(body),
+    onSuccess: async (answer, { then }) => {
+      then.taken?.(answer);
+      await readAgain(queries);
+      then.read?.();
+    },
     onError: (error) => {
       if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
     },
@@ -125,10 +143,10 @@ export function useAct<A extends HubAct>(act: A) {
     going.current = status === "pending";
   }, [status, submittedAt]);
   /** Pressed twice, it is sent once: the second press comes before the button can say that it works. */
-  const once: typeof mutate = (...args) => {
+  const once = (body: Body, then: Then<Answer> = {}) => {
     if (going.current) return;
     going.current = true;
-    mutate(...args);
+    mutate({ body, then });
   };
   return { ...mutation, mutate: once };
 }

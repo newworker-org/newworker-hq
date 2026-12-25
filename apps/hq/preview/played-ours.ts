@@ -19,6 +19,7 @@ export const SHORT: Record<Who, string> = {
   maker: "ornek-uretim",
   many: "ornek-kalabalik",
   none: "ornek-yeni",
+  sixty: "ornek-altmis",
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

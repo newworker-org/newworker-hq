@@ -11,10 +11,10 @@ import {
   type HubOursMarks,
   hubOursCustomers,
 } from "@hq/contracts";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
 import { ask } from "../../api/client.js";
-import { homeQuery, readAgain, stageQuery } from "../api.js";
+import { homeQuery, stageQuery, useWrite } from "../api.js";
 import { place } from "../place.js";
 
 export const customersQuery = queryOptions({
@@ -31,16 +31,15 @@ export const useStageMarks = (no: number) => marksIn(useQuery(stageQuery(no)).da
 
 type Body<A extends HubOursAct> = z.input<(typeof HUB_OURS_ACTS)[A]["body"]>;
 type Answer<A extends HubOursAct> = z.output<(typeof HUB_OURS_ACTS)[A]["answer"]>;
-/** Does one act of ours. After it everything of this customer is read again. */
-export function useOursAct<A extends HubOursAct>(act: A) {
-  const queries = useQueryClient();
-  return useMutation({
-    mutationFn: (body: Body<A>) =>
-      ask(
-        HUB_OURS_ACTS[act].answer as unknown as z.ZodType<Answer<A>>,
-        `${place().api}/acts/${act}`,
-        { method: "POST", body: HUB_OURS_ACTS[act].body.parse(body) },
-      ),
-    onSettled: () => readAgain(queries),
-  });
-}
+/** Does one act of ours, as useAct does the customer's. */
+export const useOursAct = <A extends HubOursAct>(act: A) =>
+  useWrite((body: Body<A>) =>
+    ask(
+      HUB_OURS_ACTS[act].answer as unknown as z.ZodType<Answer<A>>,
+      `${place().api}/acts/${act}`,
+      {
+        method: "POST",
+        body: HUB_OURS_ACTS[act].body.parse(body),
+      },
+    ),
+  );
