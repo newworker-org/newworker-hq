@@ -50,14 +50,18 @@ export async function readTerms(
   // A page of terms on another site may be the provider's of a form on this one. So its own come first.
   const wanted = links
     .toSorted((x, y) => isAway(x) - isAway(y) || x.rank - y.rank)
-    .filter((l, i, all) => all.findIndex((x) => keyOf(x) === keyOf(l)) === i)
-    .slice(0, PAGES_MOST);
+    .filter((l, i, all) => all.findIndex((x) => keyOf(x) === keyOf(l)) === i);
   const pages: Look[] = [];
-  for (const { address } of wanted) {
+  for (const { address } of wanted.filter((l) => l.rank < 4).slice(0, PAGES_MOST)) {
     if (stopped?.aborted) break;
     pages.push(await bring(address, doors, page, stopped));
   }
-  return { home, map: maps.seen, pages };
+  // Another site's speaks of nothing here.
+  const privacy = wanted.find((l) => l.rank >= 4 && !isAway(l));
+  return {
+    ...{ home, map: maps.seen, pages },
+    ...(privacy ? { privacy: await bring(privacy.address, doors, page, stopped) } : {}),
+  };
 
   async function readMaps(at: URL): Promise<{ seen: TermsSeen["map"]; terms: TermsLink[] }> {
     const { first: next, maybe } = mapsWorthAsking(await mapsOf(at.origin));
@@ -89,8 +93,12 @@ export async function readTerms(
   }
 }
 
-/** One page, whether its address ends in "/" or not. */
-const keyOf = (l: TermsLink) => l.address.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+/** One page, whether its address ends in "/" or not, and in whatever language: its terms are the same in each. */
+const keyOf = (l: TermsLink) =>
+  l.address
+    .replace(/^https?:\/\/(www\.)?/, "")
+    .replace(/\/$/, "")
+    .replace(/^([^/]+)\/(tr|en|de|fr|es|it|ar|ru)([-_]\w\w)?(?=\/)/i, "$1");
 
 /** A map may come as a packed file, whatever its name says. */
 function unpacked(body: Buffer): string {

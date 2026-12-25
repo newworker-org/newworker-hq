@@ -15,10 +15,14 @@ const plain = (text: string) =>
 
 // ---------- links ----------
 const RANKS = [
-  /kullani(m|ci) ?(kosul|sart|sozlesme)|yasal ?(uyari|bildirim|not)|hukuki ?(uyari|bildirim)|telif|terms ?(of|and|&) ?(use|service|conditions)|terms ?conditions|user ?agg?reement|legal ?(notice|information)|copyright/,
+  /kullani(m|ci) ?(kosul|sart|sozlesme)|yasal ?(uyari|bildirim|not)|hukuki ?(uyari|bildirim)|telif|terms ?(of|and|&) ?(use|service|conditions)|terms ?conditions|user ?agg?reement|legal ?(notice|information)|copyright|(gizlilik|privacy|cerez\w*|cookies?) (ve|and|&) (yasal|legal|kosul|sart|kullanim|terms)|\b(yasal|legal|kosullar\w*|sartlar\w*|terms) (ve|and|&) (gizlilik|privacy|cerez|cookie)/,
   /uye(lik)? ?sozlesme|sozlesme(ler)? ve form|hukum ve (kosul|sart)|^(site )?(sozlesmeler|sozlesme|kosullar|sartlar|yasal|legal|terms|hukuki)$|site ?kosul/,
-  /satis ?sozlesme|^kunye( bilgi\w*)?$|kunye(si)?$|^imprint$/,
+  /satis ?(sozlesme|sart|kosul)|\b(yasal|legal|hukuki)\b|^kunye( bilgi\w*)?$|kunye(si)?$|^imprint$/,
 ];
+/** Some sites have what they forbid there and nowhere else, so it is always read too. */
+const PRIVACY = /gizlilik|privacy/;
+/** What the law on personal data has every site say. A site without a page on privacy has this one. */
+const NOTICE = /kvkk|aydinlatma|kisisel veri/;
 /** Pages that are never a site's terms, whatever else their name says. */
 const OTHER =
   /gizlilik|kvkk|aydinlatma|cerez|cookie|privacy|iade|teslimat|kargo|kampanya|garanti|odeme|cekilis/;
@@ -45,8 +49,9 @@ function namesIn(url: URL): string[] {
 
 const NO_PAGE = /\.(jpe?g|png|webp|gif|svg|avif|ico|mp4|zip)$/i;
 
-/** How much a link speaks of the site's terms: 1 the most, 3 the least, 0 not at all. */
-export function termsRank(words: string, url: URL): 0 | 1 | 2 | 3 {
+/** How much a link speaks of the site's terms: 1 the most, 3 the least, 0 not at all. 4 is the page on privacy, and 5
+ * what stands in for it. */
+export function termsRank(words: string, url: URL): TermsLink["rank"] | 0 {
   if (NO_PAGE.test(url.pathname)) return 0;
   const names = [words, ...namesIn(url)]
     .map((name) => plain(name).replace(/\s+/g, " ").trim())
@@ -55,11 +60,13 @@ export function termsRank(words: string, url: URL): 0 | 1 | 2 | 3 {
     const at = RANKS.findIndex((rank) => rank.test(name));
     return at < 0 || (at > 0 && OTHER.test(name)) ? [] : [at + 1];
   });
-  return ranks.length === 0 ? 0 : (Math.min(...ranks) as 1 | 2 | 3);
+  if (ranks.length > 0) return Math.min(...ranks) as 1 | 2 | 3;
+  if (names.some((name) => PRIVACY.test(name))) return 4;
+  return names.some((name) => NOTICE.test(name)) ? 5 : 0;
 }
 
 /** An address that speaks of terms, and how plainly (termsRank). */
-export type TermsLink = { address: string; rank: 1 | 2 | 3 };
+export type TermsLink = { address: string; rank: 1 | 2 | 3 | 4 | 5 };
 const LINKS_MOST = 8;
 /** Whose terms stand on many sites, under a form or in the foot, and bind nobody who reads the site itself. */
 const PROVIDERS = ["google.com", "hcaptcha.com", "cloudflare.com", "shopify.com", "apple.com"];
@@ -86,8 +93,14 @@ export function termsLinksIn(html: string, at: URL): TermsLink[] {
   }
   return plainest(found.values());
 }
-const plainest = (all: Iterable<TermsLink>) =>
-  [...all].toSorted((a, b) => a.rank - b.rank).slice(0, LINKS_MOST);
+const plainest = (all: Iterable<TermsLink>) => {
+  const sorted = [...all].toSorted((a, b) => a.rank - b.rank);
+  const isPrivacy = (l: TermsLink) => l.rank >= 4;
+  return [
+    ...sorted.filter((l) => !isPrivacy(l)).slice(0, LINKS_MOST),
+    ...sorted.filter(isPrivacy).slice(0, 2),
+  ];
+};
 function textIn(from: Tree.ParentNode): string {
   const stack: Tree.Node[] = [from];
   let out = "";
@@ -141,9 +154,14 @@ const ROBOTS =
   /\b(robot(?! ?degil)|spider|crawl(er|ing)|orumcek|scrap(er|ing)|bot(lar|s)?\b|veri madenciligi|data mining)/;
 const AUTOMATIC =
   /\b(otomatik (arac|program|yazilim|sistem|yontem|yol)|automat(ed|ic) (means|tool|device|system|process))/;
+/** Taking a site's data together, whoever does it. */
+const COLLECTING = /(?<!kisisel )veriler\w* (toplan|derlen|cekil)\w* .{0,60}(kotuye kullan|yasak)/;
 /** What the law on personal data has every shop say of its own machines. */
 const OWN_MACHINES = /kisisel veri|islenen veri|personal data/;
-const YOUR_RIGHT = /otomatik sistem\w*( ile| \w+iyla)? analiz/g;
+/** Every shop of two large makers of shops says it: nobody may overload its machines. */
+const OVERLOADING = /otomatik program\w* yukle\w* zorla\w*/g;
+const YOUR_RIGHT =
+  /otomatik sistem\w*( ile| \w+iyla)? analiz|\b(solely|exclusively) (through|by|via) automat(ed|ic) (means|systems)/g;
 const NOT =
   /m[ae]z(lar|siniz)?\b|yasak|izinsiz|kacin|aykiri|ihlal|\b(not|no|never|without|prohibit\w*|forbid\w*)\b/;
 /** A line of a list of what is forbidden: the word "forbidden" stands above it. */
@@ -151,14 +169,32 @@ const DOING = /m[ae]([ky]|si|s?in[ae]?)?\b|kullan|\bus(e|ing)\b|ing\b/;
 const THE_SITE = /\bsite|icerik|sayfa|erisi|veri|taran|content|page|access/;
 
 const COPY =
-  "(kopya|cogalt|alinti|iktibas|yayinla|yayimla|dagit|kullanil|copy|copie|reproduc|quot|republish|distribut|used?\\b)";
+  "(kopya|cogalt|alinti|iktibas|yayinla|yayimla|dagit|kullan(il|ama)|copy|copie|reproduc|quot|republish|distribut|used?\\b)";
 const NO_LEAVE =
-  "(izinsiz|izni? ?(olmadan|olmaksizin|alinmadan|alinmaksizin|alinmadikca)|without (?!your)[\\w ,'’]{0,60}(permission|consent|authori[sz]ation))";
+  "(izinsiz|izi?n\\w* ?(olmadan|olmaksizin|olmadikca|alinmadan|alinmaksizin|alinmadikca|verilmeden|verilmedikce)|without (?!your)[\\w ,'’]{0,60}(permission|consent|authori[sz]ation))";
+const WITH_LEAVE =
+  "(ancak|yalniz\\w*|sadece) .{0,80}(izi?n\\w* (alinarak|alinmak|alindi\\w*|ile|dahilinde)|izniyle)";
 const COPYING = [
-  new RegExp(`${NO_LEAVE}.*${COPY}|${COPY}.*${NO_LEAVE}`),
-  /(kopyalana|cogaltila|alintilana|iktibas edile|alinti yapila|yayinlana|yayimlana)m[ae]z/,
+  new RegExp(`${NO_LEAVE}.*${COPY}|${COPY}.*${NO_LEAVE}|${WITH_LEAVE}.*${COPY}`),
+  /((kopyala|alintila|yayinla|yayimla)(na|ya)|(cogalt|alinti yap)(il)?a|iktibas ed(il)?e)m[ae]z/,
+  /\b(icerik|icerig|yazi(?!li)|metin|metn|bilgi|haber|gorsel|resim|sayfa).*izinsiz (kullanim|kullanma)\w* .{0,40}(yasak|ihlal|suc|m[ae]z)/,
+  /(kopyalan|cogaltil|alintilan|yayinlan|yayimlan)\w*.{0,120}izin veril(me|mez)/,
   /(may|must|can) ?not (be )?(copy|copied|reproduce|republish|quote)/,
 ];
+/** What it says of the data of its members, or of whom it answers to, speaks of no copying unless it says so itself. */
+const NOT_COPYING =
+  /(diger|baska) kullanici\w* .{0,30}bilgi|sorumluluk kabul etme|sorumlu (tutulam|degil)/;
+/** What a page on privacy says of its visitors: their data, and not the site's words or pictures. */
+const YOUR_DATA = new RegExp(
+  [
+    "(kisisel|kullanici|uye|musteri|ziyaretci)\\w* (tarafindan \\w+ )?(veri|bilgi)|(veri|bilgi)(ler)?iniz",
+    // The leave is the member's to give, not the site's.
+    "(kullanici|uye|musteri|ziyaretci)(n?in|ler\\w*) (onay|izn|haber|riza|talimat)",
+    "\\b(your|personal|user|customer) (data|information)",
+  ].join("|"),
+);
+const ITS_CONTENT =
+  /icerik|yazi(?!li)|metin|gorsel|resim|fotograf|content|\btexts?\b|image|picture/;
 /** The exchange's own words on its index. Every page of finance news has to carry them, and they bind nothing else. */
 const EXCHANGE = /^["“]?bist (isim|ismi)\b/;
 const PRIVATE = [
@@ -168,21 +204,27 @@ const PRIVATE = [
 
 /** The sentences of a text that seem to forbid us something. It knows the usual words only, so it proves no silence.
  * "home" is the text of the site's home page: a line that stands there too belongs to the frame of every page, headlines
- * and goods with it, so a robot in it counts only when the line speaks of the site. */
-export function forbidsIn(text: string, home = ""): Finding[] {
+ * and goods with it, so a robot in it counts only when the line speaks of the site. "isPrivacy": the text tells what the
+ * site does with the data of its visitors, with programs of its own. */
+export function forbidsIn(text: string, home = "", isPrivacy = false): Finding[] {
   const frame = new Set(sentencesOf(home));
   return sentencesOf(text).flatMap((sentence): Finding[] => {
     const said = plain(sentence);
     if (EXCHANGE.test(said)) return [];
-    if (forbidsPrograms(said, frame.has(sentence))) return [{ kind: "programs", sentence }];
-    if (COPYING.some((c) => c.test(said))) return [{ kind: "copying", sentence }];
+    const isYourData = isPrivacy && YOUR_DATA.test(said) && !ITS_CONTENT.test(said);
+    if (isYourData && !(ROBOTS.test(said) && NOT.test(said))) return [];
+    if (COLLECTING.test(said) || forbidsPrograms(said, frame.has(sentence) || isPrivacy))
+      return [{ kind: "programs", sentence }];
+    const speaksOfCopying = NOT_COPYING.test(said) ? COPYING.slice(1) : COPYING;
+    if (speaksOfCopying.some((c) => c.test(said))) return [{ kind: "copying", sentence }];
     return PRIVATE.some((p) => p.test(said)) ? [{ kind: "private", sentence }] : [];
   });
 }
 function forbidsPrograms(said: string, isFrame: boolean): boolean {
   const isRobot = ROBOTS.test(said);
-  if (!isRobot && !AUTOMATIC.test(said.replace(YOUR_RIGHT, ""))) return false;
-  if (isFrame) return NOT.test(said) && THE_SITE.test(said);
+  if (!isRobot && !AUTOMATIC.test(said.replace(YOUR_RIGHT, "").replace(OVERLOADING, "")))
+    return false;
+  if (isFrame) return NOT.test(said) && (THE_SITE.test(said) || new RegExp(NO_LEAVE).test(said));
   return NOT.test(said) || (DOING.test(said) && (isRobot || !OWN_MACHINES.test(said)));
 }
 const sentencesOf = (text: string) =>
@@ -190,6 +232,8 @@ const sentencesOf = (text: string) =>
 
 // ---------- the verdict ----------
 const SENTENCE_MOST = 600;
+/** A home page with fewer letters proves nothing by naming no terms: it is closed for work, or a door to something else. */
+const HOME_LEAST = 600;
 
 /** An error of the site's own, or of the line to it. It says nothing about the terms, so it is tried again another day. */
 const isPassing = (look: Look) =>
@@ -197,6 +241,14 @@ const isPassing = (look: Look) =>
   (look.opened === "refused" && (look.status >= 500 || look.status === 429)) ||
   // We could not ask what it allows.
   (look.opened === "shut" && ["robots_unread", "pause", "address", "terms"].includes(look.why));
+/** Its link leads to nothing. */
+const isGone = (look: Look) =>
+  look.opened === "refused" && (look.status === 404 || look.status === 410);
+const allOf = ({ home, pages, privacy }: TermsSeen) => [
+  home,
+  ...pages,
+  ...(privacy ? [privacy] : []),
+];
 const textOf = (look: Look) => ("text" in look ? look.text : "");
 const at = (look: Look) => ("final" in look && look.final ? look.final : look.address);
 
@@ -206,10 +258,12 @@ const at = (look: Look) => ("final" in look && look.final ? look.final : look.ad
  * and a page that gives it orders wins nothing.
  */
 export function lineOf(seen: TermsSeen, charsMost: number): TermsLine | "ask_model" | null {
-  const { home, pages, map } = seen;
-  const all = [home, ...pages];
+  const { home, pages, map, privacy } = seen;
+  const all = allOf(seen);
   const found = all.flatMap((look) =>
-    forbidsIn(textOf(look), textOf(home)).map((f) => ({ ...f, address: at(look) })),
+    forbidsIn(textOf(look), textOf(home), look === privacy).map((f) => ({
+      ...{ ...f, address: at(look) },
+    })),
   );
   if (found.length > 0) return shutBy(found);
   if (home.opened === "shut" && home.why === "robots")
@@ -220,16 +274,20 @@ export function lineOf(seen: TermsSeen, charsMost: number): TermsLine | "ask_mod
     ...{ verdict: "ask", why: "not_seen", address, sentence: null },
   });
   if (home.opened !== "content" && home.opened !== "part") return unseen(at(home));
-  const half = pages.find((p) => p.opened !== "content");
+  const read = pages.filter((p) => !isGone(p));
+  const half = (read.length > 0 ? read : pages).find((p) => p.opened !== "content");
   if (half) return unseen(at(half));
-  if (pages.length === 0 && (map === "part" || home.opened === "part")) return unseen(null);
+  if (privacy && !isGone(privacy) && privacy.opened !== "content") return unseen(at(privacy));
+  const saysLittle = home.opened === "part" || textOf(home).length < HOME_LEAST;
+  if (pages.length === 0 && (map === "part" || saysLittle)) return unseen(null);
   const letters = textsOf(seen).reduce((n, t) => n + t.text.length, 0);
   return letters > charsMost ? unseen(null) : "ask_model";
 }
 
 /** The line once a model looked for what code doesn't know the words of. */
-export function lineWith(seen: TermsSeen, found: readonly Finding[]): TermsLine {
-  const all = [seen.home, ...seen.pages];
+export function lineWith(seen: TermsSeen, said: readonly Finding[]): TermsLine {
+  const found = said.filter((f) => !EXCHANGE.test(plain(f.sentence)));
+  const all = allOf(seen);
   const proven = found.flatMap((f) => {
     const sentence = even(f.sentence);
     const page = sentence && all.find((look) => even(textOf(look)).includes(sentence));
@@ -257,7 +315,7 @@ function shutBy(found: readonly (Finding & { address: string })[]): TermsLine {
 /** The words a model is asked about: of every page the lines that no page before it had. */
 export function textsOf(seen: TermsSeen): { address: string; text: string }[] {
   const had = new Set<string>();
-  return [seen.home, ...seen.pages].flatMap((look) => {
+  return allOf(seen).flatMap((look) => {
     const lines = textOf(look)
       .split("\n")
       .filter((line) => {

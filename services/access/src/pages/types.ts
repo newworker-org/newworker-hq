@@ -54,6 +54,8 @@ export type TermsSeen = {
   map: "read" | "none" | "part";
   /** Its pages of terms that were asked for, those that say it plainest first. */
   pages: Look[];
+  /** Its page on privacy, where it has one. It is no page of terms, and some sites forbid there what they forbid. */
+  privacy?: Look;
 };
 
 /** "programs": no program may read the site. "copying": nothing may be copied or quoted. "private": for private use only. */

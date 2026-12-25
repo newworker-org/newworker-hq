@@ -712,6 +712,52 @@ describe("the terms of a site, before anything else is read on it", () => {
     ]);
   });
 
+  it("are read together with the privacy page, however many pages of terms there are", async () => {
+    const paths = ["/uyelik-sozlesmesi", "/satis-sozlesmesi", "/yasal", "/telif", "/kosullar"];
+    const links = ["/gizlilik", ...paths].map((p) => `<a href="${p}">${p.slice(1)}</a>`);
+    sites = {
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${links.join(" ")}`),
+      ...Object.fromEntries(
+        ["/gizlilik", ...paths].map((p) => [`www.ornek-marka.example${p}`, page(TERMS)]),
+      ),
+    };
+    const terms = await start().terms("http://www.ornek-marka.example/", doors());
+    expect(terms.pages).toHaveLength(4);
+    expect(terms.privacy).toMatchObject({
+      address: "http://www.ornek-marka.example/gizlilik",
+      opened: "content",
+    });
+  });
+
+  it("are read together with the notice on personal data where a site has no privacy page", async () => {
+    sites = {
+      "www.ornek-marka.example/": page(
+        `<p>${LONG}</p><a href="/kvkk">KVKK</a> <a href="/yasal">Yasal uyarı</a>`,
+      ),
+      "www.ornek-marka.example/kvkk": page(TERMS),
+      "www.ornek-marka.example/yasal": page(TERMS),
+    };
+    const terms = await start().terms("http://www.ornek-marka.example/", doors());
+    expect(terms.pages.map((p) => p.address)).toEqual(["http://www.ornek-marka.example/yasal"]);
+    expect(terms.privacy?.address).toBe("http://www.ornek-marka.example/kvkk");
+  });
+
+  it("are read in one language, though the site map names each page in several", async () => {
+    const at = (path: string) => `http://www.ornek-marka.example${path}`;
+    sites = {
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${FOOT}`),
+      "www.ornek-marka.example/sitemap.xml": map(
+        ...[at("/en/kullanim-kosullari"), at("/tr/kullanim-kosullari"), at("/en/legal")],
+      ),
+      "www.ornek-marka.example/kullanim-kosullari": page(TERMS),
+      "www.ornek-marka.example/en/legal": page(TERMS),
+    };
+    expect((await seen()).pages).toEqual([
+      [at("/kullanim-kosullari"), "content"],
+      [at("/en/legal"), "content"],
+    ]);
+  });
+
   it("are left alone when robots.txt doesn't let us in: nothing else is asked of the site", async () => {
     sites = {
       "www.ornek-marka.example/robots.txt": text("User-agent: *\nDisallow: /"),

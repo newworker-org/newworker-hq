@@ -42,7 +42,7 @@ Give every sentence that says one of these, in any language and in any words:
 
 It counts wherever it stands: in the foot of the home page, in an agreement for members or for buyers, in the middle of a long paragraph, or as one item of a list whose first line says that all of this is forbidden. It counts also when it speaks only to members, only of "content", or only of large amounts.
 
-It does not count when it speaks only of the logo, the name or the trademark, only of goods that may not be sold on, only of what members may write or upload, or only of how the site treats the data of its visitors. "All rights reserved" alone does not count.
+It does not count when it speaks only of the logo, the name or the trademark, only of goods that may not be sold on, only of what members may write or upload, or only of how the site treats the data of its visitors. A sentence that only says whom the texts, the pictures or the rights belong to, such as "All rights reserved", does not count either.
 
 When you are not sure whether a sentence counts, give it. Copy each one letter by letter, one unbroken piece of the text, at most ${FOUND_MOST} of them. Answer with the tool "terms", once, also when there is none.`;
 export const TERMS_TOOL = {
@@ -119,7 +119,7 @@ export function siteTerms(n: Needs): (address: string) => Promise<Next> {
 
     const home = "final" in seen.home && seen.home.final ? hostOf(seen.home.final) : host;
     const hosts = [host, ...(home !== host && isUnread(home) ? [home] : [])];
-    const looked = [seen.home, ...seen.pages].map((p) => ({
+    const looked = [seen.home, ...seen.pages, ...(seen.privacy ? [seen.privacy] : [])].map((p) => ({
       address: p.address,
       opened: p.opened,
     }));

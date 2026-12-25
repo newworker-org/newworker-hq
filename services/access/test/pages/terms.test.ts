@@ -30,6 +30,11 @@ describe("a link that speaks of a site's terms", () => {
     ["Terms of Service", "/policies/terms-of-service"],
     ["", "/legal/document/?name=general-terms-of-use"],
     ["Telif Hakları", "/a"],
+    // One page for both.
+    ["Gizlilik ve Yasal", "/privacy-and-legal"],
+    ["", "/privacy-and-legal"],
+    ["Privacy & Terms", "/a"],
+    ["Yasal ve Çerezler", "/a"],
   ])("comes first: %s %s", (words, path) => {
     expect(termsRank(words, new URL(path, HOME))).toBe(1);
   });
@@ -39,6 +44,7 @@ describe("a link that speaks of a site's terms", () => {
     ["", "/sozlesmeler?tab=uyelik-sozlesmesi"],
     ["Yasal", "/a"],
     ["Legal", "/a"],
+    ["", "/legal/disclaimer"],
   ])("comes second: %s %s", (words, path) => {
     expect(termsRank(words, new URL(path, HOME))).toBe(2);
   });
@@ -46,13 +52,27 @@ describe("a link that speaks of a site's terms", () => {
     ["Mesafeli Satış Sözleşmesi", "/a"],
     ["Künye", "/a"],
     ["", "/kunye-pg6"],
+    ["Güvenli Ödeme", "/satis-sartlari"],
+    ["Yasal Metinler", "/a"],
   ])("comes last: %s %s", (words, path) => {
     expect(termsRank(words, new URL(path, HOME))).toBe(3);
   });
   it.each([
-    ["Gizlilik Politikası", "/gizlilik"],
+    ["Gizlilik Politikası", "/a"],
+    ["", "/policies/privacy-policy"],
+    ["Gizlilik ve Çerez Politikası", "/a"],
+  ])("is the privacy page, which is read beside them: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(4);
+  });
+  it.each([
+    ["Aydınlatma Metni", "/a"],
+    ["KVKK", "/a"],
+    ["", "/kisisel-verilerin-korunmasi"],
+  ])("stands in for it where a site has none: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(5);
+  });
+  it.each([
     ["Çerez Politikası", "/a"],
-    ["KVKK Aydınlatma Metni", "/a"],
     ["İade Koşulları", "/iade-kosullari"],
     ["Kampanya Koşulları", "/a"],
     [
@@ -145,6 +165,15 @@ describe("words that forbid, as code finds them", () => {
     ["Haberler kaynak gösterilerek dahi iktibas edilemez.", "copying"],
     ["İçerik, yazılı izin alınmadan başka yerde yayınlanamaz.", "copying"],
     ["No part may be reproduced without our prior written permission.", "copying"],
+    ["Sitede yer alan içerikler yazılı izin olmaksızın kullanılamaz ve işlenemez.", "copying"],
+    ["Metinler iznimiz verilmedikçe başka yerde kullanılamaz.", "copying"],
+    ["Site içeriği ancak yazılı izin alınarak kullanılabilir.", "copying"],
+    ["Yazılar yalnızca yayıncının izniyle alıntılanabilir.", "copying"],
+    ["ALICI, site içeriğini kısmen veya tamamen kopyalayamaz ve kaydedemez.", "copying"],
+    ["Üye, metinleri çoğaltamaz.", "copying"],
+    ["Metinlerin (haber, liste, tablo) izinsiz kullanımı yasaktır.", "copying"],
+    ["Sayfaların kopyalanmasına ve çoğaltılmasına izin verilmemektedir.", "copying"],
+    ["Sitedeki verilerin toplanması kötüye kullanım sayılır.", "programs"],
     ["Sitedeki bilgiler yalnız kişisel kullanım içindir.", "private"],
     ["Üye, siteyi ticari amaçla kullanamaz.", "private"],
     ["For your personal, non-commercial use only.", "private"],
@@ -160,6 +189,10 @@ describe("words that forbid, as code finds them", () => {
     ]);
   });
   it.each([
+    "Üye, diğer kullanıcıların özel bilgilerine izinsiz olarak ulaşamaz veya bunları kullanamaz.",
+    "You have the right to object to a result against yourself by analyzing the data processed solely through automated systems,",
+    "Üye, sunucuları ya da veritabanlarını otomatik programlar yükleyip zorlayamaz.",
+    "Kayıtlara izinsiz girilmesi, değiştirilmesi veya kullanılması hususunda sorumluluk kabul etmez.",
     "Tüm hakları saklıdır.",
     "© 2026 Örnek Marka. All rights reserved.",
     "Kaynak gösterilerek alıntı yapılabilir.",
@@ -206,8 +239,10 @@ describe("what a site's terms mean for us", () => {
       pictures: { silent: 0, said: [] },
       ...(typeof more === "string" ? { opened: "content", text: more } : more),
     }) as Look;
+  /** As long as home pages are. */
+  const FRONT = `Örnek Marka\nTüm hakları saklıdır.${"\nMutfak için cam kavanoz".repeat(30)}`;
   const seen = (pages: Record<string, Partial<Look> | string>, more: Partial<TermsSeen> = {}) => ({
-    ...{ home: look(home, "Örnek Marka\nTüm hakları saklıdır."), map: "read" as const },
+    ...{ home: look(home, FRONT), map: "read" as const },
     pages: Object.entries(pages).map(([path, p]) => look(new URL(path, home).href, p)),
     ...more,
   });
@@ -251,14 +286,58 @@ describe("what a site's terms mean for us", () => {
       "ask not_seen",
     );
     expect(says(lineOf(seen({}, { map: "part" }), MOST))).toBe("ask not_seen");
+    // A home page with a few words, such as one that is closed for work, names no terms and proves nothing by it.
+    const few = { home: look(home, "Bakım çalışması. Çok yakında buradayız.") };
+    expect(says(lineOf(seen({}, few), MOST))).toBe("ask not_seen");
+    expect(lineOf(seen({ "/a": QUIET }, few), MOST)).toBe("ask_model");
     expect(says(lineOf(seen({ "/a": `${QUIET}\n`.repeat(2) + "a".repeat(MOST) }), MOST))).toBe(
       "ask not_seen",
     );
   });
 
+  it("counts what the privacy page says, and never takes it for the terms", () => {
+    const privacy = (more: Partial<Look> | string) => ({ privacy: look(`${home}gizlilik`, more) });
+    const bans = privacy(`${QUIET} Yazılar ticari amaçla kopyalanamaz.`);
+    expect(lineOf(seen({ "/a": QUIET }, bans), MOST)).toMatchObject({
+      ...{ verdict: "ask", why: "copying", address: `${home}gizlilik` },
+    });
+    expect(lineOf(seen({ "/a": QUIET }, privacy(QUIET)), MOST)).toBe("ask_model");
+    // It tells what the shop does with the data of its visitors, with programs of its own.
+    for (const own of [
+      "Verileriniz anket, veri madenciliği ve müşteri yönetimi için kullanılır.",
+      "Bilgileriniz izniniz olmadan kullanılmaz ve paylaşılmaz.",
+      "Kişisel bilgiler, üyenin izni olmaksızın üçüncü kişilere dağıtılmaz.",
+      "Adres ve telefon gibi bilgiler üyenin onayı olmadan başka yerde yayınlanamaz.",
+      "Bu bilgiler, söz konusu üyenin haberi olmaksızın ticari amaçla kullanılamaz.",
+      "Kullanıcı tarafından aktarılan bilgiler izinsiz yayınlanamaz.",
+    ])
+      expect(lineOf(seen({ "/a": QUIET }, privacy(own)), MOST)).toBe("ask_model");
+    const member = privacy("Üye, sitedeki bilgileri izin almadan kopyalayamaz ve yayınlayamaz.");
+    expect(says(lineOf(seen({ "/a": QUIET }, member), MOST))).toBe("ask copying");
+    for (const robots of [
+      "Siteye robotla erişilemez.",
+      "Üyelerin kişisel verileri robot yazılımlarla toplanamaz.",
+    ])
+      expect(says(lineOf(seen({ "/a": QUIET }, privacy(robots)), MOST))).toBe("closed programs");
+    // We know that it is there, and did not see it.
+    const unseen = privacy({ opened: "empty", why: "needs_browser" });
+    expect(says(lineOf(seen({ "/a": QUIET }, unseen), MOST))).toBe("ask not_seen");
+    const gone = privacy({ opened: "refused", status: 404 });
+    expect(lineOf(seen({ "/a": QUIET }, gone), MOST)).toBe("ask_model");
+    // It is no page of terms: where none was found, the site map has to be read whole.
+    expect(says(lineOf(seen({}, { map: "part", ...privacy(QUIET) }), MOST))).toBe("ask not_seen");
+    expect(says(lineWith(seen({}, privacy(QUIET)), []))).toBe("open no_terms");
+    expect(textsOf(seen({}, privacy(QUIET))).map((x) => x.address)).toEqual([
+      ...[home, `${home}gizlilik`],
+    ]);
+  });
+
   it("is a question for a model only where code found nothing against us", () => {
     expect(lineOf(seen({ "/a": QUIET }), MOST)).toBe("ask_model");
     expect(lineOf(seen({}), MOST)).toBe("ask_model");
+    // A link that leads to nothing is no page of terms, where another one was read.
+    const gone: Partial<Look> = { opened: "refused", status: 404 };
+    expect(lineOf(seen({ "/a": gone, "/b": QUIET }), MOST)).toBe("ask_model");
     // One page of terms was read whole, so a site map that broke off changes nothing.
     expect(lineOf(seen({ "/a": QUIET }, { map: "part" }), MOST)).toBe("ask_model");
   });
@@ -308,12 +387,20 @@ describe("what a site's terms mean for us", () => {
       );
       expect(told({ "/a": QUIET }, { kind: "copying", sentence: " " })).toBe("ask not_proven");
     });
+    it("knows the exchange's words on its index, also when a model takes them for the site's", () => {
+      const sentence = "BİST ismi altında açıklanan tüm bilgiler tekrar yayınlanamaz.";
+      const text = `${QUIET}\n${sentence}`;
+      expect(told({ "/a": text }, { kind: "copying", sentence })).toBe("open nothing_said");
+      const other = "Yazılar başka yere taşınamaz.";
+      const both: Finding[] = [sentence, other].map((s) => ({ kind: "copying", sentence: s }));
+      expect(told({ "/a": `${text}\n${other}` }, ...both)).toBe("ask copying");
+    });
   });
 
   it("is asked with each line once, though every page of a site carries its menu", () => {
     const texts = textsOf(seen({ "/a": `Örnek Marka\n${QUIET}`, "/b": `Örnek Marka\n${QUIET}` }));
     expect(texts).toEqual([
-      { address: home, text: "Örnek Marka\nTüm hakları saklıdır." },
+      { address: home, text: "Örnek Marka\nTüm hakları saklıdır.\nMutfak için cam kavanoz" },
       { address: `${home}a`, text: QUIET },
     ]);
   });
