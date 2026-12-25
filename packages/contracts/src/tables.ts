@@ -1496,6 +1496,14 @@ export const spendKept = z.object({
   cost_usd: numeric.pipe(z.number().positive()),
 });
 
+/** 0101: what a call on its way in a customer's run may cost at most. Names no customer. Its step takes the row away. */
+export const spendHeld = z.object({
+  id: uuid,
+  run_id: uuid,
+  usd: numeric.pipe(z.number().positive()),
+  at: timestamp,
+});
+
 /** One question's mark in one run. Empty until a person gives it. */
 export const examMark = z.object({
   id: uuid,
@@ -2213,6 +2221,7 @@ export const tables = {
   sign_in_code: signInCode,
   sign_in_lock: signInLock,
   spend_kept: spendKept,
+  spend_held: spendHeld,
   exam_mark: examMark,
   brain_section: brainSection,
   brain_rule: brainRule,

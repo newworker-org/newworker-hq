@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { customerCommand } from "../../src/cli/customer.js";
 import type { ClaimsFile, CustomerFile } from "../../src/customer/forms.js";
@@ -97,6 +97,18 @@ describe("the list of sites", () => {
     expect(out).toMatch(why);
     expect(out).not.toMatch(/ornek-/);
     expect(await rows()).toEqual(before);
+  });
+
+  it("holds no customer's own site: a customer.yaml that names one of the list is refused, and nothing is saved", async () => {
+    await load(LIST);
+    const before = await owner("select site from customer where id = $1", [customer.id]);
+    const file = join(mkdtempSync(join(dir, "again-")), "customer.yaml");
+    writeFileSync(file, JSON.stringify({ ...customer, site: "ornek-pazar.example" }));
+    const { status, out } = await run("customer:load", dirname(file), "--by", by);
+    expect(status).toBe(1);
+    expect(out).toMatch(/site: .*list of sites/);
+    expect(out).not.toMatch(/ornek-/);
+    expect(await owner("select site from customer where id = $1", [customer.id])).toEqual(before);
   });
 
   it("is ours to load, and nobody's to change", async () => {

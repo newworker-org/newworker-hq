@@ -20,5 +20,5 @@ duties:                        # who answers for what. Topics: direction, daily,
   - {side: ours, topic: daily, person: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c10, from: 2026-12-28}        # must be there
   - {side: theirs, topic: direction, person: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c20, from: 2026-12-28}  # may be missing
 
-products:                      # each row has its own id. A team's version hangs on it
-  - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c30, product: newshift, line: Tedarikçileri izler, state: active, since: 2026-12-28}
+products:                      # each row has its own id. A team's version hangs on it. month_usd: the most its runs may cost in a month
+  - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c30, product: newshift, line: Tedarikçileri izler, state: active, since: 2026-12-28, month_usd: 40}

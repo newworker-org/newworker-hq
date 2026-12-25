@@ -207,6 +207,21 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
       "update case_page set text = null, beside = null where case_id = $1 and text is not null returning id::text",
       [caseId],
     );
+    // So does all that was said in its runs, and a run that was open ends: it can't go on without it.
+    const talks = await rows<{ steps: number }>(
+      `with gone as (
+         update case_step set message = null
+          where message is not null and run_id in (select id from case_run where case_id = $1) returning run_id),
+       ended as (
+         update case_run set has_words = false, lease_until = null,
+                state = case when ended_at is null then 'stopped' else state end,
+                reason = case when ended_at is null then 'words_gone' else reason end,
+                detail = case when ended_at is null then null else detail end,
+                ended_at = coalesce(ended_at, clock_timestamp())
+          where case_id = $1 and (ended_at is null or id in (select run_id from gone)))
+       select count(*)::int as steps from gone`,
+      [caseId],
+    );
     const changed = new Map<string, Set<string>>([
       ["page", new Set(pages.map((r) => r.id))],
       ["check", new Set(saw.map((r) => r.id))],
@@ -263,6 +278,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
     return {
       ...{ no: c.no, label, emptied: emptied.map((e) => e.no).toSorted((a, b) => a - b) },
       ...{ looked: people.length > 0, found, parts, words, others, pages: pages.length },
+      steps: talks[0]?.steps ?? 0,
       left: { ...left, own: leftAlone.some((l) => l.own), short: leftAlone.some((l) => l.short) },
       own: names.some((n) => hasName(c.own, n)),
       versions: versions.filter((v) => names.some((n) => hasName(v.file, n))).map((v) => v.n),
@@ -295,6 +311,10 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
   if (p.pages > 0)
     lines.push(
       `the words of ${p.pages} page${p.pages === 1 ? "" : "s"} it read are deleted. Their quotes stay in the claims`,
+    );
+  if (p.steps > 0)
+    lines.push(
+      `what was said in ${p.steps} step${p.steps === 1 ? "" : "s"} of its runs is deleted, so none of them can go on`,
     );
   if (!p.looked)
     lines.push(
@@ -347,6 +367,8 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
 const TABLES = [
   ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
   ...[
+    "case_step",
+    "case_run",
     "case_page",
     "case_answer",
     "case_claim_check",

@@ -39,6 +39,7 @@ import {
 import { siteOf } from "../../customer/site.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
 import { newestVersion } from "./customer.js";
+import { stopRuns } from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
@@ -228,6 +229,13 @@ async function enter(
       on: to.on ?? plusDays(today, state.days ?? 0),
       owner: to.owner ?? ownerOf(state.owner ?? { ours: "daily" }, await openDuties(tx, today)),
     };
+  // Whatever still works on the case ends with it.
+  if (state.kind === "closed")
+    await stopRuns(
+      tx,
+      { caseId },
+      to.stop ? { reason: "rule", detail: to.stop.rule } : { reason: "case_closed" },
+    );
   await tx.query(
     `insert into case_state (customer_id, case_id, state, next_step, next_on, owner, because, score_id, result, stop_rule, claim_id, reason, version_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,

@@ -293,6 +293,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   // 0041. mirrored by dangerAct in tables.ts: numbers only, never confirmed by the one who did it.
   // 0041: a kept cost is above 0
   spend_kept: ["CHECK (((cost_usd > (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))"],
+  // 0101: what a call on its way may cost is above 0
+  spend_held: ["CHECK (((usd > (0)::numeric) AND (usd < 'Infinity'::numeric)))"],
   danger_act: [
     `CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" || @ < 0)'::jsonpath))))`,
     "CHECK ((confirmed_by <> done_by))",

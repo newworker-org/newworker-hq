@@ -9,6 +9,8 @@ import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
 import { type Tx, workAgain } from "../tx.js";
 import { newestVersion } from "./customer.js";
+import { kept, keptAll } from "./kept.js";
+import { forgetTalks } from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, everyCustomer, inCustomer, refuse } from "./tx.js";
 
@@ -64,10 +66,6 @@ export function sitesToRead(pool: DbPool) {
 }
 
 // ---------- the pages ----------
-/** What PostgreSQL can keep: no zero byte, no half of a character. */
-const kept = (text: string) => text.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\ufffd");
-const keptAll = <T>(value: T): T =>
-  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "string" ? kept(v) : v));
 const isAddress = (a: string | undefined): a is string =>
   a !== undefined && /^https?:\/\//.test(a) && URL.canParse(a) && a.length <= 2000;
 /** The day a page gives for itself, as it wrote it. Null when there is no such day. */
@@ -111,7 +109,10 @@ export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | nu
   return rows[0]?.id ?? refuse("The page was not kept");
 }
 
-/** Deletes the words of every page read that many days ago or earlier. One line in the log for each case. */
+/**
+ * Deletes the words of every page read that many days ago or earlier, and what was said in every run then, because a page
+ * may stand in it. One line in the log for each case. Answers how many pages.
+ */
 export async function forgetPages(pool: DbPool, days: number, now: Date): Promise<number> {
   let all = 0;
   for (const id of await everyCustomer(pool))
@@ -126,6 +127,7 @@ export async function forgetPages(pool: DbPool, days: number, now: Date): Promis
          select count(*)::int as n from gone`,
         [now.toISOString(), days, tx.customerId, `after_${days}_days`],
       );
+      await forgetTalks(tx, days, now);
       return rows[0]?.n ?? 0;
     });
   return all;

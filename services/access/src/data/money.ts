@@ -72,6 +72,11 @@ export type Spend = {
    * a customer's session.
    */
   houseReserveUsd: string;
+  /**
+   * A run of a customer's team (./customer/run-money.ts): what the customer's product may spend in this month of the
+   * customer, and what its runs spent and hold. Left out for HQ's own work.
+   */
+  product?: { capUsd: string; spentUsd: string };
 };
 
 /** The total of a whole copy of HQ (Spend.total). Exact decimal text. */
@@ -204,9 +209,11 @@ export async function monthMoney(
  * action UNRECORDED. Only parameter numbers go into the text, never a value.
  */
 function monthMoneySql(from: number, to: number, unrecorded: number): string {
-  // spend_kept: the cost of steps an erase took away (0041); their month keeps it.
+  // spend_kept: the cost of steps an erase took away (0041), and of every step of a customer's run (0101). Its month
+  // keeps it. spend_held: what calls on their way in customers' runs hold.
   return `((select coalesce(sum(cost_usd), 0) from run_step where at >= $${from} and at < $${to})
         + (select coalesce(sum(cost_usd), 0) from spend_kept where at >= $${from} and at < $${to})
+        + (select coalesce(sum(usd), 0) from spend_held)
         + (select coalesce(sum(greatest(t.held_usd - coalesce(
                     (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
                        from audit a
@@ -230,8 +237,8 @@ export async function monthSpend(
 
 /**
  * The budget row "total" and what counts against it: every step ever written, the cost of steps an erase took away
- * (spend_kept, 0041), what every task holds now, and the holds kept for a billed call with no step (markUnrecorded)
- * whose task is gone. No month and no erase gives any of it back. Null when there is no such row.
+ * and of every step of a customer's run (spend_kept, 0041 and 0101), what every task and every customer's run holds now,
+ * and the holds kept for a billed call with no step (markUnrecorded) whose task is gone. No month and no erase gives any of it back. Null when there is no such row.
  */
 export async function totalSpend(tx: Tx): Promise<TotalSpend | null> {
   const caps = await tx.query<{ cap: string }>(
@@ -243,6 +250,7 @@ export async function totalSpend(tx: Tx): Promise<TotalSpend | null> {
     `select ((select coalesce(sum(cost_usd), 0) from run_step)
            + (select coalesce(sum(cost_usd), 0) from spend_kept)
            + (select coalesce(sum(held_usd), 0) from task)
+           + (select coalesce(sum(usd), 0) from spend_held)
            + (select coalesce(sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric), 0)
                 from audit a
                where a.action = $1
@@ -342,7 +350,11 @@ async function teamSpend(
  * A customer's session may not call it (the database refuses it): there no reserve is read, and the call counts the
  * whole house month.
  */
-async function houseReserve(tx: Tx, month: BrainMonth, askTask: string | null): Promise<string> {
+export async function houseReserve(
+  tx: Tx,
+  month: BrainMonth,
+  askTask: string | null,
+): Promise<string> {
   if (memberBrainOf(tx) !== null) return "0";
   // An Ask call leaves its own Brain out: its own reserve is its to spend.
   const rows = await tx.query<{ usd: string }>(
@@ -545,9 +557,9 @@ export type ReserveView = Spend & { state: string; budgetUsd: string; holdLevel3
 /**
  * A call's hold, as its step takes it back: what it held, and the last release by the sweep
  * that came before it ("sweptUpTo", the id of that audit line, "0" for none). A release with a
- * later id took this hold away already (writeStep).
+ * later id took this hold away already (writeStep). "id": its row, for a call in a customer's run (spend_held).
  */
-export type Hold = { usd: string; sweptUpTo: string };
+export type Hold = { usd: string; sweptUpTo: string; id?: string };
 
 /** The id of the sweep's last release of this task's holds, "0" for none. */
 async function lastRelease(tx: Tx, taskId: string): Promise<string> {
@@ -570,12 +582,36 @@ export type Warning = {
 };
 
 export type Reserved =
-  | { kind: "held"; sweptUpTo: string; warned: string | null }
+  | { kind: "held"; sweptUpTo: string; warned: string | null; id?: string }
   | { kind: "busy"; lock: BusyLock }
   | { kind: "not_running"; state: string }
   // The Brain's switch was turned on after the call's plan was read: nothing is held or written.
   | { kind: "held_back" }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
+
+/**
+ * Takes the month's lock, then runs "row", which takes the row of the task (or of a customer's run) the call is for.
+ *
+ * Any account can take the lock's number, and a piece of work that holds it can hang. So the wait has an end, for this
+ * transaction only: past it PostgreSQL stops the statement with "lock_not_available", the transaction rolls back, and
+ * the call is not made (lockTimedOut). lock_timeout counts for each lock, so the wait for the row gets only what is left
+ * of lockWaitMs: both waits together end within it. The error says which lock it was (busyLock).
+ */
+export async function underMonthLock<T>(
+  tx: Tx,
+  lockWaitMs: number,
+  row: () => Promise<T>,
+): Promise<T> {
+  if (!Number.isInteger(lockWaitMs) || lockWaitMs < 1) {
+    throw new Error("the wait for the month's lock must be a whole number of milliseconds above 0");
+  }
+  const started = performance.now();
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${lockWaitMs}ms`]);
+  await waitFor("month", () => tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]));
+  const left = Math.max(1, Math.ceil(lockWaitMs - (performance.now() - started)));
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${left}ms`]);
+  return waitFor("task", row);
+}
 
 /**
  * Takes the month's lock, then the task's row, and asks "decide" whether the call may go.
@@ -601,20 +637,7 @@ export async function reserve(
   },
   decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
-  // Any account can take the lock's number, and a piece of work that holds it can hang. So the
-  // wait has an end, for this transaction only: past it PostgreSQL stops the statement with
-  // "lock_not_available", the transaction rolls back, and the call is not made (lockTimedOut).
-  // lock_timeout counts for each lock, so the wait for the task's row gets only what is left of
-  // lockWaitMs: both waits together end within it. The error says which lock it was (busyLock).
-  if (!Number.isInteger(input.lockWaitMs) || input.lockWaitMs < 1) {
-    throw new Error("the wait for the month's lock must be a whole number of milliseconds above 0");
-  }
-  const started = performance.now();
-  await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
-  await waitFor("month", () => tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]));
-  const left = Math.max(1, Math.ceil(input.lockWaitMs - (performance.now() - started)));
-  await tx.query("select set_config('lock_timeout', $1, true)", [`${left}ms`]);
-  const rows = await waitFor("task", () =>
+  const rows = await underMonthLock(tx, input.lockWaitMs, () =>
     tx.query<{ state: string; budget_usd: string; hold_level3: boolean }>(
       `select t.state, t.budget_usd::text, coalesce(b.hold_level3, false) as hold_level3
          from task t left join brain b on b.id = t.brain_id

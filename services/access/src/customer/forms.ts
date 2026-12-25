@@ -92,6 +92,8 @@ export const customerFile = z.strictObject({
         state: z.enum(CUSTOMER_STATES),
         since: day.nullable().default(null),
         until: day.nullable().default(null),
+        /** What the agents may spend for it in a month, in dollars. Without it they spend nothing. */
+        month_usd: z.number().positive().max(100_000).nullable().default(null),
       }),
     )
     .min(1),

@@ -164,10 +164,11 @@ export async function workAgain<T>(
   pool: DbPool,
   run: (tx: Tx) => Promise<T>,
   tries = 3,
+  waitMs?: number,
 ): Promise<T> {
   for (let n = 1; ; n++) {
     try {
-      return await work(pool, run);
+      return await work(pool, run, waitMs);
     } catch (cause) {
       const code = (cause as { code?: string } | null)?.code;
       if ((code === "40P01" || code === "40001") && n < tries) continue;

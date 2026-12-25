@@ -9,11 +9,13 @@ import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
 import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead } from "./pages.js";
 import { addReading } from "./reading.js";
+import * as runs from "./runs.js";
 import { loadSites, type NewSites } from "./sites.js";
 import { type CustomerTx, customerWith, everyCustomer, idOfShort, inCustomer } from "./tx.js";
 import { writeOut } from "./written.js";
 
 export type { After, Stands } from "./case.js";
+export type { NewRun, RunEnd, RunHeld, RunPart, RunSetup, RunStep, TakenRun } from "./runs.js";
 export { Refused } from "./tx.js";
 
 /** A day in a time zone, written 2026-12-25. */
@@ -34,6 +36,11 @@ export function customers(pool: DbPool, clock: Clock) {
     inCustomer(pool, await customerWith(pool, "case", caseId), who, async (tx) =>
       run(tx, await today(tx)),
     );
+
+  /** For the runner that holds a run: it knows whose it is. */
+  const inRun = <T>(run: runs.RunHeld, who: string, work: (tx: CustomerTx) => Promise<T>) =>
+    inCustomer(pool, run.customerId, who, work);
+  const RUNNER = "rule:runner";
 
   return {
     idOfShort: (short: string) => idOfShort(pool, short),
@@ -92,6 +99,29 @@ export function customers(pool: DbPool, clock: Clock) {
     /** The whole case as the text of one file. */
     writeOut: (caseId: string) => inCase(caseId, null, (tx) => writeOut(tx, caseId)),
     stands: (caseId: string) => inCase(caseId, null, (tx) => cases.stands(tx, caseId)),
+
+    // ---------- a run on a case. What it spends: run-money.ts ----------
+    /** An order for one case. Its id. */
+    orderRun: (o: runs.NewRun) => inCase(o.caseId, o.who, (tx) => runs.orderRun(tx, o)),
+    stopRun: async (runId: string, who: string) =>
+      inCustomer(pool, await customerWith(pool, "run", runId), who, (tx) =>
+        runs.stopRuns(tx, { runId }, { reason: "person" }),
+      ),
+    /** A stopped or failed run goes on, with a new limit when one is given. */
+    goOnRun: async (runId: string, who: string, limitUsd?: string) =>
+      inCustomer(pool, await customerWith(pool, "run", runId), who, (tx) =>
+        runs.goOnRun(tx, runId, limitUsd),
+      ),
+    takeRun: (seconds: number) => runs.takeRun(pool, seconds),
+    keepRun: (run: runs.RunHeld, seconds: number) =>
+      inRun(run, RUNNER, (tx) => runs.keepRun(tx, run, seconds)),
+    giveBackRun: (run: runs.RunHeld, how: Parameters<typeof runs.giveBackRun>[2]) =>
+      inRun(run, RUNNER, (tx) => runs.giveBackRun(tx, run, how)),
+    endRun: (run: runs.RunHeld, end: runs.RunEnd) =>
+      inRun(run, RUNNER, (tx) => runs.endRun(tx, run, end)),
+    addStep: (run: runs.RunHeld, step: runs.RunStep & { who: string }) =>
+      inRun(run, step.who, (tx) => runs.addStep(tx, run, step)),
+    stepsSaid: (run: runs.RunHeld) => inRun(run, RUNNER, (tx) => runs.stepsSaid(tx, run.id)),
   };
 }
 export type Customers = ReturnType<typeof customers>;

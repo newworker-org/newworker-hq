@@ -81,7 +81,39 @@ export const CUSTOMER_LOG_OBJECTS = [
   "work",
   "answer",
   "page",
+  "run",
 ] as const;
+
+// ---------- a run of a team on one case (0101) ----------
+/** What a run is asked for: the quick card alone, or the whole file. */
+export const CASE_RUN_GOALS = ["card", "file"] as const;
+export const CASE_RUN_STATES = ["waiting", "running", "done", "stopped", "failed"] as const;
+/** Why it stopped, why it failed, or why it waits again. */
+export const CASE_RUN_REASONS = [
+  ...["rule", "below_line", "money", "person", "case_closed", "words_gone"],
+  ...["refused_twice", "declined", "not_recorded", "broken"],
+  ...["model_down", "cut_off"],
+] as const;
+export const CASE_STEP_PARTS = [
+  "door",
+  "quick",
+  "gather",
+  "check",
+  "repair",
+  "recheck",
+  "write",
+  "file",
+] as const;
+export const CASE_STEP_KINDS = [
+  "order",
+  "model",
+  "search",
+  "page",
+  "picture",
+  "hand_in",
+  "note",
+] as const;
+export const CASE_STEP_STATES = ["ok", "failed", "skipped"] as const;
 
 /**
  * Short names nobody gets: addresses of our own, and words a page of ours may need. The database checks the shape, the
@@ -187,6 +219,8 @@ export const customerProduct = z.object({
   state: z.enum(CUSTOMER_STATES),
   since: dateOnly.nullable(),
   until: dateOnly.nullable(),
+  /** The most its runs may cost in a month, in dollars. Empty: none may start. */
+  month_usd: numeric.nullable(),
 });
 
 /** One saved state of a team's settings, whole: `{ team, profile, instructions }`. Never changed. */
@@ -401,6 +435,59 @@ export const casePage = z.object({
   at: timestamp,
 });
 
+/** One order for one case, and how far it came. */
+export const caseRun = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  version_id: uuid,
+  goal: z.enum(CASE_RUN_GOALS),
+  /** The models and how deep, as ordered: `{ models, questions, lookups }`. */
+  setup: jsonObject,
+  limit_usd: numeric,
+  state: z.enum(CASE_RUN_STATES),
+  reason: z.enum(CASE_RUN_REASONS).nullable(),
+  detail: key.nullable(),
+  /** One more each time a runner takes it. An earlier runner may then do nothing more. */
+  tries: int.min(0),
+  /** How often its runner died, since somebody last looked. */
+  lapses: int.min(0),
+  lease_until: timestamp.nullable(),
+  wake_at: timestamp,
+  started_at: timestamp.nullable(),
+  ended_at: timestamp.nullable(),
+  /** Its steps still hold what was said. Without that it can't go on. */
+  has_words: bool,
+  who,
+  at: timestamp,
+});
+
+/** One call, search, page or hand-in of a run. Its words go after some days, the rest stays. */
+export const caseStep = z.object({
+  run_id: uuid,
+  n: count,
+  customer_id: uuid,
+  part: z.enum(CASE_STEP_PARTS),
+  /** Which conversation of the run. Empty for a step of code. */
+  talk: count.nullable(),
+  kind: z.enum(CASE_STEP_KINDS),
+  state: z.enum(CASE_STEP_STATES),
+  page_id: uuid.nullable(),
+  model: line(100).nullable(),
+  tokens_in: int.nullable(),
+  tokens_out: int.nullable(),
+  tokens_cache_read: int.nullable(),
+  tokens_cache_write: int.nullable(),
+  tokens_cache_write_1h: int.nullable(),
+  cost_usd: numeric,
+  ms: int.nullable(),
+  error: line(1000).nullable(),
+  message: z.unknown().nullable(),
+  call_id: uuid.nullable(),
+  who,
+  at: timestamp,
+});
+
 /** A site opened for one brand before anybody read its terms. Names no customer. */
 export const siteFirst = z.object({ host: text, case_id: uuid, at: timestamp, wanted: int });
 
@@ -444,6 +531,8 @@ export const customerTables = {
   case_score_claim: caseScoreClaim,
   case_state: caseState,
   case_page: casePage,
+  case_run: caseRun,
+  case_step: caseStep,
   site_list: siteList,
   site_first: siteFirst,
   customer_log: customerLog,
@@ -464,6 +553,8 @@ export type CaseScoreAnswer = z.infer<typeof caseScoreAnswer>;
 export type CaseScoreClaim = z.infer<typeof caseScoreClaim>;
 export type CaseState = z.infer<typeof caseState>;
 export type CasePage = z.infer<typeof casePage>;
+export type CaseRun = z.infer<typeof caseRun>;
+export type CaseStep = z.infer<typeof caseStep>;
 export type SiteList = z.infer<typeof siteList>;
 export type SiteFirst = z.infer<typeof siteFirst>;
 export type CustomerLog = z.infer<typeof customerLog>;
@@ -480,6 +571,11 @@ export const CUSTOMER_CHECKED_VALUES = {
   "case_answer.said": SCORE_ANSWERS,
   "case_page.opened": CASE_PAGE_OPENED,
   "case_page.why": CASE_PAGE_WHY,
+  "case_run.goal": CASE_RUN_GOALS,
+  "case_run.state": CASE_RUN_STATES,
+  "case_step.part": CASE_STEP_PARTS,
+  "case_step.kind": CASE_STEP_KINDS,
+  "case_step.state": CASE_STEP_STATES,
   "case_score.stage": SCORE_STAGES,
   "case_score.outcome": SCORE_OUTCOMES,
   "case_score_answer.kind": SCORE_ANSWER_KINDS,
@@ -550,6 +646,26 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (\nCASE opened\n    WHEN 'part'::text THEN COALESCE((why = ANY (ARRAY['script'::text, 'cut'::text])), false)\n    WHEN 'empty'::text THEN COALESCE((why = ANY (ARRAY['needs_browser'::text, 'not_a_page'::text, 'no_words'::text])), false)\n    WHEN 'shut'::text THEN COALESCE((why = ANY (ARRAY['address'::text, 'closed'::text, 'ask'::text, 'terms'::text, 'robots'::text, 'robots_unread'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((why = ANY (ARRAY['network'::text, 'time'::text, 'stopped'::text])), false)\n    ELSE (why IS NULL)\nEND)",
     "CHECK (\nCASE\n    WHEN (opened = ANY (ARRAY['content'::text, 'part'::text])) THEN ((sha256 IS NOT NULL) AND ((text IS NULL) = (beside IS NULL)))\n    ELSE ((title IS NULL) AND (page_day IS NULL) AND (text IS NULL) AND (beside IS NULL) AND (sha256 IS NULL))\nEND)",
   ],
+  case_run: [
+    "CHECK ((jsonb_typeof(setup) = 'object'::text))",
+    "CHECK (((limit_usd > (0)::numeric) AND (limit_usd < 'Infinity'::numeric)))",
+    "CHECK ((detail ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    "CHECK ((tries >= 0))",
+    "CHECK ((lapses >= 0))",
+    "CHECK (\nCASE state\n    WHEN 'stopped'::text THEN COALESCE((reason = ANY (ARRAY['rule'::text, 'below_line'::text, 'money'::text, 'person'::text, 'case_closed'::text, 'words_gone'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((reason = ANY (ARRAY['refused_twice'::text, 'declined'::text, 'not_recorded'::text, 'broken'::text])), false)\n    WHEN 'waiting'::text THEN ((reason IS NULL) OR (reason = ANY (ARRAY['model_down'::text, 'cut_off'::text])))\n    ELSE (reason IS NULL)\nEND)",
+    "CHECK (((state = 'running'::text) = (lease_until IS NOT NULL)))",
+    "CHECK (((state = ANY (ARRAY['done'::text, 'stopped'::text, 'failed'::text])) = (ended_at IS NOT NULL)))",
+    "CHECK ((has_words OR (state <> ALL (ARRAY['waiting'::text, 'running'::text]))))",
+  ],
+  case_step: [
+    "CHECK ((n > 0))",
+    "CHECK ((talk > 0))",
+    "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
+    "CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))",
+    "CHECK ((ms >= 0))",
+    "CHECK (((char_length(error) >= 1) AND (char_length(error) <= 1000)))",
+    "CHECK (((page_id IS NOT NULL) = ((kind = ANY (ARRAY['page'::text, 'picture'::text])) AND (state = 'ok'::text))))",
+  ],
   case_score: [
     "CHECK ((asks ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK (((outcome = 'one_answer'::text) = (asks IS NOT NULL)))",
@@ -613,6 +729,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
   customer_product: [
     "CHECK ((product ~ '^[a-z][a-z0-9_]{1,39}$'::text))",
     "CHECK (((char_length(line) >= 1) AND (char_length(line) <= 300)))",
+    "CHECK (((month_usd > (0)::numeric) AND (month_usd < 'Infinity'::numeric)))",
     "CHECK ((until >= since))",
   ],
   customer_short_name: [

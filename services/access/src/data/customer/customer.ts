@@ -4,6 +4,7 @@ import type { CustomerFile, VersionFile } from "../../customer/forms.js";
 import { normalEmail } from "../../email.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
+import { newestSites } from "./sites.js";
 import { type CustomerTx, inCustomer, refuse } from "./tx.js";
 
 /**
@@ -37,6 +38,12 @@ async function ourPeople(tx: CustomerTx, ours: CustomerFile["ours"]): Promise<nu
 
 export function load(pool: DbPool, file: CustomerFile, who: string, today: string) {
   return inCustomer(pool, file.id, who, async (tx) => {
+    // The list says it the other way round when it is loaded (sites.ts). A site stands in one place.
+    const listed = (await newestSites(tx))?.file.sources ?? [];
+    if (listed.some((s) => s.host === file.site))
+      refuse(
+        "site: this site stands in the list of sites. Take it out there first: pnpm sites:load",
+      );
     let changed = await ourPeople(tx, file.ours);
     const write = async (sql: string, values: unknown[]) => {
       changed += (await tx.query(`${sql} returning 1`, values)).length;
@@ -72,12 +79,12 @@ export function load(pool: DbPool, file: CustomerFile, who: string, today: strin
     changed += await duties(tx, file.duties, today);
     for (const p of file.products)
       await write(
-        `insert into customer_product (id, customer_id, product, line, state, since, until) values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into customer_product (id, customer_id, product, line, state, since, until, month_usd) values ($1, $2, $3, $4, $5, $6, $7, $8)
          on conflict (id) do update set product = excluded.product, line = excluded.line, state = excluded.state,
-                since = excluded.since, until = excluded.until
-          where (customer_product.product, customer_product.line, customer_product.state, customer_product.since, customer_product.until)
-                is distinct from (excluded.product, excluded.line, excluded.state, excluded.since, excluded.until)`,
-        [p.id, file.id, p.product, p.line, p.state, p.since, p.until],
+                since = excluded.since, until = excluded.until, month_usd = excluded.month_usd
+          where (customer_product.product, customer_product.line, customer_product.state, customer_product.since, customer_product.until, customer_product.month_usd)
+                is distinct from (excluded.product, excluded.line, excluded.state, excluded.since, excluded.until, excluded.month_usd)`,
+        [p.id, file.id, p.product, p.line, p.state, p.since, p.until, p.month_usd],
       );
     return { id: file.id, changed };
   });
