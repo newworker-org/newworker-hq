@@ -135,6 +135,7 @@ const modelsSchema = z.strictObject({
   prices: z.array(priceSchema),
   // The set-ups of a customer's run (config/case-run.yaml has the rest).
   case_setups: caseSetups,
+  case_terms: z.string().min(1),
   // The provider's cacheable minimum by model, with its page and date in the file (review SW6-2, finding 2).
   cache_min_tokens: z.record(z.string().min(1), z.number().int().positive()).optional(),
 });

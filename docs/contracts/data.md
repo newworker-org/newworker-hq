@@ -649,6 +649,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `passage.pii`, `page_last`, `page_char`, `part` | the record service writes them when it cuts passages | reads and writes them. A share link reads none of them |
 | the 17 tables of a customer and its cases (0093, 0097, 0100) | nothing. It cannot read them | reads and adds them for the customer it named. Changes only what "A customer and its cases" allows. Never deletes |
 | `site_list` (0099) | nothing. It cannot read it | reads it and adds a new list, in our own work only (no customer's session). Never changes or deletes one |
+| `site_terms` (0105) | nothing. It cannot read it | reads it and adds a line, in our own work only. Only the program that reads terms writes one (`rule:site_terms`). Never changes or deletes one |
 | `site_first` (0100) | nothing. It cannot read it | reads and adds a site, and counts who wanted it (`wanted`), in our own work only. Never changes the rest or deletes one |
 | `record.summary` | no grant: it neither reads nor writes it | writes it once the file is read (one line, 240 characters at most). Its level is the record's. A share link does not read it |
 | `grade` | nothing. It cannot read it | reads and adds it in the Brain it named. Never changes or deletes. The `grader` writes it through the access service |
@@ -877,6 +878,7 @@ A **customer** is a company that bought from us. It stands above its products an
 | `case_run` (0101) | one order for a case, and how far it came | who holds it, where it stands and why, and its limit. A done one never goes on |
 | `case_step` (0101) | one call, search, page or hand-in of a run, with its time and cost | only its words go, whole, after some days or with an erase |
 | `site_list` (0099) | the sites whose terms somebody read, whole. One list for all teams: it names no customer | never. Each load is a row, the newest counts |
+| `site_terms` (0105) | what a program read in the terms of a site: its line, the sentence, and the pages it asked for. One list for all teams: it names no customer and no run | never. The newest line of a site counts, for so many days, and a person's line wins |
 | `site_first` (0100) | a site opened for one brand before anybody read its terms, and for which case. One list for all teams | only the count of who wanted it. A row goes with its case |
 
 - **The seal.** Work names one customer with `set_config('hq.customer', id, true)`, through `inCustomer` in the access service's data module, and sees and writes only its rows. Nobody named, or a customer's sign-in session named (`hq.session`): no rows. The one door before that is `customer_short_name`, which our own work may read to find a customer: short names and ids, nothing else. Once a customer is named, it shows only that one's (0096). The record service and a share link have no right on any of these tables.
@@ -889,8 +891,8 @@ A **customer** is a company that bought from us. It stands above its products an
 - **Reading a written-out case back** is the owner's alone (`hq.customer_read_back`): rows keep their times and writers, and no new line is written for them. A score must fit its version there too. The setting does nothing for a service.
 - **The erase right** (`hq_maint`), which no service login holds, empties the words of a claim about a person, a check's `saw`, an answer's `why` (as handed in and under each score), a state's `next_step` and `reason`, the words, title and address of a page, and a person's name. It may delete a whole customer, table by table. The two commands that use it are in [customer-files.md](customer-files.md), "The two erases".
 - **The list of sites has no customer, so it is not sealed by one.** Our own work reads it whichever customer is named. A customer's sign-in session (`hq.session`) reads and adds none. One of us adds a new list; an agent, a rule and a customer's person do not. No role changes or deletes one.
-- **The words of a page** (`text`, `beside`) are the one thing a service may empty, both at once, and nothing can put them back. The planner keeps no samples of them. `site_first` is not sealed by a customer, like the list of sites: our own work asks whether any brand has opened a site, and no customer's session reads it.
-- Probes p781 to p801.
+- **The words of a page** (`text`, `beside`) are the one thing a service may empty, both at once, and nothing can put them back. The planner keeps no samples of them. `site_first` and `site_terms` are not sealed by a customer, like the list of sites: our own work asks whether any brand has opened a site and what its terms say, and no customer's session reads either.
+- Probes p781 to p802.
 
 ### A run on a case (migrations 0101, 0102)
 

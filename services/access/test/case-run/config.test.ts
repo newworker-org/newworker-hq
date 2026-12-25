@@ -71,6 +71,14 @@ describe("how a customer's run asks and searches", () => {
         new RegExp(String(key)),
       );
   });
+  it("knows how the terms of a site are read, for how long that counts, and by a model with a price", () => {
+    expect(c.terms).toMatchObject({ charsMost: 100_000, days: 180, sitesMost: 20 });
+    expect(Object.values(c.setups).flatMap((s) => Object.values(s))).toContain(c.terms.model);
+    expect(changed("models.yaml", /^case_terms: .*/m, "case_terms: ornek-model")).toThrow(
+      /case_terms: there is no price for ornek-model/,
+    );
+    expect(changed("case-run.yaml", /^( +days): 180/m, "$1: 0")).toThrow(/terms\.days/);
+  });
   it("takes the search's key from its setting, and neither a missing nor the example's one", () => {
     const read = (PARALLEL_API_KEY?: string) => readParallelKey({ PARALLEL_API_KEY });
     expect(read(" ornek-key ")).toEqual({ key: "ornek-key", missing: null });

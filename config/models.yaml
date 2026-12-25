@@ -37,6 +37,10 @@ case_setups:
   a: {gather: claude-opus-5-6, check: claude-sonnet-5-6, write: claude-opus-5-6}
   b: {gather: claude-sonnet-5-6, check: claude-opus-5-6, write: claude-sonnet-5-6}
 
+# Who reads the terms of a site nobody has read yet, before a customer's run opens it. It is asked only where code found
+# nothing against us, so its answer can shut a site and never open one that code would keep shut.
+case_terms: claude-sonnet-5-6
+
 # The shortest prompt prefix the provider will cache, in tokens, by model. A cache mark on a shorter prefix is
 # ignored without an error. Read from https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 # ("Cache limitations") on 2026-12-07, for the two 5.6 models on 2026-12-25. A model not listed here has no minimum written down yet.

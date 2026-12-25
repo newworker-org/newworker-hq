@@ -86,6 +86,11 @@ function webOf(home: string): { reader: PageReader; fetch: typeof fetch } {
           ? { ...asked, opened: "shut", why: door === "unread" ? "terms" : door }
           : { ...asked, opened: "failed", why: "network" };
       },
+      // Not what this try is about: no terms are found, so no model is asked for them.
+      terms: async (address) => ({
+        home: { address, at: new Date().toISOString(), opened: "failed", why: "network" },
+        ...{ map: "part", pages: [] },
+      }),
     },
     fetch: async () =>
       Response.json({

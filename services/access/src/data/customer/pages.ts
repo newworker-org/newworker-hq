@@ -11,11 +11,14 @@ import { type Tx, workAgain } from "../tx.js";
 import { newestVersion } from "./customer.js";
 import { kept, keptAll } from "./kept.js";
 import { caseOfMine, forgetTalks, type RunHeld } from "./runs.js";
-import { newestSites } from "./sites.js";
+import { newestSites, termsLines } from "./sites.js";
 import { type CustomerTx, everyCustomer, inCustomer, refuse } from "./tx.js";
 
-/** The sites a case may open, as they stand now, and the list they came from. */
-export async function linesOf(tx: CustomerTx, caseId: string) {
+/**
+ * The sites a case may open, as they stand now, and the list they came from. "termsDays": the lines a program wrote count
+ * for so many days. Left out, only those of people count.
+ */
+export async function linesOf(tx: CustomerTx, caseId: string, termsDays?: number) {
   const rows = await tx.query<{ product: string; address: string | null; site: string | null }>(
     `select c.product_id::text as product, c.address, u.site
        from customer_case c join customer u on u.id = c.customer_id where c.id = $1`,
@@ -29,6 +32,7 @@ export async function linesOf(tx: CustomerTx, caseId: string) {
     listId: list?.id ?? null,
     closed: file.team.closed_hosts,
     sites: (list?.file.sources ?? []).map(({ host, verdict }) => ({ host, verdict })),
+    read: termsDays === undefined ? [] : await termsLines(tx, termsDays),
     own: [brand, c.site].filter((h) => typeof h === "string"),
   };
 }

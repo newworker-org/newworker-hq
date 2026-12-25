@@ -29,8 +29,8 @@ import { POOL_WAIT_MS, work } from "../tx.js";
 import { isOff, type RunHeld, type RunPart, writeCaseStep } from "./runs.js";
 import { type CustomerTx, inCustomer } from "./tx.js";
 
-/** Which part of the run calls, in which talk of it, who, and with which model. */
-export type RunCaller = { part: RunPart; talk: number; who: string; model: string };
+/** Which part of the run calls, in which talk of it (null: none), who, and with which model. */
+export type RunCaller = { part: RunPart; talk: number | null; who: string; model: string };
 
 type Input = Parameters<ModelData["moneyPlan"]>[0];
 

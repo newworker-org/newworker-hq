@@ -4,9 +4,10 @@
 // No script. While a program works on it the page asks for itself again. What an agent typed and where a page was are data:
 // escaped, and an address is a link only when the run opened it. What a page said never stands here.
 
-import type { No, Said, Tally } from "../case-run/talk.js";
+import type { No, Said, SiteSaid, Tally } from "../case-run/talk.js";
 import type { RunStands } from "../data/customer/index.js";
 import type { RunShown, StepShown } from "../data/customer/run-look.js";
+import type { TermsLine } from "../pages/types.js";
 import { isAsked } from "./forms.js";
 import { type Html, html, type Part, raw, write } from "./html.js";
 import { day, link } from "./page.js";
@@ -56,6 +57,7 @@ const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
 type Shown = StepShown["part"] | "lines";
 const PART: Record<Shown, string> = {
   door: "Müşterinin listeleri",
+  terms: "Sitelerin şartları",
   quick: "Hızlı bakış",
   gather: "Bilgi toplama",
   check: "Denetim",
@@ -160,7 +162,7 @@ function verdict({ stands, rests, team }: Pick<RunShown, "stands" | "rests" | "t
 }
 
 const SHUT: Record<string, string> = {
-  terms: "şartlarını kimse okumadı",
+  terms: "şartları bu kez okunamadı",
   closed: "bize kapalı",
   ask: "şartları önce sormamızı istiyor",
   robots: "robots.txt programlara kapatıyor",
@@ -184,6 +186,25 @@ function opened({ opened: how, why, status }: NonNullable<StepShown["page"]>): s
   if (how === "shut") return `girmedik: ${SHUT[why ?? ""] ?? why}`;
   return `okunamadı: ${NOTHING[why ?? ""] ?? why}`;
 }
+const TERMS: Record<TermsLine["why"], string> = {
+  programs: "kapalı, şartları programları yasaklıyor",
+  copying: "önce sormak gerek, şartları kopyalamayı ya da alıntıyı yasaklıyor",
+  private: "önce sormak gerek, şartları yalnız kişisel kullanıma izin veriyor",
+  robots: "kapalı, robots.txt programları istemiyor",
+  not_seen: "önce sormak gerek, şartlarının tamamını göremedik",
+  not_proven: "önce sormak gerek, şartlarında bir engel bildirildi ve cümlesi doğrulanamadı",
+  nothing_said: "açık, şartlarında bize engel bir şey yok",
+  no_terms: "açık, ana sayfasında ve site haritasında şart sayfası yok",
+};
+/** What a program read in the terms of a site: a person can look at the sentence and at its page. */
+const termsOf = ({ host, line }: SiteSaid): Part =>
+  line === null
+    ? `${host}: şartları bu kez okunamadı`
+    : [
+        `${host}: ${TERMS[line.why]}`,
+        line.sentence !== null && `. “${line.sentence}”`,
+        line.address !== null && [" ", link(line.address)],
+      ];
 const NO: Record<No, string> = {
   form: "İsteği anlaşılmadı",
   secret: "Dışarı söylenmeyecek bir söz vardı, gönderilmedi",
@@ -280,6 +301,7 @@ function did(s: StepShown, asked: Asked): Part {
     case "note": {
       if (s.part === "door") return "Marka, müşterinin listelerinde arandı";
       if (s.error) return s.error;
+      if (said.site) return ["Şartlarına bakıldı. ", termsOf(said.site)];
       if (said.no) return [NO[said.no], typed(s, asked) && `: ${typed(s, asked)}`];
       return s.said === null ? "Sözleri silindi" : "Not";
     }
@@ -353,6 +375,7 @@ function toKnow(r: RunShown): Html[] {
       left.set(question, (left.get(question) ?? 0) + 1);
   }
 
+  const terms = steps.flatMap((s) => saidIn(s).site ?? []);
   const pages = steps.flatMap((s) => s.page ?? []);
   const hosts = (these: typeof pages) =>
     [...new Map(these.map((p) => [new URL(p.address).host, p])).entries()].map(
@@ -403,7 +426,11 @@ function toKnow(r: RunShown): Html[] {
       "Koddan dönen istekler",
       wanted.map((s) => did(s, asked)),
     ),
-    list("Şartları okununca açılabilecek siteler", hosts(shut.filter((p) => p.why === "terms"))),
+    list("Şartlarını programın okuduğu siteler", terms.filter((t) => t.line !== null).map(termsOf)),
+    list(
+      "Şartları okunamadığı için girmediğimiz siteler. Başka bir çalışmada yeniden denenir",
+      hosts(shut.filter((p) => p.why === "terms")),
+    ),
     list("Girmediğimiz siteler", hosts(shut.filter((p) => p.why !== "terms"))),
     list(
       "Okunamayan sayfalar",

@@ -27,6 +27,13 @@ wait_hours: 6             # a run that waits so long for the model or the search
 runs_at_once: 3           # how many runs the program works on at the same time, of all customers together
 limit_usd_most: 10        # an order may not ask for a higher limit for one run: a typing error can't cost more than this
 
+# The terms of a site that has no line yet are read before anything else on it (docs/page-reader.md). Start values.
+terms:
+  effort: medium
+  chars_most: 100000      # longer terms are not judged: the site has to be asked for
+  days: 180               # so long a line of the program counts. Then its site is read again
+  sites_most: 20          # how many sites one run may read the terms of. About 3 cents each
+
 # Parallel's search. One request can hold two or three ways to say the same thing, and is one lookup.
 search:
   url: https://api.parallel.ai/v1/search

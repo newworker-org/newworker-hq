@@ -50,7 +50,7 @@ Which sites a program of ours may open, and who read their terms on which day. T
 | `closed` | its terms forbid programs |
 
 - **`ask` and `closed` hold always:** for the first brand too, for a brand's own site, and for an address a person typed.
-- **A site without a line** may be opened for one brand. Before the second one, somebody reads its terms and writes the line. `pnpm sites:to-read <file>` writes down which ones wait.
+- **A site without a line:** before a run opens it, a program reads its terms and writes a line of its own, beside this list ([page-reader.md](../page-reader.md), "The terms of a site"). A line in this list always wins over that one. Outside a run such a site may be opened for one brand. Before the second one, somebody reads its terms and writes the line. `pnpm sites:to-read <file>` writes down which ones wait.
 - **No fact comes from a site that lets no program in.** A `claims/1` file is refused when a claim's `source` stands on a site marked `ask` or `closed`, or when it says in `looked_at` that it read a page there. That we stayed out (`refused`) may be said. The command names the claim, not the site. What a person of the customer said needs no page.
 - **A site counts with everything below it:** `ornek.example` stands for `haber.ornek.example` too, unless that one has a line of its own.
 - **Each load is kept, whole and never changed.** The newest counts for every file that comes after it. Facts that came in before stay as they are.
