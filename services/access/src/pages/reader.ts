@@ -4,15 +4,15 @@
 // (robots.ts); then the page itself, and the same questions again for wherever it leads. It says who we are, signs in
 // nowhere, keeps no cookie, and never tries another name or another way in after a refusal.
 //
-// There is no browser in it, so nothing on a page runs. A page that only a script would fill says "needs_browser": there
-// may be something, and we could not see it.
+// There is no browser in it, so nothing on a page runs. A page that only a script would fill says "needs_browser", and one
+// on which a box still waits for its script says "part": there may be more, and we could not see it.
 //
 // What is read is data. Nothing here looks at what the words say. Node only.
 
 import { textOf } from "../identity/fetch-site.js";
 import { checkAddress, onNeverList } from "../search/address.js";
 import type { PagesConfig } from "./config.js";
-import { type Doors, type Shut, shutTo } from "./doors.js";
+import { bareHost, type Doors, doorOf, type Shut } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
 import { lookAt, type Seen } from "./look.js";
 import { robotsClosedTo } from "./robots.js";
@@ -22,7 +22,9 @@ type Asked = { address: string; at: string };
 type There = { final: string; status: number };
 export type Look = Asked &
   (
-    | (There & Seen & { opened: "content" /** There was more than what is kept. */; cut: boolean })
+    | (There & Seen & { opened: "content" })
+    /** We saw only a part of it: the rest waits for a script, or the page is longer than what we keep. */
+    | (There & Seen & { opened: "part"; why: "script" | "cut" })
     /** The site said no: an error, or a wall that asks for a person. */
     | (There & { opened: "refused" })
     /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
@@ -129,14 +131,15 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         ...{ ...asked, opened: "shut", why },
         ...(url === first ? {} : { final }),
       });
-      const closed = onNeverList(url.hostname, config.neverHosts)
+      const door = onNeverList(url.hostname, config.neverHosts)
         ? "closed"
-        : shutTo(url.hostname, doors);
-      if (closed !== null) return shut(closed);
+        : doorOf(url.hostname, doors);
+      if (door === "closed" || door === "ask") return shut(door);
       let got: Got;
       try {
         const why = await robots(url, signal);
         if (why !== null) return shut(why);
+        if (door === "unread" && !(await doors.first(bareHost(url.hostname)))) return shut("terms");
         got = await ask(url, config.maxBytes, signal);
       } catch (cause) {
         if (cause instanceof NotPublic) return shut("address");
@@ -157,7 +160,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         return { ...there, opened: "refused" };
       if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
       const html = textOf(got.body, type);
-      const { scripts, leads, ...seen } = lookAt(html, url);
+      const { scripts, leads, waits, ...seen } = lookAt(html, url);
       if (WALL.test(seen.title)) return { ...there, opened: "refused" };
       if (seen.text.length < config.minChars) {
         const led = leads === null ? null : readable(leads);
@@ -167,10 +170,10 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         }
         return { ...there, opened: "empty", why: scripts ? "needs_browser" : "no_words" };
       }
-      return {
-        ...{ ...there, opened: "content", ...seen, text: seen.text.slice(0, config.maxChars) },
-        cut: got.cut || seen.text.length > config.maxChars,
-      };
+      const all = { ...there, ...seen, text: seen.text.slice(0, config.maxChars) };
+      if (got.cut || seen.text.length > config.maxChars)
+        return { ...all, opened: "part", why: "cut" };
+      return waits ? { ...all, opened: "part", why: "script" } : { ...all, opened: "content" };
     }
     throw new Error("it leads round in a circle");
   }

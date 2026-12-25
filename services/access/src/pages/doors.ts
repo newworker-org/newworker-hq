@@ -9,15 +9,21 @@ import type { SITE_VERDICTS } from "@hq/contracts";
 /** What the line of a site says: "ask" allows no program until somebody asked and got a yes. */
 export type SiteLine = { host: string; verdict: (typeof SITE_VERDICTS)[number] };
 
-export type Doors = {
+/** What is known of the sites before a run begins. */
+export type Lines = {
   /** Hosts nobody opens: the house's and the team's (closed_hosts). */
   closed: readonly string[];
   /** The sites whose terms somebody has read. */
   sites: readonly SiteLine[];
   /** The brand's own sites. */
   own: readonly string[];
-  /** Hosts opened before for another brand. */
-  elsewhere: readonly string[];
+};
+export type Doors = Lines & {
+  /**
+   * Asked for a site nobody has read the terms of, right before its first page: whether this is the first brand to open
+   * it. A yes is kept, so of two brands that ask at the same moment one gets it.
+   */
+  first(host: string): Promise<boolean>;
 };
 
 /** Why a site stays shut: it is closed, its terms want a permission first, or nobody has read them. */
@@ -31,14 +37,13 @@ export const bareHost = (host: string) =>
 /** Whether a host is this one or stands below it. */
 const under = (host: string, top: string) => host === top || host.endsWith(`.${top}`);
 
-export function shutTo(hostname: string, doors: Doors): Shut | null {
+/** "unread": it has no line and is not the brand's own, so only the first brand may open it. */
+export function doorOf(hostname: string, lines: Lines): "open" | "closed" | "ask" | "unread" {
   const host = bareHost(hostname);
-  if (doors.closed.some((h) => under(host, bareHost(h)))) return "closed";
-  const line = doors.sites
+  if (lines.closed.some((h) => under(host, bareHost(h)))) return "closed";
+  const line = lines.sites
     .filter((s) => under(host, bareHost(s.host)))
     .toSorted((a, b) => bareHost(b.host).length - bareHost(a.host).length)[0];
-  if (line) return line.verdict === "open" ? null : line.verdict;
-  if (doors.own.some((h) => under(host, bareHost(h)))) return null;
-  const met = doors.elsewhere.some((h) => under(host, bareHost(h)) || under(bareHost(h), host));
-  return met ? "terms" : null;
+  if (line) return line.verdict;
+  return lines.own.some((h) => under(host, bareHost(h))) ? "open" : "unread";
 }

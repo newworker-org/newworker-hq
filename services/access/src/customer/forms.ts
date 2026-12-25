@@ -27,7 +27,7 @@ import {
   SITE_VERDICTS,
 } from "@hq/contracts";
 import { z } from "zod";
-import { type SiteLine, shutTo } from "../pages/doors.js";
+import { doorOf, type SiteLine } from "../pages/doors.js";
 import { READING } from "./reading.js";
 
 const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
@@ -671,9 +671,7 @@ export const workFaults = ({ started_at, ended_at }: ClaimsFile["work"]): string
 /** Nothing read on a site that lets no program in is taken. That we stayed out of it may be said. */
 export function siteFaults(file: ClaimsFile, sites: readonly SiteLine[]): string[] {
   const shut = (address: string | undefined) =>
-    address === undefined
-      ? null
-      : shutTo(hostOf(address), { sites, closed: [], own: [], elsewhere: [] });
+    address === undefined ? null : doorOf(hostOf(address), { sites, closed: [], own: [] });
   return file.claims.flatMap((c) => {
     const read = (c.looked_at ?? []).filter((l) => l.opened !== "refused").map((l) => l.address);
     const why = new Set([c.source?.address, ...read].map(shut));

@@ -51,7 +51,7 @@ const start = (more: Partial<PagesConfig> = {}) => {
   return reader;
 };
 const doors = (more: Partial<Doors> = {}): Doors => ({
-  ...{ closed: ["ornek-kanal.example"], sites: [], own: [], elsewhere: [] },
+  ...{ closed: ["ornek-kanal.example"], sites: [], own: [], first: async () => true },
   ...more,
 });
 
@@ -91,7 +91,7 @@ describe("the page reader", () => {
     const look = await start().open("http://www.ornek-marka.example/tr#ust", doors());
     expect(look).toEqual({
       ...{ opened: "content", address: "http://www.ornek-marka.example/tr", status: 200 },
-      ...{ final: "http://www.ornek-marka.example/tr", title: "Örnek sayfa", cut: false },
+      ...{ final: "http://www.ornek-marka.example/tr", title: "Örnek sayfa" },
       ...{ date: "2026-12-02T09:00:00+03:00", changed: "2026-12-03", at: expect.any(String) },
       text: `Hikâyemiz Başka\nSabun\n${LONG}\nDefne\nZeytin & gül\nUstamız anlatıyor\nİletişim Kanalımız`,
       menu: [
@@ -175,11 +175,37 @@ describe("the page reader", () => {
     expect(await at("http://www.linkedin.com/company/ornek")).toBe("closed");
     const line = { host: "ornek-liste.example", verdict: "ask" as const };
     expect(await at("http://ornek-liste.example/", { sites: [line] })).toBe("ask");
-    expect(await at("http://ornek-liste.example/", { elsewhere: ["ornek-liste.example"] })).toBe(
-      "terms",
-    );
     expect(asked).toEqual([]);
+    // No line: only the first brand that asks may open it, and it asks for the site, not for the page.
+    const met: string[] = [];
+    const first = async (host: string) => met.push(host) === 1;
+    expect(await at("http://www.ornek-liste.example/", { first })).toBe("refused");
+    expect(await at("http://ornek-liste.example/", { first })).toBe("terms");
+    expect(met).toEqual(["ornek-liste.example", "ornek-liste.example"]);
+    expect(askedAt()).not.toContain("ornek-liste.example/");
     expect(await at("http://ornek-liste.example/")).toBe("content");
+  });
+
+  it("asks whether a brand is the first only where no line and no name says it, and robots.txt lets us in", async () => {
+    sites = {
+      "ornek-liste.example/": page(`<p>${LONG}</p>`),
+      "ornek-marka.example/": page(`<p>${LONG}</p>`),
+      "ornek-kapali.example/robots.txt": text("User-agent: *\nDisallow: /"),
+    };
+    const first = async (host: string) => {
+      throw new Error(`nobody asked for ${host}`);
+    };
+    const r = start();
+    const open = { host: "ornek-liste.example", verdict: "open" as const };
+    const known = doors({ sites: [open], own: ["ornek-marka.example"], first });
+    expect((await r.open("http://ornek-liste.example/", known)).opened).toBe("content");
+    expect((await r.open("http://www.ornek-marka.example/", known)).opened).toBe("refused");
+    expect((await r.open("http://ornek-marka.example/", known)).opened).toBe("content");
+    expect(await r.open("http://ornek-kapali.example/", known)).toMatchObject({ why: "robots" });
+    // When nobody can say it, the page is not opened.
+    const lost = await r.open("http://ornek-yeni.example/", known);
+    expect(lost).toMatchObject({ opened: "failed" });
+    expect(askedAt()).not.toContain("ornek-yeni.example/");
   });
 
   it("does not take an address it can't mean: no web address, a password in it, a port, a number", async () => {
@@ -209,13 +235,14 @@ describe("the page reader", () => {
       "ornek-dergi.example/haber": page(`<p>${LONG}</p>`),
     };
     const r = start();
-    const from = (path: string) =>
-      r.open(`http://ornek-kisa.example/${path}`, doors({ elsewhere: ["ornek-liste.example"] }));
+    const first = async (host: string) => host !== "ornek-liste.example";
+    const from = (path: string) => r.open(`http://ornek-kisa.example/${path}`, doors({ first }));
     expect(await from("a")).toMatchObject({
       opened: "shut",
       why: "terms",
       final: "http://ornek-liste.example/",
     });
+    expect(askedAt()).not.toContain("ornek-liste.example/");
     expect(await from("b")).toMatchObject({ opened: "shut", why: "closed" });
     expect(askedAt()).not.toContain("www.ornek-kanal.example/");
     expect(await from("c")).toMatchObject({ opened: "shut", why: "robots" });
@@ -305,16 +332,16 @@ describe("the page reader", () => {
   it("keeps no more of a page than it may, and says so", async () => {
     sites = { "ornek-uzun.example/": page(`<p>${LONG.repeat(50)}</p>`) };
     const look = await start({ maxChars: 1_000 }).open("http://ornek-uzun.example/", doors());
-    expect(look).toMatchObject({ opened: "content", cut: true });
-    expect(look.opened === "content" && look.text.length).toBe(1_000);
+    expect(look).toMatchObject({ opened: "part", why: "cut" });
+    expect(look.opened === "part" && look.text.length).toBe(1_000);
     // Bytes too, counted after they are unpacked: a small file can hold a very large page.
     sites["ornek-bomba.example/"] = (_req, res) =>
       res
         .writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" })
         .end(gzipSync(`<p>${LONG}</p>${" ".repeat(30_000_000)}<p>son</p>`));
     const big = await start().open("http://ornek-bomba.example/", doors());
-    expect(big).toMatchObject({ opened: "content", cut: true });
-    expect(big.opened === "content" && big.text).not.toContain("son");
+    expect(big).toMatchObject({ opened: "part", why: "cut" });
+    expect(big.opened === "part" && big.text).not.toContain("son");
   });
 
   it("waits a moment between two pages of one site", async () => {
@@ -369,6 +396,41 @@ describe("the page reader", () => {
     ])
       expect(words).toContain(seen);
     expect(words).not.toMatch(/gizli/i);
+  });
+
+  it.each([
+    ["words a script puts in", "<p>{{ urun.fiyat }}</p>"],
+    [
+      "a part made in the browser",
+      '<template data-dgst="BAILOUT_TO_CLIENT_SIDE_RENDERING"></template>',
+    ],
+    ["a part that never came", '<!--$?--><template id="B:0"></template><i></i><!--/$-->'],
+    ["a line that says it is loading", "<ul><li> Yükleniyor… </li></ul>"],
+    ["grey rows", '<div class="card skeleton-row"><i></i></div>'],
+    ["a box that says it is busy", '<div aria-busy="true"></div>'],
+    ["an empty box for a whole program", '<div id="root"></div>'],
+  ])("says that it saw only a part of a page with %s", async (_, waits) => {
+    sites = { "ornek-raf.example/": page(`<p>${LONG}</p>${waits}<script src="/a.js"></script>`) };
+    const look = await start().open("http://ornek-raf.example/", doors());
+    expect(look).toMatchObject({ opened: "part", why: "script" });
+    expect(look.opened === "part" && look.text).toContain("Örnek Marka");
+  });
+
+  it("calls a page whole when nothing on it waits", async () => {
+    // Every one of these stands on a page of a real site that is complete without its scripts.
+    const calm = `<div class="loading-overlay"></div><div class="loader loader--image"><img src="/a.jpg"></div>
+      <div class="skeleton"><p>Dolu kutu</p></div><div class="skeleton"><img src="/b.jpg"></div><div hidden><p>{{ gizli }}</p></div>
+      <template><p>{{ sablon }}</p></template><script>var a = "{{ kod }}"</script>
+      <div aria-busy="false"></div><div id="root"><p>Dolu</p></div><p>Bu sayfa Yükleniyor… yazmaz</p>
+      <!--$?--><template id="B:0"></template><div class="skeleton"></div><p>Yükleniyor…</p><!--/$-->
+      <div hidden id="S:0"><p>Geç gelen liste</p></div>`;
+    sites = { "ornek-raf.example/": page(`<p>${LONG}</p>${calm}<script src="/a.js"></script>`) };
+    const look = await start().open("http://ornek-raf.example/", doors());
+    expect(look.opened).toBe("content");
+    // What stood there until the rest came is gone once it has come.
+    expect(look.opened === "content" && look.text.split("\n").slice(1)).toEqual([
+      ...["Dolu kutu", "Dolu", "Bu sayfa Yükleniyor… yazmaz", "Geç gelen liste"],
+    ]);
   });
 
   it("takes no orders: not from a robots.txt, and not from a page", async () => {

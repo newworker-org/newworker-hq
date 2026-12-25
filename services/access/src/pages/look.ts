@@ -18,8 +18,11 @@ export type Seen = {
   /** The films that stand on it, its own files and those of a film site, each with the heading above it. */
   films: Link[];
 };
-/** `scripts`: something on it runs, so there may be more than we see. `leads`: it sends its reader on by itself. */
-export type Page = Seen & { scripts: boolean; leads: string | null };
+/**
+ * `scripts`: something on it runs, so there may be more than we see. `waits`: a box a visitor sees still waits for its
+ * script. `leads`: it sends its reader on by itself.
+ */
+export type Page = Seen & { scripts: boolean; waits: boolean; leads: string | null };
 
 const HIDDEN = new Set([
   "script",
@@ -51,18 +54,56 @@ function isHidden(has: Record<string, string | undefined>): boolean {
   return !opens && !/S:[0-9a-f]+$/.test(has.id ?? "");
 }
 
+/** What stands where a script has not been: a name in braces, a line that says it is loading, an empty grey row. */
+const BRACES = /\{\{[^{}]{1,60}\}\}/;
+const LOADING = /^\s*(yükleniyor|loading)[\s.…]*$/i;
+const GREY = /(^|[\s_-])(skeleton|shimmer)([\s_-]|$)/i;
+const PROGRAM = /^(root|app|__next|__nuxt)$/;
+/** A box with one of these waits while it is empty. "loader" is no sign: complete pages keep such boxes too. */
+const isWaiting = (has: Record<string, string | undefined>) =>
+  has["aria-busy"] === "true" || GREY.test(has.class ?? "") || PROGRAM.test(has.id ?? "");
+
 const one = (words: string) => words.replace(/\s+/g, " ").trim();
+const SHOWS = /^(img|picture|video|iframe|canvas|input)$/;
+
 const isElement = (n: Tree.Node | null | undefined): n is Tree.Element => !!n && "tagName" in n;
+const attribute = (n: Tree.Element, name: string) => n.attrs.find((a) => a.name === name)?.value;
+
+/**
+ * React sends a page in pieces: <!--$?--><template id="B:1"></template>what stands there meanwhile<!--/$-->, and later
+ * the piece itself in a box "S:1". Once that box is here, what stood there meanwhile is gone.
+ */
+function placed(nodes: Tree.ChildNode[], came: ReadonlySet<string>): Tree.ChildNode[] {
+  const out: Tree.ChildNode[] = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i] as Tree.ChildNode;
+    out.push(n);
+    const late =
+      isElement(n) && n.tagName === "template" && attribute(n, "id")?.match(/^(.*)B:(.+)$/);
+    if (!late || !came.has(`${late[1]}S:${late[2]}`)) continue;
+    out.pop();
+    for (let open = 1; open > 0 && i + 1 < nodes.length; i += 1) {
+      const next = nodes[i + 1] as Tree.ChildNode;
+      const mark = next.nodeName === "#comment" ? (next as Tree.CommentNode).data : "";
+      if (/^\$[?!~]?$/.test(mark)) open += 1;
+      if (mark === "/$") open -= 1;
+    }
+  }
+  return out;
+}
 
 export function lookAt(html: string, at: URL): Page {
   const seen: Page = {
     ...{ title: "", date: null, changed: null, text: "", menu: [], channels: [], films: [] },
-    ...{ scripts: false, leads: null },
+    ...{ scripts: false, waits: false, leads: null },
   };
   const metas = new Map<string, string>();
   const menu = new Map<string, string>();
   const channels = new Set<string>();
   const films = new Map<string, string>();
+  const came = new Set(
+    [...html.matchAll(/\bid="([^"]{0,40}S:[0-9a-f]+)"/g)].map((m) => m[1] ?? ""),
+  );
   let data = "";
   let text = "";
   let heading = "";
@@ -73,10 +114,11 @@ export function lookAt(html: string, at: URL): Page {
   };
 
   /** Everything inside an element, as text. Without recursion: a page may be nested very deep. */
-  const wordsOf = (from: Tree.ParentNode) => {
+  const wordsOf = (from: Tree.ParentNode, picture = "") => {
     const stack: Tree.Node[] = [from];
     let out = "";
     for (let n = stack.pop(); n; n = stack.pop()) {
+      if (isElement(n) && SHOWS.test(n.tagName)) out += picture;
       if ("value" in n) out += ` ${n.value}`;
       else if ("childNodes" in n && !(isElement(n) && n !== from && HIDDEN.has(n.tagName)))
         stack.push(...n.childNodes.toReversed());
@@ -94,6 +136,7 @@ export function lookAt(html: string, at: URL): Page {
     }
     const { node } = step;
     if ("value" in node) {
+      seen.waits ||= BRACES.test(node.value) || LOADING.test(node.value);
       text += node.value.replace(/\s+/g, " ");
       continue;
     }
@@ -127,7 +170,13 @@ export function lookAt(html: string, at: URL): Page {
         if (film && (tag === "video" || FILM.test(film.href)) && !films.has(film.href))
           films.set(film.href, heading);
       }
+      // A piece that is made in the browser, or that never came: placed() took out the ones that did.
+      if (tag === "template")
+        seen.waits ||=
+          /^BAILOUT_TO_CLIENT/.test(has["data-dgst"] ?? "") ||
+          /^(.*)B:[0-9a-f]+$/.test(has.id ?? "");
       if (HIDDEN.has(tag) || isHidden(has)) continue;
+      seen.waits ||= isWaiting(has) && wordsOf(node, "picture") === "";
       if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
       inMenu ||= /^(header|nav|footer)$/.test(tag) || /menu|footer/i.test(has.class ?? "");
       const to = tag === "a" ? address(has.href) : null;
@@ -146,7 +195,7 @@ export function lookAt(html: string, at: URL): Page {
       }
     }
     const isLink = (n: Tree.Node | undefined) => isElement(n) && n.tagName === "a";
-    const steps = node.childNodes.map((child, i, all) => ({
+    const steps = placed(node.childNodes, came).map((child, i, all) => ({
       ...{ node: child, inMenu, beside: isLink(all[i - 1]) },
     }));
     stack.push(...steps.toReversed());
