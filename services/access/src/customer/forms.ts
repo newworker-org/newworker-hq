@@ -27,7 +27,7 @@ import {
   SITE_VERDICTS,
 } from "@hq/contracts";
 import { z } from "zod";
-import { doorOf, type SiteLine } from "../pages/doors.js";
+import { doorOf, SEARCH_SITES_MOST, type SiteLine } from "../pages/doors.js";
 import { READING } from "./reading.js";
 
 const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
@@ -133,12 +133,18 @@ export type SourcesFile = z.infer<typeof sourcesFile>;
 /** `customers`: the sites of the customers themselves. Each stands in its customer's file, and a list names no customer. */
 export function sourcesFaults(file: SourcesFile, customers: readonly string[]): string[] {
   const hosts = file.sources.map((s) => s.host);
-  return hosts.flatMap((host, i) => [
+  const open = file.sources.filter((s) => s.verdict === "open").length;
+  const tooMany =
+    open > SEARCH_SITES_MOST
+      ? [`sources: ${open} sites are open, and one search can name ${SEARCH_SITES_MOST} of them`]
+      : [];
+  const each = hosts.flatMap((host, i) => [
     ...(hosts.indexOf(host) < i ? [`sources.${i}: this site stands twice`] : []),
     ...(customers.includes(host)
       ? [`sources.${i}: this is a customer's own site. It stands in their customer.yaml`]
       : []),
   ]);
+  return [...tooMany, ...each];
 }
 
 // ---------- team/1 ----------
@@ -368,6 +374,8 @@ const by = z.strictObject({ agent: key, model: line(100) });
 /** Whose file it is: an address of the case's own site, or its name when it was opened without one. */
 const ofCase = line(500);
 const claimKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
+/** A claim of this file, or the number of one that is in the case already. */
+const claimRef = z.union([claimKey, z.number().int().min(1)]);
 const looked = z.array(z.strictObject({ address: web(), opened: z.enum(PAGE_OPENED) })).min(1);
 
 const handedClaim = z.strictObject({
@@ -410,8 +418,7 @@ export const claimsFile = z.strictObject({
     .array(
       z.strictObject({
         from: claimKey,
-        /** A claim of this file, or the number of one that is in the case already. */
-        to: z.union([claimKey, z.number().int().min(1)]),
+        to: claimRef,
         kind: z.enum(CASE_TIE_KINDS),
       }),
     )
@@ -420,7 +427,7 @@ export const claimsFile = z.strictObject({
     z.strictObject({
       signal: key,
       answer: z.enum(["full", "half", "none", "unknown"]),
-      claims: z.array(claimKey),
+      claims: z.array(claimRef),
       why: line(1000),
     }),
   ),
@@ -429,7 +436,7 @@ export const claimsFile = z.strictObject({
       z.strictObject({
         rule: key,
         answer: z.enum(["yes", "no", "unknown"]),
-        claims: z.array(claimKey),
+        claims: z.array(claimRef),
         why: line(1000),
       }),
     )
@@ -716,12 +723,13 @@ export function siteFaults(file: ClaimsFile, sites: readonly SiteLine[]): string
 
 /**
  * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
- * for already.
+ * for already, "before" the number of each claim that is in it, with its question.
  */
 export function claimsFaults(
   file: ClaimsFile,
   { team }: VersionFile,
   answered: ReadonlySet<string>,
+  before: ReadonlyMap<number, string> = new Map(),
 ): string[] {
   const faults = workFaults(file.work);
   const say = (text: string) => faults.push(text);
@@ -772,15 +780,20 @@ export function claimsFaults(
   for (const t of file.ties) {
     for (const k of [t.from, t.to])
       if (typeof k === "string" && !claims.has(k)) say(`ties: there is no claim "${k}"`);
+      else if (typeof k === "number" && !before.has(k))
+        say(`ties: there is no claim ${k} in this case`);
     if (t.from === t.to) say(`ties: "${t.from}" is tied to itself`);
   }
   /** An answer stands on claims that answer one of its own questions. The team's file says which those are. */
-  const standsOn = (at: string, key: string, keys: readonly string[]) => {
+  const standsOn = (at: string, key: string, keys: readonly (string | number)[]) => {
     for (const k of keys) {
-      const about = claims.get(k)?.question;
-      if (about === undefined) say(`${at}: there is no claim "${k}"`);
+      const isNew = typeof k === "string";
+      const about = isNew ? claims.get(k)?.question : before.get(k);
+      const name = isNew ? `"${k}"` : `${k}`;
+      if (about === undefined)
+        say(`${at}: there is no claim ${name}${isNew ? "" : " in this case"}`);
       else if (questions.get(about)?.feeds.includes(key) === false)
-        say(`${at}: claim "${k}" answers "${about}", which says nothing about it`);
+        say(`${at}: claim ${name} answers "${about}", which says nothing about it`);
     }
   };
   for (const k of twice(file.signals.map((s) => s.signal))) say(`signals: "${k}" stands twice`);

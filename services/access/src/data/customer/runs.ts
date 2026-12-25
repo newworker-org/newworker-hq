@@ -17,7 +17,10 @@ export const CASE_RUN = "case-run";
 
 export type RunSetup = {
   /** Which model does which part, as config names it on the day of the order. */
-  models: Record<string, string>;
+  models: { gather: string; check: string; write: string };
+  /** The day of each price it is paid at: of a model, by its name, and of a search. */
+  prices?: Record<string, string>;
+  depth: "quick" | "standard" | "deep";
   /** How many questions are asked, and how often an agent may look something up. */
   questions: number;
   lookups: number;
@@ -52,11 +55,13 @@ export const isOff = async (tx: Tx) =>
 async function takesWork(tx: CustomerTx, caseId: string) {
   const rows = await tx.query<{
     product: string;
+    state: string;
     kind: string;
+    asks: string | null;
     month: string | null;
     shut: string | null;
   }>(
-    `select c.product_id::text as product, s.kind, p.month_usd::text as month,
+    `select c.product_id::text as product, s.state, s.kind, s.asks_for as asks, p.month_usd::text as month,
             case when u.state in ('paused', 'ended') then 'customer is ' || u.state
                  when p.state in ('paused', 'ended') then 'product is ' || p.state end as shut
        from customer_case c join case_state s on s.case_id = c.id and s.until is null
@@ -67,19 +72,24 @@ async function takesWork(tx: CustomerTx, caseId: string) {
   const c = rows[0] ?? refuse(`There is no such case: ${caseId}`);
   if (c.shut) refuse(`This ${c.shut}: no run starts for it`);
   if (c.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
+  if (c.kind === "waiting" && c.asks !== "answer")
+    refuse(
+      `This case stands in "${c.state}" and waits for a person, so no run starts`,
+      "Take it back to work first: pnpm case:move",
+    );
   if (c.month === null)
     refuse(
       "This product has no limit for a month, so nothing may be spent on it: month_usd in customer.yaml",
     );
   return c;
 }
+const OPEN = "select id::text from case_run where case_id = $1 and state in ('waiting', 'running')";
+export const hasOpenRun = async (tx: CustomerTx, caseId: string) =>
+  (await tx.query(OPEN, [caseId])).length > 0;
 /** The database keeps it too (case_run_one_open), when two order at the same moment. */
 async function hasNoRun(tx: CustomerTx, caseId: string) {
   await tx.query("select 1 from customer_case where id = $1 for no key update", [caseId]);
-  const open = await tx.query<{ id: string }>(
-    "select id::text from case_run where case_id = $1 and state in ('waiting', 'running')",
-    [caseId],
-  );
+  const open = await tx.query<{ id: string }>(OPEN, [caseId]);
   if (open[0]) refuse(`This case has a run already: ${open[0].id}`);
 }
 
@@ -87,6 +97,9 @@ export async function orderRun(tx: CustomerTx, o: NewRun): Promise<string> {
   const { product } = await takesWork(tx, o.caseId);
   await hasNoRun(tx, o.caseId);
   const version = await newestVersion(tx, product);
+  for (const job of ["case_research", "case_check"])
+    if (!version.file.team.agents.some((a) => a.job === job))
+      refuse(`The team has no agent for the job ${job}, so nothing can run for it`);
   const rows = await tx.query<{ id: string }>(
     `insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd)
      values ($1, $2, $3, $4, $5::jsonb, $6::numeric) returning id::text`,
@@ -114,7 +127,7 @@ export async function goOnRun(tx: CustomerTx, runId: string, limitUsd?: string):
   await hasNoRun(tx, r.case);
   await tx.query(
     `update case_run set state = 'waiting', reason = null, detail = null, ended_at = null, lapses = 0,
-            wake_at = clock_timestamp(), limit_usd = coalesce($2::numeric, limit_usd) where id = $1`,
+            waits_since = null, wake_at = clock_timestamp(), limit_usd = coalesce($2::numeric, limit_usd) where id = $1`,
     [runId, limitUsd ?? null],
   );
 }
@@ -198,16 +211,41 @@ export async function keepRun(tx: CustomerTx, run: RunHeld, seconds: number): Pr
   return rows.length === 1;
 }
 
-/** Puts it back in line: the model is down, an answer was cut off, or this program stops. */
+/** Puts it back in line: this program stops, or HQ's switch is on. */
 export async function giveBackRun(
   tx: CustomerTx,
   run: RunHeld,
-  { reason, seconds }: { reason?: "model_down" | "cut_off"; seconds: number },
+  { seconds }: { seconds: number },
 ): Promise<boolean> {
   const rows = await tx.query(
-    `update case_run set state = 'waiting', reason = $3, lease_until = null, lapses = 0,
-            wake_at = clock_timestamp() + make_interval(secs => $4) where ${MINE} returning id`,
-    [run.id, run.tries, reason ?? null, seconds],
+    `update case_run set state = 'waiting', lease_until = null, lapses = 0,
+            wake_at = clock_timestamp() + make_interval(secs => $3) where ${MINE} returning id`,
+    [run.id, run.tries, seconds],
+  );
+  return rows.length === 1;
+}
+
+/**
+ * Puts it back in line for a service that doesn't answer. "again": it answered nothing since the wait before this one. After
+ * "hours" without an answer the run stops for a person, so none stands in line for days without anybody knowing.
+ */
+export async function waitRun(
+  tx: CustomerTx,
+  run: RunHeld,
+  w: { reason: "model_down" | "search_down"; seconds: number; again: boolean; hours: number },
+): Promise<boolean> {
+  const rows = await tx.query(
+    `with w as (
+       select id, since, since <= clock_timestamp() - make_interval(hours => $6) as over
+         from (select id, case when $5 then coalesce(waits_since, clock_timestamp()) else clock_timestamp() end as since
+                 from case_run where ${MINE} for update) x)
+     update case_run r set waits_since = w.since, lease_until = null, lapses = 0,
+            state = case when w.over then 'stopped' else 'waiting' end,
+            reason = case when w.over then 'waited' else $3 end, detail = case when w.over then $3 end,
+            ended_at = case when w.over then clock_timestamp() end,
+            wake_at = clock_timestamp() + make_interval(secs => $4)
+       from w where r.id = w.id returning r.id`,
+    [run.id, run.tries, w.reason, w.seconds, w.again, w.hours],
   );
   return rows.length === 1;
 }
@@ -230,6 +268,25 @@ export async function endRun(tx: CustomerTx, run: RunHeld, end: RunEnd): Promise
   );
   return rows.length === 1;
 }
+
+/**
+ * What stays of a run when its words are gone (tally.ts of src/case-run): numbers, and keys of the team's file. Once some
+ * of the words are gone, the last count stands.
+ */
+export async function saveTally(tx: CustomerTx, run: RunHeld, tally: object): Promise<void> {
+  await tx.query(
+    "update case_run set tally = $3::jsonb where id = $1 and tries = $2 and has_words",
+    [run.id, run.tries, JSON.stringify(tally)],
+  );
+}
+/** The claims a run handed in: the page of each, and whether its last check says that it holds. */
+export const claimsOfRun = (tx: CustomerTx, runId: string) =>
+  tx.query<{ address: string | null; holds: boolean }>(
+    `select c.source_address as address,
+            coalesce((select k.verdict = 'holds' from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1), false) as holds
+       from case_claim c where c.run_id = $1 order by c.no`,
+    [runId],
+  );
 
 /** Stops whatever of a case is open: for a person, or because the case was closed. A call on its way still writes its step. */
 export async function stopRuns(
@@ -353,10 +410,13 @@ export type StepSaid = {
   state: "ok" | "failed" | "skipped";
   pageId: string | null;
   message: unknown;
+  /** When it was written. */
+  at: string;
 };
 /** The steps so far, the first one first. */
 export const stepsSaid = (tx: CustomerTx, runId: string) =>
   tx.query<StepSaid>(
-    'select n, part, talk, kind, state, page_id::text as "pageId", message from case_step where run_id = $1 order by n',
+    `select n, part, talk, kind, state, page_id::text as "pageId", message, to_json(at) #>> '{}' as at
+       from case_step where run_id = $1 order by n`,
     [runId],
   );

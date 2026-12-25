@@ -61,6 +61,17 @@ describe("a later claim takes the place of an earlier one", () => {
     expect(places([c("a", first), unknown, learned], [tie("y", "x")]).a).toBe("gone");
   });
 
+  it("one run is one look, however often it hands in: only a correction takes a place, and any answer that of an unknown", () => {
+    const [mine, other] = [{ run: "r1" }, { run: "r2" }];
+    const claims = [c("a", first, "holds", mine), c("x", second, "holds", mine)];
+    expect(places(claims).a).toBe("stands");
+    expect(places(claims, [tie("x", "a")]).a).toBe("gone");
+    expect(places([c("a", first, "holds", mine), c("x", second, "holds", other)]).a).toBe("gone");
+    expect(places([c("a", first, "holds"), c("x", second, "holds")]).a).toBe("gone");
+    const notFound = c("a", first, null, { ...mine, mark: "unknown" });
+    expect(places([notFound, c("x", second, "holds", mine)]).a).toBe("gone");
+  });
+
   it("a person's word needs no check, and no agent takes its place", () => {
     const one = c("p", first, null, { who: "theirs:1", value: "yes" });
     expect(places([one, c("q", second, null, { who: "ours:2", value: "no" })]).p).toBe("gone");

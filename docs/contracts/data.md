@@ -892,11 +892,11 @@ A **customer** is a company that bought from us. It stands above its products an
 - **The words of a page** (`text`, `beside`) are the one thing a service may empty, both at once, and nothing can put them back. The planner keeps no samples of them. `site_first` is not sealed by a customer, like the list of sites: our own work asks whether any brand has opened a site, and no customer's session reads it.
 - Probes p781 to p801.
 
-### A run on a case (migration 0101)
+### A run on a case (migrations 0101, 0102)
 
 A **run** is one order for a team on one case. It has its own two tables and is no `task`, because most of HQ reads `task` and `run_step` without naming anybody: a customer's work can't show up in the live view, the jobs, the Queue or the history. The code is `data/customer/runs.ts`, its money `data/customer/run-money.ts`.
 
-- **An order** holds the goal (`card` or `file`), the models, how many questions and how many lookups, and the most it may cost. It uses the team's newest version, and the same one to its end. A case has one open run at a time. A closed case, a paused or ended product or customer, and a product without `month_usd` take none.
+- **An order** holds the goal (`card` or `file`), the models, how deep, how many questions and how many lookups, the day of each price, and the most it may cost. It uses the team's newest version, and the same one to its end. A case has one open run at a time. A closed case, a paused or ended product or customer, and a product without `month_usd` take none.
 - **One runner holds it**, as in HQ's loop: for a while, said again and again. Each take has a number (`tries`), and every write of a runner names it, so a runner that was given up can write nothing more. When a runner dies, the next one takes the run and goes on. The fourth is not tried: `failed`, `broken`, `runner_died`.
 - **States:** `waiting`, `running`, `done`, `stopped`, `failed`. A stopped or failed run goes on when a person says so, also with a higher limit. A done one never does.
 
@@ -908,8 +908,11 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 | `words_gone` | what was said was deleted, so nobody can go on with it |
 | `declined`, `refused_twice` | the model would not do it, or handed in a file with faults twice |
 | `not_recorded`, `broken` | a call was paid and its step could not be written, or something in the program broke |
-| `model_down`, `cut_off` | it waits again: the provider is down, or an answer was cut off |
+| `model_down`, `search_down`, `cut_off` | it waits again: the provider of the model or the search is down, or an answer was cut off |
+| `waited` | nothing came from that service for `wait_hours` (`config/case-run.yaml`), so it stops for a person. `detail` says which one |
 
+- **No wait is for good.** `waits_since` is the first time in a row that a service didn't answer. An answer in between, or a person who lets the run go on, begins it again.
+- **What stays when its words are gone** is `tally`, written each time a runner lets go of the run: how many searches went to our list of sites and how many to the whole web, how many results opened and how many claims on them held in their check, and how many claims were left out for each question. Numbers and keys of the team's file, no address and no word.
 - **HQ's off switch stops it too:** the row `case-run` in `worker_switch`. While it is on, no run is taken, and a run at work makes no further call. The question that keeps the container awake (`dueWork`) counts a run that waits or runs, unless the switch holds it.
 - **What was said** (`case_step.message`) goes after the same days as a page's words, and at once for the whole case when a person is erased. A run that lost its words can't go on. A page's words are not in the step: it names the page.
 - **Words that arrive late.** An erase holds every run of the case first, so what is being written is there to be emptied, and nothing comes after it. An answer that comes when the words are gone writes its cost and no words, and so does one that reaches a runner that was given up: it stands in nobody's talk. An answer of a run that a person stopped is kept, because it is paid and the run may go on. A page is kept with its words only for the runner that has the run. From any other only its site is kept. A file (`claims/1`, `checks/1`, `reading/1`) of a run is taken only from that runner, and only for the run's own case. What it brings carries the run's id.

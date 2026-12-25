@@ -22,8 +22,11 @@ export type Move = {
   stop: Scored["stop"];
 };
 
-/** Why a score moved nothing: a claim waits for the checker, a person has the case in hand, or a check or an answer left it where it was. */
-export type Stays = "unchecked" | "in_hand" | "same";
+/**
+ * Why a score moved nothing: a run still works on the file, a claim waits for the checker, a person has the case in hand, or
+ * a check or an answer left it where it was.
+ */
+export type Stays = "at_work" | "unchecked" | "in_hand" | "same";
 
 export const stateOf = (team: TeamFile, key: string): TeamState => {
   const found = team.states.find((s) => s.key === key);
@@ -52,10 +55,13 @@ export function nextState(input: {
   unchecked: number;
   /** New research was handed in, not only a check or an answer. */
   newWork: boolean;
+  /** A run works on the case. It moves it when it has finished, and until then only a stop rule does. */
+  atWork: boolean;
 }): { move: Move } | { stays: Stays } {
   const { team, stage, scored, now } = input;
   if (!isFree(team, now)) return { stays: "in_hand" };
   // The quick score decides only whether research is worth it, so it does not wait for the checker. The file does.
+  if (stage === "file" && input.atWork && scored.outcome !== "stopped") return { stays: "at_work" };
   if (stage === "file" && input.unchecked > 0) return { stays: "unchecked" };
   const flow = { ...team.flow[stage], ...team.flow.modes[input.mode]?.[stage] };
   const { outcome } = scored;

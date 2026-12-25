@@ -34,12 +34,21 @@ import {
   type HeldBack,
   type Outcome,
   type Said,
+  type Scored,
   score,
 } from "../../customer/score.js";
 import { siteOf } from "../../customer/site.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
-import { newestVersion } from "./customer.js";
-import { caseOfMine, NOT_MINE, type RunHeld, stopRuns } from "./runs.js";
+import { newestVersion, versionOfRun } from "./customer.js";
+import {
+  caseOfMine,
+  endRun,
+  hasOpenRun,
+  NOT_MINE,
+  type RunHeld,
+  stopRuns,
+  type TakenRun,
+} from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
@@ -229,13 +238,15 @@ async function enter(
       on: to.on ?? plusDays(today, state.days ?? 0),
       owner: to.owner ?? ownerOf(state.owner ?? { ours: "daily" }, await openDuties(tx, today)),
     };
-  // Whatever still works on the case ends with it.
+  // Whatever still works on the case ends with it, and when a person takes it out of the team's hands.
   if (state.kind === "closed")
     await stopRuns(
       tx,
       { caseId },
       to.stop ? { reason: "rule", detail: to.stop.rule } : { reason: "case_closed" },
     );
+  else if (to.because === "person" && state.kind !== "working")
+    await stopRuns(tx, { caseId }, { reason: "person" });
   await tx.query(
     `insert into case_state (customer_id, case_id, state, next_step, next_on, owner, because, score_id, result, stop_rule, claim_id, reason, version_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
@@ -360,7 +371,7 @@ function wayToWork(team: VersionFile["team"], from: string): string {
 
 type Asked = Parameters<typeof score>[0];
 /** All a score needs to know of a case, as it stands now. */
-const toScore = async (
+export const toScore = async (
   tx: CustomerTx,
   { caseId, version, today }: At,
   mode: string,
@@ -402,7 +413,8 @@ function nothingHolds(asked: Asked, caseId: string): void {
 // ---------- what is handed in ----------
 /**
  * The case, held until the end of the transaction, with the newest version of its team. With "run" only for the runner
- * that has that run of this case: another one may still hold the words of somebody who was erased.
+ * that has that run of this case: another one may still hold the words of somebody who was erased. A run is held against
+ * the version it was ordered with, for its agents know no other.
  */
 export async function held(tx: CustomerTx, caseId: string, run?: RunHeld | null) {
   const rows = await tx.query<{ product: string; mode: string }>(
@@ -412,7 +424,8 @@ export async function held(tx: CustomerTx, caseId: string, run?: RunHeld | null)
   const c = rows[0] ?? refuse(`There is no such case: ${caseId}`);
   if (run && ((await caseOfMine(tx, run)) ?? refuse(NOT_MINE)) !== caseId)
     refuse("This run is for another case. Nothing was written");
-  return { mode: c.mode, version: await newestVersion(tx, c.product), runId: run?.id ?? null };
+  const version = run ? await versionOfRun(tx, run.id) : await newestVersion(tx, c.product);
+  return { mode: c.mode, version, runId: run?.id ?? null };
 }
 
 export type HandIn<File> = {
@@ -567,16 +580,22 @@ export async function addClaims(
     "select distinct question from case_claim where case_id = $1",
     [caseId],
   );
-  const faults = claimsFaults(file, version.file, new Set(answered.map((a) => a.question)));
-  faults.push(...siteFaults(file, (await newestSites(tx))?.file.sources ?? []));
-  const there = await tx.query<{ id: string; no: number; who: string }>(
-    "select id::text, no, who from case_claim where case_id = $1 and no = any($2::int[])",
-    [caseId, file.ties.map((t) => t.to).filter((to) => typeof to === "number")],
+  const named = [
+    ...file.ties.map((t) => t.to),
+    ...[...file.signals, ...file.stops].flatMap((s) => s.claims),
+  ].filter((k) => typeof k === "number");
+  const there = await tx.query<{ id: string; no: number; who: string; question: string }>(
+    "select id::text, no, who, question from case_claim where case_id = $1 and no = any($2::int[])",
+    [caseId, named],
   );
   const before = new Map(there.map((c) => [c.no, c.id]));
-  for (const { to } of file.ties)
-    if (typeof to === "number" && !before.has(to))
-      faults.push(`ties: there is no claim ${to} in this case`);
+  const faults = claimsFaults(
+    file,
+    version.file,
+    new Set(answered.map((a) => a.question)),
+    new Map(there.map((c) => [c.no, c.question])),
+  );
+  faults.push(...siteFaults(file, (await newestSites(tx))?.file.sources ?? []));
   for (const { to, kind } of file.ties)
     if (kind === "corrects" && there.some((c) => c.no === to && isPerson(c.who)))
       faults.push(
@@ -593,7 +612,9 @@ export async function addClaims(
     numbers[c.key] = no;
     ids.set(c.key, await addClaim(tx, { caseId, version, runId }, no, c, file.by.model));
   }
-  const idsOf = (keys: string[]) => [...new Set(keys.flatMap((k) => ids.get(k) ?? []))];
+  const idsOf = (keys: (string | number)[]) => [
+    ...new Set(keys.flatMap((k) => (typeof k === "number" ? before.get(k) : ids.get(k)) ?? [])),
+  ];
   for (const t of file.ties)
     await addTie(tx, caseId, {
       from: ids.get(t.from),
@@ -735,7 +756,7 @@ async function addAnswers(tx: CustomerTx, caseId: string, said: readonly Said[])
 }
 
 /** Scores the case again, saves it, and moves the case where the score leads. */
-async function rescore(
+export async function rescore(
   tx: CustomerTx,
   at: At,
   mode: string,
@@ -746,7 +767,17 @@ async function rescore(
   const before = await stands(tx, caseId);
   const from = stage ?? before.score?.stage ?? "card";
   const scored = score(await toScore(tx, at, mode));
+  const scoreId = await saveScore(tx, at, scored, (before.score?.n ?? 0) + 1, from);
+  return follow(tx, at, mode, { scored, scoreId, stage: from, newWork: stage !== null });
+}
 
+async function saveScore(
+  tx: CustomerTx,
+  { caseId, version, today, runId }: At,
+  scored: Scored,
+  n: number,
+  stage: "card" | "file",
+): Promise<string> {
   await tx.as("rule:score");
   const rows = await tx.query<{ id: string }>(
     `insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome, asks, test, run_id)
@@ -754,9 +785,9 @@ async function rescore(
     [
       tx.customerId,
       caseId,
-      (before.score?.n ?? 0) + 1,
+      n,
       version.id,
-      from,
+      stage,
       today,
       scored.proven,
       scored.possible,
@@ -764,7 +795,7 @@ async function rescore(
       scored.outcome,
       scored.asks,
       scored.test,
-      at.runId ?? null,
+      runId ?? null,
     ],
   );
   const scoreId = rows[0]?.id ?? refuse("The score was not written");
@@ -794,15 +825,24 @@ async function rescore(
     );
   }
 
+  return scoreId;
+}
+
+/** Moves the case where a saved score leads. */
+async function follow(
+  tx: CustomerTx,
+  at: At,
+  mode: string,
+  by: { scored: Scored; scoreId: string; stage: "card" | "file"; newWork: boolean },
+): Promise<After> {
+  const { caseId, version } = at;
+  const { scored, scoreId, stage, newWork } = by;
   const now = await stands(tx, caseId);
   const next = nextState({
-    team: version.file.team,
-    mode,
-    stage: from,
-    scored,
+    ...{ team: version.file.team, mode, stage, scored, newWork },
     now: { state: now.state, because: now.because, ...(await ledTo(tx, caseId)) },
     unchecked: (now.score?.claims ?? 0) - (now.score?.checked ?? 0),
-    newWork: stage !== null,
+    atWork: await hasOpenRun(tx, caseId),
   });
   if ("stays" in next) return { ...now, stays: next.stays };
   await tx.as("rule:flow");
@@ -810,8 +850,36 @@ async function rescore(
   return stands(tx, caseId);
 }
 
+/**
+ * The end of a run whose work is done. Until now it held the case where it was, so here the last score moves it. The day
+ * may have changed since, and with it what is fresh: then it is scored again. False: no longer this runner's.
+ */
+export async function finishRun(tx: CustomerTx, run: TakenRun, today: string): Promise<boolean> {
+  const { version, mode, runId } = await held(tx, run.caseId, run);
+  if (!(await endRun(tx, run, { state: "done" }))) return false;
+  const last = (await stands(tx, run.caseId)).score;
+  if (last?.stage !== "file") return true;
+  const at = { caseId: run.caseId, version, today, runId };
+  const scored = score(await toScore(tx, at, mode));
+  const same = (["proven", "possible", "line", "outcome", "asks"] as const).every(
+    (k) => scored[k] === last[k],
+  );
+  const scoreId = same
+    ? await lastScore(tx, run.caseId)
+    : await saveScore(tx, at, scored, last.n + 1, "file");
+  await follow(tx, at, mode, { scored, scoreId, stage: "file", newWork: true });
+  return true;
+}
+const lastScore = async (tx: CustomerTx, caseId: string) =>
+  (
+    await tx.query<{ id: string }>(
+      "select id::text from case_score where case_id = $1 order by n desc limit 1",
+      [caseId],
+    )
+  )[0]?.id ?? refuse("The case has no score");
+
 /** What led to the state the case is in: the question of that score to the customer, and the rule that stopped it. */
-async function ledTo(tx: CustomerTx, caseId: string): Promise<Pick<Now, "asks" | "stop">> {
+export async function ledTo(tx: CustomerTx, caseId: string): Promise<Pick<Now, "asks" | "stop">> {
   const rows = await tx.query<{ asks: string | null; rule: string | null; claim: string | null }>(
     `select z.asks, s.stop_rule as rule, s.claim_id::text as claim
        from case_state s left join case_score z on z.id = s.score_id where s.case_id = $1 and s.until is null`,
@@ -832,7 +900,7 @@ async function brandOf(tx: CustomerTx, caseId: string): Promise<Brand> {
 /** Which claims of a case count today: see src/customer/current.ts. */
 export async function claimPlaces(tx: CustomerTx, caseId: string): Promise<Map<string, Place>> {
   const claims = await tx.query<Parameters<typeof placesOf>[0][number]>(
-    `select c.id::text, c.question, to_json(c.at) #>> '{}' as at, c.mark, c.who, c.value,
+    `select c.id::text, c.question, to_json(c.at) #>> '{}' as at, c.mark, c.who, c.value, c.run_id::text as run,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
        from case_claim c where c.case_id = $1 order by c.no`,
     [caseId],
@@ -865,7 +933,7 @@ async function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
 }
 
 /** Every answer of the case, the oldest first. */
-function handedAnswers(tx: CustomerTx, caseId: string): Promise<Said[]> {
+export function handedAnswers(tx: CustomerTx, caseId: string): Promise<Said[]> {
   return tx.query<Said>(
     "select kind, key, said, why, claims::text[] as claims from case_answer where case_id = $1 order by no",
     [caseId],

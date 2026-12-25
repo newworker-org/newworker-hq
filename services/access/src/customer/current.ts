@@ -11,6 +11,8 @@ type Claim = {
   value: string | null;
   /** The newest check, if there is one. */
   verdict: string | null;
+  /** The run it was found in. A run hands in many times, and all of it is one look. */
+  run?: string | null | undefined;
 };
 type Tie = { from_claim: string; to_claim: string; kind: string };
 
@@ -21,6 +23,7 @@ export const isPerson = (who: string) => who.startsWith("theirs:") || who.starts
 /** "I don't know", and a search that found nothing. Neither is an answer, so neither takes an answer's place. */
 const saysNothing = (c: Claim) =>
   c.mark === "unknown" || (isPerson(c.who) && c.value === "unknown");
+const sameRun = (a: Claim, b: Claim) => a.run != null && a.run === b.run;
 /** What a person said needs no second look. */
 const holds = (c: Pick<Claim, "who" | "verdict">) => isPerson(c.who) || c.verdict === "holds";
 
@@ -40,7 +43,10 @@ export function placesOf(
     claims.filter(
       (r) =>
         corrections.some((t) => t.from_claim === r.id && t.to_claim === c.id) ||
-        (r.question === c.question && !corrects.has(r.id) && roundOf(r) > roundOf(c)),
+        (r.question === c.question &&
+          !corrects.has(r.id) &&
+          roundOf(r) > roundOf(c) &&
+          (!sameRun(r, c) || saysNothing(c))),
     );
   /** Everything said in this one's place, and in the place of that. */
   const later = (c: Claim, seen = new Set<Claim>()): Set<Claim> => {

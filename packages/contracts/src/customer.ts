@@ -90,9 +90,9 @@ export const CASE_RUN_GOALS = ["card", "file"] as const;
 export const CASE_RUN_STATES = ["waiting", "running", "done", "stopped", "failed"] as const;
 /** Why it stopped, why it failed, or why it waits again. */
 export const CASE_RUN_REASONS = [
-  ...["rule", "below_line", "money", "person", "case_closed", "words_gone"],
+  ...["rule", "below_line", "money", "person", "case_closed", "words_gone", "waited"],
   ...["refused_twice", "declined", "not_recorded", "broken"],
-  ...["model_down", "cut_off"],
+  ...["model_down", "search_down", "cut_off"],
 ] as const;
 export const CASE_STEP_PARTS = [
   "door",
@@ -442,7 +442,7 @@ export const caseRun = z.object({
   case_id: uuid,
   version_id: uuid,
   goal: z.enum(CASE_RUN_GOALS),
-  /** The models and how deep, as ordered: `{ models, questions, lookups }`. */
+  /** The models, their prices' days and how deep, as ordered (RunSetup in services/access/src/data/customer/runs.ts). */
   setup: jsonObject,
   limit_usd: numeric,
   state: z.enum(CASE_RUN_STATES),
@@ -458,6 +458,10 @@ export const caseRun = z.object({
   ended_at: timestamp.nullable(),
   /** Its steps still hold what was said. Without that it can't go on. */
   has_words: bool,
+  /** 0102: how its searches went and what it left out, in numbers and keys. Written when it ends. */
+  tally: jsonObject.nullable(),
+  /** 0102: since when a service it needs answers nothing. */
+  waits_since: timestamp.nullable(),
   who,
   at: timestamp,
 });
@@ -648,11 +652,12 @@ export const CUSTOMER_EXPECTED_CHECKS = {
   ],
   case_run: [
     "CHECK ((jsonb_typeof(setup) = 'object'::text))",
+    "CHECK ((jsonb_typeof(tally) = 'object'::text))",
     "CHECK (((limit_usd > (0)::numeric) AND (limit_usd < 'Infinity'::numeric)))",
     "CHECK ((detail ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK ((tries >= 0))",
     "CHECK ((lapses >= 0))",
-    "CHECK (\nCASE state\n    WHEN 'stopped'::text THEN COALESCE((reason = ANY (ARRAY['rule'::text, 'below_line'::text, 'money'::text, 'person'::text, 'case_closed'::text, 'words_gone'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((reason = ANY (ARRAY['refused_twice'::text, 'declined'::text, 'not_recorded'::text, 'broken'::text])), false)\n    WHEN 'waiting'::text THEN ((reason IS NULL) OR (reason = ANY (ARRAY['model_down'::text, 'cut_off'::text])))\n    ELSE (reason IS NULL)\nEND)",
+    "CHECK (\nCASE state\n    WHEN 'stopped'::text THEN COALESCE((reason = ANY (ARRAY['rule'::text, 'below_line'::text, 'money'::text, 'person'::text, 'case_closed'::text, 'words_gone'::text, 'waited'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((reason = ANY (ARRAY['refused_twice'::text, 'declined'::text, 'not_recorded'::text, 'broken'::text])), false)\n    WHEN 'waiting'::text THEN ((reason IS NULL) OR (reason = ANY (ARRAY['model_down'::text, 'search_down'::text, 'cut_off'::text])))\n    ELSE (reason IS NULL)\nEND)",
     "CHECK (((state = 'running'::text) = (lease_until IS NOT NULL)))",
     "CHECK (((state = ANY (ARRAY['done'::text, 'stopped'::text, 'failed'::text])) = (ended_at IS NOT NULL)))",
     "CHECK ((has_words OR (state <> ALL (ARRAY['waiting'::text, 'running'::text]))))",

@@ -60,7 +60,10 @@ export async function addReading(
 }
 
 /** Every claim of the case, with what decides whether a line may rest on it. */
-async function carriers(tx: CustomerTx, caseId: string): Promise<(Carrier & { id: string })[]> {
+export async function carriers(
+  tx: CustomerTx,
+  caseId: string,
+): Promise<(Carrier & { id: string })[]> {
   const claims = await tx.query<Row>(
     `select c.id::text, c.no, c.question, c.mark, c.who, c.value, c.about_person as "aboutPerson", c.erased_at is not null as erased,
             (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict,
