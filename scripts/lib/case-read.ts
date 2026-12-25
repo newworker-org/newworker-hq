@@ -8,6 +8,7 @@
 // free one. A number is only a place in one database, and everything points at ids.
 
 import { randomUUID } from "node:crypto";
+import type pg from "pg";
 import { z } from "zod";
 import { withClient } from "./db.js";
 
@@ -76,6 +77,29 @@ function saidBefore(w: z.infer<typeof written>): z.infer<typeof row>[] {
     .map((a, i) => ({ ...a, id: randomUUID(), no: i + 1 }));
 }
 
+/** loadTeam says the same of a version that comes in by itself. "Newest" is what newestVersion() takes. */
+async function everyCaseFits(client: pg.Client, productId: string, caseId: string) {
+  const { rows } = await client.query<{ no: number; mine: boolean; what: string; n: number }>(
+    `select c.no, c.id = $2 as mine, u.what || ' "' || u.key || '"' as what, v.n
+       from (select n, file -> 'team' as team from team_version where product_id = $1 order by at desc, n desc limit 1) v,
+            customer_case c join case_state s on s.case_id = c.id and s.until is null,
+            lateral (values ('state', s.state, v.team -> 'states'), ('mode', c.mode, v.team -> 'modes')) u (what, key, known)
+      where c.product_id = $1 and not jsonb_path_exists(u.known, '$[*] ? (@.key == $key)', jsonb_build_object('key', u.key))
+      order by mine desc, c.no`,
+    [productId, caseId],
+  );
+  if (rows.length > 0)
+    throw new Error(
+      rows
+        .map(
+          ({ no, mine, what, n }) =>
+            `${mine ? "This case would stand" : `Case ${no} here stands`} in the ${what}, which the newest team here, version ${n}, does not know`,
+        )
+        .concat("Nothing was changed")
+        .join(". "),
+    );
+}
+
 export async function readBack(url: string, text: string, who: string) {
   const w = written.parse(JSON.parse(text));
   w.said ??= saidBefore(w);
@@ -112,7 +136,7 @@ export async function readBack(url: string, text: string, who: string) {
       );
       if (twin)
         throw new Error(
-          `This site has a case already: case ${twin.no}, ${twin.id}. Nothing was changed`,
+          `This address has a case already: case ${twin.no}, ${twin.id}. Nothing was changed`,
         );
       const [no = w.case.no] = numbers(
         [w.case.no],
@@ -132,6 +156,7 @@ export async function readBack(url: string, text: string, who: string) {
       await put("team_version", versions);
       await put("customer_case", [{ ...w.case, no }]);
       for (const [part, table] of PARTS) await put(table, w[part] ?? []);
+      await everyCaseFits(client, w.product, w.case.id);
       // Without "seq": the database gives each line its place, in the order of the file.
       await client.query(
         `insert into customer_log (id, customer_id, at, who, act, object, object_id, case_id, result, source, version_id, run_id, ms, cost_usd, test, corrects, ended_at)

@@ -155,6 +155,9 @@ export const teamFile = z.strictObject({
       })
       .optional(),
   }),
+  /** What makes two cases the same: the whole site, as for a brand, or one page of it, as for a place or a call. Left out:
+   * the site. */
+  same_case: z.enum(["site", "page"]).optional(),
   fields: z.array(z.strictObject({ key, name: line(60) })).default([]),
   agents: z
     .array(

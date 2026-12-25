@@ -893,6 +893,29 @@ describe("what the writer says", () => {
     inOrder(words(html.slice(html.indexOf("Kim</h3>"))), "Önceki yorumumuz", "Karşınızda küçük");
   });
 
+  it("is taken back too when the ground falls two steps below it, and the guess between says so", () => {
+    const onGuess: Change = {
+      reading: (f) => {
+        for (const l of f.lines) if (l.about === "idea") l.claims = [2, 5];
+      },
+    };
+    expect(closed(page(onGuess))).toContain("Yıllık fiyatı şimdi bağlayalım");
+    // The guess about who buys (5) rests on the owner's own page (1). That one falls.
+    const html = page({
+      ...onGuess,
+      written: (w) => {
+        w.checks.push({ ...w.checks[0], claim_id: "a", verdict: "does_not_hold" } as never);
+      },
+    });
+    expect(closed(html)).not.toContain("Yıllık fiyatı şimdi bağlayalım");
+    inOrder(closed(html), "Önerimiz", "Geri çekildi: dayandığı bir bilgi artık geçerli değil.");
+    expect(closed(html)).toContain("Yeni kavanoz fiyatınızı");
+    inOrder(
+      opened(html, "Satın alma görüşmelerini", "first"),
+      "dayandığı bir bilgi artık geçerli değil",
+    );
+  });
+
   it("a line that fell in its own check is taken back, and says why inside", () => {
     const html = page({
       ...written,
@@ -1195,6 +1218,81 @@ describe("the team's versions", () => {
       },
     });
     expect(text).not.toContain("Eski ");
+  });
+
+  /** A newer version in which every key has another name, over a case that was worked on with the one before it. */
+  const anew = (w: ReturnType<typeof sampleCase>) => {
+    const [first] = w.versions;
+    if (!first) return;
+    const file = structuredClone(first.file);
+    const { team } = file;
+    const signals = team.score.flatMap((p) => p.signals);
+    for (const x of [team.agents, team.events, team.states, team.results, team.stop_rules].flat())
+      Object.assign(x, { key: `${x.key}_two`, name: `${x.name} (yeni)` });
+    for (const x of signals) x.key = `${x.key}_two`;
+    w.versions.push({ ...first, id: "v2", n: 2, at: "2026-12-26T08:00:00+00:00", file });
+  };
+  /** The inner keys of a team that are no word of the page. */
+  const KEY =
+    /[a-z]+_[a-z_]+|\b(?:bankrupt|steady|researcher|checker|writer|kept|dropped|silent|declined|stopped|reading|later|closed)\b/g;
+
+  it("a name the newest one dropped comes from the version that had it, and no inner key is ever shown", () => {
+    const told = { key: "our_share", answer: "full", text: "Evet, üçte biri." } as const;
+    const text = seen({ told, written: anew });
+    expect(text).toContain("Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?");
+    expect(text).toContain("Cevap verdi: Bu tedarikçiden alımınız");
+    expect(text).toContain("Fiyat artışı, 01.12.2026");
+    expect(text).toMatch(/^Araştırmacı$/m);
+    expect(text.match(KEY)).toBeNull();
+  });
+
+  it("the same for a rule somebody answered, and for the state and the result a person gave", () => {
+    const text = seen({
+      told: { key: "bankrupt", answer: "no", text: "Hayır." },
+      state: {
+        state: "closed",
+        kind: "closed",
+        result: "dropped",
+        who: "theirs:x",
+        reason: "Pahalı",
+      },
+      written: (w) => {
+        const [, last] = w.states;
+        if (last) w.states.splice(1, 0, { ...last, state: "later", kind: "resting", result: null });
+        anew(w);
+      },
+    });
+    expect(text).toContain("Cevap verdi: İflas etmiş");
+    expect(text).toContain("Dosyayı kapattı: Bırakıldı");
+    expect(text).toContain("Dosyayı “Sonra” durumuna aldı");
+    expect(text.match(KEY)).toBeNull();
+  });
+
+  it("a rule a person closed by, new in a version the last score didn't know, stands with its words", () => {
+    const text = seen({
+      state: {
+        state: "closed",
+        kind: "closed",
+        result: "stopped",
+        stop_rule: "moved_away",
+        who: "theirs:x",
+      },
+      written: (w) => {
+        const [first] = w.versions;
+        const file = structuredClone(first?.file);
+        const [rule] = file?.team.stop_rules ?? [];
+        if (!first || !file || !rule) return;
+        const more = {
+          key: "moved_away",
+          name: "Ülkeden çıkmış",
+          stops_when: "Üretimi yurt dışındaysa",
+        };
+        file.team.stop_rules.push({ ...rule, ...more });
+        w.versions.push({ ...first, id: "v2", n: 2, at: "2026-12-26T08:00:00+00:00", file });
+      },
+    });
+    expect(text).toMatch(/Ülkeden çıkmış\.\s+Üretimi yurt dışındaysa\./);
+    expect(text).not.toContain("undefined");
   });
 });
 

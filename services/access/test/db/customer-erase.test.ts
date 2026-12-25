@@ -157,7 +157,8 @@ describe("a person erased from a case", () => {
     const [one] = file.claims;
     if (!one) throw new Error("the sample has a claim");
     const key = `more${file.claims.length}`;
-    file.claims.push({ ...one, key, text, about_person: label ?? null, quote: text });
+    const words = { text, quote: text, value: "Bir holding" };
+    file.claims.push({ ...one, ...words, key, about_person: label ?? null });
   };
 
   it("is gone from an e-mail and an account too, also from one that does not carry the name", async () => {
@@ -191,6 +192,25 @@ describe("a person erased from a case", () => {
     expect((await run("person", caseId, "p1", "--name", "Kişioğlu", "--by", by)).out).toMatch(
       /stand nowhere else in this case/,
     );
+  });
+
+  it("names the claims with a word it left out, one the brand's own name has or one of two letters", async () => {
+    const { caseId, by } = await newCase((file) => {
+      also(file, "Kararı Örnek Hanım'ın verdiği yazıyor.");
+      also(file, "Genel adres o.ornek@baska.example.");
+      also(file, "Ün Bey de toplantıdaydı.");
+      also(file, "Örnek Ambalaj yeni bir tesis açtı.");
+    });
+    // The name in the sample shares its first word with the brand.
+    const own = (await run("person", caseId, "p1", "--by", by)).out;
+    expect(own).toMatch(/word of the name that the brand's own name has too.* in claims 1, 6, 7\./);
+    expect(own).not.toMatch(/nowhere else/);
+    const short = (await run("person", caseId, "p1", "--name", "Kişioğlu Ün", "--by", by)).out;
+    expect(short).toMatch(/word of the name with one or two letters.* in claim 8\b/);
+    expect(short).not.toMatch(/nowhere else/);
+    const none = (await run("person", caseId, "p1", "--name", "Kişioğlu Ay", "--by", by)).out;
+    expect(none).toMatch(/one or two letters.* it stands nowhere/);
+    expect(none).not.toMatch(/nowhere else/);
   });
 
   it("finds the name also when the question asked for something else", async () => {

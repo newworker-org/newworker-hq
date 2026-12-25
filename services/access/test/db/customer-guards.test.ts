@@ -56,11 +56,11 @@ const service = (run: (q: Query) => Promise<unknown>): Promise<string> =>
 const rowsInto = (table: string) =>
   `insert into ${table} select * from json_populate_recordset(null::${table}, $1::json)`;
 
-/** Writes the newest score once more under the next number, with its lines changed. The sum is always right. */
-const again = (
-  change: Change,
-  more: (q: Query, scoreId: string) => Promise<unknown> = async () => {},
-) =>
+/**
+ * Writes the newest score once more under the next number, with its lines changed. The sum is always right, and behind
+ * every answer that counts stands a claim, so that only the change can be wrong.
+ */
+const again = (change: Change, ground: "claims" | "none" = "claims") =>
   service(async (q) => {
     const id = randomUUID();
     const lines = structuredClone(last.lines);
@@ -72,7 +72,14 @@ const again = (
     await q(rowsInto("case_score_answer"), [
       JSON.stringify(kept.map((l) => ({ ...l, score_id: id }))),
     ]);
-    await more(q, id);
+    const [some] = last.claims;
+    const behind = kept
+      .filter((l) => l.answer !== "unknown" && ground === "claims")
+      .map(({ kind, key }) => ({
+        ...(last.claims.find((c) => c.key === key) ?? some),
+        ...{ kind, key, score_id: id },
+      }));
+    await q(rowsInto("case_score_claim"), [JSON.stringify(behind)]);
   });
 const line = (lines: Line[], key: string): Line => {
   const found = lines.find((l) => l.key === key);
@@ -122,13 +129,11 @@ beforeAll(async () => {
 
 describe("a score fits the team's file", () => {
   it("is taken as the code wrote it, with claims named in the same transaction", async () => {
-    const behind = (id: string) => last.claims.map((c) => ({ ...c, score_id: id }));
-    expect(
-      await again(
-        () => undefined,
-        (q, id) => q(rowsInto("case_score_claim"), [JSON.stringify(behind(id))]),
-      ),
-    ).toBe("");
+    expect(await again(() => undefined)).toBe("");
+  });
+
+  it("is refused without the claims behind its points", async () => {
+    expect(await again(() => undefined, "none")).toBe("23514");
   });
 
   const said = (key: string, answer: string, proven: number, possible: number): Change => {

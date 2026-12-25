@@ -6,6 +6,7 @@ import {
   blankName,
   contactsIn,
   hasName,
+  leftOut,
   namesIn,
   partOf,
 } from "../../src/customer/person-name.js";
@@ -68,6 +69,48 @@ describe("a part of a name", () => {
     expect(partOf("Örnek Ambalaj büyüyor", NAME)).toBe("name");
     expect(partOf("Örnek Ambalaj büyüyor", NAME, "ÖRNEK Ambalaj")).toBeNull();
     expect(partOf("https://ornek.example/", NAME, "ÖRNEK Ambalaj")).toBeNull();
+  });
+});
+
+describe("the words of a name that are not looked for by themselves", () => {
+  it("are those the company's name has too, and those of two letters", () => {
+    expect(leftOut("Örneksoy Işıkçı", "IŞIKÇI Boya")).toMatchObject({ own: true, short: false });
+    expect(leftOut("Ay Ün", "Işıkçı Boya")).toMatchObject({ own: false, short: true });
+    expect(leftOut("Örneksoy Çağrıoğlu", "Işıkçı Boya")).toBeNull();
+  });
+
+  it.each([
+    ["Işıkçı Hanım aradı", true],
+    ["Kararı Işıkçı'nın verdiği yazıyor", true],
+    ["IŞIKÇI: yeni tesis açıyoruz", true],
+    ["o.isikci@isikciboya.example", true],
+    ["oisikci@baska.example", true],
+    ["https://baska.example/ekip/isikci-o", true],
+    // The company itself, and the name of a site.
+    ["Işıkçı Boya büyüyor, Işıkçı Boya'nın tesisi", false],
+    ["satis@isikciboya.example", false],
+    ["https://isikciboya.example/tesis", false],
+    ["https://baska.example/haber/isikci-boya-buyuyor", false],
+    ["@isikciboya", false],
+    ["Işık geldi", false],
+  ])("one the company's name has: %s", (text, there) => {
+    expect(leftOut("Örneksoy Işıkçı", "Işıkçı Boya")?.standsIn(text)).toBe(there);
+  });
+
+  it("a company of one word is found wherever it stands: nobody can tell which it is", () => {
+    const left = leftOut("Örneksoy Işıkçı", "Işıkçı");
+    expect(left?.standsIn("Işıkçı büyüyor")).toBe(true);
+    expect(left?.standsIn("https://isikci.example/")).toBe(false);
+  });
+
+  it.each([
+    ["Ün Hanım aradı", true],
+    ["Kararı Ün'ün verdiği yazıyor", true],
+    ["a.un@baska.example", true],
+    ["Üç ay sürdü, unun fiyatı arttı", false],
+    ["Aydın'da bir tesis", false],
+  ])("one of two letters: %s", (text, there) => {
+    expect(leftOut("Ay Ün", "Işıkçı Boya")?.standsIn(text)).toBe(there);
   });
 });
 

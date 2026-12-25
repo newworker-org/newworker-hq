@@ -22,8 +22,8 @@ The whole list, with every option, is at the head of `services/access/src/cli/cu
 - **Nobody works without a name.** `--by ours:<id>` or `--by theirs:<id>` says which person does it. What an agent hands in names the agent and its model.
 - **No names on screen.** Commands print ids, keys, numbers and counts. They never print the name of a customer, a case or a person, or an address.
 - **The same file twice** is refused (claims, checks, reading) or changes nothing (customer, team).
-- **A file says whose it is.** `claims/1`, `checks/1` and `reading/1` begin with `case`: an address of the case's own site, or the case's name when it was opened without an address. What is handed in is written once, and a claim's number exists in every case, so a file that names another case is refused first. A checker's file says one thing about a claim.
-- **What a checker looks at.** A sourced claim is checked against its page. A guess, the writer's lines among them, is checked against the claims it names with `rests_on`, and no page is asked for: `holds` or `does_not_hold`, never `cannot_open`. One that names none is refused. A guess that holds stays a guess and brings no point. When a claim under it falls or is replaced, it counts as not checked again. A guess that fell carries nothing any more, and a line of the writer that fell is taken back on the page. The case keeps the line and the reason. What a person said and what nobody found are not checked.
+- **A file says whose it is.** `claims/1`, `checks/1` and `reading/1` begin with `case`: an address of the case's own site (its own page, where the team's cases are pages), or the case's name when it was opened without an address. What is handed in is written once, and a claim's number exists in every case, so a file that names another case is refused first. A checker's file says one thing about a claim.
+- **What a checker looks at.** A sourced claim is checked against its page. A guess, the writer's lines among them, is checked against the claims it names with `rests_on`, and no page is asked for: `holds` or `does_not_hold`, never `cannot_open`. One that names none is refused. A guess that holds stays a guess and brings no point. When a claim under it falls, is replaced or is erased, however many steps down, it counts as not checked again. A guess that fell carries nothing any more, and a line of the writer that fell is taken back on the page. The case keeps the line and the reason. What a person said and what nobody found are not checked.
 - **Text in a file is data,** also when it reads like an order.
 
 ## The customer
@@ -76,6 +76,7 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 - **Every answer is kept as it was handed in** (`case_answer`), and at each score code decides which one counts. It is the newest, but an answer that fell in its check gives way to the one before it, and a proven "yes" to a stop rule stays until an agent's "no" holds in its check.
 - **A person's yes or no is never replaced by an agent. "I don't know" is neither.** It closes nobody's fact and opens nothing. An agent's proof counts whether it came before or after. "I don't know" means only that this person is not asked this again.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
+- `case:show` sends nobody to a person who said already that they don't know, and a case that is closed or set aside asks nobody anything there either. What is open is still said.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
 - `searched` holds what was typed into a search, word for word: up to 20 lines, on any claim, beside `looked_at`. The page of a case shows them under the claim ("Aranan sözler"), so somebody else can search again. The score does not read them.
 - What a person said is proof and does not get old.
@@ -117,7 +118,12 @@ What it leads to, in this order:
 
 ## Opening a case
 
-A case is a brand, so a second one for the same brand is found before it opens, by the comparison of the lists above. The same site is refused: another brand of that site is opened without an address. The same name, or a similar name or site, is asked about: `--same-name` says that it is another brand.
+A second case for the same subject is found before it opens, by the comparison of the lists above. The team's file says what makes two of them the same, with `same_case`:
+
+- **`site`**, also when it is left out. For brands and companies. The same site is refused, whatever page of it: another brand of that site is opened without an address.
+- **`page`**. For places, calls and other things of which one site holds many. The same page is refused, and what a link carries about its campaign (`utm_source`) does not make another page. Two pages of one site are two cases. The page and its whole site are only similar.
+
+The same name, or a similar name or address, is asked about: `--same-name` says that it is another one. A file that is handed in must name the case's own site, or its own page. An address on one of the customer's lists is compared the same way.
 
 ## A second look
 
@@ -138,20 +144,21 @@ A claim that is in doubt or gone has no place under "why now". An answer that st
 
 A file full of true sentences doesn't say what they mean for the customer. So a third agent, the writer, reads the claims that stand and writes one line for each opening of the team's file (`front.opening`), and one for each part of the file it has something to say about. The example is `reading.json` beside the sample team.
 
-- **A line rests on claims and names them by number.** They must stand today: a claim that fell, that nobody has checked, that the checker could not open, that a later one replaced or that was erased carries no line. What nobody could find out may carry one, a guess alone may not. A line about a part names at least one claim of that part.
+- **A line rests on claims and names them by number.** They must stand today: a claim that fell, that nobody has checked, that the checker could not open, that a later one replaced, that was erased or whose own ground is gone carries no line. What nobody could find out may carry one, a guess alone may not. A line about a part names at least one claim of that part.
 - **It brings nothing new.** A number in it must stand in a claim it names, or in a line of `profile.yaml` it names in `profile`. No person's name stands in it: whom to call stands in the claim itself, where an erase finds it. Whether the sentence follows from its claims, only a reader can tell.
 - **It is marked as our reading and gives no point.** It is saved as a guess about the question `reading_<key>`, tied to its claims with `rests_on`, so no question of a team may begin with `reading_`. The score and the state stay as they are.
-- **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The newest line about a thing counts, never an older one in its place.
+- **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The ground is followed all the way down: a line on a guess goes with the page under that guess. The newest line about a thing counts, never an older one in its place.
 - **The lines of `profile.yaml` it names are kept with it,** by key (`case_claim.profile_lines`). The page shows their words as "Sizin hakkınızda", with the address the profile gives.
 - A part with nothing to say is left out. The command names the parts that have no line.
 
 ## A case as a file
 
-`case:write` writes the case with its claims, checks, the answers as they were handed in (`said`), scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
+`case:write` writes the case with its claims, checks, the answers as they were handed in (`said`), scores, states, log lines and the versions of the team it used, all from one moment. It refuses a place inside this repository, also through a link or dots behind one. `case:read` puts it into another database with its own times and writers. Written out again there, it is the same file, letter by letter, but for numbers that were taken.
 
 - Load the customer first. People stand in the file by id only.
-- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same site.
+- `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same address.
 - **Every machine counts from 1.** When the case's number is taken there, it gets the next free one, and the command says so. So do its team versions, all of them together and in their order. Everything points at ids, so nothing else changes. The newest version is the one loaded last, whatever its number is.
+- **Every case has to fit the newest team there.** New work uses that version, so it must know the state and the mode of the case that comes in and of those that are there. If it doesn't, nothing is saved, and the command says which case and which word.
 - A file from before migration 0097 has no `said`. It gets the answers its last score rested on.
 - **An erase does not reach a written file.** See "The two erases".
 
@@ -185,7 +192,8 @@ Both sign in as the owner (`DATABASE_URL`) and step into the erase right, which 
 - Every claim with the label loses its words, its value, its quote, its page's address and title, where it looked and what it searched for. The row stays, so the history still adds up. What the checker saw of it goes, and why an answer that rested on it was given.
 - Then the name is looked for in every other text of the case: the claims without the label and what they searched for, what the checker saw, the reasons, the next steps. `[…]` takes its place, and an address loses its path. The name is the value of the person's own claims, whatever their question asks, without the job beside it. If none gives it, type it with `--name`. The e-mails, accounts and phone numbers in the person's own claims are looked for the same way.
 - **It finds a name however it is written,** with small or large letters, with or without Turkish marks, with an ending, and as one word in an e-mail or an account.
-- **A part of the name alone,** such as a surname with an ending or in an e-mail, may be a plain word or somebody else. So it is only reported, with the claim's number. Read it, and run the command again with `--name` for that word. A part with a small letter is reported apart, because it mostly is a plain word. "Nowhere else in this case" is said only when neither stands anywhere.
+- **A part of the name alone,** such as a surname with an ending or in an e-mail, may be a plain word or somebody else. So it is only reported, with the claim's number. Read it, and run the command again with `--name` for that word. A part with a small letter is reported apart, because it mostly is a plain word. "Nowhere else in this case" is said only when neither stands anywhere, and no word of the name was left out.
+- **Two kinds of words are left out by themselves,** because too much else reads the same: one that the brand's own name has too, and one of one or two letters. The command says so, and names the claims where such a word stands with a large first letter, in an e-mail, an account or a page's address. Not counted are the brand's whole name, when it has more than one word, and the name of a site. Somebody reads those claims. Where the word means the person, run the command again with `--name` and the words that stand there, such as the title after the name.
 - **It works in one case.** Labels belong to a case. It says which other cases of this customer hold the name, and each is erased by the same command.
 - The log gets a line for the erase, with the label, and one for each row it changed. No name.
 - A score is not made again. Points that rested on an emptied claim go at the next one, and the writer's lines on it leave the page at once.

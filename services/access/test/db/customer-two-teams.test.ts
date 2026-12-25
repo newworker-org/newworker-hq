@@ -122,6 +122,33 @@ describe("two teams with different jobs", () => {
     expect(await db.stands(cases.supplier)).toMatchObject({ state: "reading" });
   });
 
+  it("what makes two cases the same is each team's own word: a site, or one page of it", async () => {
+    const open = (team: "supplier" | "place", name: string, path: string) =>
+      db.openCase({
+        ...{ productId: products[team], mode: team === "place" ? "sweep" : "list", name, who: by },
+        address: `https://ornek-emlak.example${path}`,
+      });
+    const first = await open("place", "Çarşı köşesi", "/ilan/101");
+    const second = await open("place", "Meydan dükkânı", "/ilan/102");
+    expect(second.no).toBe(first.no + 1);
+    await expect(open("place", "Başka ad", "/ilan/102/?utm_source=x")).rejects.toThrow(
+      new RegExp(`This page has a case already: case ${second.no}`),
+    );
+    // A file for the one is not a file for the other.
+    const file = { ...place(), case: "https://ornek-emlak.example/ilan/102" };
+    await expect(
+      db.addClaims({ caseId: first.id, file: claimsFile.parse(file), sha256: sha() }),
+    ).rejects.toThrow(/another page/);
+    expect(
+      await db.addClaims({ caseId: second.id, file: claimsFile.parse(file), sha256: sha() }),
+    ).toMatchObject({ state: "visiting" });
+
+    await open("supplier", "Örnek Emlak", "/ilan/101");
+    await expect(open("supplier", "Bambaşka", "/ilan/102")).rejects.toThrow(
+      /This site has a case already/,
+    );
+  });
+
   it("one team's words mean nothing in the other's case", async () => {
     const theirs = claimsFile.parse({ ...sample, case: "https://ornek-han.example" });
     await expect(

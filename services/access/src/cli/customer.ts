@@ -22,8 +22,15 @@
 // customer, a case or a person, and never an address: what a command prints may end up in a public log.
 // Exit status: 0 done, 1 refused with nothing changed, 2 typed wrong.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCORE_ANSWERS } from "@hq/contracts";
 import { z } from "zod";
@@ -142,10 +149,33 @@ function checkTyped(command: string, { values, positionals }: Typed): void {
     if (x !== undefined && !z.guid().safeParse(x).success) throw new Usage(`${x} is not an id`);
 }
 
+/**
+ * Whether a file written to this place lands in this repository. The system itself is asked for every folder above it, so
+ * links, dots behind a link and another spelling of a folder's name lead to where they really lead.
+ */
+function isInRepository(path: string, links = 0): boolean {
+  const folder = dirname(path);
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    if (links > 40) throw new Refused(["This link leads nowhere"]);
+    const to = readlinkSync(path);
+    return isInRepository(isAbsolute(to) ? to : `${folder}/${to}`, links + 1);
+  }
+  const place = (at: string) => {
+    const s = statSync(at, { bigint: true, throwIfNoEntry: false });
+    if (!s?.isDirectory()) throw new Refused(["There is no such folder. Nothing was written"]);
+    return `${s.dev}:${s.ino}`;
+  };
+  const root = place(REPO_ROOT);
+  for (let at = folder; ; at = `${at}/..`) {
+    const here = place(at);
+    if (here === root) return true;
+    if (here === place(`${at}/..`)) return false;
+  }
+}
+
 /** Writes a file of a case: outside the repository, and over an older one of the same case only. */
 function keep(path: string, text: string, isSame: (there: string) => boolean): void {
-  const inside = !relative(REPO_ROOT, resolve(path)).startsWith("..");
-  if (inside)
+  if (isInRepository(path))
     throw new Refused([
       "This repository is public, and a case holds a customer's work. Choose a place outside it",
     ]);

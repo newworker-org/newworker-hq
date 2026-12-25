@@ -61,3 +61,27 @@ export function placesOf(
   };
   return new Map(claims.map((c) => [c.id, place(c)]));
 }
+
+/**
+ * The claims whose ground is gone: something they rest on fell in its check, was erased, or lost its place to a later
+ * claim. Followed all the way down, so a line on a guess goes with the page under that guess.
+ */
+export function lostGround(
+  claims: readonly { id: string; verdict: string | null; erased: boolean }[],
+  ties: readonly Tie[],
+  places: ReadonlyMap<string, Place>,
+): Set<string> {
+  const stands = new Set(
+    claims
+      .filter((c) => !c.erased && c.verdict !== "does_not_hold" && places.get(c.id) === "stands")
+      .map((c) => c.id),
+  );
+  const lost = new Set<string>();
+  const rests = ties.filter((t) => t.kind === "rests_on");
+  for (let before = -1; before !== lost.size; ) {
+    before = lost.size;
+    for (const t of rests)
+      if (!stands.has(t.to_claim) || lost.has(t.to_claim)) lost.add(t.from_claim);
+  }
+  return lost;
+}

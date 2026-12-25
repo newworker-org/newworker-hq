@@ -9,7 +9,7 @@
 import { namePacked, nameText } from "../work/name-fold.js";
 import { endsAs } from "./ending.js";
 import type { ProfileFile, StopRule } from "./forms.js";
-import { compareSites, siteOf } from "./site.js";
+import { compareSites, type SameBy, siteOf } from "./site.js";
 
 type ListName = NonNullable<StopRule["list"]>;
 /** What a case is called, and its own address. */
@@ -66,9 +66,13 @@ function isSimilar(a: string, b: string): boolean {
   return x !== "" && (x === y || (Math.min(x.length, y.length) >= LONG_ENOUGH && oneOff(x, y)));
 }
 
-/** How two brands stand to each other. The same site or the same name is the same brand. */
-export function compareBrands(a: Brand, b: Brand): "same_site" | "same_name" | "similar" | null {
-  const sites = compareSites(siteOf(a.address), siteOf(b.address));
+/** How two brands stand to each other. The same site, or the same page for such a team, or the same name is the same one. */
+export function compareBrands(
+  a: Brand,
+  b: Brand,
+  by: SameBy = "site",
+): "same_site" | "same_name" | "similar" | null {
+  const sites = compareSites(siteOf(a.address, by), siteOf(b.address, by), by);
   if (sites === "same") return "same_site";
   const names = b.names.map(nameText).filter((n) => n !== "");
   if (a.names.some((n) => names.includes(nameText(n)))) return "same_name";
@@ -76,10 +80,10 @@ export function compareBrands(a: Brand, b: Brand): "same_site" | "same_name" | "
   return close || sites === "similar" ? "similar" : null;
 }
 
-export function findListed(list: ProfileFile[ListName], brand: Brand): Found {
+export function findListed(list: ProfileFile[ListName], brand: Brand, by: SameBy = "site"): Found {
   const each = list.map((e) => ({
     name: e.name,
-    is: compareBrands({ names: [e.name], address: e.address ?? null }, brand),
+    is: compareBrands({ names: [e.name], address: e.address ?? null }, brand, by),
   }));
   const same = each.find((e) => e.is === "same_site" || e.is === "same_name");
   if (same) return { how: "same", name: same.name };

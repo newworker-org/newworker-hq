@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import type { Names } from "../data/customer/look.js";
-import { isPerson, placesOf } from "./current.js";
+import { isPerson, lostGround, placesOf } from "./current.js";
 import { type Signal, type StopRule, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, raw, write } from "./html.js";
 import { CSS, FORMS } from "./page-look.js";
@@ -129,6 +129,7 @@ export const writtenCase = z.object({
     .min(1),
 });
 export type WrittenCase = z.infer<typeof writtenCase>;
+type Team = VersionFile["team"];
 type Claim = WrittenCase["claims"][number];
 type Answer = WrittenCase["answers"][number];
 
@@ -231,6 +232,8 @@ const few = (n: number) => (n === 1 ? "bir" : String(n));
 
 const day = (d: string) => d.split("-").toReversed().join(".");
 
+const signalsOf = (t: Team) => t.score.flatMap((p) => p.signals);
+
 // ---------- the page ----------
 export type Look = {
   /** The --nw-* tokens of the HQ (apps/hq/src/index.css), as CSS. */
@@ -246,11 +249,21 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   const versionOf = (id: string | undefined) => w.versions.find((v) => v.id === id);
   // The one loaded last. A version's number is only its place in the database it stands in.
   const newest = w.versions.reduce((a, b) => (Date.parse(b.at) >= Date.parse(a.at) ? b : a));
+  const earlier = w.versions
+    .filter((v) => v !== newest)
+    .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
   // The score speaks with the file it was made with. Everything else uses the newest.
   const scored = (versionOf(score?.version_id) ?? newest).file;
   const { team } = newest.file;
-  const nameIn = (l: readonly { key: string; name: string }[], key: string | null) =>
-    l.find((x) => x.key === key)?.name ?? key ?? "";
+  /** From the newest version that has this key: what a later one dropped or renamed still stands in the case. */
+  const inAny = <T extends { key: string }>(of: (t: Team) => readonly T[], key: string | null) =>
+    [newest, ...earlier].flatMap((v) => of(v.file.team)).find((x) => x.key === key);
+  /** Its name, or else plain words. A key is ours, and never stands on the page. */
+  const nameIn = (
+    of: (t: Team) => readonly { key: string; name: string }[],
+    key: string | null,
+    or: string,
+  ) => inAny(of, key)?.name ?? or;
 
   // ---- time and people ----
   const clock = new Intl.DateTimeFormat("tr", {
@@ -261,7 +274,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   const dayOf = (at: string) => time(at).slice(0, 10);
   const person = (by: string) => {
     const [side, id = ""] = by.split(":", 2);
-    if (side === "agent") return nameIn(team.agents, id);
+    if (side === "agent") return nameIn((t) => t.agents, id, "newworker");
     if (side === "rule") return "Sistem";
     const there = side === "ours" ? customer.ours : customer.people;
     return there.find((p) => p.id === id)?.name ?? (side === "ours" ? "newworker" : customer.name);
@@ -280,22 +293,24 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     w.ties
       .filter((t) => t.from_claim === c.id && t.kind === "rests_on")
       .map((t) => claims.get(t.to_claim) ?? null);
-  /** A guess was held against the claims under it: when one of them fell, was replaced or erased, its "holds" is gone too. */
+  /** A guess was held against the claims under it: when anything below them goes, its "holds" is gone too. */
   const lostCheck = (c: Claim) =>
-    c.mark === "guess" &&
-    checkOf(c)?.verdict === "holds" &&
-    under(c).some((b) => !b || b.erased_at !== null || fell(b) || !current.has(b.id));
+    c.mark === "guess" && checkOf(c)?.verdict === "holds" && lost.has(c.id);
   /** Somebody else should look at it, and nobody has. A person's word and what nobody found need no second look. */
   const unchecked = (c: Claim) =>
     c.mark !== "unknown" && !isPersons(c) && c.erased_at === null && (!checkOf(c) || lostCheck(c));
   const questions = new Map(team.questions.map((q) => [q.key, q]));
+  const looked = w.claims.map((c) => ({
+    ...{ ...c, verdict: checkOf(c)?.verdict ?? null, erased: c.erased_at !== null },
+  }));
   const places = placesOf(
-    w.claims.map((c) => ({ ...c, verdict: checkOf(c)?.verdict ?? null })),
+    looked,
     w.ties,
     w.log.filter((l) => l.act === "handed_in").map((l) => l.at),
   );
   /** The claims no later one took the place of, or may take it of. */
   const current = new Set(w.claims.filter((c) => places.get(c.id) === "stands").map((c) => c.id));
+  const lost = lostGround(looked, w.ties, places);
 
   const marksOf = (c: Claim): Part[] => [
     c.mark === "guess" && tag(isReading(c.question) ? "yorumumuz" : "tahmin"),
@@ -370,7 +385,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
           ]),
         c.quote !== null && row("Alıntı", html`<q>${c.quote}</q>`),
         c.happened_on !== null &&
-          row("Olay", `${nameIn(team.events, c.event)}, ${day(c.happened_on)}`),
+          row("Olay", `${nameIn((t) => t.events, c.event, "Bir olay")}, ${day(c.happened_on)}`),
         c.basis !== null &&
           row(isReading(c.question) ? "Neden böyle düşünüyoruz" : "Neye dayanıyor", c.basis),
         c.searched !== null &&
@@ -415,7 +430,8 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     const stands = under(newest).every((c) => {
       if (!c) return false;
       const verdict = checkOf(c)?.verdict ?? null;
-      return !whyNot({ ...c, verdict, erased: c.erased_at !== null, current: current.has(c.id) });
+      const on = { current: current.has(c.id), grounded: !lost.has(c.id) };
+      return !whyNot({ ...c, ...on, verdict, erased: c.erased_at !== null });
     });
     return stands ? newest : null;
   };
@@ -440,7 +456,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   /** Why an answer is unknown. The reason of one that does not count speaks for a thing we don't know, so it waits inside. */
   const whyOpen = (a: Answer) => heldWords(a) || a.why || "";
   const unknown = html`<i>bilinmiyor</i>`;
-  const signals = scored.team.score.flatMap((p) => p.signals);
+  const signals = signalsOf(scored.team);
   /** An agent's half where a person has the last word: these points can still go up, and still fall. */
   const canFall = (a: Answer) => (a.answer === "half" && a.possible > a.proven ? a.proven : 0);
   const falls = answers.reduce((n, a) => n + canFall(a), 0);
@@ -501,7 +517,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     behind(a).map((c) => claim(c)),
   ];
   const ruleLine = (a: Answer) =>
-    html`<li><p class="ask"><span>${ruleOf(a.key)?.name ?? a.key}</span><b>${ANSWER[a.answer]}</b></p><p>${ruleOf(a.key)?.stops_when}.</p>${heldBack(a)}${a.why && html`<p>${a.why}</p>`}${behind(a).map((c) => claim(c))}</li>`;
+    html`<li><p class="ask"><span>${ruleOf(a.key)?.name}</span><b>${ANSWER[a.answer]}</b></p><p>${ruleOf(a.key)?.stops_when}.</p>${heldBack(a)}${a.why && html`<p>${a.why}</p>`}${behind(a).map((c) => claim(c))}</li>`;
   // The one the customer is asked about stands in the question itself, and those the team wants to see first above the rest.
   const first = goesOn
     ? (team.front?.rules?.rules ?? []).flatMap(
@@ -548,7 +564,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     );
 
   // ---- why now ----
-  const events = scored.team.score.flatMap((p) => p.signals).filter((s) => s.events !== undefined);
+  const events = signals.filter((s) => s.events !== undefined);
   const happened = answers
     .filter((a) => a.proven > 0 && events.some((s) => s.key === a.key))
     .flatMap(behind)
@@ -616,8 +632,8 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     (c) => !isPersons(c) && !isReading(c.question) && !questions.has(c.question),
   );
   const asked = (key: string) =>
-    team.score.flatMap((p) => p.signals).find((s) => s.key === key)?.customer_question ??
-    nameIn(team.stop_rules, key);
+    inAny((t) => signalsOf(t).filter((x) => x.customer_question), key)?.customer_question ??
+    nameIn((t) => t.stop_rules, key, "Bu soru artık sorulmuyor");
   const sayings = (title: string, these: Claim[]) =>
     these.length > 0 &&
     html`<section><h3>${title}</h3>${these.map((c) => html`<p class="asked">${asked(c.question)}</p>${claim(c)}`)}</section>`;
@@ -658,7 +674,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       `Puan ${before.proven} idi, ${s.proven} oldu`,
       moved.map(
         (a) =>
-          html`<p>${nameIn(parts, a.part)}, ${was.get(a.key) ?? 0} yerine ${a.proven} puan: ${heldWords(a) || a.why || "Yeni bir cevap geldi."}</p>`,
+          html`<p>${parts.find((p) => p.key === a.part)?.name}, ${was.get(a.key) ?? 0} yerine ${a.proven} puan: ${heldWords(a) || a.why || "Yeni bir cevap geldi."}</p>`,
       ),
     ];
   };
@@ -669,8 +685,8 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     ...byHand.map((s) => {
       const what =
         s.kind === "closed"
-          ? `Dosyayı kapattı: ${nameIn(team.results, s.result)}`
-          : `Dosyayı “${nameIn(team.states, s.state)}” durumuna aldı`;
+          ? `Dosyayı kapattı: ${nameIn((t) => t.results, s.result, "sonucu yazılmadı")}`
+          : `Dosyayı “${nameIn((t) => t.states, s.state, "başka bir")}” durumuna aldı`;
       return { at: s.at, who: s.who, what: s.reason ? `${what}: ${s.reason}` : what };
     }),
   ].toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -701,13 +717,16 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
   const verdict = !score
     ? "Henüz puanlanmadı"
     : closed && now.result !== null
-      ? nameIn(team.results, now.result)
+      ? nameIn((t) => t.results, now.result, "Kapandı")
       : // The words for a passed score and for a missing answer ask for something. Set aside, it says that.
         isAside && ["passed", "one_answer"].includes(score.outcome)
-        ? nameIn(team.states, now.state)
+        ? nameIn((t) => t.states, now.state, "Beklemede")
         : (scored.team.words.verdict?.[score.outcome] ?? VERDICT[score.outcome]);
   const asks = signals.find((s) => s.key === askedNow);
   const stopClaim = claims.get(now?.claim_id ?? "");
+  // A person may close by a rule that is newer than the last score.
+  const stoppedBy =
+    ruleOf(now?.stop_rule ?? null) ?? inAny((t) => t.stop_rules, now?.stop_rule ?? null);
   const fields = team.fields.flatMap((f) => w.case.fields[f.key] ?? []);
 
   /** What the points become with a full answer to today's question, and which answers are needed after it. */
@@ -795,7 +814,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       c.erased_at === null &&
       !fell(c),
   );
-  const looked = w.claims.some((c) => front?.contact?.questions.includes(c.question));
+  const searched = w.claims.some((c) => front?.contact?.questions.includes(c.question));
   // Three lines: our advice, the person, and the way the advice names. All else about them waits behind one click.
   const advice = people.findLast((c) => c.mark === "guess");
   const found = people.filter((c) => c.mark === "sourced");
@@ -816,7 +835,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     goesOn &&
     front?.contact &&
     label(`${front.contact.name}${question ? ", bu cevaptan sonra" : ""}`, [
-      !whom && html`<p>${looked ? "Bir kişinin adı bulunamadı." : "Henüz bakılmadı."}</p>`,
+      !whom && html`<p>${searched ? "Bir kişinin adı bulunamadı." : "Henüz bakılmadı."}</p>`,
       shown.map((c) => claim(c)),
       more.length > 0 &&
         fold(
@@ -865,7 +884,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
 <section class="answer">
 <h2>${verdict}</h2>
 ${score && html`<p class="big">Puan ${score.proven}, sınır ${score.line}.${score.possible > score.proven && ` Açık sorular en çok ${score.possible - score.proven} puan ekler${falls > 0 ? `, en çok ${falls} puan götürür` : ""}.`}</p>`}
-${now?.stop_rule && html`<p><b>${nameIn(scored.team.stop_rules, now.stop_rule)}.</b> ${fromList(now.stop_rule) ?? `${ruleOf(now.stop_rule)?.stops_when}.`}</p>${stopClaim && claim(stopClaim)}`}
+${stoppedBy && html`<p><b>${stoppedBy.name}.</b> ${fromList(stoppedBy.key) ?? `${stoppedBy.stops_when}.`}</p>${stopClaim && claim(stopClaim)}`}
 ${closedBy}
 ${question}
 ${score && events.length > 0 && html`<div class="now"><p class="label">Neden şimdi</p>${happened.length > 0 ? [...new Set(happened)].map((c) => claim(c)) : nothingNew}</div>`}
@@ -888,7 +907,7 @@ ${now && !closed && label("Sıradaki adım", html`<p>${step(now)}.${now.owner &&
 ${
   open.length > 0 &&
   html`<section class="unknown"><p class="label">Karar verirken bilin</p>${open.map((a) =>
-    fold(`“${ruleOf(a.key)?.name ?? a.key}”: cevabını bulamadık. ${whyOpen(a)}`, ruleInside(a)),
+    fold(`“${ruleOf(a.key)?.name}”: cevabını bulamadık. ${whyOpen(a)}`, ruleInside(a)),
   )}</section>`
 }
 ${

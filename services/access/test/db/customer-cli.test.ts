@@ -1,7 +1,16 @@
 // The commands for a customer and its cases, as a person or an agent types them (src/cli/customer.ts, scripts/case-read.ts).
 
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -214,6 +223,34 @@ describe("the whole way of one case", () => {
     expect(existsSync(`${inside}.json`) || existsSync(`${inside}.html`)).toBe(false);
   });
 
+  it("is not written there by another way either: a link to it, or dots behind a link", async () => {
+    const inside = join(REPO, "services", "ornek-case.html");
+    symlinkSync(join(REPO, "services"), join(dir, "a-folder"));
+    symlinkSync(inside, join(dir, "a-file.html"));
+    symlinkSync("a-file.html", join(dir, "a-link-to-it.html"));
+    const page = (to: string) =>
+      run("case:page", join(dir, "for-page.json"), to, "--customer", dir);
+    for (const to of [
+      `${dir}/a-folder/ornek-case.html`,
+      `${dir}/a-folder/access/../ornek-case.html`,
+      `${dir}/a-folder/../services/ornek-case.html`,
+      `${dir}/a-file.html`,
+      `${dir}/a-link-to-it.html`,
+    ]) {
+      const { status, out } = await page(to);
+      const written = existsSync(inside);
+      rmSync(inside, { force: true });
+      expect(written, to).toBe(false);
+      expect(status, to).toBe(1);
+      expect(out, to).toMatch(/repository is public/);
+    }
+    // A link to a place outside is a place outside.
+    mkdirSync(join(dir, "outside"));
+    symlinkSync(join(dir, "outside"), join(dir, "b-folder"));
+    expect(await page(`${dir}/b-folder/ornek.html`)).toMatchObject({ status: 0 });
+    expect((await page(`${dir}/not-there/ornek.html`)).out).toMatch(/no such folder/i);
+  });
+
   it("says which stop rule nobody could answer, for the one who decides", async () => {
     const opened = await good(
       ...["case:open", "--product", ids.product, "--mode", "list", "--by", by],
@@ -271,6 +308,13 @@ describe("the whole way of one case", () => {
       /A person looks up the stop rule "bankrupt" before the first message: the page of the case says where/,
     );
     expect(said).not.toMatch(/Nobody could answer|ornek-ilan/);
+
+    // The person didn't know either. Nobody is sent to them a second time.
+    const about = ["--about", "steady", "--by", by];
+    await good("case:answer", other, "--answer", "unknown", "--text", "Bilmiyorum.", ...about);
+    const after = await good("case:show", other);
+    expect(after).toMatch(/nobody who was asked knew the rest: steady \(20 points open\)$/m);
+    expect(after).not.toMatch(/Only the customer knows/);
   });
 
   it("a proven stop rule stays after somebody didn't know, and says who else can answer", async () => {

@@ -155,7 +155,7 @@ function counts(
 function listed(
   rule: StopRule,
   list: Parameters<typeof findListed>[0],
-  { brand, claims }: Pick<Asked, "brand" | "claims">,
+  { brand, claims, version }: Pick<Asked, "brand" | "claims" | "version">,
 ): Found {
   const names = (mark: ClaimFact["mark"]) =>
     claims.flatMap((c) =>
@@ -168,7 +168,8 @@ function listed(
         ? [c.value]
         : [],
     );
-  const found = findListed(list, { ...brand, names: [...brand.names, ...names("sourced")] });
+  const by = version.team.same_case;
+  const found = findListed(list, { ...brand, names: [...brand.names, ...names("sourced")] }, by);
   if (found) return found;
   // A guess is no name to stop on, but enough to ask.
   const guessed = findListed(list, { names: names("guess"), address: null });

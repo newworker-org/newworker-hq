@@ -42,7 +42,7 @@ export async function shelf(tx: CustomerTx): Promise<Shelf> {
                       (select json_build_object('n', v.n, 'folder', v.folder, 'words', t.team -> 'words', 'modes', t.team -> 'modes',
                                                 'fields', coalesce(t.team -> 'fields', '[]'), 'states', t.team -> 'states')
                          from team_version v, lateral (select v.file -> 'team' as team) t
-                        where v.product_id = p.id order by v.n desc limit 1) as team,
+                        where v.product_id = p.id order by v.at desc, v.n desc limit 1) as team,
                       (select coalesce(json_agg(x order by x.no desc), '[]') from (
                          select k.id, k.no, k.name, s.state, s.next_on, z.proven, z.possible, z.line
                            from customer_case k
