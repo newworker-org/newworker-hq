@@ -14,8 +14,8 @@ function answering(status: number, body: unknown) {
     sent.push({ url, init });
     return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
   }) as unknown as typeof fetch;
-  const search = (queries = ["örnek saat reklam filmi"]) =>
-    parallelSearch({ config, key: KEY, queries, fetch: send });
+  const search = (queries = ["örnek saat reklam filmi"], sites?: string[]) =>
+    parallelSearch({ config, key: KEY, queries, ...(sites ? { sites } : {}), fetch: send });
   return { sent, search };
 }
 const fault = (work: Promise<unknown>) =>
@@ -39,6 +39,17 @@ describe("a search", () => {
     });
     expect(new Headers(one?.init.headers).get("x-api-key")).toBe(KEY);
     expect(String(one?.init.body)).not.toContain(KEY);
+  });
+  it("looks only on the sites it is given, and never sends half of them", async () => {
+    const { sent, search } = answering(200, { results: [] });
+    await search(["örnek"], ["haber.example", "dergi.example"]);
+    expect(JSON.parse(String(sent[0]?.init.body)).advanced_settings.source_policy).toEqual({
+      include_domains: ["haber.example", "dergi.example"],
+    });
+    const many = Array.from({ length: 201 }, (_, i) => `site${i}.example`);
+    await expect(search(["örnek"], many)).rejects.toThrow(/201 sites, and one search takes 200/);
+    await expect(search(["örnek"], [])).rejects.toThrow(/no site/);
+    expect(sent).toHaveLength(1);
   });
   it("gives the addresses with their title, day and words, and leaves out what is no web address", async () => {
     const { search } = answering(200, {

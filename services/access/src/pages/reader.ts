@@ -143,7 +143,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         return { ...there, opened: "refused" };
       if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
       const html = textOf(got.body, type);
-      const { scripts, leads, waits, ...seen } = lookAt(html, url);
+      const { scripts, leads, waits, own, ...seen } = lookAt(html, url);
       if (WALL.test(seen.title)) return { ...there, opened: "refused" };
       if (seen.text.length < config.minChars) {
         const led = leads === null ? null : readable(leads);
@@ -156,7 +156,11 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       const all = { ...there, ...seen, text: seen.text.slice(0, config.maxChars) };
       if (got.cut || seen.text.length > config.maxChars)
         return { ...all, opened: "part", why: "cut" };
-      return waits ? { ...all, opened: "part", why: "script" } : { ...all, opened: "content" };
+      // Only the menu and the foot came: what the page is about, a script would write.
+      const isBare = scripts && own < config.minChars;
+      return waits || isBare
+        ? { ...all, opened: "part", why: "script" }
+        : { ...all, opened: "content" };
     }
     throw new Error("it leads round in a circle");
   }

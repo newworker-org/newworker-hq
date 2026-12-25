@@ -135,6 +135,34 @@ describe("before anything is opened", () => {
     expect(words(looked)).not.toContain("siz bakın");
   });
 
+  it("films nobody saw are named with their page, for somebody to watch before the first call", () => {
+    const films = [1, 2, 3, 4].map((n) => ({
+      page: "https://ornek.example/hakkimizda",
+      film: `https://ornek.example/film-${n}.mp4`,
+    }));
+    const withFilms = (n: number, change?: Change) =>
+      casePage(
+        sampleCase(change),
+        { ...customer(), films: films.slice(0, n) },
+        { tokens: "", fonts: "" },
+      );
+    const html = withFilms(4);
+    inOrder(
+      closed(html),
+      "İlk mesajdan önce siz bakın",
+      "ornek.example/hakkimizda",
+      "sayfasının kodunda 4 film duruyor, sayfada göremedik. Kimse izlemedi, siz izleyin:",
+      "film 1",
+      "film 3",
+      "ve bir film daha.",
+      "Puan\n",
+    );
+    expect(html).toContain('href="https://ornek.example/film-1.mp4"');
+    expect(closed(withFilms(1))).toMatch(/kodunda bir film duruyor/);
+    expect(closed(withFilms(1))).not.toContain("daha.");
+    expect(words(withFilms(0))).not.toContain("siz bakın");
+  });
+
   it.each([
     ["among the rules the team wants to see first", true],
     ["among those nobody could answer", false],

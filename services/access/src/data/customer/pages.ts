@@ -100,6 +100,7 @@ export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | nu
     seen &&
     keptAll({
       ...{ menu: seen.menu, links: seen.links, channels: seen.channels, films: seen.films },
+      unseen: seen.unseen,
       ...{ pictures: seen.pictures, changed: seen.changed },
     });
   const final = mine && "final" in look && isAddress(look.final) ? look.final : null;

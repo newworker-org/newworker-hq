@@ -103,7 +103,7 @@ describe("the page reader", () => {
         { address: "http://www.ornek-marka.example/film.webm", words: "Ustamız anlatıyor" },
         { address: "https://www.youtube.com/embed/ornek", words: "Ustamız anlatıyor" },
       ],
-      ...{ links: [], pictures: { silent: 0, said: [] } },
+      ...{ unseen: [], links: [], pictures: { silent: 0, said: [] } },
     });
     // One page, and nothing that stands on it.
     expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt", "www.ornek-marka.example/tr"]);
@@ -148,6 +148,7 @@ describe("the page reader", () => {
          <picture><source srcset="/a-400.webp 400w, /a-1600.webp 1600w"><img src="/a.jpg" alt=""></picture>
          <img src="/kampanya.jpg" srcset="/k.jpg 1600w" alt="Kış boyunca iki al bir öde">
          <img src="/kampanya-2.jpg" srcset="/k.jpg 1600w" alt="Kış boyunca iki al bir öde">
+         <img src="/kampanya-3.jpg" alt="[object Object]">
          <div style="background-image: url('/zemin.jpg')"></div>
          <img src="/simge.svg" width="900"><img src="/kucuk.jpg" width="80"><img src="data:image/gif;base64,R0lGOD" width="900">
          <div hidden><img src="/gizli.jpg" width="1200"></div></main>`,
@@ -156,7 +157,7 @@ describe("the page reader", () => {
     const look = await start().open("http://ornek-marka.example/", doors());
     expect(look).toMatchObject({
       opened: "content",
-      pictures: { silent: 3, said: ["Kış boyunca iki al bir öde"] },
+      pictures: { silent: 4, said: ["Kış boyunca iki al bir öde"] },
     });
   });
 
@@ -465,6 +466,58 @@ describe("the page reader", () => {
     const look = await start().open("http://ornek-raf.example/", doors());
     expect(look).toMatchObject({ opened: "part", why: "script" });
     expect(look.opened === "part" && look.text).toContain("Örnek Marka");
+  });
+
+  it("doesn't mind what waits in its head, its menu or its foot, or where a button will come", async () => {
+    const waits = `<div class="skeleton"></div><p>Yükleniyor…</p><p>{{ ad }}</p>`;
+    const body = `<header>${waits}<nav>${waits}</nav></header><div class="ornek-navbar"><span class="skeleton"></span></div>
+      <main><p>${LONG}</p><div>Kavanoz<span class="card-cart-skeleton skeleton"></span></div></main><footer>${waits}</footer>`;
+    sites = { "ornek-raf.example/": page(`${body}<script src="/a.js"></script>`) };
+    expect(await start().open("http://ornek-raf.example/", doors())).toMatchObject({
+      opened: "content",
+    });
+    // A page's own head, inside its text, does count.
+    const own = `<article><header><p>Yükleniyor…</p></header><p>${LONG}</p></article>`;
+    sites = { "ornek-raf.example/": page(`${own}<script src="/a.js"></script>`) };
+    expect(await start().open("http://ornek-raf.example/", doors())).toMatchObject({
+      ...{ opened: "part", why: "script" },
+    });
+  });
+
+  it("says that it saw only a part when nothing stands between the menu and the foot", async () => {
+    const around = (inside: string) =>
+      `<nav><p>${LONG}</p></nav><main>${inside}</main><footer><p>${LONG}</p></footer><script src="/a.js"></script>`;
+    const at = async (inside: string) => {
+      sites = { "ornek-raf.example/": page(around(inside)) };
+      return start().open("http://ornek-raf.example/", doors());
+    };
+    expect(await at("<h1>Hakkımızda</h1>")).toMatchObject({ opened: "part", why: "script" });
+    expect(await at(`<h1>Hakkımızda</h1><p>${LONG}</p>`)).toMatchObject({ opened: "content" });
+    // A foot nobody marked as one: a page that has a main part keeps its own words there.
+    const odd = `<main><h1>Hakkımızda</h1></main><div><p>${LONG}</p></div><script src="/a.js"></script>`;
+    sites = { "ornek-raf.example/": page(odd) };
+    const look = await start().open("http://ornek-raf.example/", doors());
+    expect(look).toMatchObject({ opened: "part", why: "script" });
+  });
+
+  it("names the films that stand only in the code of a page, apart from those it shows", async () => {
+    const code = JSON.stringify({ film: "https://cdn.ornek.example/2026/12/09/kis.mp4?v=1" });
+    sites = {
+      "ornek-marka.example/": page(
+        `<main><p>${LONG}</p><video src="/gorunen.mp4"></video></main>
+         <template><video><source src="/tr/ana-film.webm"></video></template>
+         <script>self.push(${JSON.stringify(code)}); var ad = "gorunen.mp4", site = "/site.webmanifest"; var a = "/gorunen.mp4", b = "https:\\/\\/www.youtube.com\\/embed\\/ornek1"</script>
+         <script>play("https://cdn.ornek.example/2026/12/09/kis.mp4?v=1")</script>`,
+      ),
+    };
+    expect(await start().open("http://ornek-marka.example/", doors())).toMatchObject({
+      films: [{ address: "http://ornek-marka.example/gorunen.mp4" }],
+      unseen: [
+        "http://ornek-marka.example/tr/ana-film.webm",
+        "https://cdn.ornek.example/2026/12/09/kis.mp4?v=1",
+        "https://www.youtube.com/embed/ornek1",
+      ],
+    });
   });
 
   it("calls a page whole when nothing on it waits", async () => {

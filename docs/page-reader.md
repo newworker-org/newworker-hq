@@ -23,8 +23,8 @@ After a refusal it never tries another name or another way in. Between two reque
 
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
-| `content` | The page was read: its text, its title, the day it gives for itself, the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, and its large pictures: how many say nothing, and the words the others carry | `content` |
-| `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script. `cut`: the page is longer than what we keep | `part` |
+| `content` | The page was read: its text, its title, the day it gives for itself, the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
+| `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |
 | `shut` | We did not open it, and `why` says for which of the reasons above | `refused` |
@@ -36,7 +36,7 @@ What stands behind a tab is read, because a visitor can open it. What a page hid
 
 ## What it can't see
 
-- **A part that only a script writes, when nothing on the page says so.** `part` rests on what a visitor would see waiting: words in braces (`{{ price }}`), the mark React leaves for a piece made in the browser or one that never came, a line that says nothing but "Yükleniyor…", empty grey rows, an empty box for a whole program. A row of proposals or a counter that a script adds without such a sign stays unseen, and the page says `content`. So "it does not stand on the page" is the checker's to look at too.
+- **A part that only a script writes, when nothing on the page says so.** `part` rests on what a visitor would see waiting: words in braces (`{{ price }}`), the mark React leaves for a piece made in the browser or one that never came, a line that says nothing but "Yükleniyor…", empty grey rows, an empty box for a whole program. What waits in the head, the menu or the foot of the site doesn't count, and neither does the place of a button. A row of proposals or a counter that a script adds without such a sign stays unseen, and the page says `content`. So "it does not stand on the page" is the checker's to look at too.
 - **Capital letters that only the page's style makes.** It gives the words as they were written.
 - **How long a film is, or from which day.** A film is named with its address and the heading above it.
 - **What a picture shows.** A campaign that stands only in a picture is not read. So the reader counts the large pictures that carry no words, the ones behind a box too. A picture that doesn't say how large it is counts as large. Where some stand, "we saw no campaign here" says too much.

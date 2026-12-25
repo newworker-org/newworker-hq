@@ -85,14 +85,16 @@ describe("the batch price", () => {
     expect(() => batchPriceOf({ ...HAIKU, batch_percent: "101" })).toThrow();
   });
 
-  it("the repository's batch prices: three entries at 50 from 2026-12-10, each from the provider's page", () => {
+  it("the repository's batch prices: three entries at 50 from 2026-12-10 and two from 2026-12-25, each from the provider's page", () => {
     const text = readFileSync(join(REPO, "config", "models.yaml"), "utf8");
     const entries = text.split("\n  - model: ").slice(1);
     const batch = entries.filter((e) => /\n {4}batch_percent: /.test(e));
-    expect(batch).toHaveLength(3);
+    const days = batch.map((e) => /\n {4}valid_from: "([\d-]+)"/.exec(e)?.[1]);
+    expect(days.toSorted()).toEqual([
+      ...["2026-12-10", "2026-12-10", "2026-12-10", "2026-12-25", "2026-12-25"],
+    ]);
     for (const e of batch) {
       expect(e).toMatch(/\n {4}batch_percent: 50(\n|$)/);
-      expect(e).toContain('valid_from: "2026-12-10"');
       expect(e).toContain("source: https://platform.claude.com/docs/en/about-claude/pricing");
     }
   });

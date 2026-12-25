@@ -66,6 +66,7 @@ const page = (address: string, more: object = {}): Look => ({
     menu: [],
     channels: [],
     films: [],
+    unseen: [],
     links: [],
     pictures: { silent: 0, said: [] },
     ...more,
@@ -184,6 +185,9 @@ describe("a page that was read for a case", () => {
       menu: [{ words: "Haberler", address: "https://ornek.example/haberler" }],
       channels: ["https://www.youtube.com/@ornek"],
       films: [{ words: "Yeni film", address: "https://ornek.example/f.mp4" }],
+      unseen: ["https://ornek.example/2026/12/kis.mp4"],
+      links: [{ words: "Basın", address: "https://ornek.example/basin" }],
+      pictures: { silent: 2, said: ["Kış indirimi"] },
       changed: "2026-11-04",
     };
     const look = page("https://ornek.example/haber", beside);
@@ -202,6 +206,11 @@ describe("a page that was read for a case", () => {
       expect.objectContaining({ act: "added", result: "content", who: RESEARCHER }),
     ]);
     expect(String(lines[0]?.whole)).not.toMatch(/http|haber/);
+    // Read twice, a film nobody saw is named once, on the page of the case.
+    await db.keepPage({ caseId, who: RESEARCHER, look, listId });
+    expect((await db.toLookAt(caseId)).names.films).toEqual([
+      { page: "https://ornek.example/haber", film: "https://ornek.example/2026/12/kis.mp4" },
+    ]);
   });
 
   it("is kept too when we saw a part of it or nothing, with the reason", async () => {

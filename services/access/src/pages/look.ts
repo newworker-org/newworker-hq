@@ -6,10 +6,10 @@ import { bareHost } from "./doors.js";
 import type { Link, Seen } from "./types.js";
 
 /**
- * `scripts`: something on it runs, so there may be more than we see. `waits`: a box a visitor sees still waits for its
- * script. `leads`: it sends its reader on by itself.
+ * `scripts`: something on it runs, so there may be more than we see. `waits`: a box of the page itself still waits for its
+ * script. `own`: how much of its text is the page itself, and not its menu or foot. `leads`: it sends its reader on by itself.
  */
-export type Page = Seen & { scripts: boolean; waits: boolean; leads: string | null };
+export type Page = Seen & { scripts: boolean; waits: boolean; own: number; leads: string | null };
 
 const HIDDEN = new Set([
   "script",
@@ -28,6 +28,9 @@ const CHANNEL =
   /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com)\//i;
 const FILM =
   /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com|dailymotion\.com)\//i;
+/** The address of a film in the page's code, between two quotation marks. */
+const FILM_IN_CODE =
+  /["']((?:https?:)?\/[^"'()<>\s\\]{1,400}?\.(?:mp4|webm|mov|m3u8)(?!\w)(?:\?[^"'()<>\s\\]{0,200})?|https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/embed|player\.vimeo\.com\/video)\/[\w-]{1,40})[^"'()<>\s]{0,200}["']/gi;
 const MOST = { menu: 120, channels: 12, films: 12, links: 40, pictures: 20 };
 /** What stands in one of these is the text of the page, and not what stands beside it. */
 const TEXT = /^(main|article|p|h[1-6])$/;
@@ -60,9 +63,13 @@ const BRACES = /\{\{[^{}]{1,60}\}\}/;
 const LOADING = /^\s*(yükleniyor|loading)[\s.…]*$/i;
 const GREY = /(^|[\s_-])(skeleton|shimmer)([\s_-]|$)/i;
 const PROGRAM = /^(root|app|__next|__nuxt)$/;
+/** Where only a button will come, nothing is missing. */
+const BUTTON = /(^|[\s_-])(btn|button|cart|basket)([\s_-]|$)/i;
 /** A box with one of these waits while it is empty. "loader" is no sign: complete pages keep such boxes too. */
 const isWaiting = (has: Record<string, string | undefined>) =>
-  has["aria-busy"] === "true" || GREY.test(has.class ?? "") || PROGRAM.test(has.id ?? "");
+  has["aria-busy"] === "true" ||
+  (GREY.test(has.class ?? "") && !BUTTON.test(has.class ?? "")) ||
+  PROGRAM.test(has.id ?? "");
 
 const one = (words: string) => words.replace(/\s+/g, " ").trim();
 const SHOWS = /^(img|picture|video|iframe|canvas|input)$/;
@@ -106,8 +113,8 @@ function placed(nodes: Tree.ChildNode[], came: ReadonlySet<string>): Tree.ChildN
 export function lookAt(html: string, at: URL): Page {
   const seen: Page = {
     ...{ title: "", date: null, changed: null, text: "", menu: [], channels: [], films: [] },
-    ...{ links: [], pictures: { silent: 0, said: [] } },
-    ...{ scripts: false, waits: false, leads: null },
+    ...{ unseen: [], links: [], pictures: { silent: 0, said: [] } },
+    ...{ scripts: false, waits: false, own: 0, leads: null },
   };
   const metas = new Map<string, string>();
   const menu = new Map<string, string>();
@@ -142,11 +149,21 @@ export function lookAt(html: string, at: URL): Page {
 
   /** `beside`: a link stands right before it. */
   type Step =
-    | { node: Tree.Node; inMenu: boolean; inPage: boolean; inText: boolean; beside: boolean }
+    | {
+        node: Tree.Node;
+        inMenu: boolean;
+        /** In the head, the menu or the foot of the site: what waits there is not the page. */
+        inFrame: boolean;
+        inPage: boolean;
+        inMain: boolean;
+        inText: boolean;
+        beside: boolean;
+      }
     | "line";
-  const stack: Step[] = [
-    { node: parse(html), inMenu: false, inPage: false, inText: false, beside: false },
-  ];
+  const nowhere = { inMenu: false, inFrame: false, inPage: false, inMain: false, inText: false };
+  const own = { inMain: 0, around: 0 };
+  let hasMain = false;
+  const stack: Step[] = [{ node: parse(html), ...nowhere, beside: false }];
   for (let step = stack.pop(); step; step = stack.pop()) {
     if (step === "line") {
       text += "\n";
@@ -154,12 +171,13 @@ export function lookAt(html: string, at: URL): Page {
     }
     const { node } = step;
     if ("value" in node) {
-      seen.waits ||= BRACES.test(node.value) || LOADING.test(node.value);
+      seen.waits ||= !step.inFrame && (BRACES.test(node.value) || LOADING.test(node.value));
+      if (!step.inMenu) own[step.inMain ? "inMain" : "around"] += one(node.value).length;
       text += node.value.replace(/\s+/g, " ");
       continue;
     }
     if (!("childNodes" in node)) continue;
-    let { inMenu, inPage, inText } = step;
+    let { inMenu, inFrame, inPage, inMain, inText } = step;
     if (isElement(node)) {
       const tag = node.tagName;
       const has = Object.fromEntries(node.attrs.map((a) => [a.name, a.value]));
@@ -189,24 +207,29 @@ export function lookAt(html: string, at: URL): Page {
           films.set(film.href, heading);
       }
       // A piece that is made in the browser, or that never came: placed() took out the ones that did.
-      if (tag === "template")
+      if (tag === "template" && !inFrame)
         seen.waits ||=
           /^BAILOUT_TO_CLIENT/.test(has["data-dgst"] ?? "") ||
           /^(.*)B:[0-9a-f]+$/.test(has.id ?? "");
       if (HIDDEN.has(tag) || isHidden(has)) continue;
-      seen.waits ||= isWaiting(has) && wordsOf(node, "picture") === "";
-      if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
       const isPage = /^(main|article)$/.test(tag);
       // An article has a head of its own, and a box that is called a menu may hold the whole page.
-      if (isPage) inMenu = false;
+      if (isPage) inMenu = inFrame = false;
       inPage ||= isPage;
-      inMenu ||=
-        tag === "nav" ||
-        (/^(header|footer)$/.test(tag) && !inPage) ||
-        (/menu|footer/i.test(has.class ?? "") && !holds(node, /^(main|article|h1)$/));
+      inMain ||= tag === "main";
+      hasMain ||= inMain;
+      const isCalled = (name: RegExp) =>
+        name.test(has.class ?? "") && !holds(node, /^(main|article|h1)$/);
+      inFrame ||=
+        tag === "nav" || (/^(header|footer)$/.test(tag) && !inPage) || isCalled(/nav-?bar/i);
+      inMenu ||= inFrame || isCalled(/menu|footer/i);
+      seen.waits ||= !inFrame && isWaiting(has) && wordsOf(node, "picture") === "";
+      if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
       inText ||= TEXT.test(tag);
       if (tag === "img" && !inMenu && !isSmall(has)) {
-        const words = one(has.alt ?? "").slice(0, 200);
+        const words = one(has.alt ?? "")
+          .replace(/^\[object \w+\]$/, "")
+          .slice(0, 200);
         if (words) said.add(words);
         else seen.pictures.silent += 1;
       }
@@ -236,7 +259,7 @@ export function lookAt(html: string, at: URL): Page {
     }
     const isLink = (n: Tree.Node | undefined) => isElement(n) && n.tagName === "a";
     const steps = placed(node.childNodes, came).map((child, i, all) => ({
-      ...{ node: child, inMenu, inPage, inText, beside: isLink(all[i - 1]) },
+      ...{ node: child, inMenu, inFrame, inPage, inMain, inText, beside: isLink(all[i - 1]) },
     }));
     stack.push(...steps.toReversed());
   }
@@ -245,6 +268,9 @@ export function lookAt(html: string, at: URL): Page {
     new RegExp(`"${key}"\\s*:\\s*"([^"]{4,40})"`).exec(data)?.[1] ?? null;
   const listed = (from: Iterable<[string, string]>, most: number) =>
     [...from].slice(0, most).map(([to, words]) => ({ words, address: to }));
+  // In code an address may be written "https:\/\/", also twice over.
+  const plain = html.replace(/\\+(?=["'/])/g, "");
+  const inCode = [...plain.matchAll(FILM_IN_CODE)].flatMap((m) => address(m[1])?.href ?? []);
   const inside = [...links].filter(([to]) => !menu.has(to));
   const inOrder = [true, false].flatMap((inText) =>
     inside.flatMap(([to, l]): [string, string][] => (l.inText === inText ? [[to, l.words]] : [])),
@@ -257,6 +283,7 @@ export function lookAt(html: string, at: URL): Page {
       inData("datePublished") ??
       metas.get("date") ??
       null,
+    own: hasMain ? own.inMain : own.inMain + own.around,
     changed: metas.get("article:modified_time") ?? inData("dateModified"),
     text: text
       .split("\n")
@@ -264,6 +291,7 @@ export function lookAt(html: string, at: URL): Page {
       .filter((l) => l !== "")
       .join("\n"),
     ...{ menu: listed(menu, MOST.menu), films: listed(films, MOST.films) },
+    unseen: [...new Set(inCode)].filter((film) => !films.has(film)).slice(0, MOST.films),
     links: listed(inOrder, MOST.links),
     pictures: { ...seen.pictures, said: [...said].slice(0, MOST.pictures) },
     channels: [...channels].slice(0, MOST.channels),

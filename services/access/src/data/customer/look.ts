@@ -55,12 +55,14 @@ export async function shelf(tx: CustomerTx): Promise<Shelf> {
   return rows[0] ?? refuse("There is no such customer");
 }
 
-/** What the page of a case needs of its customer: names only, by the ids that stand in the case. */
+/** What the page of a case needs beside the case: names only, by the ids that stand in it, and the films nobody saw. */
 export type Names = {
   name: string;
   time_zone: string;
   ours: { id: string; name: string }[];
   people: { id: string; name: string }[];
+  /** Films whose address stands only in the code of a page, so the reader couldn't say whether a visitor sees them. */
+  films?: { page: string; film: string }[];
 };
 
 export async function names(tx: CustomerTx, caseId: string): Promise<Names> {
@@ -69,7 +71,11 @@ export async function names(tx: CustomerTx, caseId: string): Promise<Names> {
             (select coalesce(json_agg(json_build_object('id', p.id, 'name', p.name)), '[]') from customer_person p where p.name is not null) as people,
             (select coalesce(json_agg(json_build_object('id', p.id, 'name', p.name)), '[]') from person p
               where 'ours:' || p.id in (select l.who from customer_log l where l.case_id = $1
-                                        union select s.owner from case_state s where s.case_id = $1)) as ours
+                                        union select s.owner from case_state s where s.case_id = $1)) as ours,
+            (select coalesce(json_agg(json_build_object('page', f.address, 'film', f.film) order by f.at, f.i), '[]') from (
+               select distinct on (x.film) p.address, x.film, p.at, x.i
+                 from case_page p, jsonb_array_elements_text(p.beside -> 'unseen') with ordinality as x (film, i)
+                where p.case_id = $1 order by x.film, p.at) f) as films
        from customer c`,
     [caseId],
   );
