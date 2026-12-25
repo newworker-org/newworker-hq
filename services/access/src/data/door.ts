@@ -8,11 +8,13 @@
 import type { MemberRole } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
 import { writeHistory } from "./history.js";
+import { useHubInvitation } from "./hub/access.js";
 import { openPackage } from "./package.js";
-import { startSession } from "./people.js";
-import { memberBrainOf, type Tx } from "./tx.js";
+import { type Panel, panelOf } from "./panel.js";
+import { endCustomerSession, startSession } from "./people.js";
+import { doorOf, memberBrainOf, type Tx } from "./tx.js";
 
-/** What an invitation's link opens. */
+/** What an invitation's link opens: a Brain's invitation, or one to the customer's hub (0108), which names its company. */
 export async function invitationState(
   tx: Tx,
   tokenSha256: string,
@@ -29,7 +31,14 @@ export async function invitationState(
   const row = rows[0];
   if (row?.open) return { state: "open", brainName: row.name };
   if (row?.used) return { state: "used", brainName: null };
-  return { state: "closed", brainName: null };
+  if (row) return { state: "closed", brainName: null };
+  const hub = (
+    await tx.query<{ state: "open" | "used" | "closed"; customer: string }>(
+      "select state, customer from hub_invitation_find($1)",
+      [tokenSha256],
+    )
+  )[0];
+  return { state: hub?.state ?? "closed", brainName: hub?.state === "open" ? hub.customer : null };
 }
 
 export type NewInvitation = {
@@ -242,14 +251,33 @@ export async function askCode(
   return rows[0]?.id ?? null;
 }
 
+/** Where a customer's person is signed in: what the panel opens for them, or null, and whether the hub is theirs. */
+export type CustomerPlace = { panel: Panel | null; hub: boolean };
+
+/**
+ * The place of this person's session. Null: nothing is open to them. A person without a row in customer_access is a
+ * customer of before the hub: the panel is theirs as it was.
+ */
+export async function customerPlace(
+  tx: Tx,
+  sessionId: string,
+  personId: string,
+): Promise<CustomerPlace | null> {
+  const door = await doorOf(tx, sessionId);
+  const panel = (door?.panel ?? true) ? await panelOf(tx, personId) : null;
+  const hub = door?.hub ?? false;
+  return panel === null && !hub ? null : { panel, hub };
+}
+
 export type CodeTry =
-  | { answer: "ok"; sessionId: string; brain: { slug: string; name: string }; role: MemberRole }
+  | { answer: "ok"; sessionId: string; place: CustomerPlace }
   | { answer: "locked"; until: Date }
   | { answer: "wrong" | "invitation_closed" | "no_access" };
 
 /**
- * One try of a code. On "ok": a person and a membership on the first use of an invitation, then a session; each with
- * its Geçmiş line. A code that matches a door that closed since says which door (only its holder learns it).
+ * One try of a code. On "ok": a person and a membership on the first use of a Brain's invitation, a person and an
+ * access on the first use of one to the hub, then a session; what touches a Brain writes its Geçmiş line. A code that
+ * matches a door that closed since says which door (only its holder learns it).
  */
 export async function tryCode(
   tx: Tx,
@@ -268,8 +296,10 @@ export async function tryCode(
     invitation_id: string | null;
     member_id: string | null;
     locked_until: Date | null;
+    hub_invitation_id: string | null;
   }>(
-    "select answer, invitation_id::text, member_id::text, locked_until from sign_in_code_try($1, $2)",
+    `select answer, invitation_id::text, member_id::text, locked_until, hub_invitation_id::text
+       from sign_in_code_try($1, $2)`,
     [input.email, input.codeSha256],
   );
   const one = tried[0];
@@ -281,7 +311,8 @@ export async function tryCode(
     };
   }
   if (one.answer === "closed") {
-    return { answer: one.invitation_id !== null ? "invitation_closed" : "no_access" };
+    const invited = one.invitation_id !== null || one.hub_invitation_id !== null;
+    return { answer: invited ? "invitation_closed" : "no_access" };
   }
 
   let memberId = one.member_id;
@@ -333,26 +364,27 @@ export async function tryCode(
     joined = true;
   }
 
-  const place = (
-    await tx.query<{
-      person_id: string;
-      brain_id: string;
-      slug: string;
-      name: string;
-      role: MemberRole;
-    }>(
-      `select m.person_id::text, m.brain_id::text, b.slug, b.name, m.role
-         from member m join person p on p.id = m.person_id join brain b on b.id = m.brain_id
-        where m.id = $1 and m.removed_at is null and p.role = 'customer' and p.disabled_at is null
-          and b.life in ('active', 'paused')`,
-      [memberId],
+  if (one.hub_invitation_id !== null) {
+    const used = await useHubInvitation(tx, one.hub_invitation_id, input.email);
+    if (used !== "used") return { answer: used };
+  }
+
+  // The person of the door the code was for: a membership, or an access to the hub (this address has one of them open).
+  const person = (
+    await tx.query<{ id: string }>(
+      memberId !== null
+        ? `select p.id::text from member m join person p on p.id = m.person_id join brain b on b.id = m.brain_id
+            where m.id = $1 and m.removed_at is null and p.role = 'customer' and p.disabled_at is null
+              and b.life in ('active', 'paused')`
+        : "select id::text from person where email = $1 and role = 'customer' and disabled_at is null",
+      [memberId ?? input.email],
     )
   )[0];
-  if (!place) return { answer: "no_access" };
+  if (!person) return { answer: "no_access" };
 
   // The sign-in writes the session, as ours does (data/people.ts is the one writer of the session table).
   const sessionId = await startSession(tx, {
-    personId: place.person_id,
+    personId: person.id,
     tokenSha256: input.tokenSha256,
     now: input.now,
     expiresAt: input.expiresAt,
@@ -360,36 +392,42 @@ export async function tryCode(
     agent: input.agent,
   });
 
-  if (joined) {
+  const place = await customerPlace(tx, sessionId, person.id);
+  if (place === null) {
+    // A right to the panel, and nothing in it yet: nobody is signed in to an empty page.
+    await endCustomerSession(tx, input.tokenSha256, input.now);
+    return { answer: "no_access" };
+  }
+
+  const { panel } = place;
+  if (joined && panel) {
     await writeHistory(tx, {
-      brainId: place.brain_id,
+      brainId: panel.brainId,
       kind: "access",
       act: "join",
-      personId: place.person_id,
+      personId: person.id,
       source: "invitation",
       sourceId: one.invitation_id,
-      detail: { role: place.role },
+      detail: { role: panel.role },
     });
-    await writeAudit(tx, place.person_id, "member.join", `invitation:${one.invitation_id}`, {
-      brain_id: place.brain_id,
-      role: place.role,
+    await writeAudit(tx, person.id, "member.join", `invitation:${one.invitation_id}`, {
+      brain_id: panel.brainId,
+      role: panel.role,
     });
   }
-  await writeHistory(tx, {
-    brainId: place.brain_id,
-    kind: "access",
-    act: "sign_in",
-    personId: place.person_id,
-    source: "session",
-    sourceId: sessionId,
+  if (panel) {
+    await writeHistory(tx, {
+      brainId: panel.brainId,
+      kind: "access",
+      act: "sign_in",
+      personId: person.id,
+      source: "session",
+      sourceId: sessionId,
+    });
+  }
+  await writeAudit(tx, person.id, "session.start", `session:${sessionId}`, {
+    ...(panel ? { brain_id: panel.brainId } : {}),
+    ...(place.hub ? { hub: true } : {}),
   });
-  await writeAudit(tx, place.person_id, "session.start", `session:${sessionId}`, {
-    brain_id: place.brain_id,
-  });
-  return {
-    answer: "ok",
-    sessionId,
-    brain: { slug: place.slug, name: place.name },
-    role: place.role,
-  };
+  return { answer: "ok", sessionId, place };
 }

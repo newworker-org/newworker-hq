@@ -120,6 +120,7 @@ import {
 import {
   askCode,
   brainPeople,
+  customerPlace,
   invitationState,
   invite,
   inviteAgain,
@@ -701,6 +702,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     askCode: (email: string, codeSha256: string, invitationSha256: string | null) =>
       work(pool, (tx) => askCode(tx, email, codeSha256, invitationSha256)),
     tryCode: (input: Parameters<typeof tryCode>[1]) => work(pool, (tx) => tryCode(tx, input)),
+    /** Where a customer's person is signed in: the panel, the hub, or both. Null: nowhere. */
+    customerPlace: (sessionId: string, personId: string) =>
+      work(pool, (tx) => customerPlace(tx, sessionId, personId)),
     endCustomerSession: (tokenSha256: string, now: Date) =>
       work(pool, (tx) => endCustomerSession(tx, tokenSha256, now)),
 

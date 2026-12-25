@@ -4,7 +4,7 @@
 //   POST /api/c/code                 a six-digit code to an address (no sign-in; the same answer for every address)
 //   POST /api/c/sign-in              the address and its code: a session and its cookie
 //   POST /api/c/sign-out             ends this browser's customer session
-//   GET  /api/c/session              where this browser is signed in: the Brain and the role
+//   GET  /api/c/session              where this browser is signed in: the Brain and the role, and whether the hub is theirs
 //   POST /api/c/invitations          the Brain's Sahip invites an Üye (signed in)
 //   GET  /api/c/people               the Brain's Sahip: its people and open invitations, and the seats (C2.3)
 //   anything else                    a signed-in customer's reads: the service's own routes, built on their session
@@ -19,8 +19,8 @@ import {
   codeAskReply,
   customerInviteBody,
   customerInviteReply,
+  customerPlaceReply,
   customerSignInBody,
-  customerSignInReply,
   customerSignOutReply,
   INVITATION_DAYS,
   invitationReply,
@@ -38,6 +38,7 @@ import {
   setCustomerCookie,
 } from "../auth/customer.js";
 import { doorPath } from "../auth/face.js";
+import type { CustomerPlace } from "../data/door.js";
 import { createData, type Data } from "../data/index.js";
 import { memberPool, NoMembership } from "../data/tx.js";
 import { normalEmail } from "../email.js";
@@ -67,6 +68,14 @@ function later(c: Context, work: Promise<unknown>): void {
     // No execution context (Node, a test): the promise runs on by itself.
   }
 }
+
+/** Where a customer is, as the sign-in and the session answer it. `hub` is there only when it is open to them. */
+const placeOut = ({ panel, hub }: CustomerPlace) =>
+  customerPlaceReply.parse({
+    brain: panel && { slug: panel.slug, name: panel.name },
+    role: panel?.role ?? null,
+    ...(hub ? { hub } : {}),
+  });
 
 export function customerRoutes(platform: Platform, data: Data) {
   const api = new Hono();
@@ -135,7 +144,7 @@ export function customerRoutes(platform: Platform, data: Data) {
     switch (tried.answer) {
       case "ok":
         setCustomerCookie(c, platform.settings, token);
-        return c.json(customerSignInReply.parse({ brain: tried.brain, role: tried.role }));
+        return c.json(placeOut(tried.place));
       case "wrong":
         return c.json({ error: "wrong_code" }, 403);
       case "locked":
@@ -155,22 +164,14 @@ export function customerRoutes(platform: Platform, data: Data) {
     return c.json(customerSignOutReply.parse({ ok: true }));
   });
 
-  // Where this browser is signed in: its Brain (from the membership, never the address) and role. 401 when nowhere.
+  // Where this browser is signed in: its Brain (from the membership, never the address) and role, and the hub (from the
+  // access). 401 when nowhere.
   api.get(doorPath("GET", "/session"), async (c) => {
     const who = await customerOf(c, platform, data);
     if (who === null) return c.json({ error: "not_signed_in" }, 401);
-    const theirs = createData(memberPool(platform.db, who.sessionId));
-    try {
-      const place = await theirs.memberPlace(who.person.id);
-      const name = place === null ? null : await theirs.brainName(place.slug);
-      if (place === null || name === null) return c.json({ error: "no_access" }, 403);
-      return c.json(
-        customerSignInReply.parse({ brain: { slug: place.slug, name }, role: place.role }),
-      );
-    } catch (cause) {
-      if (cause instanceof NoMembership) return c.json({ error: "no_access" }, 403);
-      throw cause;
-    }
+    const place = await data.customerPlace(who.sessionId, who.person.id);
+    if (place === null) return c.json({ error: "no_access" }, 403);
+    return c.json(placeOut(place));
   });
 
   // The Brain's Sahip invites an Üye. The Brain is their session's; the database takes it only from their Sahip. The

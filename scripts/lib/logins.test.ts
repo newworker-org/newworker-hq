@@ -8,6 +8,7 @@ import {
   LOGINS,
   loginPassword,
   loginUrl,
+  loginUrls,
   passwordToSend,
 } from "./logins.js";
 
@@ -67,6 +68,37 @@ describe("loginPassword", () => {
 
   it("a login's address goes to the same host as the owner's", () => {
     expect(databaseHost(loginUrl(fooling, "hq_guest", "ornek-parola"))).toBe("db.example.com");
+  });
+});
+
+describe("the hub's account", () => {
+  const away = "postgres://hq:hq@db.example.com:5432/hq";
+  const three = {
+    HQ_ACCESS_DB_PASSWORD: "ornek-bir",
+    HQ_GUEST_DB_PASSWORD: "ornek-iki",
+    HQ_RECORD_DB_PASSWORD: "ornek-uc",
+  };
+
+  it("may be missing away from this machine: the copy runs on with the other three", () => {
+    expect(Object.keys(loginUrls(away, three)).sort()).toEqual([
+      "ACCESS_DATABASE_URL",
+      "GUEST_DATABASE_URL",
+      "RECORD_DATABASE_URL",
+    ]);
+    const four = loginUrls(away, { ...three, HQ_HUB_DB_PASSWORD: "ornek-dort" });
+    expect(four.HUB_DATABASE_URL).toBe("postgres://hq_customer:ornek-dort@db.example.com:5432/hq");
+  });
+
+  it("no other account may", () => {
+    expect(() => loginUrls(away, { ...three, HQ_GUEST_DB_PASSWORD: "" })).toThrow(
+      "HQ_GUEST_DB_PASSWORD is not set",
+    );
+  });
+
+  it("is always there on this machine", () => {
+    expect(loginUrls("postgres://hq:hq@localhost:54329/hq", {}).HUB_DATABASE_URL).toContain(
+      "hq_customer:hq_customer@",
+    );
   });
 });
 

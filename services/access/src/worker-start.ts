@@ -38,6 +38,8 @@ import type { ThingsConfig } from "./work/things-config-text.js";
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
   HYPERDRIVE_GUEST?: HyperdriveBinding;
+  /** The hq_customer login, for the customer's hub. Missing: the hub answers 500, everything else runs. */
+  HYPERDRIVE_HUB?: HyperdriveBinding;
   ASSETS?: AssetsBinding;
   FILES?: R2BucketBinding;
   /** The bucket of a Brain's copies (plan 3, task U2.1). Missing: no copy can be made, and the danger acts wait. */
@@ -119,6 +121,7 @@ async function start(
   const wake = bindingWake({ loop: env.WORK_WAKE, reader: env.RECORD_WAKE }, log);
   const guest = env.HYPERDRIVE_GUEST;
   const guestHyperdrive = guest && typeof guest.connectionString === "string" ? guest : undefined;
+  const hub = env.HYPERDRIVE_HUB;
   const platform = workerPlatform({
     settings,
     hyperdrive,
@@ -128,6 +131,7 @@ async function start(
     log,
     ...(pool ? { pool: pool(hyperdrive) } : {}),
     ...(guestHyperdrive ? { guestHyperdrive } : {}),
+    ...(hub && typeof hub.connectionString === "string" ? { hubHyperdrive: hub } : {}),
     ...(guestHyperdrive && guestPool ? { guestPool: guestPool(guestHyperdrive) } : {}),
     ...(teams ? { teams } : {}),
     ...(monthZone ? { monthZone } : {}),

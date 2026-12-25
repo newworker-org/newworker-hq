@@ -76,16 +76,18 @@ account: it may create databases and accounts, and it is not a superuser, so the
 for it too. Migrations, the seed and tests use it (`DATABASE_URL`). "postgres" (password
 "postgres") is the server's own account, for the scripts above only.
 
-The services do not sign in as "hq". `pnpm db:logins` makes three more accounts, one per use:
+The services do not sign in as "hq". `pnpm db:logins` makes four more accounts, one per use:
 
 | Account | Used for | Address in |
 |---|---|---|
 | `hq_access` | the access service | `ACCESS_DATABASE_URL` |
 | `hq_guest` | requests through a share link | `GUEST_DATABASE_URL` |
 | `hq_record` | the record service | `RECORD_DATABASE_URL` |
+| `hq_customer` | a customer's person in the hub | `HUB_DATABASE_URL` |
 
 On this machine each one's password is its own name, and the script says so. Anywhere else it
-stops unless `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD` are set.
+stops unless `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD` are set. Without
+`HQ_HUB_DB_PASSWORD` it makes the other three there and says that the hub stays closed.
 The accounts belong to the whole server, so every database on it shares them. The script never
 drops one. What each account may do is in `docs/contracts/data.md`.
 

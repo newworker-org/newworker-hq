@@ -4,13 +4,13 @@
 //
 //   /c/davet/<token>   an invitation: the company's name, then the e-mail
 //   /c/giris           the sign-in: the e-mail
-//   /c                 their first screen (/c/bugun) when signed in, else the sign-in
+//   /c                 their first screen (/c/bugun, or /c/is-birligi without a Brain) when signed in, else the sign-in
 
 import { type ReactNode, useEffect, useState } from "react";
 import { Lockup } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
-import { askCode, DoorError, invitation, signIn, where } from "./api.js";
+import { askCode, DoorError, firstScreen, invitation, signIn, where } from "./api.js";
 import { fromTime, W } from "./words.js";
 
 const SAY: Record<string, string> = {
@@ -180,8 +180,7 @@ export function SignIn({
     setBusy(true);
     setLine(undefined);
     try {
-      await signIn(sentTo, typed);
-      go("/c/bugun");
+      go(firstScreen(await signIn(sentTo, typed)));
     } catch (err) {
       setLine(say(err));
       setStopped(
@@ -253,7 +252,7 @@ function Home({ go }: { go: (to: string) => void }) {
   useEffect(() => {
     let live = true;
     where().then(
-      () => live && go("/c/bugun"),
+      (place) => live && go(firstScreen(place)),
       () => live && setOut(true),
     );
     return () => {

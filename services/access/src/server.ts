@@ -58,10 +58,18 @@ if (!guestDatabaseUrl) {
   );
 }
 
+const hubDatabaseUrl = process.env.HUB_DATABASE_URL?.trim();
+if (!hubDatabaseUrl) {
+  console.log(
+    "HUB_DATABASE_URL is not set: the customer's hub will answer 500 (the hq_customer login is missing).",
+  );
+}
+
 const platform = nodePlatform({
   settings,
   databaseUrl,
   ...(guestDatabaseUrl ? { guestDatabaseUrl } : {}),
+  ...(hubDatabaseUrl ? { hubDatabaseUrl } : {}),
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
   storageFolder: storageDir(process.env),
   copiesFolder: copiesDir(process.env),
@@ -152,6 +160,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     server.close();
     busy?.close();
-    void Promise.all([platform.db.end(), platform.guestDb?.end()]).finally(() => process.exit(0));
+    void Promise.all([platform.db.end(), platform.guestDb?.end(), platform.hubDb?.end()]).finally(
+      () => process.exit(0),
+    );
   });
 }

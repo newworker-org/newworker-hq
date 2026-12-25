@@ -8,7 +8,7 @@ import { withClient } from "../../../../scripts/lib/db.js";
 import { buildApp } from "../../src/app.js";
 import { createData } from "../../src/data/index.js";
 import { NEVER_LOAD_LIST } from "../../src/never-load-list.js";
-import { guestPool, nodeCrypto, nodePool } from "../../src/platform/node.js";
+import { guestPool, hubPool, nodeCrypto, nodePool } from "../../src/platform/node.js";
 import type { Platform } from "../../src/platform/types.js";
 import type { Settings } from "../../src/settings.js";
 import { noAssets, noFiles, ORIGIN, TestClock } from "../support/platform.js";
@@ -79,9 +79,13 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
   const guests = process.env.GUEST_DATABASE_URL
     ? guestPool(process.env.GUEST_DATABASE_URL, () => {})
     : undefined;
+  const hub = process.env.HUB_DATABASE_URL
+    ? hubPool(process.env.HUB_DATABASE_URL, () => {})
+    : undefined;
   const platform: Platform = {
     settings,
     db: pool,
+    ...(hub ? { hubDb: hub } : {}),
     ...(guests ? { guestDb: guests } : {}),
     clock,
     crypto: nodeCrypto,
@@ -147,7 +151,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     logs,
     call,
     end: async () => {
-      await Promise.all([pool.end(), guests?.end()]);
+      await Promise.all([pool.end(), guests?.end(), hub?.end()]);
     },
   };
 }

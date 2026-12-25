@@ -89,7 +89,10 @@ export class NotYourBrain extends Error {
   }
 }
 
-/** A customer's session that may do no work: ended, past its end, switched off, or no longer a member. */
+/**
+ * A customer's session that may do no work here: ended, past its end, switched off, no longer a member, or of a person
+ * whose access (0108) opens the hub only.
+ */
 export class NoMembership extends Error {
   readonly code = "no_membership";
   constructor() {
@@ -128,10 +131,11 @@ export async function work<T>(
     if (session !== undefined) {
       // A customer's work: the session first, for this transaction only, then its Brain from the members table.
       await client.query("select set_config('hq.session', $1, true)", [session]);
-      const rows = await tx.query<{ brain_id: string | null }>(
-        "select public.member_brain()::text as brain_id",
+      const rows = await tx.query<{ brain_id: string | null; panel: boolean }>(
+        `select public.member_brain()::text as brain_id,
+                coalesce((select d.panel from public.customer_door() d), true) as panel`,
       );
-      const brainId = rows[0]?.brain_id ?? null;
+      const brainId = rows[0]?.panel ? rows[0].brain_id : null;
       if (brainId === null) throw new NoMembership();
       memberBrains.set(tx, brainId);
     }
@@ -175,6 +179,28 @@ export async function workAgain<T>(
       throw cause;
     }
   }
+}
+
+/** The customer a session belongs to, its person there, and the sides that person may open (customer_door(), 0108). */
+export type CustomerDoor = {
+  customer_id: string;
+  their_person: string;
+  hub: boolean;
+  panel: boolean;
+};
+
+/**
+ * The door of this customer's session, asked from our side. The session is named for this one question and let go
+ * again, so the rest of the piece of work is ours as before. Null: the person has no row in customer_access, as every
+ * customer who came in before the hub.
+ */
+export async function doorOf(tx: Tx, sessionId: string): Promise<CustomerDoor | null> {
+  await tx.query("select set_config('hq.session', $1, true)", [sessionId]);
+  const rows = await tx.query<CustomerDoor>(
+    "select customer_id::text, their_person::text, hub, panel from public.customer_door()",
+  );
+  await tx.query("select set_config('hq.session', '', true)");
+  return rows[0] ?? null;
 }
 
 /**

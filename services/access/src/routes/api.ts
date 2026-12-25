@@ -122,6 +122,7 @@ import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
 import { dangerRoutes } from "./danger.js";
 import { historyRoutes } from "./history.js";
+import { hubOursRoutes } from "./hub-ours.js";
 import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
 import { linkRoutes } from "./links.js";
@@ -319,6 +320,8 @@ export function apiRoutes(
   api.route("/", lookRoutes(data));
   // C2.2: a founder invites a customer's person to a Brain (routes/invitations.ts).
   api.route("/", invitationRoutes(platform, data));
+  // A founder invites a customer's person to the hub, takes it back, ends their access (routes/hub-ours.ts).
+  api.route("/", hubOursRoutes(platform));
 
   api.get("/me", async (c) => {
     const { id, name, email, role } = c.get("person");
