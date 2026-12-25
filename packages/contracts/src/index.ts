@@ -9,3 +9,4 @@ export * from "./hub-ours-setup.js";
 export * from "./hub-tables.js";
 export * from "./tables.js";
 export * from "./values.js";
+export * from "./workspace.js";
