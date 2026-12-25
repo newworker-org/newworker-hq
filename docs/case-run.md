@@ -96,6 +96,7 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 - **A page is told between two marks,** and nothing of ours stands there. A page can't write those marks itself. It is data, and there is no tool a page could use.
 - **A site without a line stays shut,** also the brand's own, until somebody has read its terms. A search marks it, and an agent that wants it opens it once: that costs nothing, and the run's page lists it for a person.
 - **Lookups:** a search is one and a page is one, also when it fails. A site we stay out of is none, and neither is the next part of a long page. The answer to every call says how many are left and which must questions have no claim yet. At the end of its lookups an agent can still hand in.
+- **Several in one answer:** an agent may ask for two or three searches or pages at once, and is told so. Each is a lookup of its own. Before each answer the model reads its whole talk again, so this makes a long talk faster and cheaper.
 
 ## Handing in claims
 

@@ -11,7 +11,7 @@ import type { SourcesFile } from "../../src/customer/forms.js";
 import { customers, type TakenRun } from "../../src/data/customer/index.js";
 import { createData } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
-import type { ModelRequest } from "../../src/model/provider.js";
+import type { ModelRequest, ModelTool } from "../../src/model/provider.js";
 import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { json, version } from "../customer/sample.js";
@@ -460,6 +460,24 @@ describe("a page", () => {
     expect(texts[6]).toMatch(/^Page 1: it opened\.[\s\S]*- Basın: \/basin[\s\S]*Lookups left: 4\./);
     expect(texts[8]).toMatch(/^Page 2:[\s\S]*Lookups left: 3\./);
     expect(texts[10]).toContain("it is page 2");
+  });
+  it("may be asked for beside others in one answer, and the agent is told to", async () => {
+    const { run } = await ordered();
+    type Calls = Exclude<Turn, string | Error>;
+    w.plays(
+      [...(OPEN_HOME as Calls), ...(OPEN_PRESS as Calls)],
+      does("hand_in", {}),
+      "talks",
+      "talks",
+    );
+    await converse(running(), talking(run));
+    expect(w.opened).toEqual([`${SITE}/`, `${SITE}/basin`]);
+    // Both answers go back in one message, so the talk is read once and not twice.
+    const last = wordsOf(fake.sent[1] as ModelRequest).at(-1) as { content: { type: string }[] };
+    expect(last.content.map((b) => b.type)).toEqual(["tool_result", "tool_result"]);
+    expect(JSON.stringify(last)).toMatch(/Lookups left: 4\..*Lookups left: 3\./);
+    for (const { name, description } of (fake.sent[0] as ModelRequest).tools as ModelTool[])
+      if (name !== "hand_in") expect(description).toContain("in one answer");
   });
   it("gives its next part without a lookup", async () => {
     const long = Array.from({ length: 3000 }, (_, i) => `kelime${i}`).join(" ");
