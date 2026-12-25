@@ -936,7 +936,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people of ours who hold or held a duty for it, were asked to a meeting, own a request or a task it reads, signed its letter or open one of its systems | yes |
 | `hub_settings` | the times to a first answer, the working day, the mark, the day it opened | reads | yes |
 | `hub_count` | the last `no` given out for each kind of thing | no | the database counts |
-| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own through `hub_upload_done()` | `shown`, and its place once: a stage, a meeting or a request |
+| `hub_file` | a file: name, type, size, hash, where it is stored. One that a rule or an agent made names no sender | reads the shown ones, adds its own through `hub_upload_done()` | `shown`, and its place once: a stage, a meeting or a request |
 | `hub_upload` | a file a customer's sign-in said it will send. Gone once the file is there | reads and adds its own sign-in's | never. It lasts an hour |
 | `hub_stage` | a stage of a product's plan | reads | yes, until it is closed |
 | `hub_stage_date` | a day a stage had or was asked for | reads, answers | only its answer |

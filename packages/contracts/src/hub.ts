@@ -82,7 +82,8 @@ export const hubFile = z.object({
   type: z.string(),
   bytes: count,
   at: moment,
-  by: hubPerson,
+  /** Null: a rule or an agent of ours made it. */
+  by: hubPerson.nullable(),
 });
 export type HubFile = z.infer<typeof hubFile>;
 

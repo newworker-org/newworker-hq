@@ -45,7 +45,7 @@ function filesIn(screens: unknown) {
   const look = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
     const f = hubFile.safeParse(value);
-    if (f.success) found.set(f.data.id, { ...f.data, by: f.data.by.id } as { no: number });
+    if (f.success) found.set(f.data.id, { ...f.data, by: f.data.by?.id ?? null } as { no: number });
     else for (const part of Object.values(value)) look(part);
   };
   look(screens);
