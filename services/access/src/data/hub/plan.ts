@@ -143,8 +143,8 @@ export async function stage(tx: Tx, no: number): Promise<HubStage | null> {
   };
 }
 
-/** A file with the person who sent it. One that a rule or an agent of ours made has a sender without a name. */
-function fileOut<T extends { id: string; by: string | null }>(file: T, who: Names) {
-  const nameless = { id: file.id, name: null, title: null, side: "ours" as const };
-  return { ...file, by: who.by(file.by) ?? nameless };
-}
+/** A file with the person who sent it. One that a rule or an agent of ours made has none. */
+const fileOut = <T extends { by: string | null }>(file: T, who: Names) => ({
+  ...file,
+  by: who.by(file.by),
+});

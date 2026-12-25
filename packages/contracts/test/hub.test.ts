@@ -7,6 +7,7 @@ import {
   hubAnswerApprovalBody,
   hubAnswerDateBody,
   hubDocuments,
+  hubFile,
   hubFrame,
   hubHome,
   hubMeeting,
@@ -91,6 +92,21 @@ describe.each(["ornek-ajans", "ornek-uretim"])("the sample answers of %s", (name
         expect(s.meeting[String(from.meeting)]?.notes.state).toBe("shared");
       if (open) expect(open.notes).toBe(s.meeting[String(open.no)]?.notes.state);
     }
+  });
+});
+
+describe("a file", () => {
+  it("may have no sender: a rule or an agent of ours made it", () => {
+    const file = {
+      id: "00000000-0000-4000-8000-000000000001",
+      no: 1,
+      name: "Örnek rapor.pdf",
+      type: "application/pdf",
+      bytes: 12,
+      at: "2026-12-25T09:00:00+03:00",
+    };
+    expect(hubFile.safeParse({ ...file, by: null }).success).toBe(true);
+    expect(hubFile.safeParse(file).success).toBe(false);
   });
 });
 
