@@ -101,6 +101,14 @@ dd{margin-block-end:10px}
 @media print{html{background:none;color:var(--nw-night)}}
 `;
 
+/** The tokens out of HQ's style, as they go into a file. What we noted beside them is ours, and the file goes to a customer. */
+export function tokensOf(css: string): string {
+  const bare = css.replace(/[ \t]*\/\*[\s\S]*?\*\/(?:[ \t]*\n)?/g, "");
+  const tokens = /:root \{[^}]*\}/.exec(bare)?.[0];
+  if (!tokens) throw new Error("The style has no :root with the tokens");
+  return tokens;
+}
+
 /** The plain forms of the pages HQ itself shows. A copy has none. */
 export const FORMS = `
 form{display:grid;grid-template-columns:144px 1fr;gap:8px 16px;align-items:center;max-inline-size:560px;padding:12px;background:var(--nw-ground-raised);font-size:14px}

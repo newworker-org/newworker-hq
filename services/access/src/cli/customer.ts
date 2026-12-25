@@ -54,6 +54,7 @@ import {
 } from "../customer/folder.js";
 import { DEPTHS } from "../customer/forms.js";
 import { casePage, writtenCase } from "../customer/page.js";
+import { tokensOf } from "../customer/page-look.js";
 import { GOALS, inWords, limitOf, Mistyped, orderOf, planned } from "../customer/run-order.js";
 import {
   customerIn,
@@ -269,9 +270,7 @@ function makePage({ positionals: [file = "", path = ""], values }: Typed, say: S
   const w = need(readFile(file, writtenCase));
   const customer = need(readCustomer(values.customer ?? ""));
   if (customer.id !== w.customer) throw new Refused(["This folder is of another customer"]);
-  const css = readFileSync(join(REPO_ROOT, "apps", "hq", "src", "index.css"), "utf8");
-  const tokens = /:root \{[^}]*\}/.exec(css)?.[0];
-  if (!tokens) throw new Error("apps/hq/src/index.css has no :root with the tokens");
+  const tokens = tokensOf(readFileSync(join(REPO_ROOT, "apps", "hq", "src", "index.css"), "utf8"));
   const mark = `<meta name="case" content="${w.case.id}">`;
   keep(path, casePage(w, customer, { tokens, fonts: fontFaceCss() }), (there) =>
     there.includes(mark),
