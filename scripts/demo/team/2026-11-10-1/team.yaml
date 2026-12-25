@@ -1,0 +1,444 @@
+# The invented team of the demo: it looks for companies an advertising agency could work for. Every name, place, number and
+# weight is made up for the demo.
+format: team/1
+team: marka-arastirma
+language: tr
+about: Çalışabileceğiniz markaları araştırır, kanıtlar ve kimi neden şimdi aramanız gerektiğini söyler.
+
+words:
+  team: Marka Araştırma
+  case: Marka
+  cases: Markalar
+  verdict:
+    passed: Görüşün
+    one_answer: Önce tek yanıt
+    under_line: Şimdilik bekleyin
+    stopped: Görüşmeyin
+
+fields:
+  - {key: sector, name: Sektör}
+  - {key: city, name: Şehir}
+
+services:                    # what the agency sells: a brand is judged by what it could buy
+  - {key: strateji, name: Marka stratejisi, says: Markanın kime ne söyleyeceğini ve neden inanılacağını kurmak.}
+  - {key: kampanya, name: Kampanya, says: 'Bir fikirden film, şehir ve dijital işlere uzanan bütün bir kampanya.'}
+  - {key: icerik, name: Sürekli içerik, says: Yıl boyunca süren sosyal medya ve video üretimi.}
+  - {key: ambalaj, name: Ambalaj ve kimlik, says: 'Logo, ambalaj ve tasarım dilinin yenilenmesi.'}
+  - {key: magaza, name: Mağaza deneyimi, says: 'Mağazada görülen, dokunulan ve okunan her şeyin tasarımı.'}
+
+agents:
+  - key: tarayici
+    name: Tarayıcı
+    job: case_quick
+    instructions: tarayici.md
+    stage: on_bakis
+    does: On üç soruyla bir markanın araştırmaya değip değmediğine bakar.
+    tools: [Arama, Sayfa okuma]
+  - key: arastirmaci
+    name: Araştırmacı
+    job: case_research
+    instructions: arastirmaci.md
+    stage: arastirma
+    does: Bütün soruları kaynaklarda arar ve her bulguyu alıntısıyla yazar.
+    tools: [Arama, Sayfa okuma, Reklam arşivleri]
+  - key: denetci
+    name: Denetçi
+    job: case_check
+    instructions: denetci.md
+    stage: denetim
+    does: 'Her bulgunun kaynağını yeniden açar, yazdığı gibi mi bakar.'
+    tools: [Sayfa okuma]
+  - key: karsi
+    name: Karşı görüş
+    job: case_counter
+    instructions: karsi.md
+    stage: puan
+    does: Bu markayla neden görüşmemeniz gerektiğini savunur.
+    tools: [Doğrulanan bulgular]
+  - key: yazar
+    name: Yazar
+    job: case_write
+    instructions: yazar.md
+    stage: puan
+    does: Doğrulanan bulgulardan karar dosyasını yazar.
+    tools: [Doğrulanan bulgular]
+
+modes:
+  - {key: one, name: Tek marka, does: Adını verdiğiniz markayı araştırır., takes: one}
+  - {key: list, name: Liste, does: Verdiğiniz listedeki markaları sırayla eler., takes: many}
+  - {key: find, name: Marka bul, does: Tarifinize uyan markaları kendisi bulur., takes: none}
+  - {key: watch, name: İzleme, does: Bekleyen markalarda yeni bir olay olunca haber verir., takes: many}
+
+limits:
+  line: 65
+  lookups: {quick: 12, standard: 60, deep: 110}
+  quiet_checkups: 3
+  depth: standard
+  run_usd: 6
+  month_usd: 120
+  files_month: 20
+  on_limit: ask
+
+sources:
+  - {key: site, name: Markanın kendi sayfaları}
+  - {key: registry, name: Resmî kayıt}
+  - {key: news, name: Basın}
+  - {key: trade, name: Reklam basını}
+  - {key: ads, name: Reklam arşivi}
+  - {key: voice, name: Müşteri yorumu}
+  - {key: shelf, name: Satış yeri}
+  - {key: social, name: Sosyal ağ}
+  - {key: study, name: Araştırma ve istatistik}
+  - {key: jobs, name: İş ilanı}
+
+places:
+  - key: kendi
+    name: Kendi sayfaları
+    places:
+      - {key: ana, name: Ana sayfa, source: site, own: [/], grade: A, required: true}
+      - {key: hakkimizda, name: Hakkımızda, source: site, own: [/hakkimizda, /yonetim], grade: A, required: true}
+      - {key: basin_odasi, name: Basın odası, source: site, own: [/basin], grade: A, required: true}
+      - {key: urunler, name: Ürün sayfaları, source: site, own: [/urunler, /menu, /magaza], grade: A, required: true}
+      - {key: faaliyet, name: Faaliyet raporu, source: site, own: [/yatirimci], grade: A}
+      - {key: surdurulebilir, name: Sürdürülebilirlik sayfası, source: site, own: [/surdurulebilirlik], grade: B}
+  - key: kayit
+    name: Resmî kayıtlar
+    places:
+      - {key: sicil, name: Ticaret sicili, source: registry, hosts: [sicil.ornek-kayit.example], grade: A, required: true}
+      - {key: tescil, name: Marka tescil kayıtları, source: registry, hosts: [tescil.ornek-kayit.example], grade: A, required: true}
+      - {key: konkordato, name: Konkordato ilanları, source: registry, hosts: [ilan.ornek-kayit.example], grade: A, required: true}
+      - {key: reklam_karari, name: Reklam denetim kararları, source: registry, hosts: [reklam.ornek-kayit.example], grade: A, required: true}
+      - {key: borsa, name: Halka açık şirket bildirimleri, source: registry, hosts: [bildirim.ornek-kayit.example], grade: A}
+  - key: basin
+    name: Basın
+    places:
+      - {key: ekonomi, name: Ekonomi gazetesi, source: news, hosts: [ornek-ekonomi.example], grade: B, required: true}
+      - {key: ajans_haberi, name: Haber ajansı, source: news, hosts: [ornek-haber.example], grade: B, required: true}
+      - {key: sektor_dergisi, name: Sektör dergisi, source: news, hosts: [ornek-sektor.example], grade: B, required: true}
+      - {key: yerel, name: Yerel basın, source: news, hosts: [ornek-sehir.example], grade: C}
+  - key: reklam_dunyasi
+    name: Reklam basını
+    places:
+      - {key: reklam_dergisi, name: Reklam dergisi, source: trade, hosts: [ornek-reklam.example], grade: B, required: true}
+      - {key: odul, name: Ödül arşivi, source: trade, hosts: [odul.ornek-reklam.example], grade: A}
+      - {key: ajans_sayfasi, name: Ajansların iş sayfaları, source: trade, hosts: [ornek-isler.example], grade: B, required: true}
+      - {key: sunum_haberi, name: Ajans sunumu haberleri, source: trade, hosts: [ornek-sunum.example], grade: C}
+  - key: reklam_arsivi
+    name: Reklam arşivleri
+    places:
+      - {key: sosyal_reklam, name: Sosyal ağ reklam arşivi, source: ads, hosts: [reklamlar.ornek-ag.example], grade: A, required: true}
+      - {key: arama_reklam, name: Arama reklamları arşivi, source: ads, hosts: [reklam.ornek-arama.example], grade: A, required: true}
+      - {key: video, name: Video kanalı, source: ads, hosts: [ornek-video.example], grade: A, required: true}
+      - {key: tv, name: Televizyon reklam ölçümü, source: ads, hosts: [ornek-olcum.example], grade: A, access: door, reason: Üyelik gerekiyor. Üyeyseniz bağlayabiliriz.}
+  - key: ses
+    name: Müşterinin sesi
+    places:
+      - {key: sikayet, name: Şikâyet sitesi, source: voice, hosts: [ornek-sikayet.example], grade: C, required: true}
+      - {key: harita, name: Harita yorumları, source: voice, hosts: [ornek-harita.example], grade: C, required: true}
+      - {key: uygulama, name: Uygulama mağazası yorumları, source: voice, hosts: [ornek-uygulama.example], grade: C}
+      - {key: forum, name: Forumlar, source: voice, hosts: [ornek-forum.example], grade: D}
+      - {key: pazar_yorumu, name: Pazar yeri yorumları, source: voice, hosts: [yorum.ornek-pazar.example], grade: C}
+  - key: satis
+    name: Satış yerleri
+    places:
+      - {key: pazar_yeri, name: Pazar yeri, source: shelf, hosts: [ornek-pazar.example], grade: B, required: true}
+      - {key: zincir, name: Market zincirlerinin sayfaları, source: shelf, hosts: [ornek-raf.example], grade: B}
+      - {key: fiyat, name: Fiyat karşılaştırma, source: shelf, hosts: [ornek-fiyat.example], grade: B}
+  - key: sosyal
+    name: Sosyal ağlar
+    places:
+      - {key: fotograf, name: Fotoğraf ağı, source: social, hosts: [ornek-foto.example], grade: B, access: person, reason: Site programlara kapalı. Bir kişi bakabilir.}
+      - {key: kisa_video, name: Kısa video ağı, source: social, hosts: [ornek-kisa.example], grade: B, access: person, reason: Site programlara kapalı. Bir kişi bakabilir.}
+      - {key: is_agi, name: İş ağı, source: social, hosts: [ornek-isagi.example], grade: B, access: person, reason: Site programlara kapalı. Bir kişi bakabilir.}
+  - key: arastirma
+    name: Araştırma ve istatistik
+    places:
+      - {key: istatistik, name: Resmî istatistik, source: study, hosts: [ornek-istatistik.example], grade: A}
+      - {key: tuketici, name: Tüketici araştırmaları, source: study, hosts: [ornek-arastirma.example], grade: B}
+      - {key: pazar_raporu, name: Pazar raporları, source: study, hosts: [ornek-rapor.example], grade: B, access: door, reason: Raporlar ücretli. Satın aldığınız raporu yükleyebilirsiniz.}
+  - key: ilan
+    name: İş ilanları ve konuşmalar
+    places:
+      - {key: is_ilani, name: İş ilanları, source: jobs, hosts: [ornek-ilan.example], grade: B, required: true}
+      - {key: kariyer, name: Kendi kariyer sayfası, source: site, own: [/kariyer], grade: A}
+      - {key: soylesi, name: Podcast ve söyleşiler, source: news, hosts: [ornek-soylesi.example], grade: B}
+
+events:
+  - {key: yeni_yonetici, name: Yeni pazarlama yöneticisi, fresh_days: 180}
+  - {key: yeni_urun, name: Yeni ürün, fresh_days: 120}
+  - {key: yeni_pazar, name: Yeni pazar ya da mağaza, fresh_days: 120}
+  - {key: yatirim, name: Yatırım, fresh_days: 180}
+  - {key: ajans_ayrildi, name: Ajansla ayrılık, fresh_days: 180}
+  - {key: yeni_ajans, name: Yeni ajans, fresh_days: 180}
+  - {key: fiyat, name: Fiyat değişikliği, fresh_days: 90}
+  - {key: kriz, name: Kamuoyu krizi, fresh_days: 90}
+  - {key: rakip, name: Rakibin hamlesi, fresh_days: 120}
+
+file_parts:
+  - {key: sirket, name: Şirket}
+  - {key: karar, name: Karar verenler}
+  - {key: is, name: İş ve büyüme}
+  - {key: pazar, name: Pazar ve rakipler}
+  - {key: musteri, name: Müşterinin sesi}
+  - {key: iletisim, name: İletişim ve harcama}
+  - {key: ajans, name: Ajans ilişkileri}
+  - {key: risk, name: Risk ve uyum}
+
+front:
+  opening:
+    - {key: karar_cumlesi, name: Karar cümlesi, ask: Bu markayla neden şimdi görüşülmeli ya da görüşülmemeli?}
+    - {key: neden_1, name: Birinci neden, ask: Kararı en çok destekleyen bulgu ne?}
+    - {key: neden_2, name: İkinci neden, ask: İkinci bağımsız neden ne?}
+    - {key: neden_3, name: Üçüncü neden, ask: Üçüncü bağımsız neden ne?}
+    - {key: karsi, name: Karşı görüş, ask: Bu markayla görüşmemek için en güçlü neden ne?}
+    - {key: hizmet, name: Hangi hizmet, ask: Hangi hizmetle ve hangi işle gidilmeli?}
+    - {key: ilk_cumle, name: İlk cümle, ask: Görüşme hangi cümleyle açılmalı?}
+  reason: {line: karar_cumlesi, questions: [olay]}
+  contact: {name: Kiminle, questions: [pazarlama_yon, unvan]}
+  brief: {reasons: [neden_1, neden_2, neden_3], against: karsi, service: hizmet, opening: ilk_cumle}
+
+questions:
+  - {key: sahip, part: sirket, depth: quick, must: true, ask: Şirket kime ait ve ne satıyor?, answer: text, sources: [site, registry], fresh_days: 365, feeds: [yasakli_alan]}
+  - {key: olcek, part: sirket, depth: quick, must: true, ask: 'Ne kadar büyük: çalışan, mağaza, ciro?', answer: text, sources: [site, registry, news], fresh_days: 365, feeds: [olcek_uyumu]}
+  - {key: yapi, part: sirket, depth: standard, must: false, ask: Hangi marka ve şirketlerle birlikte yönetiliyor?, answer: text, sources: [site, registry], fresh_days: 365, feeds: []}
+  - {key: pazarlama_yon, part: karar, depth: quick, must: true, about: person, ask: Pazarlamayı kim yönetiyor?, answer: name, sources: [site, news, trade], fresh_days: 120, feeds: [karar_veren]}
+  - {key: unvan, part: karar, depth: quick, must: true, ask: Unvanı ne ve ne zamandır orada?, answer: text, sources: [site, news, trade], fresh_days: 120, feeds: [karar_veren, yeni_gelen]}
+  - {key: karar_yolu, part: karar, depth: standard, must: true, ask: Ajans seçimini kim onaylıyor?, answer: text, sources: [news, trade, jobs], fresh_days: 365, feeds: []}
+  - {key: ekip, part: karar, depth: standard, must: false, ask: Pazarlama ekibi büyüyor mu?, answer: text, sources: [jobs, site], fresh_days: 90, feeds: []}
+  - {key: olay, part: is, depth: quick, must: true, ask: Son altı ayda ne değişti?, answer: text, sources: [site, news], fresh_days: 60, feeds: [taze_olay]}
+  - {key: buyume, part: is, depth: quick, must: true, ask: 'Büyüyor mu, küçülüyor mu?', answer: text, sources: [site, news, registry], fresh_days: 180, feeds: [buyuyor]}
+  - {key: yatirim, part: is, depth: standard, must: true, ask: Yatırım ya da ortaklık haberi var mı?, answer: text, sources: [news, registry], fresh_days: 180, feeds: [buyuyor]}
+  - {key: kanal, part: is, depth: standard, must: true, ask: Nerede satıyor?, answer: text, sources: [site, shelf], fresh_days: 180, feeds: []}
+  - {key: ihracat, part: is, depth: deep, must: false, ask: Yurt dışında nerede var?, answer: text, sources: [site, news], fresh_days: 365, feeds: []}
+  - {key: rakip, part: pazar, depth: standard, must: true, ask: Rakipleri son altı ayda ne yaptı?, answer: text, sources: [news, trade, ads], fresh_days: 90, feeds: [taze_olay]}
+  - {key: kategori, part: pazar, depth: standard, must: true, ask: Kategori nereye gidiyor?, answer: text, sources: [study, news], fresh_days: 365, feeds: []}
+  - {key: fiyat_yeri, part: pazar, depth: standard, must: false, ask: Rakiplerine göre fiyatı nerede?, answer: text, sources: [shelf], fresh_days: 90, feeds: []}
+  - {key: pay, part: pazar, depth: standard, must: false, ask: Pazar payı ya da sırası ne?, answer: text, sources: [study, news], fresh_days: 365, feeds: []}
+  - {key: puan, part: musteri, depth: standard, must: true, ask: Müşterileri kaç puan veriyor?, answer: text, sources: [voice, shelf], fresh_days: 90, feeds: [soz_farki]}
+  - {key: sikayet, part: musteri, depth: quick, must: true, ask: En çok neden şikâyet ediliyor?, answer: text, sources: [voice], fresh_days: 90, feeds: [soz_farki]}
+  - {key: sevilen, part: musteri, depth: standard, must: true, ask: En çok ne seviliyor?, answer: text, sources: [voice], fresh_days: 90, feeds: [soz_farki]}
+  - {key: yanit, part: musteri, depth: standard, must: false, ask: Şikâyetlere yanıt veriyor mu?, answer: yes_no, sources: [voice], fresh_days: 90, feeds: []}
+  - {key: mesaj, part: iletisim, depth: quick, must: true, ask: Kendini hangi sözle anlatıyor?, answer: text, sources: [site, ads], fresh_days: 120, feeds: [soz_farki]}
+  - {key: son_kampanya, part: iletisim, depth: quick, must: true, ask: Son büyük kampanyası neydi?, answer: text, sources: [trade, ads, site], fresh_days: 180, feeds: [hizmet_uyumu]}
+  - {key: harcama, part: iletisim, depth: quick, must: true, ask: Reklama para harcadığına dair ne görünüyor?, answer: text, sources: [ads, news], fresh_days: 60, feeds: [butce_izi]}
+  - {key: kanal_ilet, part: iletisim, depth: standard, must: false, ask: Hangi kanallarda ne sıklıkla konuşuyor?, answer: text, sources: [ads, social], fresh_days: 60, feeds: [hizmet_uyumu]}
+  - {key: tasarim, part: iletisim, depth: standard, must: false, ask: Tasarım dili tutarlı mı?, answer: text, sources: [site, shelf, ads], fresh_days: 180, feeds: [hizmet_uyumu]}
+  - {key: bugunku_ajans, part: ajans, depth: quick, must: true, ask: Bugün hangi ajansla çalışıyor?, answer: text, sources: [trade], fresh_days: 120, feeds: [ajans_durumu, yeni_ajansli]}
+  - {key: sunum, part: ajans, depth: standard, must: true, ask: Ajans aradığına dair bir iz var mı?, answer: yes_no, sources: [trade, jobs], fresh_days: 60, feeds: [ajans_durumu]}
+  - {key: gecmis_ajans, part: ajans, depth: deep, must: false, ask: Son beş yılda kaç ajans değiştirdi?, answer: number, sources: [trade], fresh_days: 365, feeds: []}
+  - {key: odeme, part: risk, depth: quick, must: true, ask: Konkordato ya da iflas kaydı var mı?, answer: yes_no, sources: [registry], fresh_days: 60, feeds: [odeme_durdu]}
+  - {key: rakip_cakisma, part: risk, depth: quick, must: true, ask: Bugünkü müşterilerinizden biriyle doğrudan rakip mi?, answer: yes_no, sources: [site, news], fresh_days: 180, feeds: [musteri_rakibi]}
+  - {key: reklam_cezasi, part: risk, depth: standard, must: true, ask: Hakkında reklam denetim kararı var mı?, answer: yes_no, sources: [registry], fresh_days: 180, feeds: []}
+  - {key: itibar, part: risk, depth: standard, must: false, ask: Açık bir dava ya da kamuoyu tartışması var mı?, answer: text, sources: [news, registry], fresh_days: 90, feeds: []}
+  - {key: gecmis_teklif, part: ajans, depth: standard, must: false, needs: newengine, ask: Bu markaya daha önce teklif verdiniz mi?, answer: text, sources: [site], fresh_days: always, feeds: []}
+
+score:
+  - key: ihtiyac
+    name: İhtiyaç
+    points: 30
+    why: Bir ajansla ilk görüşme çoğunlukla bir değişikliğin ardından olur.
+    signals:
+      - key: taze_olay
+        ask: Markayı konuşmaya zorlayan taze bir olay var mı?
+        events: [yeni_urun, yeni_pazar, yatirim, rakip, kriz, fiyat, ajans_ayrildi]
+        full: {points: 16, when: Markanın kendisinde tarihli bir değişiklik var}
+        half: {points: 8, when: Değişiklik rakipte ya da kategoride}
+        none: {when: Altı ayda tarihli bir değişiklik yok}
+      - key: soz_farki
+        ask: Markanın anlattığı ile müşterinin söylediği arasında gösterilebilir bir fark var mı?
+        full: {points: 14, when: İki tarafı da alıntıyla gösterilebiliyor}
+        half: {points: 7, when: Fark var ama yalnız bir kaynakta}
+        none: {when: Söylenen ile yaşanan aynı}
+  - key: butce
+    name: Bütçe
+    points: 20
+    why: Reklam arşivleri tutarı göstermez, ama düzenli yayını gösterir.
+    signals:
+      - key: butce_izi
+        ask: Son on iki ayda reklama para harcadığı görünüyor mu?
+        full: {points: 12, when: En az iki kanalda aralıksız yayın var}
+        half: {points: 6, when: Dönem dönem yayın var}
+        none: {when: Ücretli yayın görünmüyor}
+      - key: buyuyor
+        ask: Şirket büyüyor mu?
+        full: {points: 8, when: 'Ciro, mağaza ya da çalışan sayısı artıyor'}
+        half: {points: 4, when: Yerinde duruyor}
+        none: {when: Küçülüyor}
+  - key: yol
+    name: Karar verene yol
+    points: 15
+    why: Doğru kişiye giden yol yoksa en iyi neden de masada kalır.
+    signals:
+      - key: karar_veren
+        ask: Pazarlama kararını veren kişi belli mi?
+        full: {points: 9, when: Adı ve unvanı iki kaynakta aynı}
+        half: {points: 4, when: Yalnız unvan belli}
+        none: {when: Bulunamadı}
+      - key: tanidik
+        ask: Doğrudan arayabileceğiniz biri var mı?
+        customer_question: Bu şirkette sizi doğrudan pazarlama yöneticisine ulaştırabilecek bir tanıdığınız var mı?
+        names_from: [pazarlama_yon]
+        full: {points: 6, when: Sizi doğrudan bağlayabilecek biri var}
+        half: {points: 3, when: Şirkette birini tanıyorsunuz}
+        none: {when: Kimseyi tanımıyorsunuz}
+  - key: uyum
+    name: Size uygunluk
+    points: 20
+    why: Satmadığınız bir işe girmek iki tarafa da zaman kaybettirir.
+    signals:
+      - key: hizmet_uyumu
+        ask: İhtiyacı sattığınız bir hizmetle karşılanıyor mu?
+        full: {points: 12, when: İhtiyaç bir hizmetinizin tam karşılığı}
+        half: {points: 6, when: İhtiyacın bir parçası sizde}
+        none: {when: İhtiyaç sattığınız bir şey değil}
+      - key: olcek_uyumu
+        ask: Büyüklüğü çalıştığınız müşterilere benziyor mu?
+        full: {points: 8, when: 200 ile 5.000 çalışan arasında}
+        half: {points: 4, when: 'Daha büyük, ama tek bir işle başlanabilir'}
+        none: {when: Çok küçük ya da kararlar yurt dışında alınıyor}
+  - key: zaman
+    name: Zamanlama
+    points: 15
+    why: Yeni gelen yönetici çoğunlukla ilk yılında ajansları yeniden görür.
+    signals:
+      - key: ajans_durumu
+        ask: Ajansıyla ilişkisi değişime açık mı?
+        full: {points: 10, when: Ajansından ayrıldı ya da yeni ajans arıyor}
+        half: {points: 5, when: Bugünkü ajansı bilinmiyor ya da iş başına çalışıyor}
+        none: {when: Ajansıyla uzun süredir ve memnun çalışıyor}
+      - key: yeni_gelen
+        ask: Pazarlama yöneticisi son altı ayda mı geldi?
+        full: {points: 5, when: Altı aydan yeni}
+        none: {when: Daha eski ya da bilinmiyor}
+
+stop_rules:
+  - {key: calismayiz, name: Çalışılmayacaklar listesinde, active: true, list: never_contact, names_from: [sahip], stops_when: 'Marka ya da sahibi, çalışmak istemediğiniz şirketler listesindeyse', modes: {one: ask, list: stop, find: stop, watch: stop}}
+  - {key: musterimiz, name: Zaten müşteriniz, active: true, list: clients, stops_when: Marka bugünkü müşterileriniz listesindeyse, modes: {one: ask, list: stop, find: stop, watch: stop}}
+  - {key: musteri_rakibi, name: Müşterinizin rakibi, active: true, stops_when: Bugünkü bir müşterinizin doğrudan rakibiyse, modes: {one: ask, list: ask, find: stop, watch: warn}}
+  - {key: odeme_durdu, name: Ödemeleri durmuş, active: true, stops_when: Konkordato ya da iflas kararı varsa, modes: {one: stop, list: stop, find: stop, watch: stop}}
+  - {key: yeni_ajansli, name: Yeni ajansla anlaşmış, active: true, events: [yeni_ajans], stops_when: Son altı ayda yeni bir ajansla anlaştığı duyurulduysa, modes: {one: stop, list: stop, find: stop, watch: stop}}
+  - {key: yasakli_alan, name: Çalışmadığınız sektör, active: true, stops_when: 'Tütün, bahis ya da silah satıyorsa', modes: {one: stop, list: stop, find: stop, watch: stop}}
+
+states:
+  - {key: aday, name: Aday, kind: new, next: Ön bakış yapılır, days: 2, owner: {agent: tarayici}}
+  - {key: arastirmada, name: Araştırmada, kind: working, next: Dosya hazırlanır ve denetlenir, days: 2, owner: {agent: arastirmaci}}
+  - {key: yanit_bekliyor, name: Yanıtınızı bekliyor, kind: waiting, waits_for: customer, asks: answer, next: Tek soruyu yanıtlayın, days: 5, owner: {theirs: daily}}
+  - {key: karar_bekliyor, name: Kararınızı bekliyor, kind: waiting, waits_for: customer, asks: decision, next: Görüşüp görüşmeyeceğinize karar verin, days: 5, owner: {theirs: direction}}
+  - {key: gorusmede, name: Görüşmede, kind: waiting, waits_for: outsider, next: Markanın yanıtı sorulur, days: 14, owner: {theirs: daily}}
+  - {key: teklifte, name: Teklif verildi, kind: waiting, waits_for: outsider, next: Teklifin sonucu sorulur, days: 21, owner: {theirs: direction}}
+  - {key: sonra, name: Sonra bakılacak, kind: resting, next: Yeni bir olay var mı bakılır, days: 60, owner: {agent: tarayici}}
+  - {key: kapandi, name: Kapandı, kind: closed}
+moves:
+  aday: [arastirmada, yanit_bekliyor]
+  arastirmada: [yanit_bekliyor, karar_bekliyor]
+  yanit_bekliyor: [arastirmada, karar_bekliyor]
+  karar_bekliyor: [arastirmada, gorusmede]
+  gorusmede: [teklifte, karar_bekliyor]
+  teklifte: [gorusmede]
+  sonra: [arastirmada, yanit_bekliyor, karar_bekliyor]
+  kapandi: [arastirmada]
+
+results:
+  - {key: kazanildi, name: İş alındı, kind: good}
+  - {key: kaybedildi, name: Başka ajans seçildi, kind: bad}
+  - {key: yanit_yok, name: Yanıt gelmedi, kind: no_answer}
+  - {key: istenmedi, name: Görüşmeme kararı, kind: refused}
+  - {key: durduruldu, name: Kural durdurdu, kind: stopped}
+
+stages:
+  - {key: aday, name: Aday, does: Markanın doğru şirket olduğu kesinleşir., states: [aday], gate: scope}
+  - {key: on_bakis, name: Ön bakış, does: On üç soruyla araştırmaya değip değmediğine bakılır., gate: quick}
+  - {key: arastirma, name: Araştırma, does: Bütün sorular kırk yerde aranır., states: [arastirmada], gate: coverage}
+  - {key: denetim, name: Denetim, does: İkinci bir ajan her bulgunun kaynağını yeniden açar., gate: evidence}
+  - {key: puan, name: Puan, does: 'Doğrulanan bulgulardan puan hesaplanır, karşı görüş ve rapor yazılır.', gate: score}
+  - {key: karar, name: Karar, does: Kararınızı ya da yanıtınızı bekler., states: [yanit_bekliyor, karar_bekliyor]}
+
+gates:
+  - key: scope
+    name: Doğru marka
+    after: aday
+    why: Yanlış şirkete ya da çalışmak istemediğiniz birine para harcanmasını önler.
+    checks: [{key: right_company, text: Adı ve sitesi aynı şirketi gösteriyor}]
+    on_pass: continue
+    on_fail: stop
+    locked: true
+  - key: quick
+    name: Ön puan
+    after: on_bakis
+    why: Ön bakışta umut vermeyen bir marka için uzun araştırma yapılmasını önler.
+    checks:
+      - {key: reachable, text: 'Ulaşılabilecek en yüksek puan, geçme sınırının altında değil', min: 65, low: 1, high: 100, unit: puan}
+      - {key: no_stop, text: Durduran bir kural çalışmadı}
+    on_pass: continue
+    on_fail: rest
+  - key: coverage
+    name: Kapsama
+    after: arastirma
+    why: Eksik bakılmış bir marka hakkında karar istenmesini önler.
+    checks:
+      - {key: questions, text: Zorunlu soruların yanıtı var ya da neden olmadığı yazıyor, min: 90, low: 50, high: 100, unit: '%'}
+      - {key: places, text: Gerekli yerlere bakıldı, min: 70, low: 30, high: 100, unit: '%'}
+    on_pass: continue
+    on_fail: ask
+    approver: decider
+  - key: evidence
+    name: Kanıt
+    after: denetim
+    why: Kaynağında yazmayan bir cümlenin puana ya da rapora girmesini önler.
+    checks:
+      - {key: holds, text: Denetçinin yeniden açtığı bulgulardan doğrulananlar, min: 80, low: 50, high: 100, unit: '%'}
+      - {key: all_checked, text: Puanı taşıyan her bulgu ikinci bir modelle denetlendi}
+    on_pass: continue
+    on_fail: repair
+  - key: score
+    name: Puan
+    after: puan
+    why: Size yalnız zaman ayırmaya değer markaların gelmesini sağlar.
+    checks:
+      - {key: line, text: Kanıtlanmış puan geçme sınırına ulaştı, min: 65, low: 1, high: 100, unit: puan}
+      - {key: no_stop, text: Durduran bir kural çalışmadı}
+    on_pass: ask
+    on_fail: rest
+    approver: decider
+  - key: release
+    name: Rapor
+    after: puan
+    why: Kaynağı gösterilemeyen bir cümlenin şirket içinde dolaşmasını önler.
+    checks:
+      - {key: sourced, text: Rapordaki her olgunun numaralı bir kaynağı var}
+      - {key: against, text: Karşı görüş ve bilinmeyenler yazıldı}
+    on_pass: continue
+    on_fail: repair
+  - key: spend
+    name: Harcama
+    after: puan
+    why: 'Bir çalışmanın ya da bir ayın, verdiğiniz sınırdan pahalıya gelmesini önler.'
+    checks: [{key: run_limit, text: Çalışmanın maliyeti kendi sınırının altında}]
+    on_pass: continue
+    on_fail: ask
+    locked: true
+
+decisions:
+  - {key: gorus, label: Görüşmeye geç, kind: main, leads: 'Marka “Görüşmede” olur, iki hafta sonra sonucu sorulur.', to: gorusmede}
+  - {key: sonra, label: Sonraya bırak, kind: quiet, leads: 'İzlemeye alınır, yeni bir olay olunca haber verilir.', needs_reason: true, to: sonra}
+  - {key: vazgec, label: Vazgeç, kind: danger, leads: 'Dosya kapanır, nedeniniz sonraki aramalarda kullanılır.', needs_reason: true, to: kapandi, result: istenmedi}
+
+outputs:
+  - {key: rapor, name: Karar dosyası, does: 'Yanıt önce gelir: karar, nedenleri, karşı görüş, bütün bulgular ve kaynakları.'}
+  - {key: ozet, name: Tek sayfa özet, does: Toplantıya girerken okunacak bir sayfa.}
+  - {key: ilk_ileti, name: İlk mesaj taslağı, does: Pazarlama yöneticisine gidecek dört cümle., on: false}
+
+flow:
+  start: aday
+  card:
+    passed: arastirmada
+    one_answer: arastirmada
+    under_line: sonra
+    stopped: {state: kapandi, result: durduruldu}
+  modes:                     # a person asked for exactly this one, so it is looked at whole
+    one: {card: {under_line: arastirmada}}
+  file:
+    passed: karar_bekliyor
+    one_answer: yanit_bekliyor
+    under_line: sonra
+    stopped: {state: kapandi, result: durduruldu}

@@ -1,0 +1,36 @@
+name: Örnek Market
+site: ornek-market.example
+fields: {sector: Perakende, city: Ankara}
+mode: list
+src:
+  sik: [ornek-sikayet.example/ornek-market, Örnek Market şikâyetleri, 11-10]
+  sos: [reklamlar.ornek-ag.example/ornek-market, Yayındaki reklamlar, 11-10]
+  ana: [/, Örnek Market, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-01-12]
+  yon: [/yonetim, Yönetim, 2026-05-18]
+  eko: [ornek-ekonomi.example/ornek-market, 'Örnek Market 900 mağazayı geçti', 10-21]
+  rek: [ornek-reklam.example/ornek-market-ajans, 'Örnek Market yeni ajansını seçti', 10-30]
+claims:
+  - [olcek, eko, '11 bin çalışanı var.', '11 bin kişiye iş veriyor', {v: 11 bin çalışan}]
+  - [sikayet, sik, 'Son 90 günde 720 şikâyet. İlk konu raf ile kasa fiyatının tutmaması.', 'Son 90 gün: 720 şikâyet. En sık konu: raf ve kasa fiyatı (355)', {v: fiyat farkı}]
+  - [harcama, sos, 'Sosyal ağda 60 reklam yayında.', '60 etkin reklam']
+  - [sahip, hak, 'Dört ilde büyüyen bir indirim marketi zinciri.', 'Ankara’dan başlayan indirim marketi', {v: Örnek Perakende}]
+  - [pazarlama_yon, yon, 'Pazarlama direktörü Örnek Kaan.', 'Örnek Kaan, Pazarlama Direktörü', {v: Örnek Kaan, p: p1}]
+  - [unvan, yon, 'Pazarlama direktörü. {05-18 den} beri görevde.', '18 Mayıs 2026', {v: Pazarlama Direktörü}]
+  - [olay, rek, 'Altı ajansın katıldığı sunumun sonunda {10-30 da} Örnek Meydan’ı seçti.', 'altı ajansın katıldığı sunumdan Örnek Meydan çıktı', {e: yeni_ajans, on: 10-30}]
+  - [buyume, eko, 'Mağaza sayısı 900’ü geçti.', '900’üncü mağazasını açtı', {v: büyüyor}]
+  - [mesaj, ana, 'Ana sayfada “Fişe bakmaya gerek yok” diyor.', 'Fişe bakmaya gerek yok', {v: Fişe bakmaya gerek yok}]
+  - [son_kampanya, rek, 'Yeni ajansın ilk işi şubatta çıkacak.', 'ilk iş şubat ayında yayında']
+  - [bugunku_ajans, rek, 'Yeni ajansı Örnek Meydan. Sözleşme iki yıllık.', 'iki yıllık sözleşme imzalandı', {v: Örnek Meydan, e: yeni_ajans, on: 10-30}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Örnek Yapı Market ile aynı ürünü satmıyor.', 'gıda ve temizlik ürünleri', {v: hayır}]
+signals:
+  olcek_uyumu: [half, [olcek], 'Kısmen: 11 bin çalışan.']
+  soz_farki: [full, [mesaj, sikayet], 'Evet: “fişe bakmaya gerek yok” diyor, ilk şikâyet kasa fiyatı.']
+  buyuyor: [full, [buyume], 'Evet: 900 mağaza.']
+  ajans_durumu: [none, [bugunku_ajans], 'Hayır: iki yıllık yeni sözleşme var.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['yes', [bugunku_ajans], 'Evet: Örnek Meydan ile iki yıllık sözleşme imzaladı.']

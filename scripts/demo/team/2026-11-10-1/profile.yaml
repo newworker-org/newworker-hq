@@ -1,0 +1,26 @@
+# What the invented agency told the team about itself. Made up for the demo.
+format: profile/1
+customer: ornek-ajans
+team: marka-arastirma
+
+lines:
+  - {key: size, about: company, says: Otuz dört kişisiniz ve aynı anda en çok üç büyük kampanya yürütüyorsunuz., from: 'https://ornek-ajans.example/hakkimizda', read_on: 2026-11-10, status: confirmed, confirmed_by: Örnek Derya, confirmed_on: 2026-11-12}
+  - {key: strength, about: work, says: 'En güçlü işleriniz gıda, ev ve perakende markalarında.', from: 'https://ornek-ajans.example/isler', read_on: 2026-11-10, status: confirmed, confirmed_by: Örnek Kerem, confirmed_on: 2026-11-12}
+  - {key: price-floor, about: money, says: Yıllık bütçesi 6 milyon liranın altındaki işlere girmiyorsunuz., from: 'https://ornek-ajans.example/hakkimizda', read_on: 2026-11-10, status: guess}
+  - {key: pitch-rule, about: taste, says: Altıdan çok ajansın çağrıldığı sunumlara katılmıyorsunuz., from: 'https://ornek-soylesi.example/ornek-ajans', read_on: 2026-11-11, status: confirmed, confirmed_by: Örnek Derya, confirmed_on: 2026-11-12}
+  - {key: city, about: company, says: İstanbul dışındaki müşterilerle ayda bir yüz yüze görüşüyorsunuz., from: 'https://ornek-ajans.example/iletisim', read_on: 2026-11-10, status: guess}
+
+clients:
+  - {name: Örnek Çay, address: 'https://ornek-cay.example', sector: İçecek, sells: Siyah çay ve bitki çayı}
+  - {name: Örnek Makarna, address: 'https://ornek-makarna.example', sector: Gıda, sells: Makarna ve sos}
+  - {name: Örnek Yapı Market, address: 'https://ornek-yapimarket.example', sector: Perakende, sells: Yapı malzemesi}
+  - {name: Örnek Seyahat, address: 'https://ornek-seyahat.example', sector: Turizm, sells: Paket tur}
+never_contact:
+  - {name: Örnek Bahis, address: 'https://ornek-bahis.example', why: Bahis markalarıyla çalışmıyorsunuz}
+  - {name: Örnek Tütün, address: 'https://ornek-tutun.example', why: Tütün markalarıyla çalışmıyorsunuz}
+  - {name: Örnek İnşaat, address: 'https://ornek-insaat.example', why: 2024 yılındaki ödeme anlaşmazlığı}
+
+values: {}
+only_customer_knows:
+  - Bu markaya daha önce teklif verip vermediğiniz
+  - Markada tanıdığınız biri olup olmadığı

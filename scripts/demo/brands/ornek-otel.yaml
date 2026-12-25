@@ -1,0 +1,45 @@
+name: Örnek Otel
+site: ornek-otel.example
+fields: {sector: Turizm, city: Muğla}
+mode: one
+src:
+  sik: [ornek-sikayet.example/ornek-otel, Örnek Otel şikâyetleri, 12-21]
+  sos: [reklamlar.ornek-ag.example/ornek-otel, Yayındaki reklamlar, 12-21]
+  ara: [reklam.ornek-arama.example/ornek-otel, Arama reklamları, 12-21]
+  ana: [/, Örnek Otel, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-02-08]
+  yon: [/yonetim, Yönetim, 2025-11-03]
+  eko: [ornek-ekonomi.example/ornek-otel, 'Örnek Otel şehre iniyor', 11-27]
+  isl: [ornek-isler.example/ornek-otel, 'Anahtar kapıda', 2026-04-18]
+bos: [tescil, reklam_dergisi, harita, ajans_haberi]
+kapali: [fotograf, kisa_video]
+claims:
+  - [olcek, hak, '1.050 çalışanı var, 700’ü yıl boyunca.', '1.050 kişilik ekibimiz', {v: 1.050 çalışan}]
+  - [sikayet, sik, 'Son 90 günde 58 şikâyet. İlk konu ek ücretli şezlong.', 'Son 90 gün: 58 şikâyet. En sık konu: ek ücret (31)', {v: ek ücret}]
+  - [harcama, sos, 'Sosyal ağda 19 reklam yayında, hepsi erken rezervasyon.', '19 etkin reklam']
+  - [harcama, ara, 'Arama reklamları kesintisiz.', 'Son gösterim: bugün', {tie: harcama}]
+  - [sahip, hak, 'Beş kıyı oteli işleten bir aile şirketi.', 'Beş otel, üç kuşak', {v: aile şirketi}]
+  - [pazarlama_yon, yon, 'Satış ve pazarlama direktörü Örnek Cem.', 'Örnek Cem, Satış ve Pazarlama Direktörü', {v: Örnek Cem, p: p1}]
+  - [unvan, yon, 'Satış ve pazarlama direktörü.', 'Satış ve Pazarlama Direktörü', {v: Satış ve Pazarlama Direktörü}]
+  - [olay, eko, 'İlk şehir otelini İzmir’de açacağını {11-27 de} duyurdu.', 'ilk şehir oteli nisanda İzmir’de açılacak', {e: yeni_pazar, on: 11-27}]
+  - [buyume, eko, 'Yaz doluluğu yüzde 88.', 'yazı yüzde 88 dolulukla kapattı', {v: büyüyor}]
+  - [mesaj, ana, 'Ana sayfada “Denize sıfır, derde sıfır” diyor.', 'Denize sıfır, derde sıfır', {v: 'Denize sıfır, derde sıfır'}]
+  - [son_kampanya, isl, 'Nisanda erken rezervasyon için “Anahtar kapıda” işini yaptı.', '“Anahtar kapıda”, Nisan 2026']
+  - [bugunku_ajans, isl, 'Nisan işini Örnek Sokak yaptı.', 'Ajans: Örnek Sokak', {v: Örnek Sokak}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Müşteriniz Örnek Seyahat bu otelleri paketlerinde satıyor. Rakip değil, iş ortağı.', 'seyahat acenteleriyle birlikte', {v: hayır}]
+signals:
+  olcek_uyumu: [full, [olcek], 'Evet: 1.050 çalışan.']
+  soz_farki: [half, [mesaj, sikayet], 'Kısmen: “derde sıfır” diyor, şikâyet ek ücret.']
+  butce_izi: [full, [harcama, harcama2], 'Evet: iki kanalda yayın var.']
+  taze_olay: [full, [olay], 'Evet: ilk şehir oteli dört haftalık haber.']
+  buyuyor: [half, [buyume], 'Kısmen: doluluk yüksek, geçen yılla karşılaştırma yok.']
+  karar_veren: [half, [pazarlama_yon, unvan], 'Kısmen: tek kaynak.']
+  hizmet_uyumu: [full, [son_kampanya], 'Evet: deniz sözü şehirde çalışmaz.']
+  ajans_durumu: [half, [bugunku_ajans], 'Kısmen.']
+  yeni_gelen: [none, [unvan], 'Hayır.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['no', [bugunku_ajans], 'Hayır.']

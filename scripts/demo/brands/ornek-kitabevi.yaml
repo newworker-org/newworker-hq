@@ -1,0 +1,8 @@
+name: Örnek Kitabevi
+site: ornek-kitabevi.example
+fields: {sector: Kitap ve kırtasiye, city: Eskişehir}
+mode: one
+src: {}
+claims: []
+signals: {}
+stops: {}

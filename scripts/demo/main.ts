@@ -5,7 +5,9 @@
 //
 // No key, no internet, no money. It reads no .env: a key or a real database written there can't reach it. It makes a
 // database of its own on the local server and drops it at the end. The server itself is stopped only when this started it.
-// The customer's hub stands in it too, with two invented customers. No mail leaves: a sign-in code is printed here.
+// The customer's hub stands in it too, with two invented customers. One of them, an agency, has its workspace beside it
+// (/c/alan): a team, sixteen invented brands and six weeks of work (workspace.ts). No mail leaves: a sign-in code is
+// printed here.
 // The pages, the runner, the money counter and the checks are HQ's own. Only the model, the search and the web are played
 // (world.ts).
 
@@ -39,6 +41,7 @@ import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
 import { whyNot } from "./guard.js";
+import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
 import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 
 /** What every page of the demo says on top. */
@@ -131,7 +134,20 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** The invented customer, its team, its brands, and the prices of the made-up models. */
+/** The made-up models cost what a real one of the same kind costs. */
+async function fillPrices(owner: string) {
+  await withClient(owner, async (client) => {
+    for (const [part, model] of Object.entries(MODELS))
+      await client.query(
+        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
+           from model_price where model = $2 on conflict do nothing`,
+        [model, PRICED_AS[part as keyof typeof MODELS]],
+      );
+  });
+}
+
+/** The invented customer, its team and its brands. */
 async function fill(owner: string, access: string) {
   const customer = yaml(join(FIXTURES, "customer.yaml")) as CustomerFile;
   await withClient(owner, async (client) => {
@@ -140,13 +156,6 @@ async function fill(owner: string, access: string) {
       await client.query(
         "insert into person (id, email, name, role) values ($1, $2, $3, 'engineer') on conflict do nothing",
         [p.id, p.email, p.name],
-      );
-    for (const [part, model] of Object.entries(MODELS))
-      await client.query(
-        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
-         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
-           from model_price where model = $2 on conflict do nothing`,
-        [model, PRICED_AS[part as keyof typeof MODELS]],
       );
   });
 
@@ -193,6 +202,19 @@ async function fillHub(owner: string) {
     if (rowCount !== 1) throw new Error(`the hub's samples have no ${person}`);
     await client.query("commit");
   });
+}
+
+/** The workspace of the agency among them. */
+async function fillAgency(owner: string, access: string) {
+  const pool = nodePool(access, say);
+  const searchPriced = readCaseRunConfig().search.validFrom;
+  try {
+    await withClient(owner, (client) =>
+      fillWorkspace({ client, pool, models: MODELS, searchPriced }),
+    );
+  } finally {
+    await pool.end();
+  }
 }
 
 /** The access service's own app, on this machine only, with the note on every page. */
@@ -285,8 +307,11 @@ async function demo() {
     await seedHubTemplates(owner);
     await ensureLogins(owner, {});
     const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, {});
-    const email = await fill(owner, access);
+    await fillPrices(owner);
     await fillHub(owner);
+    // Before the first order below: the story takes its runs from the same queue, and must find only its own there.
+    await fillAgency(owner, access);
+    const email = await fill(owner, access);
     const [server, endPool] = await web(access, hub, email, files);
     const { port } = server.address() as { port: number };
     close = async () => {
@@ -302,6 +327,8 @@ async function demo() {
     say(
       `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
     );
+    say(`The customer's workspace: http://127.0.0.1:${port}/c/alan, as`);
+    for (const p of WORK_PEOPLE) say(`  ${p.email} (${p.says})`);
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
     say(`Our side of it: http://127.0.0.1:${port}/musteriler`);
     say(`With the dashboard beside it: ${BOTH_SIDES.person}.`);
