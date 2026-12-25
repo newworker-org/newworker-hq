@@ -8,7 +8,7 @@ import type { No, Said, SiteSaid, Tally } from "../case-run/talk.js";
 import type { RunStands } from "../data/customer/index.js";
 import type { RunShown, StepShown } from "../data/customer/run-look.js";
 import type { TermsLine } from "../pages/types.js";
-import { isAsked } from "./forms.js";
+import { askedOf, isAsked } from "./forms.js";
 import { type Html, html, type Part, raw, write } from "./html.js";
 import { day, link } from "./page.js";
 import { CSS, FORMS } from "./page-look.js";
@@ -360,7 +360,7 @@ function toKnow(r: RunShown): Html[] {
     ),
   ]);
   const depth = stands.goal === "card" ? "quick" : setup.depth;
-  const open = team.questions.filter((q) => isAsked(q.depth, depth) && !has.has(q.key));
+  const open = askedOf(team).filter((q) => isAsked(q.depth, depth) && !has.has(q.key));
   const of = partIn(steps);
   const isDone = (part: Shown) => steps.some((s) => of(s) === part && saidIn(s).done);
   const later = steps.reduce((at, s) => Math.max(at, TO_THE_FILE.indexOf(of(s))), -1);

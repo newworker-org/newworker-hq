@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import {
+  askedOf,
   type ClaimsFile,
   claimsFaults,
   claimsFile,
@@ -115,7 +116,7 @@ const asLooked = (p: PageSeen) => ({ address: p.address, opened: openedAs(p.open
 
 export function claimsWork(job: ClaimsJob): Work {
   const { team } = job.version;
-  const asked = team.questions.filter((q) => isAsked(q.depth, job.depth));
+  const asked = askedOf(team).filter((q) => isAsked(q.depth, job.depth));
   const fed = new Set(asked.flatMap((q) => q.feeds));
   const everyQuestion = new Set(team.questions.map((q) => q.key));
 

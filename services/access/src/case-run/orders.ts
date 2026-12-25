@@ -7,7 +7,7 @@
 
 import { dump } from "js-yaml";
 import { isPerson } from "../customer/current.js";
-import { isAsked, type Signal, type TeamFile } from "../customer/forms.js";
+import { askedOf, isAsked, type Signal, type TeamFile } from "../customer/forms.js";
 import { blankName, namesIn } from "../customer/person-name.js";
 import { isReading, whyNot } from "../customer/reading.js";
 import { onlyWarns } from "../customer/score.js";
@@ -53,7 +53,7 @@ const lessPoints = ({ key, ask, events, customer_question, full, half, none }: S
 
 /** The team's file as a researcher gets it: what is asked up to this depth, in this mode. */
 function teamFor(team: TeamFile, mode: string, depth: Depth) {
-  const questions = team.questions.filter((q) => isAsked(q.depth, depth));
+  const questions = askedOf(team).filter((q) => isAsked(q.depth, depth));
   const fed = new Set(questions.flatMap((q) => q.feeds));
   return said({
     ...{ language: team.language, modes: team.modes, sources: team.sources },

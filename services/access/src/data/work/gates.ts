@@ -1,0 +1,187 @@
+// What each gate of a team measured in one case: the number beside its line, and who let the case through. Counted from the
+// rows of the case, by the gates of the version it was worked with.
+
+import type { workGateResult } from "@hq/contracts";
+import type { z } from "zod";
+import { isPerson } from "../../customer/current.js";
+import { askedOf, type GateForm, isAsked } from "../../customer/forms.js";
+import { isReading } from "../../customer/reading.js";
+import { gatesOf } from "../../customer/work/gates.js";
+import { number, usd, WORDS } from "../../customer/work/words.js";
+import { evidenceIn, type Facts, holds } from "./facts.js";
+import type { NameOf } from "./names.js";
+import type { GateAnswer, RunRow } from "./runs.js";
+
+type Check = { text: string; value: string | null; ok: boolean | null };
+export type Measured = z.infer<typeof workGateResult> & { checks: Check[] };
+
+const percent = (part: number, whole: number) =>
+  whole === 0 ? 100 : Math.round((100 * part) / whole);
+
+/** The gates of a case, by key, in the order of the file. "run" is the run they are read for: its cost, how far it came. */
+export function measured(
+  f: Facts,
+  run: RunRow | null,
+  answers: readonly GateAnswer[],
+  names: NameOf,
+): Map<string, Measured> {
+  const { team } = f.team.file;
+  const gates = gatesOf(team);
+  const scores = run ? f.scores.filter((s) => s.run_id === run.id) : f.scores;
+  const card = scores.findLast((s) => s.stage === "card") ?? null;
+  const file = scores.findLast((s) => s.stage === "file") ?? null;
+  const rule = f.answers.find((a) => a.kind === "rule" && a.answer === "yes");
+  const ruleName = team.stop_rules.find((r) => r.key === rule?.key)?.name;
+  const must = askedOf(team).filter((q) => q.must && isAsked(q.depth, "standard"));
+  const has = new Set(f.every.map((c) => c.question));
+  const answered = must.filter((q) => has.has(q.key)).length;
+  const evidence = evidenceIn(f);
+  const sourced = f.every.filter((c) => c.mark === "sourced" && !isPerson(c.who));
+  const checked = sourced.filter((c) => c.verdict !== null);
+  const held = checked.filter(holds).length;
+  const carried = new Set(f.answers.flatMap((a) => (a.proven > 0 ? a.claims : [])));
+  const open = sourced.filter((c) => carried.has(c.id) && c.verdict === null).length;
+  const wrote = [...f.reading.values()].filter((c) => isReading(c.question));
+  const against = f.reading.has(team.front?.brief?.against ?? "");
+  const reached = (parts: readonly string[]) => parts.includes(run?.part ?? "file");
+  const gathered = f.every.length > 0 && (run === null || !reached(["door", "terms", "quick"]));
+  const wasChecked = checked.length > 0;
+
+  const values: Record<string, Record<string, Omit<Check, "text"> & { n?: number }>> = {
+    scope: {
+      right_company: { value: f.row.address, ok: f.row.address !== null },
+      not_listed: {
+        value: run?.reason === "rule" && !card && !file ? "Listenizde var" : "Listelerinizde yok",
+        ok: !(run?.reason === "rule" && !card && !file),
+      },
+      new_case: { value: null, ok: true },
+    },
+    quick: {
+      reachable: {
+        value: card ? `${card.possible} puan` : null,
+        ok: card ? card.possible >= minOf(gates, "quick", "reachable", card.line) : null,
+      },
+      no_stop: { value: ruleName ?? null, ok: card ? card.outcome !== "stopped" : null },
+    },
+    coverage: {
+      questions: ratio(answered, must.length, minOf(gates, "coverage", "questions", 90)),
+      places: ratio(
+        evidence?.read ?? 0,
+        evidence?.required ?? 0,
+        minOf(gates, "coverage", "places", 70),
+      ),
+    },
+    evidence: {
+      holds: ratio(held, checked.length, minOf(gates, "evidence", "holds", 80)),
+      all_checked: {
+        value: open === 0 ? "Tümü denetlendi" : `${open} bulgu denetlenmedi`,
+        ok: open === 0,
+      },
+    },
+    score: {
+      line: {
+        value: file ? `${file.proven} puan` : null,
+        ok: file ? file.proven >= minOf(gates, "score", "line", file.line) : null,
+      },
+      no_stop: { value: ruleName ?? null, ok: file ? file.outcome !== "stopped" : null },
+    },
+    release: {
+      sourced: { value: `${number(held)} kaynaklı bulgu`, ok: wrote.length > 0 },
+      against: { value: against ? "Yazıldı" : "Yazılmadı", ok: against },
+    },
+    spend: {
+      run_limit: {
+        value: run ? `${usd(run.cost)} / ${usd(run.limit)}` : null,
+        ok: run ? run.cost <= run.limit && run.reason !== "money" : null,
+      },
+      month_limit: { value: null, ok: null },
+    },
+  };
+  const line: Record<string, string> = {
+    scope: f.row.address ? "Sitesi bulundu, listelerinizde yok" : "Sitesi bulunamadı",
+    quick: card ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir` : "Ön bakış yapılmadı",
+    coverage: `Gerekli ${must.length} sorunun ${answered} tanesine bakıldı`,
+    evidence: `${held} / ${checked.length} bulgu doğrulandı`,
+    score: file
+      ? file.outcome === "stopped"
+        ? `“${ruleName ?? "Durdurma"}” kuralı durdurdu`
+        : `${file.proven} puan, sınır ${file.line}`
+      : WORDS.noOutcome,
+    release: wrote.length > 0 ? "Rapor yazıldı, her olgunun kaynağı var" : "Rapor yazılmadı",
+    spend: run ? `${usd(run.cost)} / ${usd(run.limit)}` : "Çalışma yok",
+  };
+  const came: Record<string, boolean> = {
+    scope: run !== null || f.every.length > 0,
+    quick: card !== null,
+    coverage: gathered && (wasChecked || file !== null),
+    evidence: wasChecked && (file !== null || run?.state === "done"),
+    score: file !== null,
+    release: wrote.length > 0,
+    spend: run !== null,
+  };
+  const when: Record<string, string | null> = {
+    scope: run?.started ?? null,
+    quick: card?.at ?? null,
+    coverage: f.every.at(-1)?.at ?? null,
+    evidence: file?.at ?? null,
+    score: file?.at ?? null,
+    release: wrote.at(-1)?.at ?? null,
+    spend: run?.ended ?? null,
+  };
+
+  return new Map(
+    gates.map((g) => {
+      const asked = answers.findLast((a) => a.gate === g.key && a.state !== "withdrawn");
+      const checks = g.checks.map((c) => ({
+        text: c.text,
+        value: values[g.key]?.[c.key]?.value ?? null,
+        ok: values[g.key]?.[c.key]?.ok ?? null,
+      }));
+      const isMet = checks.every((c) => c.ok !== false);
+      const passed = asked?.state === "passed";
+      const wentOn = isPast(g, run, f);
+      const state = !came[g.key]
+        ? "ahead"
+        : asked?.state === "open"
+          ? "asks"
+          : isMet || passed
+            ? "passed"
+            : // It didn't hold and the case went on all the same: the gate held nobody back.
+              wentOn && asked?.state !== "refused"
+              ? "skipped"
+              : "stopped";
+      return [
+        g.key,
+        {
+          ...{ key: g.key, name: g.name, state, line: line[g.key] ?? "" },
+          by:
+            state === "ahead" || state === "asks"
+              ? null
+              : asked?.answered_by
+                ? names(asked.answered_by).name
+                : WORDS.rule,
+          at: state === "ahead" ? null : (asked?.answered_at ?? when[g.key] ?? null),
+          checks: state === "ahead" ? checks.map((c) => ({ ...c, value: null, ok: null })) : checks,
+        } satisfies Measured,
+      ];
+    }),
+  );
+}
+
+const ORDER = ["scope", "quick", "coverage", "evidence", "score", "release"];
+/** Work was done behind the gate. */
+function isPast(g: GateForm, run: RunRow | null, f: Facts): boolean {
+  const at = ORDER.indexOf(g.key);
+  if (at === -1 || g.key === "score" || g.key === "release") return false;
+  const hasFile = f.scores.some((s) => s.stage === "file" && (!run || s.run_id === run.id));
+  if (hasFile) return true;
+  const parts = ["quick", "gather", "check", "write"];
+  return parts.indexOf(run?.part ?? "") >= at;
+}
+
+const ratio = (part: number, whole: number, min: number) => ({
+  value: `${part} / ${whole}`,
+  ok: percent(part, whole) >= min,
+});
+const minOf = (gates: readonly GateForm[], gate: string, check: string, otherwise: number) =>
+  gates.find((g) => g.key === gate)?.checks.find((c) => c.key === check)?.min ?? otherwise;

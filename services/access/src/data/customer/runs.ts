@@ -6,7 +6,7 @@
 // so the SQL is too.
 
 import { cardEnds } from "../../customer/flow.js";
-import { isAsked } from "../../customer/forms.js";
+import { askedOf, isAsked } from "../../customer/forms.js";
 import type { DbPool } from "../../platform/types.js";
 import { MAX_TAKES } from "../loop.js";
 import { priceOn } from "../money.js";
@@ -131,7 +131,7 @@ export async function planRun(
     cardEnds: kind === "working" && o.goal === "file" ? null : cardEnds(team, mode),
     setup: {
       ...{ models: o.models, prices, depth: o.depth },
-      questions: team.questions.filter((q) => isAsked(q.depth, o.depth)).length,
+      questions: askedOf(team).filter((q) => isAsked(q.depth, o.depth)).length,
       lookups: o.lookups ?? team.limits.lookups[o.depth],
     },
   };
