@@ -75,7 +75,7 @@ async function takesWork(tx: CustomerTx, caseId: string) {
 }
 /** The database keeps it too (case_run_one_open), when two order at the same moment. */
 async function hasNoRun(tx: CustomerTx, caseId: string) {
-  await tx.query("select 1 from customer_case where id = $1 for update", [caseId]);
+  await tx.query("select 1 from customer_case where id = $1 for no key update", [caseId]);
   const open = await tx.query<{ id: string }>(
     "select id::text from case_run where case_id = $1 and state in ('waiting', 'running')",
     [caseId],
@@ -97,6 +97,11 @@ export async function orderRun(tx: CustomerTx, o: NewRun): Promise<string> {
 
 /** A stopped or failed run goes on, for somebody who said so. With "limitUsd" it may cost more from now on. */
 export async function goOnRun(tx: CustomerTx, runId: string, limitUsd?: string): Promise<void> {
+  // The case first, then its run: everybody who holds both does it in this order.
+  await tx.query(
+    `select 1 from customer_case where id = (select case_id from case_run where id = $1) for no key update`,
+    [runId],
+  );
   const rows = await tx.query<{ case: string; state: string; words: boolean }>(
     `select case_id::text as case, state, has_words as words from case_run where id = $1 for update`,
     [runId],
@@ -173,6 +178,16 @@ async function settle(tx: CustomerTx, runId: string): Promise<void> {
 }
 
 const MINE = "id = $1 and tries = $2 and state = 'running'";
+export const NOT_MINE = "This run was stopped, or another runner has it. Nothing was written";
+
+/** Holds the run's row until the end of the transaction and answers its case. Null: it is no longer this runner's. */
+export async function caseOfMine(tx: CustomerTx, run: RunHeld): Promise<string | null> {
+  const rows = await tx.query<{ case: string }>(
+    `select case_id::text as case from case_run where ${MINE} for update`,
+    [run.id, run.tries],
+  );
+  return rows[0]?.case ?? null;
+}
 
 /** Holds the run for so many seconds more. False: it is no longer this runner's. */
 export async function keepRun(tx: CustomerTx, run: RunHeld, seconds: number): Promise<boolean> {
@@ -310,12 +325,7 @@ export async function writeCaseStep(tx: CustomerTx, runId: string, s: RunStep): 
 
 /** A step that cost nothing: an order to an agent, a page, a file handed in, a note. */
 export async function addStep(tx: CustomerTx, run: RunHeld, step: RunStep): Promise<number> {
-  const mine = await tx.query(`select 1 from case_run where ${MINE} for update`, [
-    run.id,
-    run.tries,
-  ]);
-  if (mine.length === 0)
-    refuse("This run was stopped, or another runner has it. Nothing was written");
+  if ((await caseOfMine(tx, run)) === null) refuse(NOT_MINE);
   return writeCaseStep(tx, run.id, step);
 }
 

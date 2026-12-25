@@ -25,7 +25,7 @@ export async function addReading(
   today: string,
 ): Promise<Stands & { numbers: Record<string, number>; without: string[] }> {
   const { file, caseId } = h;
-  const { version } = await held(tx, caseId);
+  const { version, runId } = await held(tx, caseId, h.run);
   await isOfThisCase(tx, version.file, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
@@ -45,7 +45,7 @@ export async function addReading(
       ...{ question: READING + l.about, mark: "guess" as const, text, basis },
       profile_lines: l.profile.length > 0 ? [...new Set(l.profile)] : null,
     };
-    const from = await addClaim(tx, { caseId, version }, no, claim, file.by.model);
+    const from = await addClaim(tx, { caseId, version, runId }, no, claim, file.by.model);
     for (const on of new Set(l.claims))
       await addTie(tx, caseId, { from, to: claims.find((c) => c.no === on)?.id, kind: "rests_on" });
   }

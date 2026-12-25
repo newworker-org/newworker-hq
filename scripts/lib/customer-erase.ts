@@ -143,10 +143,13 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
       (await client.query<T>(sql, values)).rows;
     const [c] = await rows<{ customer: string; no: number; name: string; own: string }>(
       `select customer_id::text as customer, no, name, concat_ws(' ', name, other_names::text, address, fields::text) as own
-         from customer_case where id = $1 for update`,
+         from customer_case where id = $1 for no key update`,
       [caseId],
     );
     if (!c) throw new Refused("There is no such case");
+    // Whoever writes for a run of this case holds the run's row while it does. So from here on nobody brings back words,
+    // and what was being written stands there to be emptied.
+    await rows("select 1 from case_run where case_id = $1 for update", [caseId]);
     // The names stand in the claims about this person themselves, and what they are reached by: an e-mail, an account or
     // a number.
     const about = await rows<{ text: string | null; value: string | null; asked: boolean }>(
@@ -207,7 +210,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
       "update case_page set text = null, beside = null where case_id = $1 and text is not null returning id::text",
       [caseId],
     );
-    // So does all that was said in its runs, and a run that was open ends: it can't go on without it.
+    // So does all that was said in its runs. One that was open ends, and none of them goes on or takes a late answer.
     const talks = await rows<{ steps: number }>(
       `with gone as (
          update case_step set message = null
@@ -218,7 +221,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
                 reason = case when ended_at is null then 'words_gone' else reason end,
                 detail = case when ended_at is null then null else detail end,
                 ended_at = coalesce(ended_at, clock_timestamp())
-          where case_id = $1 and (ended_at is null or id in (select run_id from gone)))
+          where case_id = $1 and has_words)
        select count(*)::int as steps from gone`,
       [caseId],
     );

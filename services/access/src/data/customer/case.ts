@@ -39,7 +39,7 @@ import {
 import { siteOf } from "../../customer/site.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
 import { newestVersion } from "./customer.js";
-import { stopRuns } from "./runs.js";
+import { caseOfMine, NOT_MINE, type RunHeld, stopRuns } from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
@@ -203,7 +203,7 @@ export async function openCase(tx: CustomerTx, c: NewCase, today: string): Promi
 }
 
 // ---------- states ----------
-type At = { caseId: string; version: Version; today: string };
+type At = { caseId: string; version: Version; today: string; runId?: string | null };
 
 /** Puts a case into a state. What the caller leaves out of the next step is the state's own, from the team's file. */
 async function enter(
@@ -400,17 +400,28 @@ function nothingHolds(asked: Asked, caseId: string): void {
 }
 
 // ---------- what is handed in ----------
-/** The case, held until the end of the transaction, with its customer's day zone and the newest version of its team. */
-export async function held(tx: CustomerTx, caseId: string) {
+/**
+ * The case, held until the end of the transaction, with the newest version of its team. With "run" only for the runner
+ * that has that run of this case: another one may still hold the words of somebody who was erased.
+ */
+export async function held(tx: CustomerTx, caseId: string, run?: RunHeld | null) {
   const rows = await tx.query<{ product: string; mode: string }>(
-    "select product_id::text as product, mode from customer_case where id = $1 for update",
+    "select product_id::text as product, mode from customer_case where id = $1 for no key update",
     [caseId],
   );
   const c = rows[0] ?? refuse(`There is no such case: ${caseId}`);
-  return { mode: c.mode, version: await newestVersion(tx, c.product) };
+  if (run && ((await caseOfMine(tx, run)) ?? refuse(NOT_MINE)) !== caseId)
+    refuse("This run is for another case. Nothing was written");
+  return { mode: c.mode, version: await newestVersion(tx, c.product), runId: run?.id ?? null };
 }
 
-export type HandIn<File> = { caseId: string; file: File; sha256: string };
+export type HandIn<File> = {
+  caseId: string;
+  file: File;
+  sha256: string;
+  /** The run it comes from, when an agent of ours handed it in. */
+  run?: RunHeld | null;
+};
 
 /**
  * What is handed in is written once, and a claim's number exists in every case. So a file says whose it is, and one that
@@ -455,8 +466,8 @@ export async function handedIn(
   );
   if (twice.length > 0) refuse("This file was handed in already");
   await tx.query(
-    `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd, ended_at)
-     values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6, $7)`,
+    `insert into customer_log (customer_id, act, object, case_id, result, version_id, ms, cost_usd, ended_at, run_id)
+     values ($1, 'handed_in', 'work', $2, $3, $4, $5, $6, $7, $8)`,
     [
       tx.customerId,
       h.caseId,
@@ -465,6 +476,7 @@ export async function handedIn(
       Date.parse(work.ended_at) - Date.parse(work.started_at),
       work.cost_usd,
       work.ended_at,
+      h.run?.id ?? null,
     ],
   );
 }
@@ -477,15 +489,15 @@ type NewClaim = Partial<HandedClaim> &
 
 export async function addClaim(
   tx: CustomerTx,
-  { caseId, version }: Pick<At, "caseId" | "version">,
+  { caseId, version, runId }: Pick<At, "caseId" | "version" | "runId">,
   no: number,
   c: NewClaim,
   model: string | null,
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into case_claim (customer_id, case_id, no, question, mark, text, value, absent, event, happened_on, source_address,
-                             source_title, source_date, read_at, quote, basis, looked_at, searched, about_person, test, model, version_id, profile_lines)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19, $20, $21, $22, $23)
+                             source_title, source_date, read_at, quote, basis, looked_at, searched, about_person, test, model, version_id, profile_lines, run_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19, $20, $21, $22, $23, $24)
      returning id::text`,
     [
       tx.customerId,
@@ -511,6 +523,7 @@ export async function addClaim(
       model,
       version.id,
       c.profile_lines ?? null,
+      runId ?? null,
     ],
   );
   return rows[0]?.id ?? refuse("The claim was not written");
@@ -541,7 +554,7 @@ export async function addClaims(
   today: string,
 ): Promise<After & { numbers: Record<string, number> }> {
   const { file, caseId } = h;
-  const { version, mode } = await held(tx, caseId);
+  const { version, mode, runId } = await held(tx, caseId, h.run);
   await isOfThisCase(tx, version.file, h);
   const now = await stands(tx, caseId);
   if (now.kind === "closed") refuse("This case is closed. Open it again first: pnpm case:move");
@@ -578,7 +591,7 @@ export async function addClaims(
   for (const c of file.claims) {
     no += 1;
     numbers[c.key] = no;
-    ids.set(c.key, await addClaim(tx, { caseId, version }, no, c, file.by.model));
+    ids.set(c.key, await addClaim(tx, { caseId, version, runId }, no, c, file.by.model));
   }
   const idsOf = (keys: string[]) => [...new Set(keys.flatMap((k) => ids.get(k) ?? []))];
   for (const t of file.ties)
@@ -594,7 +607,7 @@ export async function addClaims(
     ...file.signals.map((s) => ({ kind: "signal" as const, key: s.signal, ...rest(s) })),
     ...file.stops.map((s) => ({ kind: "rule" as const, key: s.rule, ...rest(s) })),
   ]);
-  const after = await rescore(tx, { caseId, version, today }, mode, file.stage);
+  const after = await rescore(tx, { caseId, version, today, runId }, mode, file.stage);
   return { ...after, numbers };
 }
 
@@ -604,7 +617,7 @@ export async function addChecks(
   today: string,
 ): Promise<After> {
   const { file, caseId } = h;
-  const { version, mode } = await held(tx, caseId);
+  const { version, mode, runId } = await held(tx, caseId, h.run);
   await isOfThisCase(tx, version.file, h);
   if (!version.file.team.agents.some((a) => a.key === file.by.agent))
     refuse(`by: the team has no agent "${file.by.agent}"`);
@@ -651,10 +664,10 @@ export async function addChecks(
   await handedIn(tx, version, h, "checks", today);
   for (const k of found)
     await tx.query(
-      "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model) values ($1, $2, $3, $4, $5, $6)",
-      [tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model],
+      "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model, run_id) values ($1, $2, $3, $4, $5, $6, $7)",
+      [tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model, runId],
     );
-  return rescore(tx, { caseId, version, today }, mode, null);
+  return rescore(tx, { caseId, version, today, runId }, mode, null);
 }
 
 export type PersonsAnswer = {
@@ -736,8 +749,8 @@ async function rescore(
 
   await tx.as("rule:score");
   const rows = await tx.query<{ id: string }>(
-    `insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome, asks, test)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id::text`,
+    `insert into case_score (customer_id, case_id, n, version_id, stage, scored_on, proven, possible, line, outcome, asks, test, run_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`,
     [
       tx.customerId,
       caseId,
@@ -751,6 +764,7 @@ async function rescore(
       scored.outcome,
       scored.asks,
       scored.test,
+      at.runId ?? null,
     ],
   );
   const scoreId = rows[0]?.id ?? refuse("The score was not written");

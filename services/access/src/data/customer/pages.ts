@@ -10,7 +10,7 @@ import { sha256 } from "../../sha256.js";
 import { type Tx, workAgain } from "../tx.js";
 import { newestVersion } from "./customer.js";
 import { kept, keptAll } from "./kept.js";
-import { forgetTalks } from "./runs.js";
+import { caseOfMine, forgetTalks, type RunHeld } from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, everyCustomer, inCustomer, refuse } from "./tx.js";
 
@@ -83,27 +83,39 @@ export type ReadPage = {
   who: string;
   look: Look;
   listId?: string | null;
-  runId?: string | null;
+  /** The run it was read in, by the runner that has it. */
+  run?: RunHeld | null;
 };
-/** Keeps what the reader said of one page. Null for what is no address: those may be anybody's words. */
+/**
+ * Keeps what the reader said of one page. Null for what is no address: those may be anybody's words. A page of a run
+ * that was taken from its runner meanwhile leaves only the site it was on: its words may be those of somebody erased.
+ */
 export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | null> {
   const { look } = p;
   if (!isAddress(look.address)) return null;
+  const mine = !p.run || (await caseOfMine(tx, p.run)) === p.caseId;
   const seen = look.opened === "content" || look.opened === "part" ? look : null;
   const text = seen && kept(seen.text);
   const beside =
     seen &&
     keptAll({ menu: seen.menu, channels: seen.channels, films: seen.films, changed: seen.changed });
-  const final = "final" in look && isAddress(look.final) ? look.final : null;
+  const final = mine && "final" in look && isAddress(look.final) ? look.final : null;
   const rows = await tx.query<{ id: string }>(
     `insert into case_page (customer_id, case_id, address, opened, why, status, final_address, title, page_day, text, beside, sha256, list_id, run_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11::jsonb, $12, $13, $14) returning id::text`,
     [
-      ...[tx.customerId, p.caseId, look.address, look.opened],
+      ...[tx.customerId, p.caseId],
+      ...[mine ? look.address : `${new URL(look.address).origin}/`, look.opened],
       ...["why" in look ? look.why : null, "status" in look ? look.status : null, final],
-      ...[seen && (kept(seen.title.slice(0, 300)).trim() || null), seen && dayOf(seen.date)],
-      ...[text, beside && JSON.stringify(beside), text === null ? null : await sha256(text)],
-      ...[p.listId ?? null, p.runId ?? null],
+      ...(mine && seen
+        ? [
+            kept(seen.title.slice(0, 300)).trim() || null,
+            dayOf(seen.date),
+            text,
+            JSON.stringify(beside),
+          ]
+        : [null, null, null, null]),
+      ...[text === null ? null : await sha256(text), p.listId ?? null, p.run?.id ?? null],
     ],
   );
   return rows[0]?.id ?? refuse("The page was not kept");
