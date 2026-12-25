@@ -1,0 +1,31 @@
+{
+  "people": {
+    "ada": {
+      "name": "Örnek Ada",
+      "title": "Kurucu ortak",
+      "about": "Sözleşme, genel gidişat, şikâyetler",
+      "email": "ada@newworker.example",
+      "phone": "0212 000 00 11",
+      "from": "09:00",
+      "until": "19:00"
+    },
+    "mert": {
+      "name": "Örnek Mert",
+      "title": "Müşteri sorumlusu",
+      "about": "Günlük iş, plan, eğitim",
+      "email": "mert@newworker.example",
+      "phone": "0212 000 00 12",
+      "from": "09:00",
+      "until": "18:00"
+    },
+    "can": {
+      "name": "Örnek Can",
+      "title": "Mühendis",
+      "about": "Erişim, güvenlik, teknik sorunlar",
+      "email": "can@newworker.example",
+      "phone": "0212 000 00 13",
+      "from": "10:00",
+      "until": "19:00"
+    }
+  }
+}

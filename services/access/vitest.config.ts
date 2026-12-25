@@ -19,6 +19,8 @@ export const OWN_DATABASE = [
   "test/db/wake-due.test.ts",
   // pnpm proof opens a run, and the open run is the whole database's.
   "test/db/proof.test.ts",
+  // The hub's two invented customers bring people of ours and guides that every other file would see.
+  "test/db/hub-samples.test.ts",
   // F5.1: the upload rates sum every Brain's files of the last 30 days.
   "test/db/upload-rates.test.ts",
   // S4.1b (0072): the day round writes a card for every Brain marked for deletion whose day came.

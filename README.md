@@ -37,6 +37,7 @@ ships no wheel makes it fail. Then add the new names to the list.
 ```sh
 pnpm demo                      # HQ on this machine: order a run for an invented brand and watch it. Ctrl-C ends it
 pnpm demo --run-seconds 10     # a faster run (a run takes about 120 seconds when left out)
+pnpm hub:samples               # the two invented customers of the hub, into the local database. Again without harm
 ```
 
 No key and no money: model, search and web are invented, and every page says so. The first time it needs the internet, for the packages.

@@ -1,0 +1,88 @@
+{
+  "guides": [
+    {
+      "key": "newmill",
+      "shelf": "guide",
+      "product": "newmill",
+      "title": "newmill kılavuzu",
+      "lines": [
+        "Yeni dosyalar her gece düzenlenir.",
+        "Silme yoktur, eski sürümler ayrı klasöre gider.",
+        "Yanlış yerdeki dosya sağ tıkla geri alınır."
+      ],
+      "text": "Yeni dosyayı her zamanki klasöre bırakın. Gece adı, markası ve yılı okunur, doğru klasöre taşınır. Sabah taşınanların listesi Belgeler sayfasında durur.\n\nBir dosya yanlış yerdeyse üzerine sağ tıklayıp “Geri al” deyin. Dosya eski yerine döner ve aynı hata bir daha yapılmaz."
+    },
+    {
+      "key": "newengine",
+      "shelf": "guide",
+      "product": "newengine",
+      "title": "newengine kılavuzu",
+      "lines": [
+        "Her cevap kaynağıyla gelir.",
+        "Bilinmeyen “bilmiyorum” olarak yanıtlanır.",
+        "Kişi yalnızca yetkisi olan bilgiyi görür."
+      ],
+      "text": "Sorunuzu günlük dille yazın. Cevabın altında dayandığı belge ve sayfa yer alır, tıklayınca o sayfa açılır.\n\nCevap yanlışsa “Düzelt” deyip doğrusunu yazın. Düzeltme, bilginin sahibine gider."
+    },
+    {
+      "key": "newshift",
+      "shelf": "guide",
+      "product": "newshift",
+      "title": "newshift kılavuzu",
+      "lines": [
+        "Ekip bir hedefi üstlenir ve ona ulaşana kadar çalışır.",
+        "Dışarı giden her şey onayınızdan geçer.",
+        "Ekip tek düğmeyle durdurulur."
+      ],
+      "text": "Hedefi, sayısını ve tarihini siz belirlersiniz. Ekip planını yazar, siz onaylayınca başlar.\n\n“Durdur” düğmesi ekibi hemen durdurur. Yarım kalan iş saklanır."
+    },
+    {
+      "key": "newfleet",
+      "shelf": "guide",
+      "product": "newfleet",
+      "title": "newfleet kılavuzu",
+      "lines": ["İş önce küçük bir örneklemle denenir.", "Örneklem onaylanmadan tamamı başlamaz."],
+      "text": "Örneklem sonucunu satır satır görürsünüz. Düzelttiğiniz her satır kalan kayıtlara uygulanır."
+    },
+    {
+      "key": "guvenlik",
+      "shelf": "security",
+      "product": null,
+      "title": "Güvenlik özeti",
+      "lines": [
+        "Erişimler kişiye özeldir ve kaydedilir.",
+        "Verinin durduğu yer sözleşmede yazar.",
+        "Her erişim tek düğmeyle kapatılır."
+      ],
+      "text": "Sistemlerinize giren herkes Kişiler sayfasında yazar. Bir erişimi kapattığınızda duran işi önceden görürsünüz."
+    },
+    {
+      "key": "ayrilma",
+      "shelf": "security",
+      "product": null,
+      "title": "Ayrılma ve veri teslimi",
+      "lines": [
+        "Yazılı istek yeterlidir, sebep sorulmaz.",
+        "Veri ve sistemin öğrendikleri açılabilir dosyalar halinde teslim edilir.",
+        "Silme kaydı belge olarak verilir."
+      ],
+      "text": null
+    },
+    {
+      "key": "yeni-calisan",
+      "shelf": "question",
+      "product": null,
+      "title": "Yeni bir çalışanı nasıl ekleriz?",
+      "lines": ["Kişiler sayfasından ekleyin.", "Davet e-postası aynı gün gider."],
+      "text": null
+    },
+    {
+      "key": "kabul",
+      "shelf": "question",
+      "product": null,
+      "title": "Bir teslimi kabul etmezsek ne olur?",
+      "lines": ["Neyin düzeltileceğini yazarsınız.", "Aşama kapanmaz, yeni tarih size sorulur."],
+      "text": null
+    }
+  ]
+}

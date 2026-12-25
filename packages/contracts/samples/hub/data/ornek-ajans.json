@@ -1,0 +1,1800 @@
+{
+  "today": "2026-12-24",
+  "customer": {
+    "short": "ornek-ajans",
+    "name": "Örnek Ajans",
+    "state": "active",
+    "language": "tr",
+    "time_zone": "Europe/Istanbul",
+    "first_day": "2026-09-14",
+    "mark": "M12 0A12 12 0 0 0 12 24ZM14 4H24V20H14Z"
+  },
+  "settings": {
+    "opened_on": "2026-09-14",
+    "answer_minutes": {
+      "ask": 540,
+      "problem": 60,
+      "complaint": 270
+    },
+    "day_from": "09:00",
+    "day_until": "18:00"
+  },
+  "people": {
+    "derya": {
+      "name": "Örnek Derya",
+      "address_as": "Derya Hanım",
+      "title": "Genel müdür",
+      "about": "Onaylar ve sözleşme",
+      "email": "derya@ornek-ajans.example",
+      "phone": "0212 000 00 21",
+      "from": "10:00",
+      "until": "17:00",
+      "prefers": "phone"
+    },
+    "kerem": {
+      "name": "Örnek Kerem",
+      "address_as": "Kerem Bey",
+      "title": "Strateji direktörü",
+      "about": "Günlük iş ve haftalık rapor",
+      "email": "kerem@ornek-ajans.example",
+      "phone": "0212 000 00 22",
+      "from": "09:00",
+      "until": "18:00",
+      "prefers": "hub"
+    },
+    "nil": {
+      "name": "Örnek Nil",
+      "address_as": "Nil Hanım",
+      "title": "Bilgi işlem sorumlusu",
+      "about": "Erişimler ve arşiv sunucusu",
+      "email": "nil@ornek-ajans.example",
+      "phone": "0212 000 00 23",
+      "from": "09:00",
+      "until": "18:00",
+      "prefers": "email"
+    },
+    "selin": {
+      "name": "Örnek Selin",
+      "address_as": "Selin Hanım",
+      "title": "Mali işler",
+      "about": "Faturalar",
+      "email": "selin@ornek-ajans.example",
+      "phone": "0212 000 00 24",
+      "from": "09:00",
+      "until": "17:30",
+      "prefers": "email"
+    }
+  },
+  "access": [
+    {
+      "person": "derya",
+      "hub": true,
+      "panel": true
+    },
+    {
+      "person": "kerem",
+      "hub": true,
+      "panel": true
+    },
+    {
+      "person": "nil",
+      "hub": true,
+      "panel": false
+    }
+  ],
+  "duties": [
+    {
+      "side": "theirs",
+      "topic": "direction",
+      "person": "derya",
+      "deputy": null
+    },
+    {
+      "side": "theirs",
+      "topic": "daily",
+      "person": "kerem",
+      "deputy": "nil"
+    },
+    {
+      "side": "theirs",
+      "topic": "access",
+      "person": "nil",
+      "deputy": "kerem"
+    },
+    {
+      "side": "theirs",
+      "topic": "contract",
+      "person": "selin",
+      "deputy": "derya"
+    },
+    {
+      "side": "ours",
+      "topic": "direction",
+      "person": "ada",
+      "deputy": "mert"
+    },
+    {
+      "side": "ours",
+      "topic": "daily",
+      "person": "mert",
+      "deputy": "can"
+    },
+    {
+      "side": "ours",
+      "topic": "access",
+      "person": "can",
+      "deputy": "mert"
+    },
+    {
+      "side": "ours",
+      "topic": "contract",
+      "person": "ada",
+      "deputy": null
+    }
+  ],
+  "letter": {
+    "text": "İlk görüşmemizde arşivinizdeki bir sunumu on sekiz dakika aradık. İşe oradan başlıyoruz.",
+    "signed_by": "ada",
+    "at": "2026-09-14T08:30:00+03:00"
+  },
+  "products": [
+    {
+      "key": "arsiv",
+      "product": "newmill",
+      "line": "Marka arşivi",
+      "state": "active",
+      "since": "2026-09-14",
+      "stages": [
+        {
+          "key": "arsiv-kapsam",
+          "name": "Kapsam onayı",
+          "approver": "nil",
+          "first": "2026-09-18",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-09-18",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-09-17T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "nil",
+              "answered_at": "2026-09-18T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Dosya envanteri",
+              "state": "ready",
+              "line": "41.300 dosya",
+              "file": {
+                "name": "Dosya envanteri.xlsx",
+                "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "bytes": 1258496
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Klasör sahipleri belli",
+              "limit": null,
+              "results": [
+                {
+                  "on": "2026-09-17",
+                  "passed": true,
+                  "result": null,
+                  "out_of": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "arsiv-ornek",
+          "name": "Örnek klasör",
+          "approver": "nil",
+          "first": "2026-10-02",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-10-02",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-01T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "nil",
+              "answered_at": "2026-10-02T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Temizlenmiş örnek klasör",
+              "state": "ready",
+              "line": "50 dosya",
+              "file": null,
+              "link": "https://arsiv.ornek-ajans.example/ornek-klasor",
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "50 dosyadan en az 45’i doğru yerde",
+              "limit": 45,
+              "results": [
+                {
+                  "on": "2026-10-01",
+                  "passed": true,
+                  "result": 48,
+                  "out_of": 50
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "arsiv-tum",
+          "name": "Tüm arşiv",
+          "approver": "nil",
+          "first": "2026-10-23",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-10-26",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-22T16:30:00+03:00",
+              "answer": "sent_back",
+              "answered_by": "nil",
+              "answered_at": "2026-10-23T10:05:00+03:00",
+              "note": "İki markanın klasörü boş görünüyor."
+            },
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-26T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "nil",
+              "answered_at": "2026-10-26T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Temiz arşiv",
+              "state": "ready",
+              "line": "41.300 dosya",
+              "file": null,
+              "link": "https://arsiv.ornek-ajans.example",
+              "page": null
+            },
+            {
+              "name": "Eski sürümler listesi",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Eski sürümler listesi.xlsx",
+                "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "bytes": 3984384
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Kayıp dosya yok",
+              "limit": null,
+              "results": [
+                {
+                  "on": "2026-10-22",
+                  "passed": false,
+                  "result": null,
+                  "out_of": null
+                },
+                {
+                  "on": "2026-10-26",
+                  "passed": true,
+                  "result": null,
+                  "out_of": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "arsiv-kabul",
+          "name": "Kabul",
+          "approver": "derya",
+          "first": "2026-10-30",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-10-30",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-29T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "derya",
+              "answered_at": "2026-10-30T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Kabul tutanağı",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Arşiv kabul tutanağı.pdf",
+                "type": "application/pdf",
+                "bytes": 184320
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Ekip arşivi bir hafta kullandı",
+              "limit": null,
+              "results": [
+                {
+                  "on": "2026-10-29",
+                  "passed": true,
+                  "result": null,
+                  "out_of": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "rapor",
+      "product": "newshift",
+      "line": "Haftalık sektör raporu",
+      "state": "active",
+      "since": "2026-10-05",
+      "stages": [
+        {
+          "key": "rapor-hedef",
+          "name": "Hedef ve kaynaklar",
+          "approver": "kerem",
+          "first": "2026-10-09",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-10-09",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-08T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "kerem",
+              "answered_at": "2026-10-09T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Hedef sayfası",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Hedef sayfası.pdf",
+                "type": "application/pdf",
+                "bytes": 245760
+              },
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Rakip listesi",
+              "state": "ready",
+              "line": "12 rakip",
+              "file": {
+                "name": "Rakip listesi.xlsx",
+                "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "bytes": 61440
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Hedefin sayısı ve tarihi belli",
+              "limit": null,
+              "results": [
+                {
+                  "on": "2026-10-08",
+                  "passed": true,
+                  "result": null,
+                  "out_of": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "rapor-ilk",
+          "name": "İlk rapor",
+          "approver": "kerem",
+          "first": "2026-10-19",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-10-19",
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-10-19T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "kerem",
+              "answered_at": "2026-10-19T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Haftalık rapor 1",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Haftalık rapor 1.pdf",
+                "type": "application/pdf",
+                "bytes": 921600
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Kaynakların en az %95’i doğru",
+              "limit": 95,
+              "results": [
+                {
+                  "on": "2026-10-18",
+                  "passed": true,
+                  "result": 97,
+                  "out_of": 100
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "rapor-fiyat",
+          "name": "Rakip fiyatları",
+          "approver": "kerem",
+          "first": "2026-11-13",
+          "state": "done",
+          "ready": 100,
+          "closed_on": "2026-11-20",
+
+          "dates": [
+            {
+              "date": "2026-11-20",
+              "state": "accepted",
+              "reason": "Bir kaynak kapandı, yenisi bulundu.",
+              "asked_by": "mert",
+              "asked_at": "2026-11-09T14:10:00+03:00",
+              "answered_by": "kerem",
+              "answered_at": "2026-11-10T10:40:00+03:00",
+              "note": null
+            }
+          ],
+          "approvals": [
+            {
+              "asked_by": "mert",
+              "asked_at": "2026-11-20T17:00:00+03:00",
+              "answer": "approved",
+              "answered_by": "kerem",
+              "answered_at": "2026-11-20T11:20:00+03:00",
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Fiyat bölümü",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Fiyat bölümü.pdf",
+                "type": "application/pdf",
+                "bytes": 634880
+              },
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Kaynak listesi",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Fiyat kaynakları.xlsx",
+                "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "bytes": 87040
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "20 fiyat değişikliğinden en az 18’i yakalandı",
+              "limit": 18,
+              "results": [
+                {
+                  "on": "2026-11-18",
+                  "passed": false,
+                  "result": 17,
+                  "out_of": 20
+                },
+                {
+                  "on": "2026-11-20",
+                  "passed": true,
+                  "result": 18,
+                  "out_of": 20
+                },
+                {
+                  "on": "2026-12-18",
+                  "passed": true,
+                  "result": 19,
+                  "out_of": 20
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "rapor-sektor",
+          "name": "Yeni sektörler",
+          "approver": "kerem",
+          "first": "2027-01-08",
+          "state": "working",
+          "ready": 60,
+          "closed_on": null,
+
+          "dates": [
+            {
+              "date": "2027-01-14",
+              "state": "asked",
+              "reason": "İki kozmetik kaynağından yazılı izin bekleniyor.",
+              "asked_by": "mert",
+              "asked_at": "2026-12-23T15:30:00+03:00",
+              "answered_by": null,
+              "answered_at": null,
+              "note": null
+            }
+          ],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kozmetik bölümü",
+              "state": "preparing",
+              "line": "Sekiz kaynaktan altısı hazır",
+              "file": null,
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Ev bakımı bölümü",
+              "state": "preparing",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Her sektörde en az 8 kaynak",
+              "limit": 8,
+              "results": []
+            },
+            {
+              "sentence": "Kaynakların en az %95’i doğru",
+              "limit": 95,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "rapor-surekli",
+          "name": "Kesintisiz çalışma",
+          "approver": "kerem",
+          "first": "2027-02-05",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Dört haftalık çalışma kaydı",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Dört hafta kesinti yok",
+              "limit": null,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "rapor-kabul",
+          "name": "Kabul",
+          "approver": "derya",
+          "first": "2027-02-26",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kabul tutanağı",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Rapora giden süre 4 saatin altında",
+              "limit": 4,
+              "results": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "beyin",
+      "product": "newengine",
+      "line": "Ajansın beyni, iki bölüm",
+      "state": "preparing",
+      "since": "2027-01-04",
+      "stages": [
+        {
+          "key": "beyin-kapsam",
+          "name": "Kapsam ve kaynaklar",
+          "approver": "derya",
+          "first": "2027-01-08",
+          "state": "asked",
+          "ready": 100,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [
+            {
+              "asked_by": "can",
+              "asked_at": "2026-12-23T11:00:00+03:00",
+              "answer": null,
+              "answered_by": null,
+              "answered_at": null,
+              "note": null
+            }
+          ],
+          "deliveries": [
+            {
+              "name": "Kaynak listesi",
+              "state": "ready",
+              "line": "14 kaynak",
+              "file": {
+                "name": "Kaynak listesi.pdf",
+                "type": "application/pdf",
+                "bytes": 317440
+              },
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Yetki tablosu",
+              "state": "ready",
+              "line": null,
+              "file": {
+                "name": "Yetki tablosu.xlsx",
+                "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "bytes": 46080
+              },
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Her kaynağın sahibi belli",
+              "limit": null,
+              "results": [
+                {
+                  "on": "2026-12-22",
+                  "passed": true,
+                  "result": null,
+                  "out_of": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "beyin-ilk",
+          "name": "İlk bölüm",
+          "approver": "kerem",
+          "first": "2027-01-22",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Strateji bölümünün beyni",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "100 soruluk sınav",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "beyin-ikinci",
+          "name": "İkinci bölüm",
+          "approver": "kerem",
+          "first": "2027-02-26",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Yaratıcı bölümün beyni",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "beyin-kabul",
+          "name": "Kabul",
+          "approver": "derya",
+          "first": "2027-03-26",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kabul tutanağı",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Kaynaksız cevap yok",
+              "limit": null,
+              "results": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "meetings": [
+    {
+      "key": "g1",
+      "title": "Başlangıç görüşmesi",
+      "product": null,
+      "starts_at": "2026-09-14T10:00:00+03:00",
+      "minutes": 60,
+      "place": "onsite",
+      "link": null,
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-09-14T10:02:00+03:00",
+      "ended_at": "2026-09-14T11:14:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-09-15T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["derya", "kerem", "nil", "ada", "mert", "can"],
+      "summary": "Kapsam ve sorumlular belirlendi. İşe arşivle başlanacak.",
+      "points": [
+        {
+          "text": "Çalışma planı",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Üç ürünün sırası konuşuldu. Rapor, arşiv temizlenince başlayacak."
+        },
+        {
+          "text": "Arşivin durumu",
+          "by": "nil",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Dosyalar iki sunucuda duruyor. Aynı sunumun birden çok sürümü var."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Önce arşiv, sonra haftalık rapor",
+          "reason": "Rapor eski işleri arşivden okuyacak",
+          "stage": "arsiv-kapsam",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "nil",
+          "text": "Arşive okuma izni",
+          "due": "2026-09-16",
+          "done_on": "2026-09-16"
+        },
+        {
+          "owner": "can",
+          "text": "Arşivin ilk temiz kopyası",
+          "due": "2026-10-02",
+          "done_on": "2026-10-02"
+        },
+        {
+          "owner": "mert",
+          "text": "Örnek rapor taslağı",
+          "due": "2026-09-28",
+          "done_on": "2026-09-25"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g2",
+      "title": "İki haftalık görüşme",
+      "product": "arsiv",
+      "starts_at": "2026-09-29T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-09-29T10:00:00+03:00",
+      "ended_at": "2026-09-29T10:44:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-09-30T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["kerem", "nil", "mert", "can"],
+      "summary": "Örnek klasör incelendi. Klasör düzeni kararlaştırıldı.",
+      "points": [
+        {
+          "text": "Örnek klasör",
+          "by": "can",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "50 dosyanın 48’i doğru yerde. Kalan ikisinin markası dosya adında yok."
+        },
+        {
+          "text": "Rapordaki rakipler",
+          "by": "kerem",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Takip edilecek marka sayısı 12 ile sınırlandı."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Klasör adı marka, yıl ve iş sırasıyla yazılacak",
+          "reason": "Ekip bugün de böyle arıyor",
+          "stage": "arsiv-ornek",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "can",
+          "text": "Klasör adlarının çevrilmesi",
+          "due": "2026-10-09",
+          "done_on": "2026-10-08"
+        },
+        {
+          "owner": "kerem",
+          "text": "Takip edilecek 12 rakip",
+          "due": "2026-10-06",
+          "done_on": "2026-10-12"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g3",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2026-10-13T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-10-13T10:01:00+03:00",
+      "ended_at": "2026-10-13T10:42:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-10-13T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["kerem", "mert"],
+      "summary": "Rapor taslağı onaylandı. Her bilgi kaynağıyla verilecek.",
+      "points": [
+        {
+          "text": "Rapor taslağı",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Taslak dört sayfaydı, iki sayfaya indirildi."
+        },
+        {
+          "text": "Arşivin gidişi",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Dosyaların üçte ikisi taşındı."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Rapor iki sayfayı geçmeyecek",
+          "reason": "Pazartesi toplantısından önce okunuyor",
+          "stage": "rapor-ilk",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "mert",
+          "text": "İlk haftalık rapor",
+          "due": "2026-10-19",
+          "done_on": "2026-10-19"
+        },
+        {
+          "owner": "mert",
+          "text": "Raporda kaynak gösterimi",
+          "due": "2026-10-26",
+          "done_on": "2026-10-23"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g4",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2026-10-27T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-10-27T10:00:00+03:00",
+      "ended_at": "2026-10-27T10:47:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-10-28T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["kerem", "nil", "mert"],
+      "summary": "İlk iki rapor değerlendirildi. Fiyat bölümü istendi.",
+      "points": [
+        {
+          "text": "İlk iki rapor",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Düzeltilen madde oranı %22’den %19’a indi."
+        },
+        {
+          "text": "Rakip fiyatları",
+          "by": "kerem",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Müşteri ekipleri her hafta fiyat soruyor."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Rakip fiyatları rapora girecek",
+          "reason": "Müşteri ekipleri en çok bunu soruyor",
+          "stage": "rapor-fiyat",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "can",
+          "text": "Fiyat bölümü",
+          "due": "2026-11-20",
+          "done_on": "2026-11-20"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g5",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2026-11-10T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-11-10T10:03:00+03:00",
+      "ended_at": "2026-11-10T10:48:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-11-11T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["derya", "kerem", "ada", "mert"],
+      "summary": "Fiyat bölümünün yeni günü kabul edildi. Eğitim planlandı.",
+      "points": [
+        {
+          "text": "Fiyat bölümünün günü",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Kapanan kaynağın yerine yenisi bulundu, bölüm bir hafta kayıyor."
+        },
+        {
+          "text": "Kullanım eğitimi",
+          "by": "kerem",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Altı kişi katılacak, bir saat sürecek."
+        },
+        {
+          "text": "Raporun telefonda okunması",
+          "by": "derya",
+          "state": "moved",
+          "moved_to": "g6",
+          "file": null,
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Fiyat bölümü bir hafta sonra teslim edilecek",
+          "reason": "Bir kaynak kapandı, yenisi bulundu",
+          "stage": "rapor-fiyat",
+          "date": 0,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "mert",
+          "text": "Bir saatlik kullanım eğitimi",
+          "due": "2026-11-18",
+          "done_on": "2026-11-18"
+        },
+        {
+          "owner": "kerem",
+          "text": "Eğitime altı katılımcı",
+          "due": "2026-11-18",
+          "done_on": "2026-11-18"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g6",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2026-11-24T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-11-24T10:00:00+03:00",
+      "ended_at": "2026-11-24T10:52:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-11-25T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["kerem", "mert", "can"],
+      "summary": "Fiyat sınavı her ay tekrarlanacak. Raporun telefonda okunması istendi.",
+      "points": [
+        {
+          "text": "Fiyat sınavı",
+          "by": "can",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "İlk denemede 17, ikincide 18 değişiklik yakalandı."
+        },
+        {
+          "text": "Raporun telefonda okunması",
+          "by": "derya",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Tablolar küçük ekranda taşıyor."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Fiyat sınavı her ay yenilenecek",
+          "reason": "İlk denemede 20 değişiklikten 17’si yakalandı, sınır 18",
+          "stage": "rapor-fiyat",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "can",
+          "text": "Raporun telefon görünümü",
+          "due": "2026-12-04",
+          "done_on": "2026-12-08"
+        },
+        {
+          "owner": "can",
+          "text": "Fiyat sınavının tekrarı",
+          "due": "2026-12-18",
+          "done_on": "2026-12-18"
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g7",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2026-12-08T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": "2026-12-07T10:00:00+03:00",
+      "started_at": "2026-12-08T10:00:00+03:00",
+      "ended_at": "2026-12-08T10:43:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "shared",
+        "at": "2026-12-09T16:00:00+03:00",
+        "by": "mert"
+      },
+      "coming": {},
+      "joined": ["kerem", "nil", "ada", "mert"],
+      "summary": "Telefon görünümü teslim edildi. Üç aylık değerlendirme planlandı.",
+      "points": [
+        {
+          "text": "Telefon görünümü",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Tablolar küçük ekranda alt alta diziliyor. Yazı boyu büyütüldü."
+        },
+        {
+          "text": "Yeni sektörler",
+          "by": "kerem",
+          "state": "talked",
+          "moved_to": null,
+          "file": {
+            "name": "Sektör önerileri.pdf",
+            "type": "application/pdf",
+            "bytes": 133120
+          },
+          "note": "Kozmetik ve ev bakımı için kaynak aranacak."
+        },
+        {
+          "text": "Rapor için sunum şablonu",
+          "by": "kerem",
+          "state": "moved",
+          "moved_to": "g9",
+          "file": null,
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "text": "İkinci kez gelen konu görev olarak kaydedilecek",
+          "reason": "Telefon görünümü iki kez istendi",
+          "stage": null,
+          "date": null,
+          "state": "made"
+        },
+        {
+          "text": "Üç aylık değerlendirme ay bitmeden yapılacak",
+          "reason": null,
+          "stage": null,
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "mert",
+          "text": "Üç aylık sonuç sayfası",
+          "due": "2026-12-22",
+          "done_on": "2026-12-21"
+        },
+        {
+          "owner": "kerem",
+          "text": "Değerlendirme konuları",
+          "due": "2026-12-15",
+          "done_on": "2026-12-14"
+        },
+        {
+          "owner": "nil",
+          "text": "Yeni çalışanların listesi",
+          "due": "2026-12-28",
+          "done_on": null
+        },
+        {
+          "owner": "can",
+          "text": "Kozmetik için sekiz kaynak",
+          "due": "2027-01-08",
+          "done_on": null
+        }
+      ],
+      "files": [
+        {
+          "name": "Telefon görünümü örnekleri.pdf",
+          "type": "application/pdf",
+          "bytes": 757760
+        }
+      ]
+    },
+    {
+      "key": "g8",
+      "title": "Üç aylık değerlendirme",
+      "product": null,
+      "starts_at": "2026-12-22T10:00:00+03:00",
+      "minutes": 60,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "started_at": "2026-12-22T10:00:00+03:00",
+      "ended_at": "2026-12-22T10:58:00+03:00",
+      "transcript": false,
+      "notes": {
+        "state": "draft",
+        "at": null,
+        "by": null
+      },
+      "coming": {},
+      "joined": ["derya", "kerem", "nil", "ada", "mert", "can"],
+      "summary": "Üç aylık sonuçlar onaylandı. Rapora iki sektör eklenecek, ajansın beyni için hazırlık başlayacak.",
+      "points": [
+        {
+          "text": "Üç aylık sonuçlar",
+          "by": "mert",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Dosya bulma 18 dakikadan 2 dakikaya indi."
+        },
+        {
+          "text": "Yeni sektörler",
+          "by": "kerem",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "Kozmetikte iki kaynağın yazılı izni bekleniyor."
+        },
+        {
+          "text": "Ajansın beyni",
+          "by": "ada",
+          "state": "talked",
+          "moved_to": null,
+          "file": null,
+          "note": "İlk bölüm strateji olacak."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Kozmetik ve ev bakımı takibe girecek",
+          "reason": "İki yeni müşteri bu sektörlerden",
+          "stage": "rapor-sektor",
+          "date": null,
+          "state": "made"
+        },
+        {
+          "text": "Rapor iki sayfa kalacak",
+          "reason": "Yeni sektörler ayrı sayfada",
+          "stage": "rapor-sektor",
+          "date": null,
+          "state": "made"
+        }
+      ],
+      "tasks": [
+        {
+          "owner": "mert",
+          "text": "Yeni çalışana erişim",
+          "due": "2026-12-28",
+          "done_on": null
+        },
+        {
+          "owner": "kerem",
+          "text": "Kozmetikte öne çıkacak beş marka",
+          "due": "2026-12-29",
+          "done_on": null
+        }
+      ],
+      "files": []
+    },
+    {
+      "key": "g9",
+      "title": "İki haftalık görüşme",
+      "product": "rapor",
+      "starts_at": "2027-01-05T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "planned",
+      "moved_from": null,
+      "started_at": null,
+      "ended_at": null,
+      "transcript": false,
+      "notes": {
+        "state": "none",
+        "at": null,
+        "by": null
+      },
+      "coming": {
+        "kerem": "yes",
+        "nil": null,
+        "mert": "yes",
+        "can": "yes"
+      },
+      "joined": [],
+      "summary": null,
+      "points": [
+        {
+          "text": "Kozmetik bölümünün taslağı",
+          "by": "mert",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "text": "Rapor için sunum şablonu",
+          "by": "kerem",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "text": "Yeni çalışanların erişimi",
+          "by": "nil",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "decisions": [],
+      "tasks": [],
+      "files": []
+    },
+    {
+      "key": "g10",
+      "title": "İki haftalık görüşme",
+      "product": "beyin",
+      "starts_at": "2027-01-19T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "planned",
+      "moved_from": null,
+      "started_at": null,
+      "ended_at": null,
+      "transcript": false,
+      "notes": {
+        "state": "none",
+        "at": null,
+        "by": null
+      },
+      "coming": {
+        "kerem": null,
+        "mert": "yes",
+        "can": null
+      },
+      "joined": [],
+      "summary": null,
+      "points": [
+        {
+          "text": "İlk bölümün sınavı",
+          "by": "can",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "decisions": [],
+      "tasks": [],
+      "files": []
+    }
+  ],
+  "requests": [
+    {
+      "key": "t1",
+      "kind": "ask",
+      "title": "Rapora rakip fiyatları eklensin",
+      "text": "Müşteri ekipleri her hafta soruyor.",
+      "from": "kerem",
+      "owner": "mert",
+      "product": "rapor",
+      "page": null,
+      "state": "done",
+      "at": "2026-10-28T14:40:00+03:00",
+      "lines": [["mert", "2026-10-28T15:20:00+03:00", "Plana aşama olarak eklendi."]]
+    },
+    {
+      "key": "t2",
+      "kind": "complaint",
+      "title": "Tablo telefonda okunmuyor, ikinci kez iletiyoruz",
+      "text": null,
+      "from": "derya",
+      "owner": "ada",
+      "product": "rapor",
+      "page": null,
+      "state": "done",
+      "at": "2026-11-26T11:30:00+03:00",
+      "lines": [
+        [
+          "ada",
+          "2026-11-26T13:05:00+03:00",
+          "Telefonda konuştuğumuz gibi düzeltme gelecek hafta sizde."
+        ],
+        [
+          "ada",
+          "2026-12-08T15:00:00+03:00",
+          "Teslim edildi, dört gün geç kaldık. İkinci kez gelen her konu artık görev olarak kaydediliyor."
+        ]
+      ]
+    },
+    {
+      "key": "t3",
+      "kind": "problem",
+      "title": "Pazartesi raporu 40 dakika gecikti",
+      "text": null,
+      "from": "kerem",
+      "owner": "can",
+      "product": "rapor",
+      "page": "/panel/raporlar",
+      "state": "done",
+      "at": "2026-11-30T09:05:00+03:00",
+      "lines": [
+        ["can", "2026-11-30T09:21:00+03:00", "İnceleniyor."],
+        [
+          "can",
+          "2026-11-30T09:45:00+03:00",
+          "Çözüldü. Yavaş yanıt veren bir kaynak beklenmişti. Böyle kaynaklar artık “eksik” olarak işaretleniyor."
+        ]
+      ]
+    },
+    {
+      "key": "t4",
+      "kind": "ask",
+      "title": "Rapor kendi sunum şablonumuzla gelsin",
+      "text": "Şablon ektedir.",
+      "from": "kerem",
+      "owner": "mert",
+      "product": "rapor",
+      "page": null,
+      "state": "working",
+      "at": "2026-12-21T16:10:00+03:00",
+      "file": {
+        "name": "Sunum şablonu.pptx",
+        "type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "bytes": 2097152
+      },
+      "lines": [
+        ["mert", "2026-12-21T17:25:00+03:00", "Mümkün. Bir sonraki görüşmenin gündemine eklendi."]
+      ]
+    },
+    {
+      "key": "t5",
+      "kind": "ask",
+      "title": "Yeni çalışanımız raporu görebilsin",
+      "text": "Gelecek ay başlıyor, strateji ekibinde.",
+      "from": "derya",
+      "owner": "can",
+      "product": null,
+      "page": null,
+      "state": "waits_for_you",
+      "at": "2026-12-23T09:40:00+03:00",
+      "lines": [["can", "2026-12-23T10:15:00+03:00", "Hangi e-posta adresiyle girecek?"]]
+    }
+  ],
+  "measures": [
+    {
+      "key": "dosya",
+      "name": "Dosya bulma süresi",
+      "unit": "dk",
+      "goal": 3,
+      "direction": "down",
+      "every": "week",
+      "product": "arsiv",
+      "source": "Haftada 20 aramanın ortalaması",
+      "times_a_week": 60,
+      "minutes_each": 1,
+      "from": "2026-09-14",
+      "values": [18, 18, 17, 9, 8, 7, 4, 3, 3, 3, 2, 3, 2, 2, 2]
+    },
+    {
+      "key": "rapor",
+      "name": "Haftalık rapora giden süre",
+      "unit": "saat",
+      "goal": 4,
+      "direction": "down",
+      "every": "week",
+      "product": "rapor",
+      "source": "Strateji ekibinin zaman çizelgesi",
+      "times_a_week": 1,
+      "minutes_each": 60,
+      "from": "2026-09-14",
+      "values": [14, 14, 14, 14, 14, 11, 10, 9, 9, 8, 7, 7, 6, 6, 5]
+    },
+    {
+      "key": "duzeltme",
+      "name": "Raporda düzeltilen madde",
+      "unit": "%",
+      "goal": 5,
+      "direction": "down",
+      "every": "week",
+      "product": "rapor",
+      "source": "Rapordaki düzeltmelerin madde sayısına oranı",
+      "times_a_week": null,
+      "minutes_each": null,
+      "from": "2026-10-19",
+      "values": [22, 19, 17, 14, 12, 11, 9, 8, 7, 6]
+    }
+  ],
+  "system_access": [
+    {
+      "person": "mert",
+      "product": null,
+      "system": "Haftalık raporlar",
+      "right": "Okuma",
+      "since": "2026-10-19",
+      "until": null,
+      "last_used": "2026-12-23",
+      "stops": "Raporun haftalık denetimi durur."
+    },
+    {
+      "person": "can",
+      "product": null,
+      "system": "Arşiv sunucusu",
+      "right": "Okuma ve yazma",
+      "since": "2026-09-16",
+      "until": null,
+      "last_used": "2026-12-18",
+      "stops": "Yeni dosyalar düzenlenmez."
+    },
+    {
+      "person": null,
+      "product": "rapor",
+      "system": "Rapor klasörü",
+      "right": "Okuma, tek klasöre yazma",
+      "since": "2026-10-05",
+      "until": null,
+      "last_used": "2026-12-21",
+      "stops": "Pazartesi raporu durur."
+    }
+  ],
+  "documents": [
+    {
+      "key": "gizlilik",
+      "shelf": "legal",
+      "title": "Gizlilik sözleşmesi",
+      "state": "signed",
+      "date": "2026-08-26",
+      "ends_on": null,
+      "lines": ["İki tarafı da bağlar.", "İş bittikten sonra üç yıl geçerlidir."],
+      "file": {
+        "name": "Gizlilik sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 215040
+      },
+      "at": "2026-09-14T08:40:00+03:00"
+    },
+    {
+      "key": "hizmet",
+      "shelf": "legal",
+      "title": "Hizmet sözleşmesi",
+      "state": "signed",
+      "date": "2026-09-10",
+      "ends_on": "2027-09-10",
+      "lines": [
+        "Süre bir yıl.",
+        "Yenileme görüşmesi bitişten en geç iki ay önce yapılır.",
+        "Üç ürün kapsamda: arşiv, haftalık rapor, ajansın beyni."
+      ],
+      "file": {
+        "name": "Hizmet sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 491520
+      },
+      "at": "2026-09-14T08:41:00+03:00"
+    },
+    {
+      "key": "veri",
+      "shelf": "legal",
+      "title": "Kişisel veri işleme sözleşmesi",
+      "state": "signed",
+      "date": "2026-09-10",
+      "ends_on": null,
+      "lines": [
+        "Veri İstanbul’daki sunucuda durur.",
+        "Yalnızca sözleşmedeki işler için kullanılır, her erişim kaydedilir.",
+        "Sözleşme bitince veri teslim edilir, sonra silinir."
+      ],
+      "file": {
+        "name": "Kişisel veri işleme sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 266240
+      },
+      "at": "2026-09-14T08:42:00+03:00"
+    },
+    {
+      "key": "uc-aylik",
+      "shelf": "report",
+      "title": "Üç aylık sonuç sayfası",
+      "state": "current",
+      "date": "2026-12-21",
+      "ends_on": null,
+      "lines": [
+        "Dosya bulma 18 dakikadan 2 dakikaya indi.",
+        "Haftalık rapor 14 saatten 5 saate indi."
+      ],
+      "file": {
+        "name": "Üç aylık sonuç sayfası.pdf",
+        "type": "application/pdf",
+        "bytes": 358400
+      },
+      "at": "2026-12-21T12:00:00+03:00"
+    },
+    {
+      "key": "rapor10",
+      "shelf": "report",
+      "title": "Haftalık rapor 10",
+      "state": "current",
+      "date": "2026-12-21",
+      "ends_on": null,
+      "lines": ["12 rakip, 34 haber, 3 fiyat değişikliği."],
+      "file": {
+        "name": "Haftalık rapor 10.pdf",
+        "type": "application/pdf",
+        "bytes": 931840
+      },
+      "product": "rapor",
+      "stage": "rapor-fiyat",
+      "at": "2026-12-21T08:30:00+03:00"
+    }
+  ],
+  "files": [
+    {
+      "key": "marka-kilavuzu",
+      "by": "nil",
+      "at": "2026-10-06T10:20:00+03:00",
+      "name": "Marka kılavuzu.pdf",
+      "type": "application/pdf",
+      "bytes": 5324800
+    }
+  ],
+  "private_note": {
+    "by": "ada",
+    "at": "2026-12-22T12:00:00+03:00",
+    "text": "Kabul aşamasından önce yeni iş konuşulmasın."
+  },
+  "drafts": [
+    {
+      "by": "mert",
+      "at": "2026-12-24T09:10:00+03:00",
+      "change": {
+        "table": "hub_stage",
+        "key": "rapor-sektor",
+        "set": {
+          "ready": 70
+        }
+      }
+    }
+  ],
+  "visits": {
+    "derya": "2026-12-21T09:15:00+03:00",
+    "kerem": "2026-12-23T17:40:00+03:00",
+    "nil": "2026-12-15T13:00:00+03:00"
+  }
+}
