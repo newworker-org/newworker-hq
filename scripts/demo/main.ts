@@ -1,0 +1,293 @@
+// pnpm demo                     HQ on this machine with a made-up model and web: order a run and watch it. Ctrl-C ends it
+// pnpm demo --run-seconds 10    a run to the finished file takes about so long (120 when left out)
+// pnpm demo --port 8800         another port (8787, or a free one when that is taken)
+// pnpm demo --no-build          don't build the HQ page first. The pages then have no colours and no fonts of ours
+//
+// No key, no internet, no money. It reads no .env: a key or a real database written there can't reach it. It makes a
+// database of its own on the local server and drops it at the end. The server itself is stopped only when this started it.
+// The pages, the runner, the money counter and the checks are HQ's own. Only the model, the search and the web are played
+// (world.ts).
+
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { serve } from "@hono/node-server";
+import pg from "pg";
+import { buildApp } from "../../services/access/src/app.js";
+import { readCaseRunConfig } from "../../services/access/src/case-run/config.js";
+import { caseRunner } from "../../services/access/src/cli/case-runner.js";
+import { readTeam } from "../../services/access/src/customer/folder.js";
+import type { CustomerFile } from "../../services/access/src/customer/forms.js";
+import { customers } from "../../services/access/src/data/customer/index.js";
+import { readMonthZone } from "../../services/access/src/model/month-zone.js";
+import { nodeClock, nodePlatform, nodePool } from "../../services/access/src/platform/node.js";
+import { readHouseRules } from "../../services/access/src/rules/house-file.js";
+import { readSettings } from "../../services/access/src/settings.js";
+import { readStuckMinutes, readTeams } from "../../services/access/src/teams-file.js";
+import { readResearchConfig } from "../../services/access/src/work/research-config.js";
+import { readThingsConfig } from "../../services/access/src/work/things-config.js";
+import { FIXTURES, TEAM_FOLDER, yaml } from "../../services/access/test/customer/sample.js";
+import { REPO_ROOT } from "../lib/config.js";
+import { dropWhenFree, LOCAL_DATABASE_URL, withClient, withDatabaseName } from "../lib/db.js";
+import { ensureLogins, loginUrls } from "../lib/logins.js";
+import { migrate } from "../lib/migrate.js";
+import { seed } from "../lib/seed.js";
+import { whyNot } from "./guard.js";
+import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
+
+/** What every page of the demo says on top. */
+const NOTE = `<p style="position:sticky;top:0;z-index:1;margin:0;padding:8px 16px;background:var(--nw-yellow,#ffd400);color:var(--nw-night,#111);font:600 14px/1.4 var(--nw-sans,sans-serif)">Deneme: model, arama ve web uydurma. Buradaki hiçbir bilgi gerçek değil, para harcanmaz.</p>`;
+/** The run of this brand is ordered at the start, with so little money that it stops on its way. */
+const STOPS_FOR_MONEY = { brand: "Örnek Matbaa", limitUsd: "0.3" };
+
+const { values: flags } = parseArgs({
+  options: {
+    "run-seconds": { type: "string", default: "120" },
+    port: { type: "string" },
+    "no-build": { type: "boolean", default: false },
+  },
+});
+const seconds = Number(flags["run-seconds"]);
+if (!Number.isFinite(seconds) || seconds < 0) fail("--run-seconds is a number, 0 or more.");
+
+const url = process.env.DATABASE_URL?.trim() || LOCAL_DATABASE_URL;
+const refused = whyNot(url, process.env);
+if (refused) fail(refused);
+
+function fail(why: string): never {
+  console.error(`demo: ${why}`);
+  process.exit(1);
+}
+const say = (line: string) => console.log(line);
+
+const stop = new AbortController();
+// Heard again and again: pnpm and the terminal may both pass one Ctrl-C on, and the second must not cut the tidying up.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stop.abort());
+// A closed terminal. The runner listens for the two above only, so this is passed on as one of them.
+process.on("SIGHUP", () => process.kill(process.pid, "SIGTERM"));
+
+/** Its own process group, so that a Ctrl-C here doesn't reach a database server it started. */
+function command(name: string, args: string[]): Promise<boolean> {
+  return new Promise((done) => {
+    const child = spawn(name, args, { cwd: REPO_ROOT, stdio: "inherit", detached: true });
+    child.once("error", () => done(false));
+    child.once("close", (status) => done(status === 0));
+  });
+}
+
+const admin = withDatabaseName(url, "postgres");
+const answers = () => withClient(admin, async () => true).catch(() => false);
+
+/** Starts the database server when none answers. Returns how to stop it again, or null when it was up. */
+async function databaseServer(): Promise<(() => Promise<unknown>) | null> {
+  if (await answers()) return null;
+  if (url !== LOCAL_DATABASE_URL) fail("No database server answers at DATABASE_URL.");
+  if (await command("bash", ["scripts/db-local.sh", "start"]))
+    return () => command("bash", ["scripts/db-local.sh", "stop"]);
+  const compose = ["compose", "-f", "infra/docker-compose.yml"];
+  say("demo: no PostgreSQL of its own here, trying Docker.");
+  if (await command("docker", [...compose, "up", "-d", "--wait"]))
+    return () => command("docker", [...compose, "stop"]);
+  return fail("The database didn't start. It takes PostgreSQL 16 with pgvector, or Docker.");
+}
+
+/** Databases of demos that ended without a word (kill -9, a power cut). */
+async function sweep() {
+  await withClient(admin, async (client) => {
+    const { rows } = await client.query<{ datname: string }>(
+      "select datname from pg_database where datname like 'hq\\_demo\\_%'",
+    );
+    for (const { datname } of rows) {
+      const pid = Number(/^hq_demo_(\d+)$/.exec(datname)?.[1]);
+      if (!pid || isRunning(pid)) continue;
+      await dropWhenFree((text, values) => client.query(text, values), datname, 2000);
+    }
+  });
+}
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (cause) {
+    return (cause as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** The invented customer, its team, its brands, and the prices of the made-up models. */
+async function fill(owner: string, access: string) {
+  const customer = yaml(join(FIXTURES, "customer.yaml")) as CustomerFile;
+  await withClient(owner, async (client) => {
+    // Our side of the customer are people of HQ. The first one is who the browser is signed in as.
+    for (const p of customer.ours)
+      await client.query(
+        "insert into person (id, email, name, role) values ($1, $2, $3, 'engineer') on conflict do nothing",
+        [p.id, p.email, p.name],
+      );
+    for (const [part, model] of Object.entries(MODELS))
+      await client.query(
+        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
+           from model_price where model = $2 on conflict do nothing`,
+        [model, PRICED_AS[part as keyof typeof MODELS]],
+      );
+  });
+
+  const pool = nodePool(access, say);
+  try {
+    const db = customers(pool, nodeClock);
+    const who = `ours:${customer.ours[0]?.id}`;
+    await db.load({ ...customer, people: customer.people ?? [] }, who);
+    const productId = customer.products[0]?.id ?? "";
+    const team = readTeam(TEAM_FOLDER);
+    if (!team.ok) throw new Error("the invented team's folder has a fault: pnpm team:check");
+    await db.loadTeam({ productId, ...team.value, who });
+    await db.loadSites({ file: sites(), who });
+    for (const brand of BRANDS) {
+      const { id: caseId } = await db.openCase({
+        ...{ productId, mode: "list", name: brand.name, who },
+        address: `https://${brand.host}`,
+      });
+      if (brand.name === STOPS_FOR_MONEY.brand)
+        await db.orderRun({
+          ...{ caseId, goal: "file", depth: "standard", limitUsd: STOPS_FOR_MONEY.limitUsd, who },
+          ...{ models: MODELS, searchPriced: readCaseRunConfig().search.validFrom },
+        });
+    }
+  } finally {
+    await pool.end();
+  }
+  return customer.ours[0]?.email ?? "";
+}
+
+/** The access service's own app, on this machine only, with the note on every page. */
+async function web(
+  access: string,
+  email: string,
+  files: string,
+): Promise<[Server, () => Promise<void>]> {
+  const platform = nodePlatform({
+    settings: readSettings({ HQ_ENV: "development", DEV_SIGN_IN_EMAIL: email }),
+    databaseUrl: access,
+    pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
+    storageFolder: files,
+    teams: readTeams(),
+    monthZone: readMonthZone(),
+    stuckMinutes: readStuckMinutes(),
+    log: () => {},
+  });
+  platform.research = readResearchConfig();
+  platform.things = readThingsConfig();
+  platform.houseRules = readHouseRules();
+  const { search, limitUsdMost } = readCaseRunConfig();
+  platform.caseRuns = {
+    ...{ setups: { [SETUP]: MODELS }, searchPriced: search.validFrom, limitUsdMost },
+    missing: null,
+  };
+  const app = buildApp(platform);
+  const noted = async (request: Request, env: unknown) => {
+    const response = await app.fetch(request, env as never);
+    if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    const html = (await response.text()).replace(/<body[^>]*>/, (body) => body + NOTE);
+    return new Response(html, { status: response.status, headers });
+  };
+  const listen = (port: number) =>
+    new Promise<Server>((done, failed) => {
+      // serve() is typed for HTTP/2 as well. Without its options it makes a plain HTTP server.
+      const server = serve({ fetch: noted, port, hostname: "127.0.0.1" }) as Server;
+      server.once("listening", () => done(server));
+      server.once("error", failed);
+    });
+  const wanted = Number(flags.port ?? 8787);
+  const server = await listen(wanted).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code !== "EADDRINUSE" || flags.port !== undefined) throw cause;
+    return listen(0);
+  });
+  return [server, () => platform.db.end()];
+}
+
+async function demo() {
+  if (!flags["no-build"] && !existsSync(join(REPO_ROOT, "apps", "hq", "dist", "index.html"))) {
+    say("demo: building the HQ page once.");
+    if (!(await command("pnpm", ["--filter", "@hq/app", "build"])))
+      fail("The HQ page didn't build.");
+  }
+  const stopServer = await databaseServer();
+  const name = `hq_demo_${process.pid}`;
+  const owner = withDatabaseName(url, name);
+  const files = mkdtempSync(join(tmpdir(), "hq-demo-"));
+  let close = async () => {};
+  try {
+    await sweep();
+    await withClient(admin, async (client) => {
+      await client.query(`drop database if exists ${name} with (force)`);
+      await client.query(`create database ${name}`);
+    });
+    await migrate(owner);
+    await seed(owner);
+    await ensureLogins(owner, {});
+    const { ACCESS_DATABASE_URL: access } = loginUrls(owner, {});
+    const email = await fill(owner, access);
+    const [server, endPool] = await web(access, email, files);
+    const { port } = server.address() as { port: number };
+    close = async () => {
+      server.close();
+      server.closeAllConnections();
+      await endPool();
+    };
+
+    say(`\nHQ with a made-up model: http://127.0.0.1:${port}/cases`);
+    say(
+      `Order a run for ${BRANDS[0]?.name} (ends as a call) or ${BRANDS[1]?.name} (a rule stops it).`,
+    );
+    say(
+      `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
+    );
+    say("Ctrl-C ends it.\n");
+
+    const world = demoWorld(seconds, stop.signal);
+    if (!stop.signal.aborted)
+      await caseRunner(
+        // Made-up keys: the runner takes no run without them, and nothing here sends them anywhere.
+        {
+          ACCESS_DATABASE_URL: access,
+          ANTHROPIC_API_KEY: "demo-no-key",
+          PARALLEL_API_KEY: "demo-no-key",
+        },
+        [],
+        // A line for each run that ends or waits, and for a fault. Not one for each call of the model.
+        (line) => {
+          if (!/^(model|priced) call /.test(line)) say(line);
+        },
+        { provider: () => world.provider, reader: world.reader, fetch: world.fetch },
+      );
+  } finally {
+    await close();
+    await withClient(admin, async (client) => {
+      await dropWhenFree((text, values) => client.query(text, values), name, 5000);
+    });
+    rmSync(files, { recursive: true, force: true });
+    if (stopServer) await stopUnlessUsed(stopServer);
+  }
+}
+
+/** Another program may have come to the server this started. Then it stays. */
+async function stopUnlessUsed(stopServer: () => Promise<unknown>) {
+  const client = new pg.Client({ connectionString: admin });
+  await client.connect();
+  const { rows } = await client.query<{ n: number }>(
+    "select count(*)::int as n from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()",
+  );
+  await client.end();
+  if (rows[0]?.n) say("demo: somebody else is using the database server, so it stays up.");
+  else await stopServer();
+}
+
+demo().then(
+  () => process.exit(0),
+  (cause: unknown) => fail(cause instanceof Error ? cause.message : String(cause)),
+);
