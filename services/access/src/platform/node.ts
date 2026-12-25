@@ -336,6 +336,20 @@ export function folderStore(folder: string): FileStore {
       const stream = Readable.toWeb(createReadStream(full, { end: maxBytes - 1 }));
       return firstBytes(stream as unknown as ReadableStream<Uint8Array>, maxBytes);
     },
+    async open(key) {
+      const full = resolve(root, key);
+      if (!isPlainKey(key) || !full.startsWith(root + sep)) {
+        throw new Error("This storage key is not a plain relative path.");
+      }
+      try {
+        if (!(await stat(full)).isFile()) return null;
+      } catch {
+        return null;
+      }
+      return {
+        body: Readable.toWeb(createReadStream(full)) as unknown as ReadableStream<Uint8Array>,
+      };
+    },
   };
 }
 
