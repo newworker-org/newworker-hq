@@ -122,7 +122,7 @@ Parts of it, when you want one:
 | `pnpm lint` | Biome: lint and format check for TypeScript, JSON and CSS |
 | `pnpm format` | Biome: fix what it can |
 | `pnpm typecheck` | `tsc` in every package |
-| `pnpm test` | vitest in every package |
+| `pnpm test` | vitest in every package, one package after the other: a test that measures time must not share the machine with another package's tests |
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
 | `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try`, the worker loop, `workers:sync` |
