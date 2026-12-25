@@ -80,6 +80,34 @@ it("starts, takes each brand to its end, and leaves nothing behind", async () =>
     }
     await expect.poll(() => stands("Örnek Cam"), wait).toContain("Kapandı");
     expect(await look(`/cases/runs/${await runOn("Örnek Cam")}`)).toContain("Durdu: İflas etmiş");
+
+    // The customer's hub: a person of each invented customer signs in with the code the terminal shows.
+    const post = (path: string, body: unknown, cookie = "") =>
+      fetch(base + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie },
+        body: JSON.stringify(body),
+      });
+    for (const [to, company] of [
+      ["derya@ornek-ajans.example", "Örnek Ajans"],
+      ["orhan@ornek-uretim.example", "Örnek Üretim"],
+    ] as const) {
+      expect(said).toContain(to);
+      expect((await post("/api/c/code", { email: to })).status).toBe(200);
+      const mail = new RegExp(`Mail to ${to.replaceAll(".", "\\.")}: \\D*(\\d{6})`);
+      await expect.poll(() => said, wait).toMatch(mail);
+      const signedIn = await post("/api/c/sign-in", { email: to, code: mail.exec(said)?.[1] });
+      expect(await signedIn.json()).toMatchObject({ hub: true });
+      const cookie = signedIn.headers.get("set-cookie")?.split(";")[0] ?? "";
+      const frame = await fetch(`${base}/api/c/hub/frame`, { headers: { cookie } });
+      expect(await frame.json()).toMatchObject({ company: { name: company } });
+      const wish = await post(
+        "/api/c/hub/acts/send_request",
+        { kind: "ask", title: "Örnek soru" },
+        cookie,
+      );
+      expect(wish.status).toBe(200);
+    }
   } catch (cause) {
     console.log(said);
     throw cause;
