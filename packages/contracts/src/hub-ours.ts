@@ -1,9 +1,10 @@
 // Our side of the customer's hub: what one of us reads and does there. The customer's own shapes (hub.ts) come first and
-// stand unchanged, so the same screens draw both; what only we see hangs beside them under one name, `ours`. Nothing of
+// stand unchanged, so the same screens draw both; what only we see hangs beside them under one name, `marks`. Nothing of
 // this file is ever answered to a customer.
 //
-// It grows in three parts, one for each piece of work, so that two of them never write in the same place:
-//   hub-ours.ts            the door, the reads, editing and publishing
+// It grows in parts, one for each piece of work, so that two of them never write in the same place:
+//   hub-ours.ts            the door, the reads, our notes
+//   hub-ours-drafts.ts     editing before anything is published
 //   hub-ours-meetings.ts   planning, moving and writing up a meeting
 //   hub-ours-setup.ts      templates, a new customer, its people and settings
 
@@ -19,6 +20,7 @@ import {
   hubStage,
   hubThing,
 } from "./hub.js";
+import { HUB_OURS_DRAFT_ACTS } from "./hub-ours-drafts.js";
 import { HUB_OURS_MEETING_ACTS } from "./hub-ours-meetings.js";
 import { HUB_OURS_SETUP_ACTS } from "./hub-ours-setup.js";
 import { HUB_DRAFT_OBJECTS } from "./hub-tables.js";
@@ -37,8 +39,11 @@ export const hubOursDraft = z.object({
   object_id: id.nullable(),
   /** The stage it stands in, by its `no`. Null: it is not about a stage, or about one that is new itself. */
   stage: no.nullable(),
+  /** What changes (hub-ours-drafts.ts, `change`), and the same words as they stood when it was written. */
   change: columns,
   was: columns.nullable(),
+  /** The person `change` names: who approves a stage, who of us opens a system, who signs the letter. */
+  person: hubPerson.nullable(),
   /** "clashed": the row became something else meanwhile. */
   state: z.enum(["waiting", "clashed"]),
   by: hubPerson.nullable(),
@@ -90,16 +95,43 @@ export const hubOursWait = z.object({
 });
 export type HubOursWait = z.infer<typeof hubOursWait>;
 
+/** What we measure, with its newest value: where a new one is written. */
+export const hubOursMeasure = z.object({
+  id,
+  name: z.string(),
+  unit: z.string(),
+  product: z.string().nullable(),
+  last: z.object({ day: z.iso.date(), value: z.number() }).nullable(),
+});
+export type HubOursMeasure = z.infer<typeof hubOursMeasure>;
+
 // ---------- the reads: GET /api/customers/<short>/hub/... ----------
 /** `me` is one of us. `sides.hub.waits` counts what waits for us, `sides.panel` is null. */
 export const hubOursFrame = hubFrame.extend({ short: z.string() });
 export type HubOursFrame = z.infer<typeof hubOursFrame>;
 /** `waits` is what waits for anybody of the customer, `news` the last seven days. */
 export const hubOursHome = hubHome.extend({
-  marks: hubOursMarks.extend({ waits: z.array(hubOursWait) }),
+  marks: hubOursMarks.extend({
+    waits: z.array(hubOursWait),
+    measures: z.array(hubOursMeasure),
+  }),
 });
 export type HubOursHome = z.infer<typeof hubOursHome>;
-export const hubOursPlan = hubPlan.extend({ marks: hubOursMarks });
+const planProduct = hubPlan.shape.products.element;
+const planStage = planProduct.shape.stages.element;
+/** A delivery has its `id` here, so that a draft finds the one it is about. */
+export const hubOursPlan = hubPlan.extend({
+  products: z.array(
+    planProduct.extend({
+      stages: z.array(
+        planStage.extend({
+          deliveries: z.array(planStage.shape.deliveries.element.extend({ id })),
+        }),
+      ),
+    }),
+  ),
+  marks: hubOursMarks,
+});
 export type HubOursPlan = z.infer<typeof hubOursPlan>;
 /** Here `marks` holds what is about this stage. */
 export const hubOursStage = hubStage.extend({ marks: hubOursMarks });
@@ -153,6 +185,7 @@ export const HUB_OURS_ACTS = {
     refusals: [],
     answer: z.object({ ok: z.literal(true), id }),
   },
+  ...HUB_OURS_DRAFT_ACTS,
   ...HUB_OURS_MEETING_ACTS,
   ...HUB_OURS_SETUP_ACTS,
 } as const;

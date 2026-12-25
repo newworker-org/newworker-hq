@@ -1,9 +1,17 @@
 // Our own door to a customer's hub (docs/contracts/data.md, "The hub"): in our role, with the one customer named. The seal
 // of the rows is the same as for its cases (../../customer/tx.ts), and so is the writer: one of us, by id.
 
+import type { HubOursRefusal } from "@hq/contracts";
 import type { DbPool } from "../../../platform/types.js";
 import { type CustomerTx, inCustomer } from "../../customer/tx.js";
 import type { HubTx } from "../tx.js";
+
+/** It was not done, and nothing was written. */
+export class OursRefused extends Error {
+  constructor(readonly word: HubOursRefusal) {
+    super(`refused: ${word}`);
+  }
+}
 
 export type OursTx = HubTx & CustomerTx & { readonly me: string };
 

@@ -273,13 +273,25 @@ describe("what waits for us", () => {
     expect(answer).toMatchObject({ on: { kind: "request", name: "Örnek soru" } });
     expect(Date.parse(answer?.at ?? "")).toBeGreaterThan(Date.now());
 
-    // Nobody of theirs has been here for two weeks.
-    await asOwner(
-      "update hub_visit set seen_at = now() - interval '20 days' where customer_id = $1",
-      [c.id],
-      true,
-    );
+    // The page is read on the day it is opened: this one was here a moment ago.
     expect(await kinds()).not.toContainEqual(["away", null]);
+  });
+
+  it("a customer who has not been here for two weeks", async () => {
+    const c = await h.customer("Örnek Uzak");
+    const kinds = async () => (await waitsOf(c.short)).map((w) => w.kind);
+    // Nobody was let in yet, so nobody is away.
+    expect(await kinds()).not.toContain("away");
+    const email = `${unique("ornek-uzak")}@example.com`;
+    const person = await addPerson(h.data, { email, name: "Örnek Uzak Kişi" });
+    await asOwner("update person set role = 'customer' where id = $1", [person.id]);
+    await write(
+      c.short,
+      `insert into customer_access (customer_id, person_id, their_person, hub, panel, since)
+         values ($1, $2, $3, true, false, now() - interval '20 days')`,
+      [c.id, person.id, c.first.id],
+    );
+    expect(await kinds()).toContain("away");
   });
 });
 
