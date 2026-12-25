@@ -199,9 +199,12 @@ export const hubDecision = z.object({
   reason: z.string().nullable(),
   state: z.enum(HUB_DECISION_STATES),
   at: moment,
-  /** The meeting it was made in and the stage it touches, by their `no`. */
+  /** The meeting it was made in, by its `no`. */
   meeting: no.nullable(),
-  stage: no.nullable(),
+  /** The stage it touches. */
+  stage: z.object({ no, name: z.string(), product: z.string() }).nullable(),
+  /** The date question of that stage it opened: from the day that was agreed then to the day asked for. */
+  date: z.object({ from: day, to: day, state: z.enum(HUB_DATE_STATES) }).nullable(),
 });
 export type HubDecision = z.infer<typeof hubDecision>;
 
@@ -273,8 +276,8 @@ export const hubMeetingPoint = z.object({
   text: z.string(),
   by: hubPerson.nullable(),
   state: z.enum(HUB_POINT_STATES),
-  /** The meeting it was moved to, by `no`. */
-  moved_to: no.nullable(),
+  /** The meeting it was moved to. */
+  moved_to: z.object({ no, starts_at: moment }).nullable(),
   file: hubFile.nullable(),
 });
 
@@ -320,6 +323,8 @@ export const hubMeeting = hubMeetingShort
         tasks: z.array(hubTask),
       })
       .nullable(),
+    /** The next planned meeting after this one, or null. */
+    next: z.object({ no, starts_at: moment }).nullable(),
     can: z.object({ add_point: z.boolean(), add_file: z.boolean() }),
   });
 export type HubMeeting = z.infer<typeof hubMeeting>;
@@ -570,12 +575,17 @@ export const hubWriteLineBody = z.strictObject({
   text: line(5000),
   file_id: id.optional(),
 });
-/** It becomes a request of the kind "ask". `instead_of`: another time for a meeting that is planned. */
+/**
+ * It becomes a request of the kind "ask". `times`: up to three starts that suit. `people`: who should come, of both sides.
+ * `after`: the meeting it follows from. `instead_of`: another time for a meeting that is planned.
+ */
 export const hubAskMeetingBody = z.strictObject({
   title: line(200),
   text: line(2000).optional(),
   product_id: id.optional(),
   times: z.array(moment).max(3).optional(),
+  people: z.array(id).max(30).optional(),
+  after: id.optional(),
   instead_of: id.optional(),
 });
 

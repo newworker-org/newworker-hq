@@ -1257,6 +1257,7 @@
       "tasks": [],
       "files": [],
       "last_time": null,
+      "next": null,
       "can": {
         "add_point": true,
         "add_file": true
