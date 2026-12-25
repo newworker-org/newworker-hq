@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
+import { readParallelKey, readRunOffer } from "./case-run/config.js";
 import { createData } from "./data/index.js";
 import { readIdentityConfig } from "./identity/config-file.js";
 import { guardedFetch } from "./identity/guard-node.js";
@@ -99,9 +100,16 @@ platform.houseRules = readHouseRules();
   };
 }
 
+const model = readModelSettings(process.env);
+
+// The runs of customers' teams: ordered from their pages here, worked on by "pnpm run:work", which reads the same settings.
+platform.caseRuns = {
+  ...readRunOffer(),
+  missing: model.missing ?? readParallelKey(process.env).missing,
+};
+
 // Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers
 // 503 model_down and queues nothing.
-const model = readModelSettings(process.env);
 if (model.anthropicApiKey !== null) {
   platform.asks = askRunnerFromEnv(process.env, {
     data: createData(platform.db),

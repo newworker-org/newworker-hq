@@ -394,6 +394,33 @@ describe("HQ's switch, and its question whether work waits", () => {
     await off(false);
     expect(await db.takeRun(60)).toMatchObject({ id: run.id });
   });
+
+  it("its page says why nothing takes it: the switch, with the day it was turned off, or a customer that rests", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase();
+    const { id } = await db.orderRun({
+      caseId,
+      goal: "file",
+      ...ORDER,
+      limitUsd: "9",
+      who: mine.by,
+    });
+    const rests = async () => (await db.runToLookAt(id)).rests;
+    expect(await rests()).toBeNull();
+    const off = (paused: boolean) => data.switches.set("case-run", paused, mine.by.slice(5));
+    await off(true);
+    const first = await rests();
+    expect(first).toEqual({ why: "switch", since: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    // Turned off twice, it still rests since the first time.
+    await off(true);
+    expect(await rests()).toEqual(first);
+    await off(false);
+    await off(true);
+    expect(await rests()).not.toEqual(first);
+    await off(false);
+    await mine.load("paused", 100);
+    expect(await rests()).toEqual({ why: "paused" });
+  });
 });
 
 describe("the money of a call", () => {

@@ -2,23 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 import { casePage } from "../../src/customer/page.js";
+import { inOrder, words } from "../support/html-words.js";
 import { customer, sampleCase, write } from "./sample-case.js";
 
 type Change = Parameters<typeof sampleCase>[0];
 const page = (change?: Change) =>
   casePage(sampleCase(change), customer(), { tokens: ":root{--nw-night:#131312}", fonts: "" });
 
-/** The words between the tags, one line for each piece. */
-const words = (html: string) =>
-  html
-    .replace(/<head>.*?<\/head>/s, "")
-    .replace(/<[^>]*>/g, "\n")
-    .replace(
-      /&(amp|lt|gt|quot|#39);/g,
-      (_, c) => ({ amp: "&", lt: "<", gt: ">", quot: '"' })[c as string] ?? "'",
-    )
-    .replace(/\s*\n\s*/g, "\n")
-    .trim();
 const seen = (change?: Change) => words(page(change));
 /** What stands on the page before anything is opened: every <details> is only its summary, the innermost first. */
 const closed = (html: string) => {
@@ -42,15 +32,6 @@ const opened = (html: string, begins: string, which: "first" | "last" = "last") 
     if (deep === 0) break;
   }
   return words(html.slice(at, end));
-};
-/** Each of these stands after the one before it. */
-const inOrder = (text: string, ...parts: string[]) => {
-  let at = 0;
-  for (const p of parts) {
-    const found = text.indexOf(p, at);
-    expect(found, `"${p}" after:\n${text.slice(0, at)}`).toBeGreaterThan(-1);
-    at = found + p.length;
-  }
 };
 const noRule = (f: Parameters<NonNullable<NonNullable<Change>["claims"]>>[0]) => {
   f.stops = [];

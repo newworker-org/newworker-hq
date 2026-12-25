@@ -45,7 +45,7 @@ export const mayDo = {
   editCard: FOUNDER_OR_ENGINEER, // PUT /brains/:slug/card/field (contract line F5.8: Şirket kartı by hand)
   pauseTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/pause (one Brain, as a Brain's pause)
   resumeTeam: FOUNDER_OR_ENGINEER, // POST /brains/:slug/teams/:team/resume
-  workOnCases: FOUNDER_OR_ENGINEER, // GET /cases, POST /cases/files, /cases/start and /cases/open-again (a customer's cases)
+  workOnCases: FOUNDER_OR_ENGINEER, // GET /cases, POST /cases/… (a customer's cases, and the runs on them)
 } as const satisfies Record<string, readonly PersonRole[]>;
 
 export type Action = keyof typeof mayDo;

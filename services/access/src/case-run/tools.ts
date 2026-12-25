@@ -25,7 +25,7 @@ import {
 import type { CaseRunConfig } from "./config.js";
 import { ParallelError, parallelSearch } from "./parallel.js";
 import { namesCustomer } from "./secret.js";
-import type { Call, PageSeen, Said, Talk } from "./talk.js";
+import type { Call, No, PageSeen, Said, Talk } from "./talk.js";
 import { schemaOf } from "./work.js";
 
 /**
@@ -101,8 +101,8 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
   const status = (talk: Talk, used: 0 | 1) =>
     `Lookups left: ${Math.max(0, n.lookups - talk.lookups - used)}. ${n.still(talk)}`;
   /** An answer that found out nothing. */
-  const no_ = (call: Call, talk: Talk, text: string) =>
-    write("note", { tool: call.id, text: `${text}\n${status(talk, 0)}`, failed: true });
+  const no_ = (call: Call, talk: Talk, no: No, text: string) =>
+    write("note", { tool: call.id, text: `${text}\n${status(talk, 0)}`, no, failed: true });
   const isEmpty = (talk: Talk) => talk.lookups >= n.lookups;
   const NONE_LEFT = "There are no lookups left. Hand in what you have.";
 
@@ -124,16 +124,17 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
   async function search(call: Call, talk: Talk): Promise<Next> {
     const read = searchForm.safeParse(call.input);
     if (!read.success)
-      return no_(call, talk, `Nothing was searched. ${z.prettifyError(read.error)}`);
+      return no_(call, talk, "form", `Nothing was searched. ${z.prettifyError(read.error)}`);
     const { words, where } = read.data;
     const held = words.map(heldBack).find((why) => why !== null);
-    if (held) return no_(call, talk, `Nothing was searched. ${held}`);
-    if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
+    if (held) return no_(call, talk, "secret", `Nothing was searched. ${held}`);
+    if (isEmpty(talk)) return no_(call, talk, "none_left", NONE_LEFT);
     const sites = where === "our_sites" ? ours() : undefined;
     if (sites?.length === 0)
       return no_(
         call,
         talk,
+        "no_list",
         'Nothing was searched. There is no list of open sites. Search the "web".',
       );
 
@@ -163,32 +164,46 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
       return answer.why === "busy" ? { wait: null } : "left";
     // Refused for its words: the agent can choose others. Anything else is no fault of its own.
     if (cause instanceof ParallelError && (cause.status === 400 || cause.status === 422))
-      return no_(call, talk, "The search service did not take these words. Say it in another way.");
+      return no_(
+        call,
+        talk,
+        "words",
+        "The search service did not take these words. Say it in another way.",
+      );
     return { wait: "search_down" };
   }
 
   async function open(call: Call, talk: Talk): Promise<Next> {
     const read = openForm.safeParse(call.input);
-    if (!read.success) return no_(call, talk, `Nothing was opened. ${z.prettifyError(read.error)}`);
+    if (!read.success)
+      return no_(call, talk, "form", `Nothing was opened. ${z.prettifyError(read.error)}`);
     const { address, page, part: wanted = 1 } = read.data;
     if (page !== undefined) return nextPart(call, talk, page, wanted);
     if (address === undefined)
-      return no_(call, talk, "Nothing was opened. Give an address or a page.");
+      return no_(call, talk, "form", "Nothing was opened. Give an address or a page.");
     const to = whereTo(address, talk.knows, web.searchPages);
     if (to === null)
       return no_(
         call,
         talk,
+        "not_given",
         "Nothing was opened. You were not given this address. Open one from a search or from a page.",
       );
     const held = heldBack(typedInto(to, web.searchPages) ?? "");
-    if (held) return no_(call, talk, `Nothing was opened. ${held}`);
+    if (held) return no_(call, talk, "secret", `Nothing was opened. ${held}`);
     const had = [...talk.pages.values()].find((p) => p.address === to && isRead(p));
     if (had)
-      return no_(call, talk, `Nothing was opened. You have it already: it is page ${had.n}.`);
-    if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
+      return no_(
+        call,
+        talk,
+        "had",
+        `Nothing was opened. You have it already: it is page ${had.n}.`,
+      );
+    if (isEmpty(talk)) return no_(call, talk, "none_left", NONE_LEFT);
 
+    const began = performance.now();
     const look = await web.reader.open(to, { ...web.doors, first: null }, n.cut);
+    const ms = Math.round(performance.now() - began);
     if (n.cut.aborted) return "left";
     const number = talk.pages.size + 1;
     const { text, knows } = pageAnswer(look, {
@@ -200,7 +215,7 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     const used = look.opened === "shut" ? 0 : 1;
     const seen = "title" in look ? look : null;
     const mine = await db.pageRead(run, { who, look, listId: web.doors.listId }, (id) => ({
-      ...{ part, talk: no, kind: id === null ? "note" : "page", pageId: id },
+      ...{ part, talk: no, kind: id === null ? "note" : "page", pageId: id, ms },
       message: {
         ...{ tool: call.id, text: `${text}\n${status(talk, used)}` },
         ...(used ? { lookup: 1 } : {}),
@@ -229,10 +244,11 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
 
   async function nextPart(call: Call, talk: Talk, page: number, wanted: number): Promise<Next> {
     const seen = talk.pages.get(page);
-    if (!seen || !isRead(seen)) return no_(call, talk, `There is no page ${page} with words.`);
+    if (!seen || !isRead(seen))
+      return no_(call, talk, "no_page", `There is no page ${page} with words.`);
     const text = (await db.pageWords(run, seen.id))?.[0];
     const piece = text === undefined ? null : partOf(text, config.pageChars, wanted);
-    if (piece === null) return no_(call, talk, `Page ${page} has no part ${wanted}.`);
+    if (piece === null) return no_(call, talk, "no_page", `Page ${page} has no part ${wanted}.`);
     const answer = [`Page ${page}:`, framedPart(piece.text), partLine(page, wanted, piece.of)];
     return write("page", { tool: call.id, text: [...answer, status(talk, 0)].join("\n") }, seen.id);
   }

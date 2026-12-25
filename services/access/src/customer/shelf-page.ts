@@ -66,9 +66,14 @@ ${field("Dosyalar", html`<input name="file" type="file" multiple required>`)}
   ]);
 }
 
-/** What became of what was sent: the lines a command would print. */
-export const answerPage = (done: boolean, lines: string[], caseId: string | null, style: string) =>
-  page(done ? "Oldu" : "Olmadı, hiçbir şey değişmedi", style, [
+/** What became of what was sent: the lines a command would print, and where to look next. */
+export const answerPage = (
+  title: string,
+  lines: string[],
+  to: { case: string | null; run?: string },
+  style: string,
+) =>
+  page(title, style, [
     html`<pre>${lines.join("\n")}</pre>`,
-    html`<p>${caseId !== null && html`<a href="/cases/${caseId}">Dosyayı aç</a>, `}<a href="/cases">Bütün dosyalar</a></p>`,
+    html`<p>${to.run !== undefined && html`<a href="/cases/runs/${to.run}">Çalışmayı aç</a>, `}${to.case !== null && html`<a href="/cases/${to.case}">Dosyayı aç</a>, `}<a href="/cases">Bütün dosyalar</a></p>`,
   ]);

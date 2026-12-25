@@ -4,18 +4,7 @@
 import type { StepSaid } from "../data/customer/index.js";
 import { same } from "./answers.js";
 import { RESEARCH } from "./steps.js";
-import type { Said } from "./talk.js";
-
-type Way = NonNullable<Said["where"]>;
-export type Tally = {
-  /**
-   * The researcher's searches, by where they looked: how many, what they found, how many of these pages opened, and how many
-   * claims stand on one of them and held in their check. A page that both ways found counts for the first.
-   */
-  searches: Record<Way, { made: number; found: number; opened: number; held: number }>;
-  /** Claims left out after two refusals, by question. */
-  left: Record<string, number>;
-};
+import type { Said, Tally, Way } from "./talk.js";
 
 export function tallyOf(
   steps: readonly StepSaid[],

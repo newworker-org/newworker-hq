@@ -11,6 +11,7 @@ import { names, type Shelf, shelf } from "./look.js";
 import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead, wordsOf } from "./pages.js";
 import { addReading } from "./reading.js";
 import { door, runCase } from "./run-case.js";
+import { runShown, runsOf } from "./run-look.js";
 import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
 import { loadSites, type NewSites } from "./sites.js";
@@ -122,6 +123,7 @@ export function customers(pool: DbPool, clock: Clock) {
     toLookAt: (caseId: string) =>
       inCase(caseId, null, async (tx) => ({
         names: await names(tx, caseId),
+        runs: await runsOf(tx, caseId),
         text: await writeOut(tx, caseId),
       })),
     /** The whole case as the text of one file. */
@@ -142,6 +144,9 @@ export function customers(pool: DbPool, clock: Clock) {
       inCustomer(pool, await customerWith(pool, "run", runId), null, (tx) =>
         runs.runStands(tx, runId),
       ),
+    /** A run as its page needs it (run-look.ts). */
+    runToLookAt: async (runId: string) =>
+      inCustomer(pool, await customerWith(pool, "run", runId), null, (tx) => runShown(tx, runId)),
     stopRun: async (runId: string, who: string) =>
       inCustomer(pool, await customerWith(pool, "run", runId), who, (tx) =>
         runs.stopRuns(tx, { runId }, { reason: "person" }),

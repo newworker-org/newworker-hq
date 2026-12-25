@@ -32,7 +32,8 @@ The rule in full: [contracts/events.md](contracts/events.md), "Money", rule 3.
 
 Real files never lie in this repository, so they go straight into the running copy, behind its sign-in.
 
-- **Our own sessions send them as a robot,** "newworker kurulum ekibi", with a service token of that account. The token is saved once in the settings of our cloud environment, for this one address, and is added to a request after it has left the session's machine. No session can read it. The robot may hand in files, start work and look. It cannot decide for a customer, erase anything, or change who signs in.
+- **Our own sessions send them as a robot,** "newworker kurulum ekibi", with a service token of that account. The token is saved once in the settings of our cloud environment, for this one address, and is added to a request after it has left the session's machine. No session can read it. The robot may hand in files, start cases, order, stop and go on with runs, and look. It cannot decide for a customer, erase anything, or change who signs in.
+- **A run that costs money is ordered only after it was named:** whoever leads the build writes down which case, which set-up and which limit, and only then does a session order it. After the first one everything stops until its real price has been told and there is a yes to the next.
 - **By hand:** the page `/cases` has a file field. It is the way when the robot does not work.
 
 What both may send: [contracts/api.md](contracts/api.md), "A customer's cases". A call by hand looks like this:
@@ -46,7 +47,7 @@ curl -H 'sec-fetch-site: same-origin' -F to=<case> -F file=@claims.json https://
 Awake costs money, so nothing keeps it awake but a person who uses it or a job that runs. The code is `infra/test/keep.ts`.
 
 - **Opening a page wakes it.** That took about 2 seconds on a machine with half a processor. The first visit after a deploy may take longer, because Cloudflare has to fetch the image.
-- **It sleeps after 15 minutes without use**, unless a job runs or waits. A forgotten open tab does not count as use: what a page asks for by itself neither wakes it nor keeps it up.
+- **It sleeps after 15 minutes without use**, unless a job runs or waits. A forgotten open tab does not count as use: what a page asks for by itself neither wakes it nor keeps it up. The page of a run asks for itself again while the run is open. The run keeps the copy up then, not the page.
 - **A job is never cut by a deploy.** The new version starts when a person opens a page and no job runs.
 - **A job that hangs ends 6 hours after the last use.**
 - **Nothing wakes it by the clock.** Work that comes due while it sleeps starts with the next visit. Daily work belongs to a later group, and needs a clock then.
