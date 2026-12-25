@@ -97,7 +97,9 @@ export type Decision = {
 
 /** What a person may do with a case in this state: the file's own buttons, or one for each state it may move to. */
 export function decisionsOf(team: TeamFile, state: string): Decision[] {
-  const next = team.moves[state] ?? [];
+  // A state that rests or is closed can be reached from everywhere, so a file does not list it under "moves".
+  const ends = team.states.filter((s) => s.kind === "resting" || s.kind === "closed");
+  const next = [...new Set([...(team.moves[state] ?? []), ...ends.map((s) => s.key)])];
   if (team.decisions)
     return team.decisions
       .filter((d) => next.includes(d.to))

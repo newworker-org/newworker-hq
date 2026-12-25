@@ -6,6 +6,7 @@ import type { Signal } from "../../customer/forms.js";
 import { hostOf } from "../../customer/work/host.js";
 import { stageOf } from "../../customer/work/line.js";
 import { levelsOf } from "../../customer/work/settings.js";
+import { reasonAlone } from "../../customer/work/words.js";
 import { waiting } from "./approvals.js";
 import {
   type AnswerRow,
@@ -61,7 +62,7 @@ export function briefOf(f: Facts) {
   const { front, score } = f.team.file.team;
   const signals = new Map(score.flatMap((p) => p.signals).map((s) => [s.key, s]));
   const line = (a: AnswerRow) => ({
-    text: a.why ?? signals.get(a.key)?.ask ?? a.key,
+    text: reasonAlone(a.why ?? signals.get(a.key)?.ask ?? a.key),
     claims: nosOf(f, a.claims),
   });
   const mine = f.answers.filter((a) => a.kind === "signal");
@@ -425,7 +426,8 @@ export function casePlaces(f: Facts) {
         return {
           ...{ key: p.place.key, name: p.place.name, state: p.state },
           reason:
-            (isShut && last?.why ? SHUT[last.why] : undefined) ??
+            // Where the team's file says why a place is closed to us, that is the better reason.
+            (isShut && last?.why && p.place.access === "open" ? SHUT[last.why] : undefined) ??
             (p.state === "read" || p.state === "not_there" ? null : (p.place.reason ?? null)),
           pages: new Set(
             p.pages.filter((g) => PAGE_STATE[g.opened] === "read").map((g) => g.address),

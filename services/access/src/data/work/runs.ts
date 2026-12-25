@@ -300,7 +300,10 @@ function stagesOfRun(
               : r.state === "stopped"
                 ? "stopped"
                 : "running",
-      ...{ agents: agents.map((a) => a.name), line: said[l.stage] ?? null },
+      ...{
+        agents: agents.map((a) => a.name),
+        line: mine.length > 0 ? (said[l.stage] ?? null) : null,
+      },
       ms: mine.length === 0 ? null : add((s) => s.ms),
       ...{ calls: add((s) => s.calls), searches: add((s) => s.searches) },
       ...{ pages: add((s) => s.pages), costUsd: cents(add((s) => s.cost)), checks: [] },
@@ -337,11 +340,17 @@ export async function runSteps(tx: WorkTx, r: RunRow, stage: string | undefined)
       where s.run_id = $1 and ($2::text[] is null or s.part = any($2)) order by s.n limit 2000`,
     [r.id, stage === undefined ? null : (parts ?? [])],
   );
+  // What an agent hands in is scored in the same breath, and the rule of the score signs last. The agent did the step.
+  let agent = "";
   return {
-    steps: rows.map((s) => ({
-      ...{ n: s.n, at: s.at, kind: s.kind, state: s.state, address: s.address, ms: s.ms },
-      ...{ who: names(s.who).name, costUsd: cents(s.cost), line: lineOfStep(s) },
-    })),
+    steps: rows.map((s) => {
+      if (s.who.startsWith("agent:")) agent = s.who;
+      const who = s.kind === "hand_in" && agent !== "" ? agent : s.who;
+      return {
+        ...{ n: s.n, at: s.at, kind: s.kind, state: s.state, address: s.address, ms: s.ms },
+        ...{ who: names(who).name, costUsd: cents(s.cost), line: lineOfStep(s) },
+      };
+    }),
   };
 }
 
@@ -366,7 +375,9 @@ function lineOfStep(s: StepRow): string {
         return s.title ? `Okudu: ${s.title}` : "Sayfayı okudu";
       return s.state === "skipped" ? "Sayfa atlandı" : "Sayfa açılmadı";
     case "hand_in":
-      return s.state === "ok" ? "Bulgularını teslim etti" : "Teslim kabul edilmedi, düzeltilecek";
+      if (s.state !== "ok") return "Teslim kabul edilmedi, düzeltilecek";
+      if (s.part === "check" || s.part === "recheck") return "Denetimini teslim etti";
+      return s.part === "write" ? "Raporun satırlarını teslim etti" : "Bulgularını teslim etti";
     default:
       return s.part === "door" ? "Listelerinize baktı" : "Kural çalıştı";
   }

@@ -8,7 +8,7 @@ import { PATHS } from "../../customer/work/paths.js";
 import { LOG, ROLE_NAMES, SETUP_STEPS, WORDS, whyRun } from "../../customer/work/words.js";
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
-import { namesOf } from "./names.js";
+import { namesOf, type Who } from "./names.js";
 import type { Team } from "./teams.js";
 import { rowsOf, type WorkTx } from "./tx.js";
 
@@ -17,6 +17,7 @@ export const LOG_KINDS = {
   ...{ config: "Ayar", memory: "Hafıza", access: "Erişim" },
 } as const satisfies Record<WorkEvent["kind"], string>;
 export const LOG_PAGE = 50;
+const RUNNER = "rule:runner";
 
 export type LogAsked = {
   who?: string | undefined;
@@ -110,10 +111,13 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
       ...[asked.kind ?? null, product, size, (asked.page - 1) * size],
     ],
   );
+  /** What the program that carries a run writes is the team's own doing, for whoever reads the log. */
+  const byOf = (who: string, t: Team | undefined): Who =>
+    who === RUNNER ? { name: t?.file.team.words.team ?? WORDS.teams, kind: "agent" } : names(who);
   const team = (id: string | null) => tx.teams.find((t) => t.productId === id);
   return {
     rows: (found?.rows ?? []).map((l): WorkEvent => {
-      const by = names(l.who);
+      const by = byOf(l.who, team(l.product));
       return {
         ...{ id: l.id, at: l.at, who: by.name, whoKind: by.kind, kind: l.kind, about: l.about },
         team: team(l.product)?.key ?? null,
@@ -122,7 +126,10 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
     }),
     ...{ total: found?.total ?? 0, page: asked.page, pageSize: size },
     facets: {
-      who: (found?.who ?? []).map((w) => ({ ...w, name: names(w.key).name })),
+      who: (found?.who ?? []).map((w) => ({
+        ...w,
+        name: byOf(w.key, tx.teams.length === 1 ? tx.teams[0] : undefined).name,
+      })),
       kind: (found?.kind ?? []).map((k) => ({ ...k, name: LOG_KINDS[k.key] })),
       team: (found?.team ?? []).flatMap(({ key, n }) => {
         const t = team(key);

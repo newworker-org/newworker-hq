@@ -100,7 +100,10 @@ export function measured(
   const line: Record<string, string> = {
     scope: f.row.address ? "Sitesi bulundu, listelerinizde yok" : "Sitesi bulunamadı",
     quick: card ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir` : "Ön bakış yapılmadı",
-    coverage: `Gerekli ${must.length} sorunun ${answered} tanesine bakıldı`,
+    coverage:
+      values.coverage?.places?.ok === false
+        ? `Gerekli ${evidence?.required ?? 0} yerin ${evidence?.read ?? 0} tanesine bakıldı`
+        : `Gerekli ${must.length} sorunun ${answered} tanesine bakıldı`,
     evidence: `${held} / ${checked.length} bulgu doğrulandı`,
     score: file
       ? file.outcome === "stopped"
@@ -115,7 +118,8 @@ export function measured(
     quick: card !== null,
     coverage: gathered && (wasChecked || file !== null),
     evidence: wasChecked && (file !== null || run?.state === "done"),
-    score: file !== null,
+    // A score of findings nobody has checked yet is not the one a person decides by.
+    score: file !== null && (wasChecked || sourced.length === 0),
     release: wrote.length > 0,
     spend: run !== null,
   };
@@ -153,7 +157,8 @@ export function measured(
       return [
         g.key,
         {
-          ...{ key: g.key, name: g.name, state, line: line[g.key] ?? "" },
+          ...{ key: g.key, name: g.name, state },
+          line: state === "ahead" ? WORDS.ahead : (line[g.key] ?? ""),
           by:
             state === "ahead" || state === "asks"
               ? null

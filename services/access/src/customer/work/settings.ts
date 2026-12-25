@@ -18,6 +18,7 @@ const MODEL: Record<string, string> = {
   case_research: "Uzun okuma ve araştırma",
   case_check: "En dikkatli model, araştırmacıdan farklı",
   case_write: "En iyi yazan model",
+  case_counter: "En dikkatli model, tersini savunur",
   case_quick: "Hızlı model",
 };
 

@@ -8,10 +8,18 @@ const none = nf(0);
 export const usd = (n: number) => `${two.format(n)} $`;
 export const number = (n: number) => none.format(n);
 
+/** An agent begins its reason with the answer ("Evet: …"). In a list of reasons the reason stands alone. */
+export const reasonAlone = (why: string) =>
+  why.replace(/^(Evet|Hayır|Kısmen|Bilinmiyor): *(\S)/, (_all, _word, first: string) =>
+    first.toLocaleUpperCase("tr"),
+  );
+
 export const WORDS = {
   gone: "Silinen kişi",
   us: "newworker",
   rule: "Kural",
+  ahead: "Sırası gelmedi",
+  teams: "Ekipler",
   noOutcome: "Henüz puanlanmadı",
   goal: { card: "Ön bakış", file: "Tam dosya" },
   outcome: {

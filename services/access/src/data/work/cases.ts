@@ -4,7 +4,7 @@
 import { READING } from "../../customer/reading.js";
 import { STAGE } from "../../customer/work/gates.js";
 import { type StageRef, stageNames, stageOf } from "../../customer/work/line.js";
-import { WORDS } from "../../customer/work/words.js";
+import { reasonAlone, WORDS } from "../../customer/work/words.js";
 import { FACE } from "./faces.js";
 import { type ClaimRow, evidenceIn, type Face, type PageRow } from "./facts.js";
 import { namesOf } from "./names.js";
@@ -165,7 +165,12 @@ async function dressed(tx: WorkTx, team: Team, cases: readonly Placed[]) {
     return [
       {
         ...b.face,
-        ...{ stage: c.stage, outcome: c.outcome, line: b.line, lookedAt: c.looked },
+        ...{
+          stage: c.stage,
+          outcome: c.outcome,
+          line: b.line && reasonAlone(b.line),
+          lookedAt: c.looked,
+        },
         score: scoreOf(c),
         evidence: evidenceIn({ team, row, every: b.claims, pages: b.pages }),
         owner: c.owner === null ? null : names(c.owner).name,
