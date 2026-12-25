@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type HubWindow, readWindow, searchOf, writeWindow } from "./address.js";
 import {
   addDays,
+  addWorking,
   daysBetween,
   fullDay,
   howFar,
@@ -24,6 +25,8 @@ describe("the address of a window", () => {
       { kind: "meeting", no: 12, step: null },
       { kind: "meeting", no: 12, step: "next" },
       { kind: "ask" },
+      { kind: "request" },
+      { kind: "file" },
       { kind: "stage", no: 4, step: null },
       { kind: "stage", no: 4, step: "date" },
     ];
@@ -75,6 +78,35 @@ describe("days", () => {
   });
   it("know a weekend and a holiday", () => {
     expect(["2026-12-25", "2026-12-26", "2027-01-01"].map(isWorkday)).toEqual([true, false, false]);
+  });
+});
+
+describe("working hours", () => {
+  const hours = { from: "09:00", until: "18:00" };
+  it("counts as the service does: a working day later is the same hour", () => {
+    expect(addWorking("2026-10-28", "14.40", 540, hours)).toEqual({
+      ...{ day: "2026-10-29", time: "14.40" },
+    });
+    expect(addWorking("2026-12-22", "14.40", 540, hours)).toEqual({
+      ...{ day: "2026-12-23", time: "14.40" },
+    });
+  });
+  it("stands still at night and on a weekend", () => {
+    expect(addWorking("2026-12-24", "17.30", 60, hours)).toEqual({
+      ...{ day: "2026-12-25", time: "09.30" },
+    });
+    expect(addWorking("2026-12-26", "11.00", 60, hours)).toEqual({
+      ...{ day: "2026-12-28", time: "10.00" },
+    });
+    expect(addWorking("2026-12-31", "17.00", 120, hours)).toEqual({
+      ...{ day: "2027-01-01", time: "10.00" },
+    });
+    expect(addWorking("2026-12-24", "07.00", 60, hours)).toEqual({
+      ...{ day: "2026-12-24", time: "10.00" },
+    });
+    expect(addWorking("2026-12-24", "23.00", 60, hours)).toEqual({
+      ...{ day: "2026-12-25", time: "10.00" },
+    });
   });
 });
 

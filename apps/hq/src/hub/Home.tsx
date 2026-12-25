@@ -21,6 +21,7 @@ import { PageLink } from "./PageLink.js";
 import { Face, Named, nameOf } from "./People.js";
 import { StageDay } from "./Plan.js";
 import { ProductName } from "./ProductName.js";
+import { type Sending, useSending } from "./sending.js";
 import { isClosed, lookOf, nextOf } from "./stages.js";
 import { Timeline } from "./Timeline.js";
 import { WinLink } from "./WinLink.js";
@@ -28,6 +29,8 @@ import { Leaf, Quiet, Reading, useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
 
 const PLAN = `${HUB}/plan`;
+/** Three beside each other on a phone: the words need the room of the padding. */
+const THIRD = "max-rail:px-0! max-rail:whitespace-nowrap";
 
 export function Home() {
   usePageTitle(W.tabs.home);
@@ -35,6 +38,8 @@ export function Home() {
   const { today, company, me } = useFrame();
   const query = useQuery(homeQuery);
   const home = query.data;
+  const files = fileWord(useSending());
+  const open = (kind: "ask" | "request" | "file") => () => nav.open({ kind });
   const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const next = home?.next_meeting;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
@@ -53,9 +58,13 @@ export function Home() {
             {day > 0 && <span>{W.together(day)}</span>}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {room && <Button kind="main" label={W.joinMeet} href={room} />}
-          <Button label={W.askMeeting} onPress={() => nav.open({ kind: "ask" })} />
+        <div className="flex flex-wrap gap-2 max-rail:grid max-rail:w-full max-rail:grid-cols-3 max-rail:gap-1.5">
+          {room && (
+            <Button kind="main" label={W.joinMeet} href={room} className="max-rail:col-span-3" />
+          )}
+          <Button label={W.askMeeting} onPress={open("ask")} className={THIRD} />
+          <Button label={W.newRequest} onPress={open("request")} className={THIRD} />
+          <Button label={files} onPress={open("file")} className={THIRD} />
         </div>
       </div>
       {!home ? (
@@ -84,6 +93,13 @@ export function Home() {
       )}
     </div>
   );
+}
+
+/** The button says how the files are doing while their window is closed. */
+function fileWord(files: Sending[]): string {
+  if (files.some((one) => one.state === "sending")) return W.filesGoing;
+  const failed = files.filter((one) => one.state === "failed").length;
+  return failed > 0 ? W.filesFailed(failed) : W.sendFile;
 }
 
 /** The personal note of the first day. It stays until the person puts it away. */

@@ -9,9 +9,12 @@ import { meetingQuery, peopleQuery, planQuery, stageQuery } from "./api.js";
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
+import { allSent, outbox, useSending } from "./sending.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
+import { FileBody, FileFoot } from "./windows/FileWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
+import { RequestBody, RequestFoot } from "./windows/RequestWindow.js";
 import { type StageAnswer, StageBody, StageFoot, stageStep } from "./windows/StageWindow.js";
 import { W } from "./words.js";
 
@@ -45,12 +48,16 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
   const people = useQuery({ ...peopleQuery, enabled: asks }).data;
   const [saying, say] = useState(false);
   const [sent, onSent] = useState<string[] | null>(null);
+  const [request, onRequest] = useState<number | null>(null);
+  const files = useSending();
   const [answered, onAnswered] = useState<StageAnswer | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another inside starts anew.
   useEffect(() => {
     say(false);
     onSent(null);
+    onRequest(null);
     onAnswered(null);
+    if (win?.kind === "file") outbox.clearSent();
   }, [ac]);
 
   if (!win) return null;
@@ -83,6 +90,30 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
         ? { actions: <DateFoot no={win.no} saying={saying} say={say} /> }
         : undefined,
     };
+  if (win.kind === "request") {
+    const requesting = { sent: request, onSent: onRequest };
+    return {
+      now: request === null ? "form" : "sent",
+      title: W.newRequest,
+      sub: undefined,
+      size: request === null ? MEDIUM : SMALL,
+      focus: "field",
+      body: <RequestBody key={ac} {...requesting} />,
+      foot: request === null ? { actions: <RequestFoot {...requesting} /> } : undefined,
+    };
+  }
+  if (win.kind === "file") {
+    const sentAll = allSent(files);
+    return {
+      now: sentAll ? "sent" : "form",
+      title: W.sendFile,
+      sub: undefined,
+      size: sentAll ? SMALL : MEDIUM,
+      focus: "field",
+      body: <FileBody key={ac} />,
+      foot: sentAll ? undefined : { actions: <FileFoot /> },
+    };
+  }
   if (win.kind === "ask" || win.step === "next") {
     const asking = { after: win.kind === "ask" ? null : win.no, sent, onSent };
     return {

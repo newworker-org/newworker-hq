@@ -77,5 +77,34 @@ const CLOSED = ["01-01", "04-23", "05-01", "05-19", "07-15", "08-30", "10-29"];
 export const isWorkday = (day: string) =>
   ![0, 6].includes(weekday(day)) && !CLOSED.includes(day.slice(5));
 
+const inMinutes = (time: string) => {
+  const [h = 0, m = 0] = time.split(/[.:]/).map(Number);
+  return h * 60 + m;
+};
+/**
+ * The day and the hour that lie so many working minutes on, as the service counts them (answer_due): the clock stands
+ * still outside the working hours and on a weekend. Holidays are not known there either (hub_answer_due in the database),
+ * so a file and a request sent together say the same hour. `time`: "14.40".
+ */
+export function addWorking(
+  day: string,
+  time: string,
+  minutes: number,
+  hours: { from: string; until: string },
+): { day: string; time: string } {
+  const from = inMinutes(hours.from);
+  const until = inMinutes(hours.until);
+  let at = Math.max(inMinutes(time), from);
+  let left = until > from ? minutes : 0;
+  const works = (one: string) => ![0, 6].includes(weekday(one));
+  while (!works(day) || at + left > until) {
+    if (works(day)) left -= Math.max(0, until - at);
+    day = addDays(day, 1);
+    at = from;
+  }
+  const two = (n: number) => String(n).padStart(2, "0");
+  return { day, time: `${two(Math.floor((at + left) / 60))}.${two((at + left) % 60)}` };
+}
+
 /** The Monday of a day's week. */
 export const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7));

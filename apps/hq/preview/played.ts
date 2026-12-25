@@ -11,11 +11,16 @@ import {
   type HubMeetings,
   type HubPeople,
   type HubPlan,
+  type HubRequest,
+  type HubRequestKind,
+  type HubRequests,
   type HubStage,
   type HubTask,
 } from "@hq/contracts";
 import agency from "@hq/contracts/samples/hub/screens/ornek-ajans.json";
 import maker from "@hq/contracts/samples/hub/screens/ornek-uretim.json";
+import type { z } from "zod";
+import { addWorking } from "../src/hub/dates.js";
 import { many, none } from "./more.js";
 
 export type Customer = {
@@ -25,6 +30,8 @@ export type Customer = {
   meetings: HubMeetings;
   meeting: Record<string, HubMeeting>;
   stage: Record<string, HubStage>;
+  requests: HubRequests;
+  request: Record<string, HubRequest>;
   people: HubPeople;
 };
 /** Each customer, the days worth seeing, and the page to open first. */
@@ -67,6 +74,35 @@ export function play(who: Who, day: string, wait = 120) {
   const { me } = data.frame;
   const mine = { id: me.id, name: me.name, title: me.title, side: me.side };
   const meetings = () => Object.values(data.meeting);
+  /** A new request, as the service writes it: its answer is due in working hours. */
+  const newRequest = (kind: HubRequestKind, title: string, text?: string, productId?: string) => {
+    const no = Math.max(0, ...data.requests.requests.map((one) => one.no)) + 1;
+    const { answer_minutes, working_hours } = data.requests;
+    const due = addWorking(day, "12.00", answer_minutes[kind], working_hours);
+    const found = data.home.products.find((one) => one.id === productId);
+    const short = {
+      ...{ id: id(), no, kind, title, state: "sent" as const, from: mine, owner: null },
+      ...{ at: now(), answer_due: `${due.day}T${due.time.replace(".", ":")}:00+03:00` },
+      ...{ first_answer_at: null, last_at: now() },
+    };
+    data.requests.requests.unshift(short);
+    data.request[no] = {
+      ...short,
+      ...{
+        text: text ?? null,
+        page: null,
+        files: [],
+        lines: [],
+        meeting: null,
+        can: { write: true },
+      },
+      product: found ? { id: found.id, product: found.product, line: found.line } : null,
+    };
+    return { no };
+  };
+  /** Told of, their bytes not here yet. */
+  const told = new Map<string, z.output<(typeof HUB_ACTS)["add_file"]["body"]>>();
+  let fileNo = 100;
   /** What waited for an answer about this stage is answered. */
   const answered = (stage: HubStage, kind: "date" | "approval") => {
     const left = data.home.waits.filter((one) => one.kind !== kind || one.on.no !== stage.no);
@@ -165,7 +201,19 @@ export function play(who: Who, day: string, wait = 120) {
     put_letter_away: () => {
       data.home.letter = null;
     },
-    ask_meeting: () => ({ no: Math.max(0, ...meetings().map((one) => one.no)) + 1 }),
+    ask_meeting: (body: { title: string; text?: string; product_id?: string }) =>
+      newRequest("ask", body.title, body.text, body.product_id),
+    send_request: (body: {
+      kind: HubRequestKind;
+      title: string;
+      text?: string;
+      product_id?: string;
+    }) => newRequest(body.kind, body.title, body.text, body.product_id),
+    add_file: (body: z.output<(typeof HUB_ACTS)["add_file"]["body"]>) => {
+      const file = id();
+      told.set(file, body);
+      return { id: file };
+    },
   };
 
   const read = (path: string): unknown => {
@@ -175,11 +223,33 @@ export function play(who: Who, day: string, wait = 120) {
     if (what === "plan") return data.plan;
     if (what === "people") return data.people;
     if (what === "meetings") return no ? data.meeting[no] : data.meetings;
+    if (what === "requests") return no ? data.request[no] : data.requests;
     if (what === "stages") return data.stage[no];
     return undefined;
   };
 
-  return async (path: string, body?: string): Promise<Response> => {
+  /** The bytes of a file: only now it exists, for the meeting or the request it belongs to. */
+  const take = (file: string, bytes: Blob) => {
+    const it = told.get(file);
+    if (!it) return answer({ error: "not_found" }, 404);
+    if (it.bytes !== bytes.size) return answer({ error: "bad_request" }, 400);
+    told.delete(file);
+    const no = ++fileNo;
+    const { to, name, type } = it;
+    const made = { ...{ id: file, no, name, type, bytes: it.bytes }, ...{ at: now(), by: mine } };
+    if (to?.kind === "meeting")
+      meetings()
+        .find((one) => one.id === to.id)
+        ?.files.push(made);
+    if (to?.kind === "request")
+      Object.values(data.request)
+        .find((one) => one.id === to.id)
+        ?.files.push(made);
+    return answer({ ok: true, no });
+  };
+
+  return async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
+    if (bytes) return take(path.replace("/files/", ""), bytes);
     // As long as a real answer takes, so that waiting can be seen.
     await new Promise((resolve) => setTimeout(resolve, body === undefined ? wait : wait * 3));
     if (body === undefined) {
@@ -202,12 +272,45 @@ export function play(who: Who, day: string, wait = 120) {
   };
 }
 
+/** The line to the service: `down` breaks everything that is sent, a file in the middle of its way. */
+export const line = { down: false };
+
+/** Takes the place of the one XMLHttpRequest of the hub (putFile, src/hub/api.ts): ten steps, then the answer. */
+export function playedPut(server: ReturnType<typeof play>, stepMs: number) {
+  return class {
+    upload: { onprogress?: (event: object) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    status = 0;
+    responseText = "";
+    private path = "";
+    open(_method: string, path: string) {
+      this.path = path.slice("/api/c/hub".length);
+    }
+    async send(file: Blob) {
+      for (let step = 1; step <= 10; step++) {
+        await new Promise((resolve) => setTimeout(resolve, stepMs));
+        if (line.down && step > 6) return this.onerror?.();
+        this.upload.onprogress?.({ lengthComputable: true, loaded: step, total: 10 });
+      }
+      const reply = await server(this.path, undefined, file);
+      this.status = reply.status;
+      this.responseText = await reply.text();
+      this.onload?.();
+    }
+  };
+}
+
 /** Takes the place of fetch. Only the hub's own paths are answered; every other call is refused, here. */
 export function standIn(server: ReturnType<typeof play>) {
+  window.XMLHttpRequest = playedPut(server, 120) as unknown as typeof XMLHttpRequest;
   window.fetch = (input, init) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!path.startsWith("/api/c/hub/"))
       return Promise.reject(new TypeError(`the preview calls nothing outside: ${path}`));
+    // A file is told of before its line breaks: that shows more than a call that never went.
+    if (line.down && init?.body && !path.endsWith("/add_file"))
+      return new Promise((_, reject) => setTimeout(() => reject(new TypeError("line down")), 400));
     return server(
       path.slice("/api/c/hub".length),
       typeof init?.body === "string" ? init.body : undefined,

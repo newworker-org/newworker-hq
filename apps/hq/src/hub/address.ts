@@ -3,6 +3,8 @@
 //   ?ac=gorusme-12          a meeting
 //   ?ac=gorusme-12.sonraki  a step inside it: ask for the next one
 //   ?ac=gorusme-yeni        ask for a meeting
+//   ?ac=talep-yeni          send a request
+//   ?ac=dosya-yeni          send files
 //   ?ac=asama-4             a stage
 //   ?ac=asama-4.tarih       a step inside it: the new date
 //
@@ -13,6 +15,8 @@
 export type HubWindow =
   | { kind: "meeting"; no: number; step: null | "next" }
   | { kind: "ask" }
+  | { kind: "request" }
+  | { kind: "file" }
   | { kind: "stage"; no: number; step: null | "date" };
 
 const SHAPE = /^(gorusme|asama)-([1-9]\d{0,6})(?:\.([a-z]+))?$/;
@@ -20,6 +24,8 @@ const SHAPE = /^(gorusme|asama)-([1-9]\d{0,6})(?:\.([a-z]+))?$/;
 export function readWindow(ac: string | undefined): HubWindow | null {
   if (ac === undefined) return null;
   if (ac === "gorusme-yeni") return { kind: "ask" };
+  if (ac === "talep-yeni") return { kind: "request" };
+  if (ac === "dosya-yeni") return { kind: "file" };
   const found = SHAPE.exec(ac);
   if (!found) return null;
   const no = Number(found[2]);
@@ -34,6 +40,8 @@ export function readWindow(ac: string | undefined): HubWindow | null {
 
 export function writeWindow(win: HubWindow): string {
   if (win.kind === "ask") return "gorusme-yeni";
+  if (win.kind === "request") return "talep-yeni";
+  if (win.kind === "file") return "dosya-yeni";
   if (win.kind === "meeting") return `gorusme-${win.no}${win.step ? ".sonraki" : ""}`;
   return `asama-${win.no}${win.step ? ".tarih" : ""}`;
 }
