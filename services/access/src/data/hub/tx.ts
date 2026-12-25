@@ -61,6 +61,9 @@ export async function hubWork<T>(
   }
 }
 
+/** The product of a row "p" as a part of an answer. */
+export const PRODUCT = `case when p.id is not null then json_build_object('id', p.id, 'product', p.product, 'line', p.line) end as product`;
+
 /**
  * The rows of a query as JSON: days as "2026-12-25", moments with the customer's own hours ("2026-12-25T09:00:00+03:00"),
  * numbers as numbers. `sql` is a text of this folder's own; values go as parameters.

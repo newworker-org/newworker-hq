@@ -404,7 +404,7 @@ describe("who may not act", () => {
     }
     const long = { kind: "ask", title: "Örnek uzun", text: "x".repeat(70_000) };
     expect(await act(a.one, "send_request", long)).toEqual(said(400, "bad_request"));
-    for (const name of ["no_such_act", "constructor", "__proto__", "add_point"]) {
+    for (const name of ["no_such_act", "constructor", "__proto__", "write_line"]) {
       expect([name, await act(a.one, name, {})]).toEqual([name, said(404, "not_found")]);
     }
   });

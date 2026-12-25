@@ -50,12 +50,13 @@ async function answered(tx: Tx, sql: string, values: unknown[]): Promise<{ ok: t
   }
 }
 
-type Seen = "customer_product" | "hub_meeting" | "hub_request" | "hub_stage";
+type Seen = "customer_product" | "hub_file" | "hub_meeting" | "hub_request" | "hub_stage";
 /** The thing is there for this customer. Asked before the row is written, so that a foreign id says "not_found". */
 async function mustSee(tx: Tx, table: Seen, id: string | undefined) {
   if (id === undefined) return;
   const sql = {
     customer_product: "select 1 from customer_product where id = $1",
+    hub_file: "select 1 from hub_file where id = $1 and shown",
     hub_meeting: "select 1 from hub_meeting where id = $1",
     hub_request: "select 1 from hub_request where id = $1",
     hub_stage: "select 1 from hub_stage where id = $1",
@@ -156,11 +157,37 @@ async function request(tx: Tx, r: NewRequest): Promise<{ ok: true; no: number }>
   return { ok: true, no: made.no };
 }
 
-/** The acts this server takes. The ones of the meetings' and requests' pages come with those pages. */
+/**
+ * A point for the agenda of a planned meeting. The same person sending the same words again within five minutes pressed
+ * twice: no second point is written.
+ */
+async function point(tx: Tx, b: Body<"add_point">): Promise<{ ok: true }> {
+  await mustSee(tx, "hub_meeting", b.meeting_id);
+  await mustSee(tx, "hub_file", b.file_id);
+  await tx.query("select pg_advisory_xact_lock(hashtextextended('hub_point:' || hub_person(), 0))");
+  const values = [b.meeting_id, b.text, b.file_id ?? null];
+  const before = await tx.query(
+    `select 1 from hub_meeting_point q
+      where q.meeting_id = $1 and q.text = $2 and q.file_id is not distinct from $3::uuid
+        and q.who = 'theirs:' || hub_person() and q.at > now() - interval '5 minutes'`,
+    values,
+  );
+  if (before.length === 0) {
+    // The database refuses a meeting that is over (hub_meeting_over).
+    await tx.query(
+      "insert into hub_meeting_point (customer_id, meeting_id, text, file_id) values (hub_customer(), $1, $2, $3)",
+      values,
+    );
+  }
+  return { ok: true };
+}
+
+/** The acts this server takes. */
 export const acts: Pick<
   Acts,
   | "answer_date"
   | "answer_approval"
+  | "add_point"
   | "add_file"
   | "tick_task"
   | "put_letter_away"
@@ -180,6 +207,8 @@ export const acts: Pick<
       b.answer,
       b.note ?? null,
     ]),
+
+  add_point: point,
 
   add_file: announce,
 
