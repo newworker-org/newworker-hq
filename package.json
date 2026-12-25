@@ -28,6 +28,7 @@
     "dev:access": "pnpm --filter @hq/access dev",
     "dev:hq": "pnpm --filter @hq/app dev",
     "dev:record": "cd services/record && uv run uvicorn --app-dir src record_service.app:app --reload --port 8788",
+    "demo": "pnpm install --frozen-lockfile --silent && tsx scripts/demo/main.ts",
     "people:add": "tsx services/access/src/cli/people.ts add",
     "live-look": "tsx scripts/live-look.ts",
     "people:off": "tsx services/access/src/cli/people.ts off",
@@ -101,6 +102,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
+    "@hono/node-server": "^2.1.9",
     "@hq/contracts": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",

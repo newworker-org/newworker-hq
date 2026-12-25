@@ -32,6 +32,16 @@ folder as a link, which the reader command needs. So after `uv add <name>`, run
 ships no wheel makes it fail. Then add the new names to the list.
 `tests/test_packaging.py` fails when `uv.lock` holds a name that is missing from it.
 
+### Try it, with a made-up model
+
+```sh
+pnpm demo                      # HQ on this machine: order a run for an invented brand and watch it. Ctrl-C ends it
+pnpm demo --run-seconds 10     # a faster run (a run takes about 120 seconds when left out)
+```
+
+No key and no money: model, search and web are invented, and every page says so. The first time it needs the internet, for the packages.
+It starts the database server when that is down, makes a database of its own and drops it at the end. It reads no `.env`.
+
 ### The database
 
 ```sh
