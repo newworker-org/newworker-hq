@@ -3,7 +3,8 @@
 // A page's words are somebody else's: they go after some days, and its address, title, day and fingerprint stay. A site
 // nobody has read the terms of belongs to the first brand that opens it, whoever's customer that brand is.
 
-import { type Doors, doorOf } from "../../pages/doors.js";
+import { type AskedPage, type ShutSite, shutSites } from "../../customer/shut-sites.js";
+import { bareHost, type Doors, doorOf } from "../../pages/doors.js";
 import type { Look } from "../../pages/types.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
@@ -11,7 +12,7 @@ import { type Tx, workAgain } from "../tx.js";
 import { newestVersion } from "./customer.js";
 import { kept, keptAll } from "./kept.js";
 import { caseOfMine, forgetTalks, type RunHeld } from "./runs.js";
-import { newestSites, termsLines } from "./sites.js";
+import { newestSites, termsLines, termsOf } from "./sites.js";
 import { type CustomerTx, everyCustomer, inCustomer, refuse } from "./tx.js";
 
 /**
@@ -35,6 +36,29 @@ export async function linesOf(tx: CustomerTx, caseId: string, termsDays?: number
     read: termsDays === undefined ? [] : await termsLines(tx, termsDays),
     own: [brand, c.site].filter((h) => typeof h === "string"),
   };
+}
+
+/** The sites this case was kept out of, and what stands in their terms (src/customer/shut-sites.ts). */
+export async function shutFor(tx: CustomerTx, caseId: string): Promise<ShutSite[]> {
+  const pages = await tx.query<AskedPage>(
+    "select address, final_address as final, opened, why from case_page where case_id = $1 order by at, id",
+    [caseId],
+  );
+  const [c] = await tx.query<{ address: string | null; product: string; ran: boolean }>(
+    `select address, product_id::text as product, exists (select 1 from case_run where case_id = $1) as ran
+       from customer_case where id = $1`,
+    [caseId],
+  );
+  if (!c) return refuse(`There is no such case: ${caseId}`);
+  const brand = c.ran && c.address !== null ? URL.parse(c.address)?.hostname : undefined;
+  const hosts = pages.flatMap((p) => URL.parse(p.final ?? p.address)?.hostname ?? []);
+  const own = brand ? [brand] : [];
+  return shutSites(pages, {
+    closed: (await newestVersion(tx, c.product)).file.team.closed_hosts,
+    sites: (await newestSites(tx))?.file.sources ?? [],
+    read: await termsOf(tx, [...new Set([...own, ...hosts].map(bareHost))]),
+    own,
+  });
 }
 
 /** Whether this case is the first to open a site without a line. A yes is kept, a no is counted. */

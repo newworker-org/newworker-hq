@@ -15,6 +15,7 @@ import { looksOf } from "./looks.js";
 import { CSS, FORMS } from "./page-look.js";
 import { isReading, READING, whyNot } from "./reading.js";
 import { type HeldBack, onlyWarns, openQuestions } from "./score.js";
+import type { ShutSite, ShutWhy } from "./shut-sites.js";
 import { isHome } from "./site.js";
 
 // ---------- the written case, as far as the page reads it ----------
@@ -135,6 +136,22 @@ export type WrittenCase = z.infer<typeof writtenCase>;
 type Team = VersionFile["team"];
 type Claim = WrittenCase["claims"][number];
 type Answer = WrittenCase["answers"][number];
+
+/** Why a program of ours stayed out of a site, in words that follow "Kendi sitesine girmedik". */
+const STAYED_OUT: Record<ShutWhy, string> = {
+  programs: "şartları programla okumayı yasaklıyor",
+  copying: "şartları izinsiz alıntıyı yasaklıyor",
+  private: "şartları yalnız kişisel kullanıma izin veriyor",
+  ask: "şartları önce izin istiyor",
+  closed: "programların girmesini istemiyor",
+  robots: "programların girmesini istemiyor",
+  house: "bu siteye hiçbir dosyada girmiyoruz",
+  not_seen: "şartlarının tamamını göremedik",
+  not_proven: "şartlarında bir engel var gibi görünüyor, emin olamadık",
+  terms: "şartlarını okuyamadık",
+  robots_unread: "programlara izin verip vermediğini okuyamadık",
+  pause: "iki sayfa arasında çok uzun bekletiyor",
+};
 
 // ---------- pieces ----------
 const hostOf = (address: string) => URL.parse(address)?.host.replace(/^www\./, "") ?? address;
@@ -955,6 +972,28 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     return html`<p>${link(page)} sayfasının kodunda ${few(those.length)} film duruyor, sayfada göremedik. Kimse izlemedi, siz izleyin: ${those.slice(0, 3).map((f, i) => [i > 0 && ", ", link(f.film, `film ${i + 1}`)])}${more > 0 && ` ve ${few(more)} film daha`}.</p>`;
   });
 
+  /** The sites a program of ours stayed out of. The brand's own is said before the file, the others wait behind a click. */
+  const shut = customer.sites ?? [];
+  const elsewhere = shut.filter((s) => !s.own);
+  const terms = (s: ShutSite) => [
+    s.sentence !== null && html` <q>${s.sentence}</q>`,
+    s.address !== null && [
+      " ",
+      link(s.address, "Sitenin şartları"),
+      s.day !== null && `, ${day(s.day)}`,
+    ],
+  ];
+  const stayedOut =
+    elsewhere.length > 0 &&
+    html`<section><h3>Girmediğimiz siteler</h3>${fold(
+      `${few(elsewhere.length)} site`,
+      [
+        html`<p>Orada yazanı okumadık. Kendiniz bakabilirsiniz.</p>`,
+        elsewhere.map((s) => html`<p><b>${s.host}</b>: ${STAYED_OUT[s.why]}.${terms(s)}</p>`),
+      ],
+      "rest",
+    )}</section>`;
+
   /** The file's own words for a step follow the day. What a person typed may begin with a name, so it stands as it is. */
   const step = (s: WrittenCase["states"][number]) => {
     const words = s.next_step ?? "";
@@ -1093,6 +1132,12 @@ ${otherRules}</section>`
 }
 ${!score && runs}
 <section class="file"><h2>Dosya</h2>${waiting > 0 && html`<p class="warn">${waiting} bilgiyi henüz kimse denetlemedi. Yanlarında yazıyor.</p>`}
+${shut
+  .filter((s) => s.own)
+  .map(
+    (s) =>
+      html`<p class="warn">Kendi sitesine girmedik (${s.host}): ${STAYED_OUT[s.why]}.${terms(s)}</p><p>Bu dosya başka kaynaklara dayanıyor.</p>`,
+  )}
 ${team.file_parts.map((p) => partOf(p.key, p.name))}
 ${
   notAsked.length > 0 &&
@@ -1103,7 +1148,8 @@ ${
   )}</section>`
 }
 ${sayings("Sizin söyledikleriniz", saidBy("theirs"))}
-${sayings("newworker’ın ekledikleri", saidBy("ours"))}</section>
+${sayings("newworker’ın ekledikleri", saidBy("ours"))}
+${stayedOut}</section>
 ${score && runs}
 <section class="history">${fold(
       `Geçmiş: ${history.length} adım`,

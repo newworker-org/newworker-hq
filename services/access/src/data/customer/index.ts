@@ -8,7 +8,15 @@ import { sha256 } from "../../sha256.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
-import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead, wordsOf } from "./pages.js";
+import {
+  firstOn,
+  keepPage,
+  linesOf,
+  type ReadPage,
+  shutFor,
+  sitesToRead,
+  wordsOf,
+} from "./pages.js";
 import { addReading } from "./reading.js";
 import { door, runCase } from "./run-case.js";
 import { runShown, runsOf } from "./run-look.js";
@@ -122,7 +130,7 @@ export function customers(pool: DbPool, clock: Clock) {
     /** A case as its page needs it: the whole of it, and the names of the people in it. */
     toLookAt: (caseId: string) =>
       inCase(caseId, null, async (tx) => ({
-        names: await names(tx, caseId),
+        names: { ...(await names(tx, caseId)), sites: await shutFor(tx, caseId) },
         runs: await runsOf(tx, caseId),
         /** The sites on our list, whatever their terms say of programs: a person may open each. */
         sites: (await linesOf(tx, caseId)).sites.map((s) => s.host),

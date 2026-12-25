@@ -214,6 +214,45 @@ describe("a page that was read for a case", () => {
     ]);
   });
 
+  it("names the sites that stayed shut on the page of its case, with what stands in their terms", async () => {
+    const { by, newCase } = await newCustomer();
+    const quote = "Yazılar izinsiz alıntılanamaz.";
+    const list = JSON.parse(LIST);
+    for (const s of list.sources) if (s.verdict === "ask") s.quote = quote;
+    writeFileSync(join(dir, "quoted.json"), JSON.stringify(list));
+    expect((await run("sites:load", join(dir, "quoted.json"), "--by", by)).status).toBe(0);
+    const read = `${unique()}.example`;
+    await owner(
+      `insert into site_terms (host, verdict, why, address, sentence, looked, who, at)
+       select $1, 'ask', 'private', 'https://' || $1 || '/yasal', 'Yalnız kişisel kullanım içindir.', '[]',
+              set_config('hq.customer_who', 'rule:site_terms', true), now()`,
+      [read],
+    );
+    const caseId = await newCase("Örnek Ambalaj", "https://ornek-ambalaj.example/");
+    const other = await newCase("Örnek Cam");
+    for (const [host, why] of [
+      ["haber.ornek-pazar.example", "ask"],
+      [`www.${read}`, "ask"],
+      ["linkedin.com", "closed"],
+    ]) {
+      const look = { address: `https://${host}/a`, at: AT, opened: "shut", why } as Look;
+      await db.keepPage({ caseId, who: RESEARCHER, look });
+    }
+    const none = { own: false, address: null, sentence: null, day: null };
+    expect((await db.toLookAt(caseId)).names.sites).toEqual([
+      {
+        ...{ ...none, host: "ornek-pazar.example", why: "ask", sentence: quote, day: "2026-12-20" },
+        address: "https://ornek-pazar.example/kosullar",
+      },
+      {
+        ...{ ...none, host: read, why: "private", sentence: "Yalnız kişisel kullanım içindir." },
+        ...{ address: `https://${read}/yasal`, day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) },
+      },
+      { ...none, host: "linkedin.com", why: "house" },
+    ]);
+    expect((await db.toLookAt(other)).names.sites).toEqual([]);
+  });
+
   it("is kept too when we saw a part of it or nothing, with the reason", async () => {
     const { newCase } = await newCustomer();
     const caseId = await newCase("Örnek Ambalaj");

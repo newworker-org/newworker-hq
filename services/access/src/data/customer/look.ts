@@ -2,6 +2,7 @@
 // stand on the page of one.
 
 import type { TeamFile } from "../../customer/forms.js";
+import type { ShutSite } from "../../customer/shut-sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
 type Named = { key: string; name: string }[];
@@ -55,7 +56,8 @@ export async function shelf(tx: CustomerTx): Promise<Shelf> {
   return rows[0] ?? refuse("There is no such customer");
 }
 
-/** What the page of a case needs beside the case: names only, by the ids that stand in it, and the films nobody saw. */
+/** What the page of a case needs beside the case: names only, by the ids that stand in it, the films nobody saw, and the
+ * sites we stayed out of. */
 export type Names = {
   name: string;
   time_zone: string;
@@ -63,6 +65,8 @@ export type Names = {
   people: { id: string; name: string }[];
   /** Films whose address stands only in the code of a page, so the reader couldn't say whether a visitor sees them. */
   films?: { page: string; film: string }[];
+  /** The sites a program of ours was kept out of, and why. */
+  sites?: ShutSite[];
 };
 
 export async function names(tx: CustomerTx, caseId: string): Promise<Names> {
