@@ -3,21 +3,8 @@
 
 import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { bareHost } from "./doors.js";
+import type { Link, Seen } from "./types.js";
 
-export type Link = { words: string; address: string };
-export type Seen = {
-  title: string;
-  /** The day the page gives for itself, and the day it says it was changed. As written there. */
-  date: string | null;
-  changed: string | null;
-  text: string;
-  /** The links in the page's own menu and foot that stay on the site. */
-  menu: Link[];
-  /** Links to the social channels it names. */
-  channels: string[];
-  /** The films that stand on it, its own files and those of a film site, each with the heading above it. */
-  films: Link[];
-};
 /**
  * `scripts`: something on it runs, so there may be more than we see. `waits`: a box a visitor sees still waits for its
  * script. `leads`: it sends its reader on by itself.

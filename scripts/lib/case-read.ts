@@ -28,6 +28,8 @@ const written = z.strictObject({
   scores: z.array(row),
   answers: z.array(row),
   answer_claims: z.array(row),
+  /** The pages it read, without their words. A file from before migration 0100 has none. */
+  pages: z.array(row).optional(),
   states: z.array(row).min(1),
   log: z.array(row).min(1),
 });
@@ -41,6 +43,7 @@ const PARTS = [
   ["scores", "case_score"],
   ["answers", "case_score_answer"],
   ["answer_claims", "case_score_claim"],
+  ["pages", "case_page"],
   ["states", "case_state"],
 ] as const;
 

@@ -1,0 +1,132 @@
+// The pages a case read, and which sites it may open (docs/page-reader.md; migration 0100).
+//
+// A page's words are somebody else's: they go after some days, and its address, title, day and fingerprint stay. A site
+// nobody has read the terms of belongs to the first brand that opens it, whoever's customer that brand is.
+
+import { type Doors, doorOf } from "../../pages/doors.js";
+import type { Look } from "../../pages/types.js";
+import type { DbPool } from "../../platform/types.js";
+import { sha256 } from "../../sha256.js";
+import { type Tx, workAgain } from "../tx.js";
+import { newestVersion } from "./customer.js";
+import { newestSites } from "./sites.js";
+import { type CustomerTx, everyCustomer, inCustomer, refuse } from "./tx.js";
+
+/** The sites a case may open, as they stand now, and the list they came from. */
+export async function linesOf(tx: CustomerTx, caseId: string) {
+  const rows = await tx.query<{ product: string; address: string | null; site: string | null }>(
+    `select c.product_id::text as product, c.address, u.site
+       from customer_case c join customer u on u.id = c.customer_id where c.id = $1`,
+    [caseId],
+  );
+  const c = rows[0] ?? refuse(`There is no such case: ${caseId}`);
+  const { file } = await newestVersion(tx, c.product);
+  const list = await newestSites(tx);
+  const brand = c.address === null ? null : URL.parse(c.address)?.hostname;
+  return {
+    listId: list?.id ?? null,
+    closed: file.team.closed_hosts,
+    sites: (list?.file.sources ?? []).map(({ host, verdict }) => ({ host, verdict })),
+    own: [brand, c.site].filter((h) => typeof h === "string"),
+  };
+}
+
+/** Whether this case is the first to open a site without a line. A yes is kept, a no is counted. */
+export function firstOn(pool: DbPool, caseId: string, host: string): Promise<boolean> {
+  return workAgain(pool, async (tx) => {
+    // One at a time: a site and the one above it are two rows of one house.
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('site_first', 0))");
+    const others = await tx.query(
+      `update site_first set wanted = wanted + 1
+        where case_id <> $2 and (host = $1 or right(host, length($1) + 1) = '.' || $1 or right($1, length(host) + 1) = '.' || host)
+       returning host`,
+      [host, caseId],
+    );
+    if (others.length > 0) return false;
+    await tx.query(
+      "insert into site_first (host, case_id) values ($1, $2) on conflict (host) do nothing",
+      [host, caseId],
+    );
+    return true;
+  });
+}
+
+/** The sites opened for one brand that nobody has read the terms of yet. What a second brand wanted comes first. */
+export function sitesToRead(pool: DbPool) {
+  return workAgain(pool, async (tx: Tx) => {
+    const sites = (await newestSites(tx))?.file.sources ?? [];
+    const rows = await tx.query<{ host: string; opened_on: string; wanted: number }>(
+      `select host, to_char(at at time zone 'UTC', 'YYYY-MM-DD') as opened_on, wanted
+         from site_first order by wanted desc, at, host`,
+    );
+    return rows.filter((r) => doorOf(r.host, { closed: [], sites, own: [] }) === "unread");
+  });
+}
+
+// ---------- the pages ----------
+/** What PostgreSQL can keep: no zero byte, no half of a character. */
+const kept = (text: string) => text.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\ufffd");
+const keptAll = <T>(value: T): T =>
+  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "string" ? kept(v) : v));
+const isAddress = (a: string | undefined): a is string =>
+  a !== undefined && /^https?:\/\//.test(a) && URL.canParse(a) && a.length <= 2000;
+/** The day a page gives for itself, as it wrote it. Null when there is no such day. */
+function dayOf(date: string | null): string | null {
+  const day = /^\d{4}-\d\d-\d\d/.exec(date ?? "")?.[0];
+  const at = day === undefined ? null : new Date(`${day}T00:00:00Z`);
+  return at && !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day ?? "")
+    ? (day ?? null)
+    : null;
+}
+
+export type ReadPage = {
+  caseId: string;
+  /** The agent that asked for it. */
+  who: string;
+  look: Look;
+  listId?: string | null;
+  runId?: string | null;
+};
+/** Keeps what the reader said of one page. Null for what is no address: those may be anybody's words. */
+export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | null> {
+  const { look } = p;
+  if (!isAddress(look.address)) return null;
+  const seen = look.opened === "content" || look.opened === "part" ? look : null;
+  const text = seen && kept(seen.text);
+  const beside =
+    seen &&
+    keptAll({ menu: seen.menu, channels: seen.channels, films: seen.films, changed: seen.changed });
+  const final = "final" in look && isAddress(look.final) ? look.final : null;
+  const rows = await tx.query<{ id: string }>(
+    `insert into case_page (customer_id, case_id, address, opened, why, status, final_address, title, page_day, text, beside, sha256, list_id, run_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11::jsonb, $12, $13, $14) returning id::text`,
+    [
+      ...[tx.customerId, p.caseId, look.address, look.opened],
+      ...["why" in look ? look.why : null, "status" in look ? look.status : null, final],
+      ...[seen && (kept(seen.title.slice(0, 300)).trim() || null), seen && dayOf(seen.date)],
+      ...[text, beside && JSON.stringify(beside), text === null ? null : await sha256(text)],
+      ...[p.listId ?? null, p.runId ?? null],
+    ],
+  );
+  return rows[0]?.id ?? refuse("The page was not kept");
+}
+
+/** Deletes the words of every page read that many days ago or earlier. One line in the log for each case. */
+export async function forgetPages(pool: DbPool, days: number, now: Date): Promise<number> {
+  let all = 0;
+  for (const id of await everyCustomer(pool))
+    all += await inCustomer(pool, id, "rule:page_words", async (tx) => {
+      const rows = await tx.query<{ n: number }>(
+        `with gone as (
+           update case_page set text = null, beside = null
+            where text is not null and at <= $1::timestamptz - make_interval(days => $2) returning case_id),
+         line as (
+           insert into customer_log (customer_id, act, object, case_id, result)
+           select $3, 'erased', 'page', case_id, $4 from gone group by case_id)
+         select count(*)::int as n from gone`,
+        [now.toISOString(), days, tx.customerId, `after_${days}_days`],
+      );
+      return rows[0]?.n ?? 0;
+    });
+  return all;
+}

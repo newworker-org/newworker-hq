@@ -2,10 +2,12 @@
 // writes SQL for these tables. The commands (src/cli/customer.ts) call this today, the runs of group 2 will.
 
 import type { ChecksFile, ClaimsFile, CustomerFile, ReadingFile } from "../../customer/forms.js";
+import type { Doors } from "../../pages/doors.js";
 import type { Clock, DbPool } from "../../platform/types.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
+import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead } from "./pages.js";
 import { addReading } from "./reading.js";
 import { loadSites, type NewSites } from "./sites.js";
 import { type CustomerTx, customerWith, everyCustomer, idOfShort, inCustomer } from "./tx.js";
@@ -43,6 +45,15 @@ export function customers(pool: DbPool, clock: Clock) {
       loadTeam(pool, await customerWith(pool, "product", v.productId), v),
     /** Saves the list of sites whose terms somebody read. One for every customer. The same content twice is one list. */
     loadSites: (l: NewSites) => loadSites(pool, l),
+    /** Which sites a case may open, and the list of sites that stands (docs/page-reader.md). */
+    doors: async (caseId: string): Promise<Doors & { listId: string | null }> => ({
+      ...(await inCase(caseId, null, (tx) => linesOf(tx, caseId))),
+      first: (host) => firstOn(pool, caseId, host),
+    }),
+    /** Sites that wait for somebody to read their terms: each was opened for one brand. */
+    sitesToRead: () => sitesToRead(pool),
+    /** Keeps what the reader said of a page. Its id, or null for what was no address. */
+    keepPage: (p: ReadPage) => inCase(p.caseId, p.who, (tx) => keepPage(tx, p)),
     openCase: async (c: cases.NewCase) =>
       inCustomer(pool, await customerWith(pool, "product", c.productId), c.who, async (tx) =>
         cases.openCase(tx, c, await today(tx)),

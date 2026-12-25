@@ -4,6 +4,8 @@
 //   pnpm team:check <folder>                                  reads a team's folder and lists every fault. No database
 //   pnpm team:load <folder> --product <id> --by <who>         saves it as the product's next version
 //   pnpm sites:load <file> --by <who>                         the sites whose terms somebody read, one list for all teams
+//   pnpm sites:to-read <file>                                 the sites opened for one brand that wait for somebody to read
+//                                                             their terms. The file never inside this repository
 //   pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>]...
 //                  [--field <key>=<value>]... [--same-name] --by <who>
 //   pnpm case:add <case> <file>                               a researcher's file (claims/1): claims, answers, then the score.
@@ -64,6 +66,7 @@ const USAGE = `usage: pnpm <command>
   team:check <folder>
   team:load <folder> --product <id> --by <who>
   sites:load <file> --by <who>
+  sites:to-read <file>
   case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>] [--field <key>=<value>] [--same-name] --by <who>
   case:add <case> <claims or reading file>
   case:check <case> <checks file>
@@ -120,6 +123,7 @@ const COMMANDS: Readonly<Record<string, { files: number; takes: string[] }>> = {
   "team:check": { files: 1, takes: [] },
   "team:load": { files: 1, takes: ["product!", "by!"] },
   "sites:load": { files: 1, takes: ["by!"] },
+  "sites:to-read": { files: 1, takes: [] },
   "case:open": {
     files: 0,
     takes: ["product!", "mode!", "name!", "address", "other-name", "field", "same-name", "by!"],
@@ -272,6 +276,17 @@ async function runIn(
     }
     case "sites:load":
       return sitesIn(db, basename(first), textOf(first), who);
+    case "sites:to-read": {
+      const sites = await db.sitesToRead();
+      const format = "sites_to_read/1";
+      keep(first, `${JSON.stringify({ format, sites }, null, 1)}\n`, (there) =>
+        there.includes(`"${format}"`),
+      );
+      const wanted = sites.filter((s) => s.wanted > 0).length;
+      return [
+        `${sites.length} ${sites.length === 1 ? "site waits" : "sites wait"} for somebody to read their terms, ${wanted} of them wanted by a second brand`,
+      ];
+    }
     case "case:open":
       return standing(
         await db.openCase({
@@ -325,7 +340,7 @@ function pair(field: string): [string, string] {
   return [field.slice(0, at), field.slice(at + 1)];
 }
 
-// Run as a script: pnpm customer:load, team:check, team:load, sites:load, case:…
+// Run as a script: pnpm customer:load, team:check, team:load, sites:load, sites:to-read, case:…
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const envFile = join(REPO_ROOT, ".env");
   if (existsSync(envFile)) process.loadEnvFile(envFile);

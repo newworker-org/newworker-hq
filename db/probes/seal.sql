@@ -5881,7 +5881,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6098,7 +6098,7 @@ select pg_temp.same('p781 every table that belongs to a customer is sealed by th
            or exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and 'hq_app' = any (p.roles) and p.cmd <> 'ALL' and p.policyname <> 'customer_short_name_find')
            or has_any_column_privilege('hq_ingest', c.oid, 'select, insert, update') or has_any_column_privilege('hq_share', c.oid, 'select, insert, update')
            or has_table_privilege('hq_app', c.oid, 'delete, truncate') or not has_table_privilege('hq_maint', c.oid, 'delete'))), 'none open'),
-  'case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
+  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_score, case_score_answer, case_score_claim, case_state, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
 
 -- Every table's rows seen, as one number. A has 1 customer, 1 short name, 1 person, 1 duty, 1 product, 1 version, 1 case,
 -- 1 state, 2 claims, 1 tie, 1 answer handed in, 1 score, 2 answers in it, 1 score claim, 1 check. Without the short name, which
@@ -6295,7 +6295,7 @@ select pg_temp.same('p792 the erase right alone empties the words of a claim abo
   '1 0 42501 42501');
 select pg_temp.same('p793 the erase right deletes a whole customer, table by table, and leaves the other one whole',
   pg_temp.cust('', $q$do $d$ declare t text; begin
-     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim',
+     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_page', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim',
                               'customer_case', 'team_version', 'customer_product', 'customer_duty', 'customer_person', 'customer_short_name'] loop
        execute format('delete from %I where customer_id = %L', t, '00000000-0000-0000-0000-0000000093a0');
      end loop;
@@ -6330,6 +6330,49 @@ select pg_temp.same('p796 the list of sites is every team''s and names no custom
   (has_any_column_privilege('hq_ingest', 'site_list', 'select, insert, update') or has_any_column_privilege('hq_share', 'site_list', 'select, insert, update'))::text || ' ' ||
   (select count(*) from pg_attribute where attrelid = 'site_list'::regclass and attname ~ 'customer' and not attisdropped),
   '1 42501 42501 23502 on1off 1 0 42501 42501 42501 false 0');
+-- One page of each customer that stays for the two probes: what a role sees and may not change needs a row.
+create function pg_temp.probe_pages() returns text language plpgsql as $$
+begin
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'agent:researcher', true);
+  insert into case_page (customer_id, case_id, address, opened, why, title, text, beside, sha256) values
+    ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', 'https://ornek-haber.example/zam', 'content', null, 'Örnek', 'Sözler', '{}', repeat('a', 64)), ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 'https://ornek-haber.example/zam', 'content', null, 'Örnek', 'Sözler', '{}', repeat('a', 64));
+  insert into site_first (host, case_id) values ('ornek-haber.example', '00000000-0000-0000-0000-0000000093b4');
+  perform set_config('hq.all_brains', 'off', true), set_config('hq.customer_who', '', true);
+  return '2';
+end $$;
+select pg_temp.same('p797 a page a case read is seen with its customer named and by no sign-in session, goes into no other customer''s case, and is written once: of it only the words go, whole, and never come back; the erase right alone takes a name out of the rest, or the row',
+  pg_temp.probe_pages() || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) || ':' || count(*) filter (where customer_id <> '00000000-0000-0000-0000-0000000093a0') from case_page$q$) || ' ' ||
+  pg_temp.cust('', $q$select count(*) from case_page$q$) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) from case_page$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$insert into case_page (customer_id, case_id, address, opened, why, title, text, beside, sha256) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', 'https://ornek-haber.example/zam', 'content', null, 'Örnek', 'Sözler', '{}', repeat('a', 64))$q$,
+    $q$insert into case_page (customer_id, case_id, address, opened, why, title, text, beside, sha256) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093b4', 'https://ornek-haber.example/zam', 'content', null, 'Örnek', 'Sözler', '{}', repeat('a', 64))$q$]) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$update case_page set text = null, beside = null$q$) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$update case_page set text = null$q$,
+    $q$update case_page set text = 'Başka'$q$,
+    $q$update case_page set title = 'Başka'$q$,
+    $q$do $d$ begin update case_page set text = null, beside = null; update case_page set text = 'Geri', beside = '{}'; end $d$$q$,
+    $q$delete from case_page$q$]) || ' ' ||
+  pg_temp.cust('', $q$do $d$ begin perform set_config('hq.all_brains', 'on', true); update case_page set title = 'Başka'; end $d$$q$, current_user) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$update case_page set title = null, address = 'https://ornek-haber.example/', text = null, beside = null where customer_id = '00000000-0000-0000-0000-0000000093a0'$q$, 'hq_maint') || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[$q$update case_page set opened = 'part', why = 'script'$q$, $q$update case_page set sha256 = repeat('b', 64)$q$], 'hq_maint') || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select string_agg(act || ' ' || object || ' ' || result, ',') from customer_log where object = 'page'$q$),
+  '2 1:0 0 0 23503,42501 1 42501 42501 1 42501 added page content');
+select pg_temp.same('p798 the sites opened before anybody read their terms are one list for all teams that names no customer: our own work adds one, once, and counts who wanted it; a sign-in session sees and adds none, nobody moves or takes a row away, and an erased case takes its own along',
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) from site_first$q$) || ' ' ||
+  pg_temp.cust('', $q$insert into site_first (host, case_id) values ('ornek-dergi.example', '00000000-0000-0000-0000-0000000093a4')$q$) || ' ' ||
+  pg_temp.cust('', $q$insert into site_first (host, case_id) values ('ornek-haber.example', '00000000-0000-0000-0000-0000000093a4')$q$) || ' ' ||
+  pg_temp.cust('', $q$update site_first set wanted = wanted + 1$q$) || ' ' ||
+  pg_temp.cust('', $q$select count(*) from site_first$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust('', $q$insert into site_first (host, case_id) values ('ornek-dergi.example', '00000000-0000-0000-0000-0000000093a4')$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('', array[$q$update site_first set case_id = '00000000-0000-0000-0000-0000000093a4'$q$, $q$update site_first set host = 'x.example'$q$, $q$delete from site_first$q$, $q$truncate site_first$q$]) || ' ' ||
+  pg_temp.cust_each('', array[$q$select count(*) from site_first$q$, $q$delete from site_first$q$], 'hq_maint') || ' ' ||
+  pg_temp.cust('', $q$do $d$ declare t text; begin foreach t in array array['customer_log', 'case_state', 'case_page', 'case_claim', 'customer_case'] loop execute format('delete from %I where customer_id = %L', t, '00000000-0000-0000-0000-0000000093b0'); end loop; set constraints all immediate; end $d$$q$, 'hq_maint') || ' ' ||
+  (has_any_column_privilege('hq_ingest', 'site_first', 'select, insert, update') or has_any_column_privilege('hq_share', 'site_first', 'select, insert, update'))::text || ' ' ||
+  (select count(*) from pg_attribute where attrelid = 'site_first'::regclass and attname ~ 'customer' and not attisdropped),
+  '1 1 23505 1 0 42501 42501 42501 0 false 0');
 rollback to savepoint probe_customer;
 
 rollback;

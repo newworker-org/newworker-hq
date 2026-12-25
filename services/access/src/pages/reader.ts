@@ -12,28 +12,11 @@
 import { textOf } from "../identity/fetch-site.js";
 import { checkAddress, onNeverList } from "../search/address.js";
 import type { PagesConfig } from "./config.js";
-import { bareHost, type Doors, doorOf, type Shut } from "./doors.js";
+import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
-import { lookAt, type Seen } from "./look.js";
+import { lookAt } from "./look.js";
 import { robotsClosedTo } from "./robots.js";
-
-type Asked = { address: string; at: string };
-/** Where the address led, and what its server answered. */
-type There = { final: string; status: number };
-export type Look = Asked &
-  (
-    | (There & Seen & { opened: "content" })
-    /** We saw only a part of it: the rest waits for a script, or the page is longer than what we keep. */
-    | (There & Seen & { opened: "part"; why: "script" | "cut" })
-    /** The site said no: an error, or a wall that asks for a person. */
-    | (There & { opened: "refused" })
-    /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
-    | (There & { opened: "empty"; why: "needs_browser" | "not_a_page" | "no_words" })
-    /** We did not open it. */
-    | { opened: "shut"; why: "address" | Shut | "robots" | "robots_unread"; final?: string }
-    /** Nobody refused: the line broke, it took too long, or our run was stopped. It may be tried again. */
-    | { opened: "failed"; why: "network" | "time" | "stopped" }
-  );
+import type { Asked, Look } from "./types.js";
 
 /** Reads one page. Never throws: a page that can't be read says why. */
 export type PageReader = {
