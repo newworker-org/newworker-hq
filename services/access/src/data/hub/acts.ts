@@ -2,7 +2,13 @@
 // answer, that an answer stands once, that a meeting is over. This file writes, and turns a refusal of the database into
 // the contract's word. It names no customer and no writer: both are the session's.
 
-import type { HUB_ACTS, HubAct, HubRefusal } from "@hq/contracts";
+import {
+  type HUB_ACTS,
+  HUB_FILES_AN_HOUR,
+  HUB_REQUESTS_AN_HOUR,
+  type HubAct,
+  type HubRefusal,
+} from "@hq/contracts";
 import type { Tx } from "../tx.js";
 
 /** It was not done, and nothing was written. `word` is what the contract calls the reason. */
@@ -64,30 +70,51 @@ async function mustSee(tx: Tx, table: Seen, id: string | undefined) {
   if ((await tx.query(sql, [id])).length === 0) no("not_found");
 }
 
-/** Programs and scripts: nobody of ours should be able to start one by opening a customer's file. */
+/** Programs, scripts and disk images: nobody of ours should be able to start one by opening a customer's file. */
 const PROGRAMS =
-  /\.(apk|app|bat|cmd|com|cpl|dll|dmg|exe|hta|jar|js|jse|lnk|msi|msix|pif|pkg|ps1|reg|scr|sh|vbe|vbs|wsf)$/i;
+  /\.(apk|app|bat|cmd|com|cpl|dll|dmg|exe|hta|img|iso|jar|js|jse|lnk|msi|msix|nrg|pif|pkg|ps1|reg|scr|sh|sparseimage|toast|udf|vbe|vbs|vdi|vhd|vhdx|vmdk|wim|wsf)$/i;
+/** Windows drops dots and spaces at the end of a name, and nobody sees the rest: "a.exe." would be a program again. */
+const TAIL = /[\s.\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+$/u;
 const TYPE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
 
 /** Says what file is coming. The row lives for an hour, for this sign-in, and becomes the file when the bytes are there. */
 async function announce(tx: Tx, b: Body<"add_file">): Promise<{ ok: true; id: string }> {
   // "text/plain; charset=utf-8" is a text: what follows the type says how to read it, not what it is.
   const type = (b.type.split(";", 1)[0] ?? "").trim().toLowerCase();
-  if (!TYPE.test(type) || PROGRAMS.test(b.name.trim())) no("type_not_taken");
+  const name = b.name.replace(TAIL, "");
+  if (name === "") no("bad_request");
+  if (!TYPE.test(type) || PROGRAMS.test(name)) no("type_not_taken");
   const at = (kind: "stage" | "meeting" | "request") => (b.to?.kind === kind ? b.to.id : undefined);
   await mustSee(tx, "hub_stage", at("stage"));
   await mustSee(tx, "hub_meeting", at("meeting"));
   await mustSee(tx, "hub_request", at("request"));
+  await oneByOne(tx, "hub_upload");
+  // An announcement goes when its file is made, so both are counted. This sign-in sees its own announcements only.
+  await notTooMany(
+    tx,
+    `select (select count(*) from hub_upload u where u.at > now() - interval '1 hour')
+          + (select count(*) from hub_file f where f.who = 'theirs:' || hub_person() and f.at > now() - interval '1 hour') as n`,
+    HUB_FILES_AN_HOUR,
+  );
   const [row] = await tx.query<{ id: string }>(
     `insert into hub_upload (customer_id, name, type, bytes, sha256, stage_id, meeting_id, request_id)
      values (hub_customer(), $1, $2, $3, $4, $5, $6, $7) returning id`,
     [
-      ...[b.name, type, b.bytes, b.sha256],
+      ...[name, type, b.bytes, b.sha256],
       ...[at("stage") ?? null, at("meeting") ?? null, at("request") ?? null],
     ],
   );
   if (!row) throw new Error("the file was not announced");
   return { ok: true, id: row.id };
+}
+
+/** Two sendings of one person wait for each other, so the second one sees the first. */
+const oneByOne = (tx: Tx, what: "hub_request" | "hub_request_line" | "hub_point" | "hub_upload") =>
+  tx.query("select pg_advisory_xact_lock(hashtextextended($1 || ':' || hub_person(), 0))", [what]);
+
+async function notTooMany(tx: Tx, count: string, most: number) {
+  const [sent] = await tx.query<{ n: string }>(count);
+  if (Number(sent?.n) >= most) no("too_many");
 }
 
 type NewRequest = {
@@ -124,10 +151,7 @@ async function request(tx: Tx, r: NewRequest): Promise<{ ok: true; no: number }>
     r.after ?? null,
     r.instead_of ?? null,
   ];
-  // Two sendings of one person wait for each other, so the second one sees the first.
-  await tx.query(
-    "select pg_advisory_xact_lock(hashtextextended('hub_request:' || hub_person(), 0))",
-  );
+  await oneByOne(tx, "hub_request");
   const before = await tx.query<{ no: number }>(
     `select r.no from hub_request r
       where r.from_person = hub_person() and r.at > now() - interval '5 minutes'
@@ -139,6 +163,12 @@ async function request(tx: Tx, r: NewRequest): Promise<{ ok: true; no: number }>
     [...values, files],
   );
   if (before[0]) return { ok: true, no: before[0].no };
+  // One that we typed for them after a call is not theirs to count.
+  await notTooMany(
+    tx,
+    "select count(*) as n from hub_request r where r.who = 'theirs:' || hub_person() and r.at > now() - interval '1 hour'",
+    HUB_REQUESTS_AN_HOUR,
+  );
   const [made] = await tx.query<{ id: string; no: number }>(
     `insert into hub_request (customer_id, kind, title, text, product_id, page, times, people, after_meeting, instead_of)
      values (hub_customer(), $1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, no`,
@@ -164,7 +194,7 @@ async function request(tx: Tx, r: NewRequest): Promise<{ ok: true; no: number }>
 async function point(tx: Tx, b: Body<"add_point">): Promise<{ ok: true }> {
   await mustSee(tx, "hub_meeting", b.meeting_id);
   await mustSee(tx, "hub_file", b.file_id);
-  await tx.query("select pg_advisory_xact_lock(hashtextextended('hub_point:' || hub_person(), 0))");
+  await oneByOne(tx, "hub_point");
   const values = [b.meeting_id, b.text, b.file_id ?? null];
   const before = await tx.query(
     `select 1 from hub_meeting_point q
@@ -182,18 +212,33 @@ async function point(tx: Tx, b: Body<"add_point">): Promise<{ ok: true }> {
   return { ok: true };
 }
 
+/**
+ * A line under a request, by anybody of the customer. The database takes a waiting or finished request up again with it.
+ * The same words again within five minutes were a second press, unless one of ours wrote in between.
+ */
+async function writeLine(tx: Tx, b: Body<"write_line">): Promise<{ ok: true }> {
+  await mustSee(tx, "hub_request", b.request_id);
+  await mustSee(tx, "hub_file", b.file_id);
+  await oneByOne(tx, "hub_request_line");
+  const values = [b.request_id, b.text, b.file_id ?? null];
+  const before = await tx.query(
+    `select 1 from hub_request_line l
+      where l.request_id = $1 and l.text = $2 and l.file_id is not distinct from $3::uuid
+        and l.who = 'theirs:' || hub_person() and l.at > now() - interval '5 minutes'
+        and not exists (select from hub_request_line o where o.request_id = $1 and o.at > l.at and o.who not like 'theirs:%')`,
+    values,
+  );
+  if (before.length === 0) {
+    await tx.query(
+      "insert into hub_request_line (customer_id, request_id, text, file_id) values (hub_customer(), $1, $2, $3)",
+      values,
+    );
+  }
+  return { ok: true };
+}
+
 /** The acts this server takes. */
-export const acts: Pick<
-  Acts,
-  | "answer_date"
-  | "answer_approval"
-  | "add_point"
-  | "add_file"
-  | "tick_task"
-  | "put_letter_away"
-  | "send_request"
-  | "ask_meeting"
-> = {
+export const acts: Acts = {
   answer_date: (tx, b) =>
     answered(tx, "update hub_stage_date set state = $2, note = $3 where id = $1 returning id", [
       b.date_id,
@@ -236,6 +281,7 @@ export const acts: Pick<
   },
 
   send_request: (tx, b) => request(tx, b),
+  write_line: writeLine,
   ask_meeting: (tx, b) => request(tx, { ...b, kind: "ask" }),
 };
 export type HubActHere = keyof typeof acts;

@@ -7,10 +7,11 @@
 //   GET /api/c/hub/meetings     every meeting, the newest start first
 //   GET /api/c/hub/meetings/search?q=   a word or a decision in the shared notes
 //   GET /api/c/hub/meetings/:no one meeting whole
+//   GET /api/c/hub/requests/:no one request whole, with what was said under it
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
 //   GET /api/c/hub/files/:no    a file, always as a download
 //   PUT /api/c/hub/files/:id    the bytes of a file that "add_file" announced
-//   POST /api/c/hub/acts/:act   what a customer does: an answer to a day or an approval, a task done, a request
+//   POST /api/c/hub/acts/:act   what a customer does: an answer to a day or an approval, a task done, a request, a line
 //
 // Mounted before the customer's other calls (app.ts), with the same sign-in and cookie. Every call here runs in the hub's
 // own door (data/hub/tx.ts): the customer comes from the session, and no address, body or header names one. Every answer
@@ -29,6 +30,7 @@ import {
   hubMeetings,
   hubPeople,
   hubPlan,
+  hubRequest,
   hubStage,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
@@ -41,6 +43,7 @@ import { home } from "../data/hub/home.js";
 import { meeting, meetings, search } from "../data/hub/meetings.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
+import { request } from "../data/hub/requests.js";
 import { hubWork, NotOpen } from "../data/hub/tx.js";
 import type { Data } from "../data/index.js";
 import type { Tx } from "../data/tx.js";
@@ -54,7 +57,7 @@ const nothing = (c: Context) => refused(c, "not_found");
 /** The longest text an act takes is 5,000 letters. */
 const ACT_LIMIT_BYTES = 64 * 1024;
 
-const STATUS: Record<HubRefusal, 400 | 401 | 403 | 404 | 409 | 413 | 415> = {
+const STATUS: Record<HubRefusal, 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429> = {
   not_signed_in: 401,
   not_open: 403,
   not_found: 404,
@@ -65,6 +68,7 @@ const STATUS: Record<HubRefusal, 400 | 401 | 403 | 404 | 409 | 413 | 415> = {
   meeting_over: 409,
   too_large: 413,
   type_not_taken: 415,
+  too_many: 429,
 };
 const refused = (c: Context, word: HubRefusal) => c.json({ error: word }, STATUS[word]);
 
@@ -130,6 +134,12 @@ export function hubRoutes(platform: Platform, data: Data) {
     const no = numberIn(c.req.param("no"));
     const found = await inHub(c, async (tx) => (no === null ? null : meeting(tx, no)));
     return found === null ? nothing(c) : c.json(hubMeeting.parse(found));
+  });
+
+  api.get("/requests/:no", async (c) => {
+    const no = numberIn(c.req.param("no"));
+    const found = await inHub(c, async (tx) => (no === null ? null : request(tx, no)));
+    return found === null ? nothing(c) : c.json(hubRequest.parse(found));
   });
 
   api.post(

@@ -12,6 +12,7 @@ import {
   hubMeetings,
   hubPeople,
   hubPlan,
+  hubRequest,
   hubStage,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,6 +55,7 @@ function screens(name: Sample) {
     stage: Record<string, unknown>;
     meetings: unknown;
     meeting: Record<string, unknown>;
+    request: Record<string, unknown>;
   };
 }
 
@@ -80,7 +82,16 @@ const homes = {} as Record<Sample, HubHome>;
 
 const get = (cookie: string | undefined, path: string) =>
   h.call(`/api/c/hub/${path}`, cookie ? { cookie } : {});
-const READS = ["frame", "home", "plan", "stages/1", "people", "meetings", "meetings/1"];
+const READS = [
+  "frame",
+  "home",
+  "plan",
+  "stages/1",
+  "people",
+  "meetings",
+  "meetings/1",
+  "requests/1",
+];
 
 beforeAll(async () => {
   await loadHubSamples(OWNER_URL);
@@ -145,6 +156,14 @@ describe.each(["ajans", "uretim"] as const)(
         const reply = await get(cookies[name], `meetings/${no}`);
         expect(reply.status, `meeting ${no}: ${reply.text}`).toBe(200);
         expect(hubMeeting.parse(reply.json), `meeting ${no}`).toEqual(hubMeeting.parse(sample));
+      }
+    });
+
+    it("every request whole", async () => {
+      for (const [no, sample] of Object.entries(screens(name).request)) {
+        const reply = await get(cookies[name], `requests/${no}`);
+        expect(reply.status, `request ${no}: ${reply.text}`).toBe(200);
+        expect(hubRequest.parse(reply.json), `request ${no}`).toEqual(hubRequest.parse(sample));
       }
     });
 

@@ -11,7 +11,7 @@ import type {
 } from "@hq/contracts";
 import type { Tx } from "../tx.js";
 import { type Names, names } from "./people.js";
-import { fileOut, type TaskRow, tasksOut } from "./rows.js";
+import { FILE, type FileRow, fileOut, type TaskRow, tasksOut } from "./rows.js";
 import { PRODUCT, rowsOf } from "./tx.js";
 
 type PersonRow = Omit<HubMeetingShort["people"][number], "person"> & {
@@ -77,12 +77,8 @@ type Point = HubMeeting["points"][number];
 type PointRow = Omit<Point, "by" | "file"> & {
   meeting: number;
   who: string;
-  file: (Omit<NonNullable<Point["file"]>, "by"> & { by: string | null }) | null;
+  file: FileRow | null;
 };
-
-/** The file of a row "f", or null. */
-const FILE = `case when f.id is not null then json_build_object('id', f.id, 'no', f.no, 'name', f.name,
-                'type', f.type, 'bytes', f.bytes, 'at', f.at, 'by', f.who) end`;
 
 async function points(tx: Tx, who: Names, sql: string, values: unknown[]) {
   const rows = await rowsOf<PointRow>(
@@ -185,7 +181,7 @@ export async function meeting(tx: Tx, no: number): Promise<HubMeeting | null> {
     `select ${TASK} from ${TASKS} where t.meeting_id = $1 order by t.no`,
     [m.id],
   );
-  const files = await rowsOf<Omit<HubMeeting["files"][number], "by"> & { by: string | null }>(
+  const files = await rowsOf<FileRow>(
     tx,
     // A file that hangs on a point of the agenda stands there, not a second time.
     `select f.id, f.no, f.name, f.type, f.bytes, f.at, f.who as by from hub_file f
