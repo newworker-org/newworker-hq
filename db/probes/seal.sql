@@ -37,6 +37,7 @@
 -- Probe 780 came with migration 0090 (a report sheet and its topic) and stands at the end, after p779.
 -- Probes 781 to 795 came with migration 0093 (a customer above its products, and its cases) and stand at the end. The answers
 -- of migration 0097 and the points of 0098 are in them.
+-- Probe 796 came with migration 0099 (the list of sites) and stands beside them.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -5880,7 +5881,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6307,6 +6308,28 @@ select pg_temp.same('p794 every row leaves its own line in the log, and no line 
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) from customer_log l where l::text ~* 'örnek|ornek|http|müdür|genel'$q$) || '|' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select string_agg(who || ' ' || act || ' ' || result, ', ' order by seq) from customer_log where object in ('claim', 'check', 'score')$q$),
   'case:1 check:1 claim:2 customer:1 duty:1 person:1 product:1 score:1 short_name:1 state:1 tie:1 version:1|0|agent:researcher added sourced, agent:researcher added sourced, agent:researcher added 60-100/passed, agent:checker added holds');
+-- One list that stays for the probe: what a role sees and may not change needs a row.
+create function pg_temp.probe_sites() returns text language plpgsql as $$
+begin
+  perform set_config('hq.customer_who', 'ours:00000000-0000-0000-0000-000000009301', true);
+  insert into site_list (n, sha256, file) values (1, repeat('a', 64), '{"sources": []}');
+  perform set_config('hq.customer_who', '', true);
+  return '1';
+end $$;
+select pg_temp.same('p796 the list of sites is every team''s and names no customer: one of us adds a new one, an agent, a rule and a writer nobody named do not, a customer''s session reads and adds none, no one changes or deletes it, and the file reader and a share link have no right on it',
+  pg_temp.cust('', $q$with l as (insert into site_list (n, sha256, file) values (1, repeat('a', 64), '{"sources": []}') returning n) select n from l$q$, who => 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_list (n, sha256, file) values (1, repeat('a', 64), '{"sources": []}')$q$], who => 'agent:researcher') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_list (n, sha256, file) values (1, repeat('a', 64), '{"sources": []}')$q$], who => 'rule:sites') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_list (n, sha256, file) values (1, repeat('a', 64), '{"sources": []}')$q$], who => '') || ' ' ||
+  (select set_config('hq.all_brains', 'on', true) || pg_temp.probe_sites() || set_config('hq.all_brains', 'off', true)) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) from site_list$q$) || ' ' ||
+  pg_temp.cust('', $q$select count(*) from site_list$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust('', $q$insert into site_list (n, sha256, file) values (2, repeat('b', 64), '{"sources": []}')$q$, who => 'ours:00000000-0000-0000-0000-000000009301', session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('', array[$q$update site_list set n = 9$q$, $q$delete from site_list$q$]) || ' ' ||
+  pg_temp.cust_each('', array[$q$update site_list set n = 9$q$, $q$delete from site_list$q$], 'hq_maint') || ' ' ||
+  (has_any_column_privilege('hq_ingest', 'site_list', 'select, insert, update') or has_any_column_privilege('hq_share', 'site_list', 'select, insert, update'))::text || ' ' ||
+  (select count(*) from pg_attribute where attrelid = 'site_list'::regclass and attname ~ 'customer' and not attisdropped),
+  '1 42501 42501 23502 on1off 1 0 42501 42501 42501 false 0');
 rollback to savepoint probe_customer;
 
 rollback;

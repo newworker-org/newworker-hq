@@ -42,12 +42,15 @@ export function load(pool: DbPool, file: CustomerFile, who: string, today: strin
       changed += (await tx.query(`${sql} returning 1`, values)).length;
     };
     await write(
-      `insert into customer (id, name, state, language, time_zone, first_day) values ($1, $2, $3, $4, $5, $6)
+      `insert into customer (id, name, state, language, time_zone, first_day, site) values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (id) do update set name = excluded.name, state = excluded.state, language = excluded.language,
-              time_zone = excluded.time_zone, first_day = excluded.first_day
-        where (customer.name, customer.state, customer.language, customer.time_zone, customer.first_day)
-              is distinct from (excluded.name, excluded.state, excluded.language, excluded.time_zone, excluded.first_day)`,
-      [file.id, file.name, file.state, file.language, file.time_zone, file.first_day],
+              time_zone = excluded.time_zone, first_day = excluded.first_day, site = excluded.site
+        where (customer.name, customer.state, customer.language, customer.time_zone, customer.first_day, customer.site)
+              is distinct from (excluded.name, excluded.state, excluded.language, excluded.time_zone, excluded.first_day, excluded.site)`,
+      [
+        ...[file.id, file.name, file.state, file.language, file.time_zone],
+        ...[file.first_day, file.site],
+      ],
     );
     if (await shortName(tx, file.short)) changed += 1;
     for (const p of file.people) {

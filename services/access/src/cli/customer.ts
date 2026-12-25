@@ -3,6 +3,7 @@
 //   pnpm customer:load <folder> --by <who>                    puts in customer.yaml, or brings the customer to what it says
 //   pnpm team:check <folder>                                  reads a team's folder and lists every fault. No database
 //   pnpm team:load <folder> --product <id> --by <who>         saves it as the product's next version
+//   pnpm sites:load <file> --by <who>                         the sites whose terms somebody read, one list for all teams
 //   pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>]...
 //                  [--field <key>=<value>]... [--same-name] --by <who>
 //   pnpm case:add <case> <file>                               a researcher's file (claims/1): claims, answers, then the score.
@@ -43,7 +44,15 @@ import {
   textOf,
 } from "../customer/folder.js";
 import { casePage, writtenCase } from "../customer/page.js";
-import { customerIn, NO_NAMES, need, standing, teamIn, workIn } from "../customer/take-in.js";
+import {
+  customerIn,
+  NO_NAMES,
+  need,
+  sitesIn,
+  standing,
+  teamIn,
+  workIn,
+} from "../customer/take-in.js";
 import { customers, Refused } from "../data/customer/index.js";
 import { fontFaceCss } from "../deck/fonts.js";
 import { nodeClock, nodePool } from "../platform/node.js";
@@ -54,6 +63,7 @@ const USAGE = `usage: pnpm <command>
   customer:load <folder> --by <who>
   team:check <folder>
   team:load <folder> --product <id> --by <who>
+  sites:load <file> --by <who>
   case:open --product <id> --mode <key> --name <name> [--address <web address>] [--other-name <name>] [--field <key>=<value>] [--same-name] --by <who>
   case:add <case> <claims or reading file>
   case:check <case> <checks file>
@@ -109,6 +119,7 @@ const COMMANDS: Readonly<Record<string, { files: number; takes: string[] }>> = {
   "customer:load": { files: 1, takes: ["by!"] },
   "team:check": { files: 1, takes: [] },
   "team:load": { files: 1, takes: ["product!", "by!"] },
+  "sites:load": { files: 1, takes: ["by!"] },
   "case:open": {
     files: 0,
     takes: ["product!", "mode!", "name!", "address", "other-name", "field", "same-name", "by!"],
@@ -259,6 +270,8 @@ async function runIn(
       const version = { productId: v.product ?? "", folder: basename(first), who };
       return teamIn(db, filesOf(first), version);
     }
+    case "sites:load":
+      return sitesIn(db, basename(first), textOf(first), who);
     case "case:open":
       return standing(
         await db.openCase({
@@ -312,7 +325,7 @@ function pair(field: string): [string, string] {
   return [field.slice(0, at), field.slice(at + 1)];
 }
 
-// Run as a script: pnpm customer:load, team:check, team:load, case:…
+// Run as a script: pnpm customer:load, team:check, team:load, sites:load, case:…
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const envFile = join(REPO_ROOT, ".env");
   if (existsSync(envFile)) process.loadEnvFile(envFile);

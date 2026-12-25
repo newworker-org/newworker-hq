@@ -22,6 +22,7 @@ import {
   type ClaimsFile,
   claimsFaults,
   type HandedClaim,
+  siteFaults,
   twice,
   type VersionFile,
   workFaults,
@@ -38,6 +39,7 @@ import {
 import { siteOf } from "../../customer/site.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
 import { newestVersion } from "./customer.js";
+import { newestSites } from "./sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
 
 type Version = Awaited<ReturnType<typeof newestVersion>>;
@@ -545,6 +547,7 @@ export async function addClaims(
     [caseId],
   );
   const faults = claimsFaults(file, version.file, new Set(answered.map((a) => a.question)));
+  faults.push(...siteFaults(file, (await newestSites(tx))?.file.sources ?? []));
   const there = await tx.query<{ id: string; no: number; who: string }>(
     "select id::text, no, who from case_claim where case_id = $1 and no = any($2::int[])",
     [caseId, file.ties.map((t) => t.to).filter((to) => typeof to === "number")],

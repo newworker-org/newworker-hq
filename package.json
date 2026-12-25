@@ -34,6 +34,7 @@
     "customer:load": "tsx services/access/src/cli/customer.ts customer:load",
     "team:check": "tsx services/access/src/cli/customer.ts team:check",
     "team:load": "tsx services/access/src/cli/customer.ts team:load",
+    "sites:load": "tsx services/access/src/cli/customer.ts sites:load",
     "case:open": "tsx services/access/src/cli/customer.ts case:open",
     "case:add": "tsx services/access/src/cli/customer.ts case:add",
     "case:check": "tsx services/access/src/cli/customer.ts case:check",

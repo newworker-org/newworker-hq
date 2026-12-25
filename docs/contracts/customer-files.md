@@ -13,6 +13,7 @@ How a customer, a team and the work on a case get into the database, and how a c
 | `checks/1` | JSON | the checker | `pnpm case:check <case> <file>` |
 | `reading/1` | JSON | the writer | `pnpm case:add <case> <file>` |
 | `case/1` | JSON | `pnpm case:write <case> <file>` | `pnpm case:read <file>`, `pnpm case:page <file> <html file> --customer <folder>` |
+| `sources/1` | JSON, one list for all teams | we | `pnpm sites:load <file>` |
 
 The whole list, with every option, is at the head of `services/access/src/cli/customer.ts`. The first six also go in through a screen, by the same rules: [api.md](api.md), "A customer's cases".
 
@@ -32,7 +33,27 @@ Ids are fixed in the file, so a case finds its people and its team on every mach
 
 **A file lets nobody into HQ.** `ours` names people HQ knows already, each with their id there. Someone HQ doesn't know is refused in one sentence, and nothing of the file is saved. Our people are added in HQ, by HQ's own way (`pnpm people:add`). The file gives such a person their name as it is written on a screen, never a role and never another e-mail.
 
+`site` is the customer's own site, a host without "www." such as `ornek-mutfak.example`. Its team may read it for every case, so it needs no line in the list of sites. May be left out.
+
 A person or a product that is no longer in the file stays in the database: end it with a date. A topic that is left out ends, because the list says who answers today.
+
+## The list of sites
+
+Which sites a program of ours may open, and who read their terms on which day. The terms bind us, whoever we work for, so there is **one list for all teams, and it names no customer**. The list stays out of this repository, because it says where a team looks. The example is `sources.json` beside the sample customer.
+
+| `verdict` | What it means |
+| --- | --- |
+| `open` | nothing in its terms is against a program that reads single pages |
+| `ask` | its terms want a permission first. No program opens it until somebody asked and got a yes |
+| `closed` | its terms forbid programs |
+
+- **`ask` and `closed` hold always:** for the first brand too, for a brand's own site, and for an address a person typed.
+- **A site without a line** may be opened for one brand. Before the second one, somebody reads its terms and writes the line.
+- **No fact comes from a site that lets no program in.** A `claims/1` file is refused when a claim's `source` stands on a site marked `ask` or `closed`, or when it says in `looked_at` that it read a page there. That we stayed out (`refused`) may be said. The command names the claim, not the site. What a person of the customer said needs no page.
+- **A site counts with everything below it:** `ornek.example` stands for `haber.ornek.example` too, unless that one has a line of its own.
+- **Each load is kept, whole and never changed.** The newest counts for every file that comes after it. Facts that came in before stay as they are.
+- A customer's own site is refused in the list: it stands in their `customer.yaml`. A team can only be stricter than the list, with `closed_hosts`.
+- One of us loads it (`--by ours:<id>`). The command says how many sites of each kind there are and names none.
 
 ## The team
 
@@ -147,7 +168,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 - **A line rests on claims and names them by number.** They must stand today: a claim that fell, that nobody has checked, that the checker could not open, that a later one replaced, that was erased or whose own ground is gone carries no line. What nobody could find out may carry one, a guess alone may not. A line about a part names at least one claim of that part.
 - **It brings nothing new.** A number in it must stand in a claim it names, or in a line of `profile.yaml` it names in `profile`. No person's name stands in it: whom to call stands in the claim itself, where an erase finds it. Whether the sentence follows from its claims, only a reader can tell.
 - **It is marked as our reading and gives no point.** It is saved as a guess about the question `reading_<key>`, tied to its claims with `rests_on`, so no question of a team may begin with `reading_`. The score and the state stay as they are.
-- **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The ground is followed all the way down: a line on a guess goes with the page under that guess. The newest line about a thing counts, never an older one in its place.
+- **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The ground is followed all the way down: a line on a guess goes with the page under that guess, also when nobody has checked that page or the checker could not open it. The newest line about a thing counts, never an older one in its place.
 - **The lines of `profile.yaml` it names are kept with it,** by key (`case_claim.profile_lines`). The page shows their words as "Sizin hakkınızda", with the address the profile gives.
 - A part with nothing to say is left out. The command names the parts that have no line.
 

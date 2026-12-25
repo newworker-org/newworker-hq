@@ -29,6 +29,8 @@ export const SCORE_OUTCOMES = ["passed", "one_answer", "under_line", "stopped"] 
 /** Why a case came into its state. */
 export const CASE_STATE_BECAUSE = ["opened", ...SCORE_OUTCOMES, "person"] as const;
 export const CASE_CLAIM_MARKS = ["sourced", "guess", "unknown"] as const;
+/** What the terms of a site say to a program: "ask" allows none until somebody asked and got a yes. */
+export const SITE_VERDICTS = ["open", "ask", "closed"] as const;
 export const CASE_TIE_KINDS = ["rests_on", "confirms", "conflicts", "corrects"] as const;
 export const CASE_CHECK_VERDICTS = ["holds", "does_not_hold", "cannot_open"] as const;
 /** The quick score is made for the card, the second one from the finished file. */
@@ -116,6 +118,8 @@ const who = text;
 const key = text.regex(FILE_KEY);
 const line = (max: number) => text.min(1).max(max);
 const web = (max: number) => text.min(1).max(max);
+/** A site: "ornek.example", without "www." and without an address around it. */
+export const SITE_HOST = /^(?!www\.)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const count = int.min(1);
 const points = int.min(0).max(100);
 
@@ -127,6 +131,8 @@ export const customer = z.object({
   time_zone: line(60),
   first_day: dateOnly.nullable(),
   created_at: timestamp,
+  /** Its own site, a host without "www." */
+  site: web(253).nullable(),
 });
 
 /** Every short name a customer has or had. Readable before a customer is named: it is how one is found. */
@@ -354,6 +360,16 @@ export const caseAnswer = z.object({
   at: timestamp,
 });
 
+/** The sites whose terms somebody read, one list for all teams. The newest number counts. Never changed, and names no customer. */
+export const siteList = z.object({
+  id: uuid,
+  n: count,
+  sha256: text,
+  file: jsonObject,
+  who,
+  at: timestamp,
+});
+
 /** One line for every act. Ids and fixed words only: no name, no quote, no address. */
 export const customerLog = z.object({
   id: uuid,
@@ -393,6 +409,7 @@ export const customerTables = {
   case_score_answer: caseScoreAnswer,
   case_score_claim: caseScoreClaim,
   case_state: caseState,
+  site_list: siteList,
   customer_log: customerLog,
 } as const;
 
@@ -410,6 +427,7 @@ export type CaseScore = z.infer<typeof caseScore>;
 export type CaseScoreAnswer = z.infer<typeof caseScoreAnswer>;
 export type CaseScoreClaim = z.infer<typeof caseScoreClaim>;
 export type CaseState = z.infer<typeof caseState>;
+export type SiteList = z.infer<typeof siteList>;
 export type CustomerLog = z.infer<typeof customerLog>;
 
 export const CUSTOMER_CHECKED_VALUES = {
@@ -512,6 +530,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK ((language ~ '^[a-z]{2}$'::text))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
     "CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 60)))",
+    "CHECK (((site ~ '^[a-z0-9-]+(\\.[a-z0-9-]+)+$'::text) AND (site !~ '^www\\.'::text) AND (char_length(site) <= 253)))",
   ],
   customer_case: [
     "CHECK (((address ~ '^https?://'::text) AND (char_length(address) <= 500)))",
@@ -549,6 +568,11 @@ export const CUSTOMER_EXPECTED_CHECKS = {
   customer_short_name: [
     "CHECK (((short ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND ((char_length(short) >= 2) AND (char_length(short) <= 40))))",
     "CHECK ((until >= since))",
+  ],
+  site_list: [
+    "CHECK ((n > 0))",
+    "CHECK (COALESCE((jsonb_typeof((file -> 'sources'::text)) = 'array'::text), false))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
   ],
   team_version: [
     "CHECK (COALESCE(((jsonb_typeof(((file -> 'team'::text) -> 'states'::text)) = 'array'::text) AND (jsonb_typeof(((file -> 'team'::text) -> 'results'::text)) = 'array'::text)), false))",

@@ -50,6 +50,8 @@ export const OWN_DATABASE = [
   "test/db/team-pause.test.ts",
   // A1.1: the life of a job, with its own route, price and the month's cap.
   "test/db/job-life.test.ts",
+  // 0099: the list of sites is one for all teams, and every claim that comes in is held against it.
+  "test/db/customer-sites.test.ts",
   "test/db/match.test.ts",
   "test/db/phases.test.ts",
   "test/db/reports.test.ts",
