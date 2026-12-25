@@ -1,0 +1,109 @@
+// The preview: the real hub over the played server, and above it, outside the app, a strip that changes who is signed in
+// and what day it is. Its addresses stand after a "#", so a folder of static files is enough.
+
+import { createHashHistory } from "@tanstack/react-router";
+import { StrictMode, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { setApiRoot } from "../src/api/client.js";
+import { makeQueryClient } from "../src/api/queries.js";
+import { forgetPlaces } from "../src/hub/Frame.js";
+import { HubApp, makeHubRouter } from "../src/hub/HubApp.js";
+import { forgetTyped } from "../src/hub/kept.js";
+import { BASE } from "../src/hub/nav.js";
+import { windows } from "../src/ui/parts/Window.js";
+import { CUSTOMERS, play, standIn, type Who } from "./played.js";
+import "../src/index.css";
+import "./strip.css";
+
+setApiRoot("/api/c");
+const KEY = "hub.preview";
+type Scene = { who: Who; day: string };
+
+/** The scene is kept, so a reload shows the same customer on the same day. */
+function kept(): Scene {
+  try {
+    const found = JSON.parse(sessionStorage.getItem(KEY) ?? "") as Scene;
+    if (CUSTOMERS[found.who]?.days.includes(found.day as never)) return found;
+  } catch {
+    // The first one.
+  }
+  return { who: "agency", day: CUSTOMERS.agency.days[0] };
+}
+
+let app: Root | null = null;
+/** Starts the customer's day from its beginning. `at`: the page to open, or the one in the address. */
+function start({ who, day }: Scene, at?: string) {
+  app?.unmount();
+  windows.reset();
+  forgetPlaces();
+  if (at) {
+    forgetTyped();
+    history.replaceState(null, "", `#${BASE}${at}`);
+  }
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify({ who, day }));
+  } catch {
+    // Kept for this visit only.
+  }
+  standIn(play(who, day));
+  const root = document.getElementById("root");
+  if (!root) throw new Error("no #root");
+  app = createRoot(root);
+  app.render(
+    <StrictMode>
+      <HubApp router={makeHubRouter(createHashHistory())} queries={makeQueryClient()} />
+    </StrictMode>,
+  );
+}
+
+const inWords = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+function Strip() {
+  const [scene, setScene] = useState(kept);
+  const go = (next: Scene) => {
+    setScene(next);
+    start(next, CUSTOMERS[next.who].first);
+  };
+  return (
+    <>
+      <span>Preview, invented data</span>
+      <fieldset>
+        <legend>Customer</legend>
+        {(Object.keys(CUSTOMERS) as Who[]).map((who) => (
+          <label key={who}>
+            <input
+              type="radio"
+              name="who"
+              checked={scene.who === who}
+              onChange={() => go({ who, day: CUSTOMERS[who].days[0] })}
+            />
+            {CUSTOMERS[who].name}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset>
+        <legend>Day</legend>
+        {CUSTOMERS[scene.who].days.map((day) => (
+          <label key={day}>
+            <input
+              type="radio"
+              name="day"
+              checked={scene.day === day}
+              onChange={() => go({ ...scene, day })}
+            />
+            {inWords(day)}
+          </label>
+        ))}
+      </fieldset>
+      <button type="button" onClick={() => go(scene)}>
+        Start over
+      </button>
+    </>
+  );
+}
+
+const strip = document.getElementById("strip");
+if (!strip) throw new Error("no #strip");
+createRoot(strip).render(<Strip />);
+start(kept(), location.hash.startsWith(`#${BASE}/`) ? undefined : CUSTOMERS[kept().who].first);
