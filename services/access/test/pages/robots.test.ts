@@ -1,7 +1,7 @@
 // robots.txt the way RFC 9309 reads it (src/pages/robots.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { robotsClosedTo } from "../../src/pages/robots.js";
+import { robotsClosedTo, robotsPauseFor } from "../../src/pages/robots.js";
 
 const NAMES = ["newworker", "Claude-User"];
 const closed = (text: string, path: string) => robotsClosedTo(text, path, NAMES);
@@ -59,5 +59,36 @@ describe("robots.txt", () => {
     const from = performance.now();
     expect(closed(text, `/${"a".repeat(2000)}`)).toBeNull();
     expect(performance.now() - from).toBeLessThan(1000);
+  });
+
+  describe("the pause a site asks for", () => {
+    const pause = (text: string) => robotsPauseFor(text, NAMES);
+    it("is the one of the group that names us, or of the group for every robot when none does", () => {
+      expect(pause("User-agent: *\nCrawl-delay: 30\nDisallow: /ara")).toBe(30);
+      expect(pause("User-agent: *\nDisallow: /ara\ncrawl-delay : 2.5 # saniye")).toBe(2.5);
+      expect(
+        robotsPauseFor("User-agent: *\nCrawl-delay: 30\n\nUser-agent: newworker\nDisallow:", [
+          "newworker",
+        ]),
+      ).toBe(0);
+      expect(pause("User-agent: GPTBot\nCrawl-delay: 90\n\nUser-agent: *\nDisallow:")).toBe(0);
+      expect(pause("Crawl-delay: 30")).toBe(0);
+    });
+    it("is the longest, when our names are given different ones", () => {
+      expect(
+        pause("User-agent: *\nCrawl-delay: 5\n\nUser-agent: Claude-User\nCrawl-delay: 20"),
+      ).toBe(20);
+      expect(pause("User-agent: *\nCrawl-delay: 5\n\nUser-agent: *\nCrawl-delay: 9")).toBe(9);
+    });
+    it("belongs to the names above it, not to those that come after", () => {
+      // The next name begins no new group here (RFC 9309 knows no such line), but the pause was not meant for it.
+      const text = "User-agent: yavas-robot\nCrawl-delay: 90\nUser-agent: *\nDisallow: /ara";
+      expect(pause(text)).toBe(0);
+      expect(closed(text, "/ara")).toBe("*");
+    });
+    it("is none when nobody can tell how long", () => {
+      for (const said of ["", "on", "-5", "0", "NaN"])
+        expect(pause(`User-agent: *\nCrawl-delay: ${said}`), said).toBe(0);
+    });
   });
 });

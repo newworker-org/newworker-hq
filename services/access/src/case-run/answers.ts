@@ -138,6 +138,7 @@ const SHUT = {
   terms: "Nobody of ours has read the terms of this site yet",
   robots: "The site's robots.txt closes this page to programs",
   robots_unread: "The site's robots.txt could not be read, so we stay out",
+  pause: "The site asks programs for a longer pause between two pages than we can wait",
 };
 const FAILED = {
   ...{ network: "The line broke", time: "It took too long", stopped: "The run was stopped" },

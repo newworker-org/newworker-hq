@@ -54,7 +54,7 @@ export const CASE_PAGE_OPENED = [...PAGE_OPENED, "shut", "failed"] as const;
 export const CASE_PAGE_WHY = [
   ...["script", "cut"],
   ...["needs_browser", "not_a_page", "no_words"],
-  ...["address", "closed", "ask", "terms", "robots", "robots_unread"],
+  ...["address", "closed", "ask", "terms", "robots", "robots_unread", "pause"],
   ...["network", "time", "stopped"],
 ] as const;
 export const CUSTOMER_LOG_ACTS = [
@@ -649,7 +649,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (((status >= 100) AND (status <= 599)))",
     "CHECK ((jsonb_typeof(beside) = 'object'::text))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
-    "CHECK (\nCASE opened\n    WHEN 'part'::text THEN COALESCE((why = ANY (ARRAY['script'::text, 'cut'::text])), false)\n    WHEN 'empty'::text THEN COALESCE((why = ANY (ARRAY['needs_browser'::text, 'not_a_page'::text, 'no_words'::text])), false)\n    WHEN 'shut'::text THEN COALESCE((why = ANY (ARRAY['address'::text, 'closed'::text, 'ask'::text, 'terms'::text, 'robots'::text, 'robots_unread'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((why = ANY (ARRAY['network'::text, 'time'::text, 'stopped'::text])), false)\n    ELSE (why IS NULL)\nEND)",
+    "CHECK (\nCASE opened\n    WHEN 'part'::text THEN COALESCE((why = ANY (ARRAY['script'::text, 'cut'::text])), false)\n    WHEN 'empty'::text THEN COALESCE((why = ANY (ARRAY['needs_browser'::text, 'not_a_page'::text, 'no_words'::text])), false)\n    WHEN 'shut'::text THEN COALESCE((why = ANY (ARRAY['address'::text, 'closed'::text, 'ask'::text, 'terms'::text, 'robots'::text, 'robots_unread'::text, 'pause'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((why = ANY (ARRAY['network'::text, 'time'::text, 'stopped'::text])), false)\n    ELSE (why IS NULL)\nEND)",
     "CHECK (\nCASE\n    WHEN (opened = ANY (ARRAY['content'::text, 'part'::text])) THEN ((sha256 IS NOT NULL) AND ((text IS NULL) = (beside IS NULL)))\n    ELSE ((title IS NULL) AND (page_day IS NULL) AND (text IS NULL) AND (beside IS NULL) AND (sha256 IS NULL))\nEND)",
   ],
   case_run: [

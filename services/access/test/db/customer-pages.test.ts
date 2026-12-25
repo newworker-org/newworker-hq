@@ -229,6 +229,7 @@ describe("a page that was read for a case", () => {
     const there = { final: address, status: 403 };
     for (const [look, row] of [
       [{ opened: "shut", why: "robots" }, { status: null }],
+      [{ opened: "shut", why: "pause" }, { status: null }],
       [{ opened: "shut", why: "terms", final: "https://uzun.example/" }, { status: null }],
       [
         { ...there, opened: "refused" },

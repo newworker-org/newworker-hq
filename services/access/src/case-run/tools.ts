@@ -86,11 +86,15 @@ const openForm = z.strictObject({
   part: z.number().int().min(1).optional().describe("which part of that page"),
 });
 
+// Before each answer the model reads its whole talk again, and that is most of what a long talk costs.
+const TOGETHER = `Ask for two or three searches or pages in one answer when none of them waits for what another shows. That is faster and costs less.`;
 const SEARCH = `Searches the web and gives addresses with a few words of each. One search is one lookup. What a search shows is no proof: open the page.
-"our_sites" finds more that you can open. "web" finds more, and some of it is closed to us.`;
+"our_sites" finds more that you can open. "web" finds more, and some of it is closed to us.
+${TOGETHER}`;
 const OPEN = `Opens one public page and gives its words, its links and its day. One page is one lookup.
 - "address": one you were given in this talk, in full or short as it was shown.
-- "page" and "part": the next part of a long page you opened already. That is no lookup.`;
+- "page" and "part": the next part of a long page you opened already. That is no lookup.
+${TOGETHER}`;
 
 export function webTools(n: Needs): { search: Tool; open: Tool } {
   const { run, part, talk: no, who, db, web, config } = n;

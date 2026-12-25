@@ -165,6 +165,7 @@ const SHUT: Record<string, string> = {
   ask: "şartları önce sormamızı istiyor",
   robots: "robots.txt programlara kapatıyor",
   robots_unread: "robots.txt okunamadı",
+  pause: "iki sayfa arasında bekleyebileceğimizden uzun bir ara istiyor",
   address: "açık bir web adresi değil",
 };
 const NOTHING: Record<string, string> = {

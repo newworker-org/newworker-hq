@@ -182,6 +182,10 @@ describe("what a page tells", () => {
       { opened: "shut", why: "robots" },
       "Page 3: we didn't open it. The site's robots.txt closes this page to programs.",
     ],
+    [
+      { opened: "shut", why: "pause" },
+      "Page 3: we didn't open it. The site asks programs for a longer pause between two pages than we can wait.",
+    ],
     [{ opened: "failed", why: "time" }, "Page 3: it did not open. It took too long."],
   ])("says plainly why it saw nothing: %o", (more, words) => {
     const { title, text, menu, ...bare } = look() as Record<string, unknown>;
