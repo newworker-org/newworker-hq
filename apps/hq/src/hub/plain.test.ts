@@ -1,5 +1,6 @@
 // The parts of the hub without a screen: the address of a window, days in words, the calendar file, what was typed, the week.
 
+import type { HubStageShort } from "@hq/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type HubWindow, readWindow, searchOf, writeWindow } from "./address.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./dates.js";
 import { calendarFile } from "./ics.js";
 import { forgetTyped, keep } from "./kept.js";
+import { isSoon, lookOf, monthsIn, nextOf, spanOf, spread } from "./stages.js";
 import { canAsk, choose, firstWeek, momentOf, step, weekFrom } from "./windows/week.js";
 
 describe("the address of a window", () => {
@@ -21,6 +23,7 @@ describe("the address of a window", () => {
       { kind: "meeting", no: 12, step: null },
       { kind: "meeting", no: 12, step: "next" },
       { kind: "ask" },
+      { kind: "stage", no: 4, step: null },
       { kind: "stage", no: 4, step: "date" },
     ];
     for (const win of all) expect(readWindow(writeWindow(win))).toEqual(win);
@@ -31,7 +34,7 @@ describe("the address of a window", () => {
       "gorusme",
       "gorusme-0",
       "gorusme-1.baska",
-      "asama-4",
+      "asama-4.baska",
       "gorusme-1<script>",
     ]) {
       expect(readWindow(word), word).toBeNull();
@@ -39,6 +42,13 @@ describe("the address of a window", () => {
     }
     expect(searchOf({ ac: "gorusme-3" })).toEqual({ ac: "gorusme-3" });
     expect(searchOf({ ac: 3 })).toEqual({});
+  });
+  it("keeps the product picked in the plan, and nothing that is not a key", () => {
+    expect(searchOf({ urun: "newshift", ac: "asama-4" })).toEqual({
+      urun: "newshift",
+      ac: "asama-4",
+    });
+    expect(searchOf({ urun: "<b>" })).toEqual({});
   });
 });
 
@@ -64,6 +74,62 @@ describe("days", () => {
   });
   it("know a weekend and a holiday", () => {
     expect(["2026-12-25", "2026-12-26", "2027-01-01"].map(isWorkday)).toEqual([true, false, false]);
+  });
+});
+
+describe("the plan", () => {
+  const today = "2026-12-24";
+  const stage = (over: Partial<HubStageShort>): HubStageShort => ({
+    ...{ id: "", no: 1, order: 1, name: "Kabul", state: "planned", ready: 0, approver: null },
+    ...{ date: "2027-01-08", first_date: "2027-01-08", asked_date: null, closed_on: null },
+    ...over,
+  });
+  it("tells done, waiting, late, working and planned apart", () => {
+    const look = (over: Partial<HubStageShort>) => lookOf(stage(over), today);
+    expect(look({ state: "done", date: "2026-12-01" })).toBe("done");
+    expect(look({ state: "asked" })).toBe("wait");
+    expect(look({ state: "working", asked_date: "2027-01-14" })).toBe("wait");
+    expect(look({ state: "working", date: "2026-12-23" })).toBe("late");
+    expect(look({ state: "working", date: today })).toBe("working");
+    expect(look({})).toBe("planned");
+  });
+  it("looks first at what waits, then at the nearest open day", () => {
+    const near = stage({ no: 1, date: "2027-01-02" });
+    const asked = stage({ no: 2, date: "2027-02-02", state: "asked" });
+    const done = stage({ no: 3, date: "2026-12-02", state: "done" });
+    expect(nextOf([done, near, asked], today)?.no).toBe(2);
+    expect(nextOf([done, near], today)?.no).toBe(1);
+    expect(nextOf([done], today)).toBeUndefined();
+  });
+  it("counts two weeks from today on, without what is closed", () => {
+    expect(isSoon(stage({ date: "2027-01-07" }), today)).toBe(true);
+    expect(isSoon(stage({ date: "2027-01-08" }), today)).toBe(false);
+    expect(isSoon(stage({ date: "2026-12-23" }), today)).toBe(false);
+    expect(isSoon(stage({ date: "2026-12-30", state: "done" }), today)).toBe(false);
+  });
+  it("spans every day, one that was asked for and today too", () => {
+    const lane = { start: "2026-11-01", end: "2027-01-08" };
+    expect(spanOf([{ ...lane, stages: [stage({ asked_date: "2027-01-14" })] }], today)).toEqual({
+      from: "2026-11-01",
+      to: "2027-01-14",
+    });
+    expect(spanOf([], today)).toEqual({ from: today, to: today });
+  });
+  it("names the months, fewer where there is no room", () => {
+    expect(monthsIn("2026-11-15", "2027-02-10", 900)).toEqual([
+      "2026-12-01",
+      "2027-01-01",
+      "2027-02-01",
+    ]);
+    expect(monthsIn("2026-01-15", "2027-12-10", 700)).toEqual(
+      expect.arrayContaining(["2026-07-01", "2027-01-01"]),
+    );
+    expect(monthsIn("2026-01-15", "2027-12-10", 700).length).toBeLessThan(13);
+  });
+  it("keeps marks apart, in their order and inside the line", () => {
+    expect(spread([10, 12, 300], 29, 0, 310)).toEqual([10, 39, 300]);
+    expect(spread([280, 300, 305], 29, 0, 310)).toEqual([252, 281, 310]);
+    expect(spread([], 29, 0, 310)).toEqual([]);
   });
 });
 

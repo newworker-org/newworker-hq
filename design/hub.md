@@ -31,6 +31,10 @@ Yellow is the one main button of a view, the number of what waits, and the squar
 - newfleet: `#2A80E2` `#0961BB` `#E1EDFB`
 - newkeep: `#0097AB` `#007083` `#DBF0F3`
 
+## The marks of a plan
+
+One line of time, one lane a product, one numbered square a stage. Done is filled in the product's colour and has a tick, one in work has a thick edge in that colour, a planned one a thin grey edge. Late is red and stands on its corner, what waits for an answer is yellow, one that was dropped is struck through. Shape and colour both say it. A new day that was asked for stands beside the agreed one with a broken edge. Every mark is a link to its stage, and the stage's name, day and state are said in words beside the line.
+
 ## Type and size
 
 TASA Orbiter, the face of the public site, in one variable file (400 to 800). The sizes are a step larger than the HQ's, because a customer reads this once a week: words 15, lead 17, small 13. Buttons are 36 px high and fields 40; on a phone buttons are 42 and what one types is 16.

@@ -7,7 +7,7 @@
 
 import { type AnyRouter, useRouter, useRouterState } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { type HubWindow, readWindow, writeWindow } from "./address.js";
+import { type HubSearch, type HubWindow, readWindow, writeWindow } from "./address.js";
 
 /** The customer's door: every address of theirs stands under it. */
 export const BASE = "/c";
@@ -22,21 +22,25 @@ const stepsNow = (router: AnyRouter) => {
   return { hubSteps, hubDeep };
 };
 
-type Going = { to: string; search: { ac?: string }; replace?: boolean; state?: Steps };
+type Going = { to: string; search: HubSearch; replace?: boolean; state?: Steps };
 /** The app's own router type is the HQ's (router.tsx). These addresses are the hub's, so they are given as words. */
 const travel = (router: AnyRouter, going: Going) => void router.navigate(going as never);
 
 export function hubNav(router: AnyRouter) {
   const here = () => router.state.location.pathname;
+  const search = () => router.state.location.search as HubSearch;
   return {
     page: (to: string) => travel(router, { to, search: {} }),
+    /** Picks one product on the page one is on, or all of them. It is not a step of its own for "back". */
+    pick: (urun: string | undefined) =>
+      travel(router, { to: here(), search: urun ? { urun } : {}, replace: true }),
     /** Opens a window, or takes a step inside the open one. */
     open: (win: HubWindow) => {
       const { hubSteps, hubDeep } = stepsNow(router);
-      const shown = (router.state.location.search as { ac?: string }).ac !== undefined;
+      const shown = search().ac !== undefined;
       travel(router, {
         to: here(),
-        search: { ac: writeWindow(win) },
+        search: { ...search(), ac: writeWindow(win) },
         state: { hubSteps: hubSteps + 1, hubDeep: hubDeep || (shown && hubSteps === 0) },
       });
     },
@@ -45,7 +49,8 @@ export function hubNav(router: AnyRouter) {
     close: () => {
       const { hubSteps, hubDeep } = stepsNow(router);
       const path = here();
-      const takeOff = () => travel(router, { to: path, search: {}, replace: true });
+      const { ac: _, ...rest } = search();
+      const takeOff = () => travel(router, { to: path, search: rest, replace: true });
       if (hubSteps === 0) return takeOff();
       if (hubDeep) {
         // Back at the inside the link opened: its word goes too.
@@ -64,20 +69,22 @@ export function useHubNav() {
   return useMemo(() => hubNav(router), [router]);
 }
 
-/** The window the address names, how many steps deep it is, and the page under it. */
+/** The window the address names, how many steps deep it is, the page under it, and the product picked on it. */
 export function useHere(): {
   win: HubWindow | null;
   ac: string | undefined;
   steps: number;
   deep: boolean;
   path: string;
+  urun: string | undefined;
 } {
-  const ac = useRouterState({ select: (s) => (s.location.search as { ac?: string }).ac });
+  const ac = useRouterState({ select: (s) => (s.location.search as HubSearch).ac });
+  const urun = useRouterState({ select: (s) => (s.location.search as HubSearch).urun });
   const steps = useRouterState({ select: (s) => (s.location.state as Steps).hubSteps ?? 0 });
   const deep = useRouterState({ select: (s) => (s.location.state as Steps).hubDeep ?? false });
   const path = useRouterState({ select: (s) => s.location.pathname });
   const win = useMemo(() => readWindow(ac), [ac]);
-  return { win, ac: win ? ac : undefined, steps, deep, path };
+  return { win, ac: win ? ac : undefined, steps, deep, path, urun };
 }
 
 /** The address of a page as the browser writes it (the preview keeps it after a "#"). */

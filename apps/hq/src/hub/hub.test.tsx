@@ -31,10 +31,8 @@ function open(at: string, who: Who = "agency", day = "2026-12-24") {
   render(<HubApp router={router} queries={makeQueryClient()} />);
   return { router: router as AnyRouter, sent, user: userEvent.setup() };
 }
-const address = (router: AnyRouter) => {
-  const { pathname, search } = router.state.location;
-  return `/c${pathname}${(search as { ac?: string }).ac ? `?ac=${(search as { ac?: string }).ac}` : ""}`;
-};
+const address = (router: AnyRouter) =>
+  `/c${router.state.location.pathname}${router.state.location.searchStr}`;
 const window_ = () => screen.findByRole("dialog");
 const row = (name: RegExp) => screen.findByRole("link", { name });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -217,6 +215,153 @@ describe("a meeting to come", () => {
       expect.objectContaining({ start: "2027-01-05T10:00:00+03:00", minutes: 45 }),
       "gorusme-9",
     );
+  });
+});
+
+describe("a stage", () => {
+  const PLAN = "/c/is-birligi/plan";
+  it("opens from its mark and from its row, and a link and a reload hold it", async () => {
+    const { router, user } = open(PLAN);
+    const lane = await screen.findByRole("group", { name: "newshift" });
+    await user.click(
+      within(lane).getByRole("link", { name: "3. Rakip fiyatları, 20 Kasım, Tamamlandı" }),
+    );
+    expect(await within(await window_()).findByRole("heading", { name: "Testler" })).toBeTruthy();
+    expect(address(router)).toBe(`${PLAN}?ac=asama-7`);
+    act(() => router.history.back());
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^Yeni sektörler/ }));
+    await window_();
+    expect(address(router)).toBe(`${PLAN}?ac=asama-8`);
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(address(router)).toBe(PLAN);
+  });
+
+  it("shows the day it had, what is handed over, and a test against its limit with the tries before", async () => {
+    const { user } = open(`${PLAN}?ac=asama-7`);
+    const win = await window_();
+    expect(await within(win).findByText("13 Kasım")).toBeTruthy();
+    expect(within(win).getByText("Bir kaynak kapandı, yenisi bulundu.")).toBeTruthy();
+    const file = within(win).getByRole("link", { name: /^Fiyat bölümü(?! bir hafta)/ });
+    expect(file.getAttribute("href")).toBe("/api/c/hub/files/12");
+    expect(within(win).getByText("sınır 18")).toBeTruthy();
+    expect(within(win).queryByText("Geçmedi")).toBeNull();
+    await user.click(within(win).getByRole("button", { name: "Önceki 2 deneme" }));
+    expect(within(win).getByText("Geçmedi")).toBeTruthy();
+  });
+
+  it("leads from a decision to its meeting, and back", async () => {
+    const { router, user } = open(`${PLAN}?ac=asama-7`);
+    await user.click(await screen.findByRole("link", { name: /^Rakip fiyatları rapora girecek/ }));
+    await screen.findByRole("heading", { name: /^Konuşulan/ });
+    expect(address(router)).toBe(`${PLAN}?ac=gorusme-4`);
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    await screen.findByRole("heading", { name: "Testler" });
+  });
+
+  it("is approved, says what comes next, and is done after a reload", async () => {
+    const { user, sent } = open(`${PLAN}?ac=asama-11`);
+    await user.click(await screen.findByRole("button", { name: "Onayla" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Onaylandı");
+    expect(sent.map((one) => one.body)).toEqual([
+      { approval_id: expect.any(String), answer: "approved" },
+    ]);
+    const next = await within(await window_()).findByRole("link", { name: /İlk bölüm/ });
+    expect(next.textContent).toContain("22 Ocak 2027, Cuma");
+    await user.click(next);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2, name: "İlk bölüm" })).toBeTruthy(),
+    );
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    expect(await screen.findByRole("button", { name: "Sıradaki aşama: İlk bölüm" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+
+  it("goes back only with what to correct, and keeps the words when it is closed", async () => {
+    const { user, sent } = open(`${PLAN}?ac=asama-11`);
+    await user.click(await screen.findByRole("button", { name: "Düzeltme iste" }));
+    const words = "Neyin düzeltilmesini istiyorsunuz?";
+    const field = await screen.findByLabelText(words);
+    expect(document.activeElement).toBe(field);
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+    await user.type(field, "Yetki tablosu eksik");
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(await screen.findByRole("link", { name: /^Kapsam ve kaynaklar.*bekliyor/ }));
+    await user.click(await screen.findByRole("button", { name: "Düzeltme iste" }));
+    expect(((await screen.findByLabelText(words)) as HTMLInputElement).value).toBe(
+      "Yetki tablosu eksik",
+    );
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Düzeltme isteğiniz iletildi");
+    expect(sent.map((one) => one.body)).toEqual([
+      { approval_id: expect.any(String), answer: "sent_back", note: "Yetki tablosu eksik" },
+    ]);
+  });
+
+  it("leads to the window of the date while a new one waits", async () => {
+    const { router, user } = open(`${PLAN}?ac=asama-8`);
+    await user.click(await screen.findByRole("button", { name: "Tarihi yanıtla" }));
+    await screen.findByRole("button", { name: "Kabul et" });
+    expect(address(router)).toBe(`${PLAN}?ac=asama-8.tarih`);
+  });
+
+  it("names who approves and has no button where it is not mine", async () => {
+    open(`${PLAN}?ac=asama-12`);
+    const win = await window_();
+    expect(await within(win).findByRole("heading", { name: "Onay yetkisi" })).toBeTruthy();
+    expect(within(win).getByText("Örnek Kerem")).toBeTruthy();
+    expect(within(win).queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+});
+
+describe("the plan", () => {
+  const PLAN = "/c/is-birligi/plan";
+  it("shows one product alone, keeps it in the address and under a window", async () => {
+    const { router, user } = open(PLAN);
+    await user.click(await screen.findByRole("button", { name: "newengine" }));
+    expect(address(router)).toBe(`${PLAN}?urun=newengine`);
+    expect(screen.queryByRole("group", { name: "newshift" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: /^İlk bölüm/ }));
+    await window_();
+    expect(address(router)).toBe(`${PLAN}?urun=newengine&ac=asama-12`);
+    await user.click(screen.getByRole("button", { name: "Kapat" }));
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(`${PLAN}?urun=newengine`));
+    await user.click(screen.getByRole("button", { name: "Tümü" }));
+    expect(address(router)).toBe(PLAN);
+  });
+
+  it("opens with a window from a link, and closing it keeps the product", async () => {
+    const { router, user } = open(`${PLAN}?urun=newshift&ac=asama-8`);
+    await screen.findByRole("button", { name: "Tarihi yanıtla" });
+    await user.keyboard("{Escape}");
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(`${PLAN}?urun=newshift`));
+  });
+
+  it("folds a finished product, and says what is late and what comes in two weeks", async () => {
+    const { user } = open(PLAN, "many");
+    expect(await screen.findByText("1 aşama gecikti")).toBeTruthy();
+    expect(screen.getByText("İki hafta içinde 4 aşama")).toBeTruthy();
+    expect(screen.getByText("6 gün gecikti")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Tüm arşiv/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Aşamaları göster" }));
+    expect(screen.getByRole("link", { name: /^Tüm arşiv/ })).toBeTruthy();
+  });
+
+  it("lets me tick my own task only", async () => {
+    const { user } = open(PLAN);
+    expect(await screen.findByText("Yeni çalışanların listesi")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Tamamlandı olarak işaretle/ })).toBeNull();
+    void user;
+  });
+
+  it("says one thing when nothing is planned yet", async () => {
+    open(PLAN, "none");
+    expect(await screen.findByText("Plan hazırlanıyor.")).toBeTruthy();
   });
 });
 
