@@ -3,6 +3,7 @@
 //   GET  /api/customers                          every customer, by name
 //   GET  /api/customers/:short/hub/frame, home, plan, stages/:no, people
 //                                                what the customer reads, and beside it what only we see
+//   GET  /api/customers/:short/hub/setup         who may sign in, who of us is there, and the settings
 //   GET  /api/customers/:short/hub/files/:no     a file, also one that is not shown yet
 //   POST /api/customers/:short/hub/acts/:act     what one of us does there (HUB_OURS_ACTS)
 //
@@ -17,6 +18,7 @@ import {
   hubOursHome,
   hubOursPeople,
   hubOursPlan,
+  hubOursSetup,
   hubOursStage,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
@@ -33,6 +35,7 @@ import {
   oursPlan,
   oursStage,
 } from "../data/hub/ours/reads.js";
+import { oursSetup } from "../data/hub/ours/setup.js";
 import { OursRefused, type OursTx } from "../data/hub/ours/tx.js";
 import type { Platform } from "../platform/types.js";
 import { accessRoutes } from "./hub-ours-access.js";
@@ -67,6 +70,7 @@ export function hubOursRoutes(platform: Platform) {
   hub.get("/home", async (c) => c.json(hubOursHome.parse(await reads(c, oursHome))));
   hub.get("/plan", async (c) => c.json(hubOursPlan.parse(await reads(c, oursPlan))));
   hub.get("/people", async (c) => c.json(hubOursPeople.parse(await reads(c, oursPeople))));
+  hub.get("/setup", async (c) => c.json(hubOursSetup.parse(await reads(c, oursSetup))));
   hub.get("/stages/:no", async (c) => {
     const no = numberIn(c.req.param("no"));
     const found = no === null ? null : await reads(c, (tx) => oursStage(tx, no));
