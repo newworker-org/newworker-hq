@@ -71,6 +71,8 @@ const NEEDED = [
 ];
 const SETTINGS = [
   ...[...NEEDED, "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "HQ_WORK_SLOTS"],
+  // The customer's hub: without it the copy starts, and only the hub stays closed.
+  "HUB_DATABASE_URL",
   ...["HQ_SETUP_ROBOT", "HQ_ROBOT_PERSON_EMAIL"],
 ];
 

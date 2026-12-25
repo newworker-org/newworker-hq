@@ -169,10 +169,12 @@ describe("the four logins", () => {
 });
 
 describe("what the Worker is given", () => {
-  it("is the page's own login and the sign-in's two values. Never the owner's address, and no key that costs", () => {
+  it("is the page's own login, the hub's, and the sign-in's two values. Never the owner's address, and no key that costs", () => {
     const door = { account: ACCOUNT, subdomain: "ornek-ad", host: "h", team: TEAM, aud: "a" };
-    expect(workerSecrets(door, "postgres://hq_access:x@h/db")).toEqual({
+    const hub = "postgres://hq_customer:x@h/db";
+    expect(workerSecrets(door, "postgres://hq_access:x@h/db", hub)).toEqual({
       ACCESS_DATABASE_URL: "postgres://hq_access:x@h/db",
+      HUB_DATABASE_URL: hub,
       CF_ACCESS_AUD: "a",
       CF_ACCESS_TEAM_DOMAIN: TEAM,
     });
