@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { ask } from "../api/client.js";
 import { hashAndPages } from "../upload/hashing.js";
 import { type ActBody, codeOf, type HubCode, putFile } from "./api.js";
+import { place } from "./place.js";
 
 export type Sending = {
   key: string;
@@ -106,7 +107,7 @@ async function sendOne(file: File, to: SendTo, onPart: (part: number) => void) {
   const { sha256 } = await hashAndPages({ kind: "blob", blob: file }, false, (done) =>
     onPart((done / file.size) * READING),
   );
-  const { id } = await ask(HUB_ACTS.add_file.answer, "/hub/acts/add_file", {
+  const { id } = await ask(HUB_ACTS.add_file.answer, `${place().api}/acts/add_file`, {
     method: "POST",
     body: HUB_ACTS.add_file.body.parse({
       name: file.name.slice(-300),

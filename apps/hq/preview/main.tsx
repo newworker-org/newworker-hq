@@ -9,51 +9,65 @@ import { makeQueryClient } from "../src/api/queries.js";
 import { forgetPlaces } from "../src/hub/Frame.js";
 import { HubApp, makeHubRouter } from "../src/hub/HubApp.js";
 import { forgetTyped } from "../src/hub/kept.js";
-import { BASE, outside } from "../src/hub/nav.js";
+import { outside } from "../src/hub/nav.js";
+import { theirEyes } from "../src/hub/ours/eyes.js";
+import { oursApp } from "../src/hub/ours/OursApp.js";
+import { ALL, oursPlace } from "../src/hub/ours/place.js";
+import { place, setPlace, THEIRS } from "../src/hub/place.js";
 import { outbox } from "../src/hub/sending.js";
 import { windows } from "../src/ui/parts/Window.js";
 import { CUSTOMERS, line, play, standIn, type Who } from "./played.js";
+import { playOurs, SHORT } from "./played-ours.js";
 import "../src/index.css";
 import "./strip.css";
 
-setApiRoot("/api/c");
 const KEY = "hub.preview";
-type Scene = { who: Who; day: string };
+/** `ours`: the same customer as one of us has it. */
+type Scene = { who: Who; day: string; ours: boolean };
 
 /** The scene is kept, so a reload shows the same customer on the same day. */
 function kept(): Scene {
   try {
     const found = JSON.parse(sessionStorage.getItem(KEY) ?? "") as Scene;
-    if (CUSTOMERS[found.who]?.days.includes(found.day as never)) return found;
+    if (CUSTOMERS[found.who]?.days.includes(found.day as never))
+      return { ...found, ours: found.ours === true };
   } catch {
     // The first one.
   }
-  return { who: "agency", day: CUSTOMERS.agency.days[0] };
+  return { who: "agency", day: CUSTOMERS.agency.days[0], ours: false };
 }
 
+const addressNow = () => location.hash.slice(1).split("?")[0] ?? "";
 let app: Root | null = null;
 /** Starts the customer's day from its beginning. `at`: the page to open, or the one in the address. */
-function start({ who, day }: Scene, at?: string) {
+function start({ who, day, ours }: Scene, at?: string) {
   app?.unmount();
   windows.reset();
   forgetPlaces();
-  if (at) {
+  setApiRoot(ours ? "/api" : "/api/c");
+  setPlace(ours ? oursPlace(SHORT[who]) : THEIRS);
+  theirEyes.set(false);
+  if (at !== undefined) {
     forgetTyped();
     outbox.clear();
-    history.replaceState(null, "", `#${BASE}${at}`);
+    history.replaceState(null, "", `#${place().base}${at}`);
   }
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ who, day }));
+    sessionStorage.setItem(KEY, JSON.stringify({ who, day, ours }));
   } catch {
     // Kept for this visit only.
   }
-  standIn(play(who, day));
+  standIn(play(who, day), ours ? playOurs(who, day) : undefined);
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
   app = createRoot(root);
   app.render(
     <StrictMode>
-      <HubApp router={makeHubRouter(createHashHistory())} queries={makeQueryClient()} />
+      {ours ? (
+        oursApp(addressNow(), makeQueryClient(), createHashHistory())
+      ) : (
+        <HubApp router={makeHubRouter(createHashHistory())} queries={makeQueryClient()} />
+      )}
     </StrictMode>,
   );
 }
@@ -61,11 +75,20 @@ function start({ who, day }: Scene, at?: string) {
 const inWords = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
+/** The page a side begins with, under the base of its place. */
+const firstOf = ({ who, ours }: Scene) => (ours ? "" : CUSTOMERS[who].first);
+/** Starts at the address that stands there, and the strip says it. */
+let show = (_: Scene) => {};
+
 function Strip() {
   const [scene, setScene] = useState(kept);
+  show = (next) => {
+    setScene(next);
+    start(next);
+  };
   const go = (next: Scene) => {
     setScene(next);
-    start(next, CUSTOMERS[next.who].first);
+    start(next, firstOf(next));
   };
   return (
     <>
@@ -78,9 +101,23 @@ function Strip() {
               type="radio"
               name="who"
               checked={scene.who === who}
-              onChange={() => go({ who, day: CUSTOMERS[who].days[0] })}
+              onChange={() => go({ ...scene, who, day: CUSTOMERS[who].days[0] })}
             />
             {CUSTOMERS[who].name}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset>
+        <legend>Side</legend>
+        {[false, true].map((ours) => (
+          <label key={String(ours)}>
+            <input
+              type="radio"
+              name="side"
+              checked={scene.ours === ours}
+              onChange={() => go({ ...scene, ours })}
+            />
+            {ours ? "newworker" : "Customer"}
           </label>
         ))}
       </fieldset>
@@ -123,7 +160,7 @@ const say = (words: string) => {
 // The door's pages are not in the preview: the strip says it, and the day begins anew.
 outside.go = (to) => {
   const now = kept();
-  start(now, CUSTOMERS[now.who].first);
+  start(now, firstOf(now));
   say(`Signed out, goes to ${to}`);
 };
 
@@ -142,4 +179,24 @@ document.addEventListener(
 const strip = document.getElementById("strip");
 if (!strip) throw new Error("no #strip");
 createRoot(strip).render(<Strip />);
-start(kept(), location.hash.startsWith(`#${BASE}/`) ? undefined : CUSTOMERS[kept().who].first);
+const first = kept();
+start(
+  first,
+  addressNow().startsWith(first.ours ? ALL : `${THEIRS.base}/`) ? undefined : firstOf(first),
+);
+
+// A link of our side to all customers, or to another one, is a whole load on HQ. Here it is a new start.
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = event.target instanceof Element ? event.target.closest(`a[href^="${ALL}"]`) : null;
+    const to = link?.getAttribute("href");
+    if (!to) return;
+    event.preventDefault();
+    const short = to.slice(ALL.length + 1).split("/")[0];
+    const who = (Object.keys(SHORT) as Who[]).find((one) => SHORT[one] === short) ?? kept().who;
+    history.replaceState(null, "", `#${to}`);
+    show({ who, day: CUSTOMERS[who].days[0], ours: true });
+  },
+  true,
+);

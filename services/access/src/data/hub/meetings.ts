@@ -12,7 +12,7 @@ import type {
 import type { Tx } from "../tx.js";
 import { type Names, names } from "./people.js";
 import { FILE, type FileRow, fileOut, type TaskRow, tasksOut } from "./rows.js";
-import { PRODUCT, rowsOf } from "./tx.js";
+import { type HubTx, PRODUCT, rowsOf } from "./tx.js";
 
 type PersonRow = Omit<HubMeetingShort["people"][number], "person"> & {
   their_person: string | null;
@@ -35,12 +35,13 @@ async function meetingRows(tx: Tx, who: Names, sql: string, values: unknown[] = 
             (select n.text from hub_meeting_note n
               where n.meeting_id = m.id and n.topic is null
                 and not exists (select from hub_meeting_note c where c.corrects = n.id)) as about,
-            (select count(*) from hub_meeting_point q where q.meeting_id = m.id) as points,
+            (select count(*) from hub_meeting_point q where q.meeting_id = m.id and q.removed_at is null) as points,
             (select count(*) from hub_decision d
-              where d.meeting_id = m.id and not exists (select from hub_decision c where c.corrects = d.id)) as decisions,
+              where d.meeting_id = m.id and d.removed_at is null
+                and not exists (select from hub_decision c where c.corrects = d.id and c.removed_at is null)) as decisions,
             (select coalesce(json_agg(json_build_object('their_person', w.their_person, 'our_person', w.our_person,
                                                         'coming', w.coming, 'joined', w.joined)), '[]')
-               from hub_meeting_person w where w.meeting_id = m.id) as people
+               from hub_meeting_person w where w.meeting_id = m.id and w.removed_at is null) as people
        from hub_meeting m left join customer_product p on p.id = m.product_id ${sql}`,
     values,
   );
@@ -67,7 +68,7 @@ export async function nextMeeting(tx: Tx, who: Names): Promise<HubMeetingShort |
 }
 
 /** All of them, the newest start first. */
-export async function meetings(tx: Tx): Promise<HubMeetings> {
+export async function meetings(tx: HubTx): Promise<HubMeetings> {
   return {
     meetings: await meetingRows(tx, await names(tx), "order by m.starts_at desc, m.no desc"),
   };
@@ -165,7 +166,7 @@ async function lastTime(
 }
 
 /** One meeting whole, by its number. Null: this customer has no such meeting. */
-export async function meeting(tx: Tx, no: number): Promise<HubMeeting | null> {
+export async function meeting(tx: HubTx, no: number): Promise<HubMeeting | null> {
   const who = await names(tx);
   const [m] = await meetingRows(tx, who, "where m.no = $1", [no]);
   if (!m) return null;

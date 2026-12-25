@@ -41,7 +41,7 @@ pnpm hub:samples               # the two invented customers of the hub, into the
 ```
 
 No key and no money: model, search and web are invented, and every page says so. The first time it needs the internet, for the packages.
-The customer's hub stands at `/c` with two invented customers. No mail leaves: the code of a sign-in is printed in the terminal.
+The customer's hub stands at `/c` with two invented customers. No mail leaves: the code of a sign-in is printed in the terminal. Our side of it stands at `/musteriler`.
 It starts the database server when that is down, makes a database of its own and drops it at the end. It reads no `.env`.
 
 ### The database

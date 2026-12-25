@@ -320,7 +320,7 @@ export function apiRoutes(
   api.route("/", lookRoutes(data));
   // C2.2: a founder invites a customer's person to a Brain (routes/invitations.ts).
   api.route("/", invitationRoutes(platform, data));
-  // A founder invites a customer's person to the hub, takes it back, ends their access (routes/hub-ours.ts).
+  // Our side of a customer's hub, and a founder's calls about who may open it (routes/hub-ours.ts).
   api.route("/", hubOursRoutes(platform));
 
   api.get("/me", async (c) => {

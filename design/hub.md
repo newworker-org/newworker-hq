@@ -4,6 +4,7 @@ The customer's pages (`apps/hq/src/hub/`) are light. The HQ stays dark, and `des
 
 - `data-look="light"` on `<html>`: the hub. `data-look="dark"`: the Panel, with the HQ's own colours.
 - The bar over both is one part (`hub/Bar.tsx`) with one colour on both sides, so it does not change when a person switches. The colour is one setting, `BAR_LOOK` in `hub/look.ts`: dark for now.
+- Our side (`hub/ours/`, at `/musteriler` in HQ) is the same pages in the same look. One mark in the bar says whose side it is, and what only we see stands on it: a private note has a dashed frame.
 - A test checks that the colours below and `hub.css` are the same, that none of them reaches the HQ's own CSS, and that words keep a contrast of 4.5 to 1.
 
 ## Light values

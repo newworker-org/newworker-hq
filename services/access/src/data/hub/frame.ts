@@ -1,11 +1,10 @@
 // The frame of the hub: whose hub it is, who is signed in, and how many things wait for them.
 
 import type { HubFrame } from "@hq/contracts";
-import type { Tx } from "../tx.js";
-import { rowsOf } from "./tx.js";
+import { type HubTx, rowsOf } from "./tx.js";
 
 /** The frame without the panel: what stands there is our side's to say (data/panel.ts). */
-export async function frame(tx: Tx): Promise<HubFrame> {
+export async function frame(tx: HubTx): Promise<HubFrame> {
   const rows = await rowsOf<Omit<HubFrame, "sides"> & { waits: number }>(
     tx,
     `select current_date as today, c.time_zone,

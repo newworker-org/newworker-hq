@@ -2,10 +2,9 @@
 // reads every request of that customer (0110), and anybody of them may write under it.
 
 import type { HubRequest } from "@hq/contracts";
-import type { Tx } from "../tx.js";
 import { names } from "./people.js";
 import { FILE, type FileRow, fileOut } from "./rows.js";
-import { PRODUCT, rowsOf } from "./tx.js";
+import { type HubTx, PRODUCT, rowsOf } from "./tx.js";
 
 type RequestRow = Omit<HubRequest, "from" | "owner" | "files" | "lines" | "can"> & {
   from_person: string;
@@ -17,7 +16,7 @@ type LineRow = Omit<HubRequest["lines"][number], "by" | "file"> & {
 };
 
 /** By its number. Null: this customer has no such request. */
-export async function request(tx: Tx, no: number): Promise<HubRequest | null> {
+export async function request(tx: HubTx, no: number): Promise<HubRequest | null> {
   const [r] = await rowsOf<RequestRow>(
     tx,
     `select r.id, r.no, r.kind, r.title, r.state, r.from_person, r.owner, r.at, r.answer_due, r.first_answer_at,

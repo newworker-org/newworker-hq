@@ -4,10 +4,17 @@
 //   - A piece of work is one transaction that steps into hq_hub for this transaction only and names ONE thing: the
 //     sign-in session. Which company that is, the database reads from the person's open access. No function in this
 //     folder takes a customer's id, so no route can hand one in.
+//   - Our own side reads with the same functions through a door of its own (ours/tx.ts). `side` says whose door it is: a
+//     function asks for it only where the two read something else. What the customer may not see (a removed row, a note
+//     that is not shared) is left out in the words of each query too, because the rules of the rows hide it from hq_hub
+//     and not from us.
 //   - What is ours (a draft, a cost, a case, the log) stays out of reach: hq_hub has no right on it.
 
 import type { DbPool } from "../../platform/types.js";
 import type { Tx } from "../tx.js";
+
+/** A piece of work inside one customer's hub, through the customer's door or through ours. */
+export type HubTx = Tx & { readonly side: "theirs" | "ours" };
 
 /** This sign-in has no right to the hub (any more). Nothing was read or written. */
 export class NotOpen extends Error {
@@ -21,7 +28,7 @@ export class NotOpen extends Error {
 export async function hubWork<T>(
   pool: DbPool,
   sessionId: string,
-  run: (tx: Tx) => Promise<T>,
+  run: (tx: HubTx) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
   let broken = false;
@@ -35,7 +42,8 @@ export async function hubWork<T>(
               set_config('statement_timeout', '5s', true), set_config('lock_timeout', '3s', true)`,
       [sessionId],
     );
-    const tx: Tx = {
+    const tx: HubTx = {
+      side: "theirs",
       query: async <R>(sql: string, values?: unknown[]) =>
         (await client.query<R>(sql, values)).rows,
     };

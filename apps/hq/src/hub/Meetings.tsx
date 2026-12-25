@@ -16,6 +16,7 @@ import { useNarrow } from "./narrow.js";
 import { useHubNav } from "./nav.js";
 import { Named } from "./People.js";
 import { ProductName } from "./ProductName.js";
+import { isOurs } from "./place.js";
 import { inText, WinLink } from "./WinLink.js";
 import { Leaf, Quiet, Reading, useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
@@ -31,7 +32,12 @@ export function Meetings() {
     <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <H1 className="text-title outline-none">{W.tabs.meetings}</H1>
-        <Button kind="main" label={W.askMeeting} onPress={() => nav.open({ kind: "ask" })} />
+        <Button
+          kind="main"
+          label={W.askMeeting}
+          closed={isOurs()}
+          onPress={() => nav.open({ kind: "ask" })}
+        />
       </div>
       {query.data ? (
         <Page meetings={query.data.meetings} />

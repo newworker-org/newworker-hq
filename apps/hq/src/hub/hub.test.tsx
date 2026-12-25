@@ -326,6 +326,21 @@ describe("a meeting to come", () => {
 
 describe("the main page", () => {
   const HOME = "/c/is-birligi";
+  it("stands without the agenda when the next meeting cannot be read, and asks for it once", async () => {
+    setApiRoot("/api/c");
+    const server = play("agency", "2026-12-24", 0);
+    let asked = 0;
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (!path.includes("/meetings/")) return server(path.replace("/api/c/hub", ""));
+      asked += 1;
+      return new Response("{}", { status: 500 });
+    });
+    const router = makeHubRouter(createMemoryHistory({ initialEntries: [HOME] }));
+    render(<HubApp router={router} queries={makeQueryClient()} />);
+    await screen.findByRole("region", { name: "Sonraki görüşme" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(1);
+  });
   it("says the state, and a waiting day is answered from its row", async () => {
     const { router, user } = open(HOME);
     expect(

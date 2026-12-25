@@ -337,10 +337,17 @@ export function playedPut(server: ReturnType<typeof play>, stepMs: number) {
 }
 
 /** Takes the place of fetch. Only the hub's own paths are answered; every other call is refused, here. */
-export function standIn(server: ReturnType<typeof play>) {
+export function standIn(
+  server: ReturnType<typeof play>,
+  ours?: (path: string, body?: string) => Promise<Response>,
+) {
   window.XMLHttpRequest = playedPut(server, 120) as unknown as typeof XMLHttpRequest;
   window.fetch = (input, init) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const OURS = "/api/customers";
+    if (ours && path === "/api/sign-out") return Promise.resolve(answer({ next: null }));
+    if (ours && (path === OURS || path.startsWith(`${OURS}/`)))
+      return ours(path.slice(OURS.length), typeof init?.body === "string" ? init.body : undefined);
     if (!path.startsWith("/api/c/hub/") && path !== SIGN_OUT)
       return Promise.reject(new TypeError(`the preview calls nothing outside: ${path}`));
     // A file is told of before its line breaks: that shows more than a call that never went.

@@ -5,6 +5,7 @@ import { Tick } from "../ui/parts/Pick.js";
 import { sayFailure, useAct } from "./api.js";
 import { dayMonth, placeInTime } from "./dates.js";
 import { nameOf } from "./People.js";
+import { isOurs } from "./place.js";
 import { Quiet, useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
 
@@ -27,7 +28,11 @@ export function Tasks({ tasks }: { tasks: HubTask[] }) {
                 on={!open(task)}
                 label={`${W.markDone}: ${task.text}`}
                 busy={tick.isPending && tick.variables?.body.task_id === task.id}
-                onPress={open(task) && mine ? () => tick.mutate({ task_id: task.id }) : undefined}
+                onPress={
+                  open(task) && mine && !isOurs()
+                    ? () => tick.mutate({ task_id: task.id })
+                    : undefined
+                }
               />
             </span>
             <span className="grid min-w-0 flex-1">

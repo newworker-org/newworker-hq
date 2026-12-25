@@ -8,9 +8,7 @@
 import { type AnyRouter, useRouter, useRouterState } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { type HubSearch, type HubWindow, readWindow, writeWindow } from "./address.js";
-
-/** The customer's door: every address of theirs stands under it. */
-export const BASE = "/c";
+import { place } from "./place.js";
 
 /**
  * How many steps of the browser's history the open window made, and whether the first of its insides came from a link
@@ -93,5 +91,5 @@ export function useHere(): {
 /** The address of a page as the browser writes it (the preview keeps it after a "#"). */
 export function useHrefs(): (to: string) => string {
   const router = useRouter();
-  return useMemo(() => (to: string) => router.history.createHref(`${BASE}${to}`), [router]);
+  return useMemo(() => (to: string) => router.history.createHref(`${place().base}${to}`), [router]);
 }
