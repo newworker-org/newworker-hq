@@ -5,14 +5,25 @@
 //   GET /api/c/hub/plan         every product with its stages, and the tasks of both sides
 //   GET /api/c/hub/stages/:no   one stage whole
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
+//   POST /api/c/hub/acts/:act   what a customer does: an answer to a day or an approval, a task done, a request
 //
 // Mounted before the customer's other calls (app.ts), with the same sign-in and cookie. Every call here runs in the hub's
 // own door (data/hub/tx.ts): the customer comes from the session, and no address, body or header names one. Every answer
 // passes its shape of contracts/hub.ts before it leaves, which also takes away what the shape does not name.
 
-import { hubFrame, hubHome, hubPeople, hubPlan, hubStage } from "@hq/contracts";
+import {
+  HUB_ACTS,
+  type HubRefusal,
+  hubFrame,
+  hubHome,
+  hubPeople,
+  hubPlan,
+  hubStage,
+} from "@hq/contracts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { customerOf, type Found } from "../auth/customer.js";
+import { acts, HubRefused, isAct, refusalOf } from "../data/hub/acts.js";
 import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
 import { people } from "../data/hub/people.js";
@@ -25,7 +36,24 @@ import type { Platform } from "../platform/types.js";
 type Theirs = { Variables: { who: Found } };
 
 /** A thing of another customer, one that is not there and a call there is not: the same answer, word for word. */
-const nothing = (c: Context) => c.json({ error: "not_found" }, 404);
+const nothing = (c: Context) => refused(c, "not_found");
+
+/** The longest text an act takes is 5,000 letters. */
+const ACT_LIMIT_BYTES = 64 * 1024;
+
+const STATUS: Record<HubRefusal, 400 | 401 | 403 | 404 | 409 | 413 | 415> = {
+  not_signed_in: 401,
+  not_open: 403,
+  not_found: 404,
+  bad_request: 400,
+  not_yours: 403,
+  already_answered: 409,
+  already_done: 409,
+  meeting_over: 409,
+  too_large: 413,
+  type_not_taken: 415,
+};
+const refused = (c: Context, word: HubRefusal) => c.json({ error: word }, STATUS[word]);
 
 /** The number of a thing in an address ("asama-8" is /stages/8), or null when it cannot be one. */
 const numberIn = (text: string) => (/^[1-9][0-9]{0,8}$/.test(text) ? Number(text) : null);
@@ -66,11 +94,32 @@ export function hubRoutes(platform: Platform, data: Data) {
     return found === null ? nothing(c) : c.json(hubStage.parse(found));
   });
 
+  api.post(
+    "/acts/:act",
+    bodyLimit({ maxSize: ACT_LIMIT_BYTES, onError: (c) => refused(c, "bad_request") }),
+    async (c) => {
+      const name = c.req.param("act");
+      const sent: unknown = await c.req.json().catch(() => undefined);
+      // As with a stage: who may not come in is told that first, whatever they sent.
+      const done = await inHub(c, async (tx) => {
+        if (!isAct(name)) throw new HubRefused("not_found");
+        const body = HUB_ACTS[name].body.safeParse(sent);
+        if (!body.success) throw new HubRefused("bad_request");
+        // The name picks the shape and the act together. TypeScript cannot follow one name through two lists.
+        const act = acts[name] as (tx: Tx, body: unknown) => Promise<unknown>;
+        return HUB_ACTS[name].answer.parse(await act(tx, body.data));
+      });
+      return c.json(done);
+    },
+  );
+
   // Signed in, and no such call: the same words as for a thing that is not there.
   api.all("*", (c) => nothing(c));
 
   api.onError((cause, c) => {
-    if (cause instanceof NotOpen) return c.json({ error: "not_open" }, 403);
+    if (cause instanceof NotOpen) return refused(c, "not_open");
+    const word = refusalOf(cause);
+    if (word !== null) return refused(c, word);
     throw cause;
   });
 
