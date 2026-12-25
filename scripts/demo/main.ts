@@ -265,6 +265,7 @@ async function demo() {
       `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
     );
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
+    say(`Our side of it: http://127.0.0.1:${port}/musteriler`);
     say("The code of a sign-in is printed here. No mail leaves.");
     say("Ctrl-C ends it.\n");
 

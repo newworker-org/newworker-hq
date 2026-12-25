@@ -19,6 +19,7 @@ import { ProductName } from "../ProductName.js";
 import { StageTag } from "../StageTag.js";
 import { sizeOf } from "../size.js";
 import { isClosed, isLate } from "../stages.js";
+import { useTools } from "../tools.js";
 import { WinLink } from "../WinLink.js";
 import { W } from "../words.js";
 import { Leaf, Part, Quiet, Reading, useFrame } from "./bits.js";
@@ -35,6 +36,7 @@ type Answering = Saying & {
 const BLOCKS = ["h-6 w-3/5", "h-48 w-full"];
 
 export function StageBody({ no, saying, answered }: { no: number } & Answering) {
+  const tools = useTools();
   const query = useQuery(stageQuery(no));
   const stage = query.data;
   if (!stage) return <Reading query={query} blocks={BLOCKS} />;
@@ -55,6 +57,7 @@ export function StageBody({ no, saying, answered }: { no: number } & Answering) 
           <StageDecisions stage={stage} />
         </div>
       </div>
+      {tools && <tools.StageNotes no={no} />}
     </div>
   );
 }

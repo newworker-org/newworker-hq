@@ -326,10 +326,10 @@ describe("who may come in", () => {
     );
   });
 
-  it("never the customer: their cookie opens nothing here", async () => {
-    // Ours is the desk's own sign-in. A person of a customer has no session there.
+  it("not a guest, and not the customer: their cookie opens nothing here", async () => {
+    // Our door knows our own sign-in only, whatever cookie of theirs comes along.
     const email = `${unique("ornek-musteri")}@example.com`;
-    await addPerson(h.data, { email, name: "Örnek Müşteri", role: "customer" });
+    await addPerson(h.data, { email, name: "Örnek Misafir", role: "guest" });
     const other = harness(devSettings(email));
     for (const path of ["/api/customers", `/api/customers/${AJANS.short}/hub/home`]) {
       const reply = await other.call(path, { cookie: cookies[AJANS.short] });

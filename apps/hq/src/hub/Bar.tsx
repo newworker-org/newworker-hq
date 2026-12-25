@@ -21,6 +21,7 @@ export function Bar({
   onSide,
   onSignOut,
   children,
+  before,
 }: {
   company: { name: string; mark: string | null };
   person: Person;
@@ -30,6 +31,8 @@ export function Bar({
   onSide: (side: Side) => void;
   onSignOut: () => Promise<void>;
   children?: ReactNode;
+  /** Before the company, on our side: the way back to all of them. */
+  before?: ReactNode;
 }) {
   return (
     <header
@@ -37,6 +40,7 @@ export function Bar({
       data-hub-bar=""
       className="relative z-30 flex h-12 flex-none items-center gap-2 border-b border-grey-2 bg-night pr-3.5 text-paper max-rail:gap-1.5 max-rail:pr-3"
     >
+      {before}
       <div className="flex min-w-0 items-center gap-2.5 px-4.5 text-lead font-medium rail:w-57 rail:flex-none max-rail:pr-1 max-rail:pl-3">
         <CompanyMark mark={company.mark} name={company.name} />
         <span className="truncate max-rail:sr-only">{company.name}</span>

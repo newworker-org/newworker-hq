@@ -2,9 +2,10 @@
 // it the windows. Who the person is, their company and what they may open come from the service (HubFrame), which reads
 // them from the sign-in, never from the address.
 
+import type { HubFrame as HubFrameData } from "@hq/contracts";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type ComponentType, useEffect } from "react";
 import { signOut } from "../door/api.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
@@ -16,33 +17,37 @@ import { forgetTyped } from "./kept.js";
 import { useLook } from "./look.js";
 import { useNarrow } from "./narrow.js";
 import { outside, useHrefs, useHubNav } from "./nav.js";
+import { pageAt, place } from "./place.js";
 import { outbox } from "./sending.js";
+import { useTools } from "./tools.js";
 import { HubWindows } from "./Windows.js";
 import { W } from "./words.js";
 
-export const HUB = "/is-birligi";
 export const PANEL = "/panel";
-export const PAGES = [
-  { to: HUB, label: W.tabs.home },
-  { to: `${HUB}/plan`, label: W.tabs.plan },
-  { to: `${HUB}/gorusmeler`, label: W.tabs.meetings },
-  { to: `${HUB}/sonuclar`, label: W.tabs.results },
-  { to: `${HUB}/talepler`, label: W.tabs.requests },
-  { to: `${HUB}/belgeler`, label: W.tabs.documents },
-  { to: `${HUB}/kisiler`, label: W.tabs.people },
-] as const;
+export type PageKey = keyof typeof W.tabs;
+const NAMES: [PageKey, string][] = [
+  ["home", ""],
+  ["plan", "plan"],
+  ["meetings", "gorusmeler"],
+  ["results", "sonuclar"],
+  ["requests", "talepler"],
+  ["documents", "belgeler"],
+  ["people", "kisiler"],
+];
+export const pages = () =>
+  NAMES.map(([key, name]) => ({ key, to: pageAt(name), label: W.tabs[key] }));
 
 /** Where the person was on each side, for this visit: the switch goes back there. */
-const lastAt: Record<Side, string> = { hub: HUB, panel: PANEL };
+const lastAt: Partial<Record<Side, string>> = {};
 export const forgetPlaces = () => {
-  lastAt.hub = HUB;
-  lastAt.panel = PANEL;
+  delete lastAt.hub;
+  delete lastAt.panel;
 };
+const firstOf = (side: Side) => (side === "hub" ? pageAt() : PANEL);
 
-const DOOR = "/c/giris";
 /** Signs out, and leaves nothing of this person in the browser. Where the service did not answer, nothing changes. */
-async function leave(queries: QueryClient) {
-  await signOut();
+export async function leave(queries: QueryClient, end: () => Promise<unknown> = signOut) {
+  await end();
   outbox.clear();
   forgetTyped();
   forgetPlaces();
@@ -50,7 +55,7 @@ async function leave(queries: QueryClient) {
   queries.clear();
   // A browser may keep the left page whole and show it again on "back": then it is read anew, and says who is signed in.
   window.addEventListener("pageshow", (event) => event.persisted && window.location.reload());
-  outside.go(DOOR);
+  outside.go(place().door);
 }
 
 /** The order of the switch, the same on both sides. */
@@ -66,7 +71,9 @@ export function usePageTitle(name: string) {
   }, [name]);
 }
 
-export function HubFrame() {
+/** `Top`: another bar than the customer's own, on our side. */
+export function HubFrame({ Top }: { Top?: ComponentType<{ frame: HubFrameData }> }) {
+  const tools = useTools();
   const frame = useQuery(frameQuery);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const href = useHrefs();
@@ -83,7 +90,10 @@ export function HubFrame() {
       <div className="p-6">
         {frame.error ? (
           codeOf(frame.error) === "not_signed_in" ? (
-            <PageEmpty line={W.signedOut} action={<Button label={W.signIn} href={DOOR} />} />
+            <PageEmpty
+              line={W.signedOut}
+              action={<Button label={W.signIn} href={place().door} />}
+            />
           ) : (
             <PageEmpty
               line={sayFailure(frame.error)}
@@ -105,19 +115,21 @@ export function HubFrame() {
   const { company, me, sides } = frame.data;
   return (
     <div className="relative flex h-full flex-col overflow-clip" data-frame="hub">
-      <Bar
-        company={company}
-        person={me}
-        at={side}
-        sides={SIDES.flatMap((one) => {
-          const open = sides[one];
-          return open
-            ? [{ side: one, href: href(one === "hub" ? HUB : PANEL), waiting: open.waits }]
-            : [];
-        })}
-        onSide={(to) => nav.page(lastAt[to])}
-        onSignOut={() => leave(queries)}
-      />
+      {Top ? (
+        <Top frame={frame.data} />
+      ) : (
+        <Bar
+          company={company}
+          person={me}
+          at={side}
+          sides={SIDES.flatMap((one) => {
+            const open = sides[one];
+            return open ? [{ side: one, href: href(firstOf(one)), waiting: open.waits }] : [];
+          })}
+          onSide={(to) => nav.page(lastAt[to] ?? firstOf(to))}
+          onSignOut={() => leave(queries)}
+        />
+      )}
       {side === "hub" && <PageTabs path={path} go={nav.page} />}
       <main
         tabIndex={-1}
@@ -126,7 +138,7 @@ export function HubFrame() {
         <Outlet />
       </main>
       <WindowLayer follow={false} />
-      <HubWindows />
+      {tools ? <tools.Windows /> : <HubWindows />}
     </div>
   );
 }
@@ -135,17 +147,17 @@ export function HubFrame() {
 function PageTabs({ path, go }: { path: string; go: (to: string) => void }) {
   const href = useHrefs();
   const narrow = useNarrow();
-  const at =
-    [...PAGES].reverse().find((p) => path === p.to || path.startsWith(`${p.to}/`))?.to ?? HUB;
+  const all = pages();
+  const at = all.findLast((p) => path === p.to || path.startsWith(`${p.to}/`))?.to ?? pageAt();
   // The page one is on always stands in sight: on a phone it takes the last place before "Daha".
-  const fit = narrow ? 3 : PAGES.length;
-  const first = PAGES.slice(0, fit);
+  const fit = narrow ? 3 : all.length;
+  const first = all.slice(0, fit);
   const shown = first.some((p) => p.to === at)
-    ? [...PAGES]
+    ? all
     : [
         ...first.slice(0, -1),
-        ...PAGES.filter((p) => p.to === at),
-        ...PAGES.filter((p) => p.to !== at && !first.slice(0, -1).includes(p)),
+        ...all.filter((p) => p.to === at),
+        ...all.filter((p) => p.to !== at && !first.slice(0, -1).includes(p)),
       ];
   const items = shown.map((p) => ({ label: p.label, href: href(p.to), to: p.to }));
   return (
@@ -154,7 +166,7 @@ function PageTabs({ path, go }: { path: string; go: (to: string) => void }) {
         items={items}
         fit={fit}
         value={href(at)}
-        onChange={(next) => go(items.find((i) => i.href === next)?.to ?? HUB)}
+        onChange={(next) => go(items.find((i) => i.href === next)?.to ?? pageAt())}
         label={W.pages}
       />
     </div>

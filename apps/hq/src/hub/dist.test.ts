@@ -14,6 +14,7 @@ type Out = {
   source?: string | Uint8Array;
   code?: string;
   imports?: string[];
+  dynamicImports?: string[];
 };
 let files: Out[] = [];
 
@@ -68,8 +69,31 @@ describe("what is deployed", () => {
     expect(readFileSync(join(app, "vite.config.ts"), "utf8")).not.toContain("preview");
   });
 
+  it("keeps our side out of what a customer's browser loads", () => {
+    const of = (start: string) => {
+      const all = new Set<string>();
+      const walk = (name: string) => {
+        if (all.has(name)) return;
+        all.add(name);
+        const file = files.find((one) => one.fileName === name);
+        for (const next of [...(file?.imports ?? []), ...(file?.dynamicImports ?? [])]) walk(next);
+      };
+      walk(start);
+      return [...all].map((name) => files.find((one) => one.fileName === name));
+    };
+    const start = (page: string) => {
+      const html = String(files.find((file) => file.fileName === page)?.source);
+      return /src="\/(assets\/[^"]+\.js)"/.exec(html)?.[1] ?? "";
+    };
+    const holds = (page: string) =>
+      of(start(page)).some((one) => one?.code?.includes("Bizim taraf"));
+    expect(holds("index.html")).toBe(true);
+    expect(holds("door.html")).toBe(false);
+    expect(of(start("door.html")).some((one) => one?.code?.includes("hub.typed."))).toBe(true);
+  });
+
   it("loads the hub as a part of its own: no page has it from the start", () => {
-    const hub = files.find((file) => file.code?.includes("/hub/acts/"));
+    const hub = files.find((file) => file.code?.includes("hub.typed."));
     expect(hub).toBeTruthy();
     const pages = files.filter((file) => file.fileName.endsWith(".html"));
     expect(pages.map((page) => page.fileName).sort()).toEqual([

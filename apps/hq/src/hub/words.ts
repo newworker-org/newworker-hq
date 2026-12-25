@@ -55,6 +55,7 @@ export const W = {
   hours: (n: number) => `${W.number(n)} saat`,
   number: (n: number): string => n.toLocaleString("tr-TR", { maximumFractionDigits: 1 }),
   sinceLast: "Son ziyaretinizden beri",
+  lastDays: "Son yedi gün",
   yesterday: "Dün",
   news: {
     stage_asked: "Onaya sunuldu",

@@ -29,12 +29,16 @@ const LARGE: WinSize = { w: 1120, h: "auto", wl: 1240 };
  * `now`: what it shows (still reading, a form, the answer). When that changes its height does too, and it is placed again.
  * Each inside names all of these: what the one before it said must not stay.
  */
-type Inside = { [K in "title" | "sub" | "size" | "focus" | "body" | "foot"]: Win[K] } & {
+export type Inside = { [K in "title" | "sub" | "size" | "focus" | "body" | "foot"]: Win[K] } & {
   now: string;
 };
 
 /** What a window says and holds. `ac` tells one inside from the next: what was sent or begun in one stays there. */
-function useInside(win: HubWindow | null, ac: string | undefined, steps: number): Inside | null {
+export function useInside(
+  win: HubWindow | null,
+  ac: string | undefined,
+  steps: number,
+): Inside | null {
   const meeting = useQuery({
     ...meetingQuery(win?.kind === "meeting" ? win.no : 0),
     enabled: win?.kind === "meeting",
@@ -67,7 +71,8 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
     return outbox.leave;
   }, [ac]);
 
-  if (!win) return null;
+  // One of our side's own is drawn there (ours/OursWindows.tsx).
+  if (!win || win.kind === "ours") return null;
   if (win.kind === "stage" && win.step === null) {
     const answering = { no: win.no, saying, say, answered, onAnswered };
     return {
@@ -161,9 +166,15 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
 }
 
 export function HubWindows() {
-  const { win, ac, steps, deep } = useHere();
+  const { win, ac, steps } = useHere();
+  useShown(useInside(win, ac, steps));
+  return null;
+}
+
+/** Shows an inside in the one window of the address. */
+export function useShown(inside: Inside | null) {
+  const { ac, steps, deep } = useHere();
   const nav = useHubNav();
-  const inside = useInside(win, ac, steps);
   /** Closed by hand: the address still names it for a moment, and it must not come back. */
   const leaving = useRef(false);
 
@@ -192,5 +203,4 @@ export function HubWindows() {
   });
   // Another person, another frame: nothing of it stays.
   useEffect(() => () => windows.remove(ID), []);
-  return null;
 }

@@ -752,13 +752,31 @@ The page where a customer and we work together. The shapes are in `packages/cont
 | `PUT /api/c/hub/files/:id`, the bytes of a file that `add_file` announced | `200 hubFileSent` with its `no`. Only now the file exists | the same. `400 bad_request`: other bytes than announced, and nothing is kept. `404 not_found`: this `id` is unknown, used, of another sign-in, or older than an hour |
 | `GET /api/c/hub/files/:no` | `200`, the bytes, always as a download | `404 not_found` |
 
-| Call, for a founder (our door) | Success | Refusals |
+| Call, for a founder (our door, below) | Success | Refusals |
 |---|---|---|
 | `POST /api/customers/:short/hub/invite` `hubInviteBody` | `201 hubInviteReply`. The mail goes to the address on the person's card and holds the company, who invited and the link | `403 not_allowed` (not a founder). `400 bad_request`. `404 not_found`. `409` with a word of `HUB_INVITE_REFUSALS` |
 | `POST /api/customers/:short/hub/take-back` `hubPersonBody` | `200 hubPersonReply`. The person's open invitation works no more | `403`, `400`, `404` (no open invitation) |
 | `POST /api/customers/:short/hub/end-access` `hubPersonBody` | `200 hubPersonReply`. The person's access and every session of it have ended | `403`, `400`, `404` (no open access) |
 
 An invitation with the side `panel` opens the sign-in and makes nobody a member of a Brain. That is still `POST /api/brains/:slug/invitations`.
+
+## Our side of the hub (25 Dec 2026)
+
+One of us opens a customer in HQ and has the customer's own pages, with what only we see beside them. The shapes are in `packages/contracts/src/hub-ours.ts`. Code: `services/access/src/routes/hub-ours.ts`, its reads and acts in `services/access/src/data/hub/ours/`, the pages in `apps/hq/src/hub/ours/`.
+
+**The door is our own sign-in**, for a founder or an engineer, as for a customer's cases. The short name in the path picks the customer, the database is told its id and shows the rows of this one only (`inCustomer`). The reads are the same functions the customer's door runs, so the two cannot drift apart: `can` is always false, because an answer is the customer's to give.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/customers` | `200 hubOursCustomers`, by name | `401 not_signed_in`. `403 not_allowed` |
+| `GET /api/customers/:short/hub/frame`, `home`, `plan`, `stages/:no`, `people` | `200` with `hubOursFrame`, `hubOursHome`, `hubOursPlan`, `hubOursStage`, `hubOursPeople`: the customer's answer and `marks` | the same, and `404 not_found` |
+| `GET /api/customers/:short/hub/files/:no` | `200`, the bytes, also of a file the customer is not shown yet | the same |
+| `POST /api/customers/:short/hub/acts/:act` with the body of `HUB_OURS_ACTS` | `200` with the act's `answer` | the same, `400 bad_request`, and the act's own words |
+
+- **`marks`** is what the customer does not get: `drafts` (changes that are not published, each with its stage), `hidden` (a meeting whose notes are not shared, a file that is not shown) and `notes` (ours, private). On the main page also `waits`: what waits for one of us.
+- **On our main page** `waits` is what waits for anybody of the customer, `news` the last seven days, and opening it is no visit.
+- **`add_note`** writes a private note about a person, a stage, a meeting or a request, or about the customer as a whole. A note keeps its words: a mistake is corrected by a new one (`corrects`).
+- Meetings and the set-up of a customer add their acts in `hub-ours-meetings.ts` and `hub-ours-setup.ts` of the contract, and their calls in the files of the same names in `services/access/src/routes/`.
 
 ## A customer's cases (24 Dec 2026)
 
