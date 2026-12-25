@@ -50,6 +50,10 @@ describe("an invitation's token", () => {
     expect(redactPath("/api/c/invitations")).toBe("/api/c/invitations");
     expect(redactPath("/c/giris")).toBe("/c/giris");
   });
+
+  it("and so is the secret of a calendar address", () => {
+    expect(redactPath(`/api/c/calendar/${"A".repeat(43)}.ics`)).toBe("/api/c/calendar/…");
+  });
 });
 
 describe("the wake", () => {

@@ -32,12 +32,17 @@ export function Meetings() {
     <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <H1 className="text-title outline-none">{W.tabs.meetings}</H1>
-        <Button
-          kind="main"
-          label={W.askMeeting}
-          closed={isOurs()}
-          onPress={() => nav.open({ kind: "ask" })}
-        />
+        <span className="flex flex-wrap gap-2">
+          {!isOurs() && (
+            <Button label={W.calendarAddress} onPress={() => nav.open({ kind: "calendar" })} />
+          )}
+          <Button
+            kind="main"
+            label={W.askMeeting}
+            closed={isOurs()}
+            onPress={() => nav.open({ kind: "ask" })}
+          />
+        </span>
       </div>
       {query.data ? (
         <Page meetings={query.data.meetings} />
@@ -84,7 +89,8 @@ function Ahead({ coming }: { coming: HubMeetingShort[] }) {
   const [next, ...later] = coming;
   return (
     <section aria-label={W.nextMeeting} className="grid content-start gap-3">
-      <h2 className="text-lead font-medium">{W.nextMeeting}</h2>
+      {/* As tall as the calendar's row beside it, so the two names stand on one line. */}
+      <h2 className="flex h-9 items-center text-lead font-medium">{W.nextMeeting}</h2>
       {!next && <Quiet>{W.noPlanned}</Quiet>}
       {next && <Next meeting={next} />}
       {later.length > 0 && (
@@ -261,6 +267,7 @@ function Found({ words }: { words: string }) {
               <Leaf day={day} />
               <span className="grid min-w-0 flex-1 gap-1">
                 <span className="break-words">{one.text}</span>
+                {one.reason && <span className="break-words text-grey-6">{one.reason}</span>}
                 <span className="flex flex-wrap gap-x-4 text-grey-5">
                   <span>{W.foundKind[one.kind]}</span>
                   {one.topic && <span>{one.topic}</span>}

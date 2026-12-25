@@ -10,6 +10,7 @@ import { createData } from "./data/index.js";
 import type { Platform } from "./platform/types.js";
 import { wakeStep } from "./platform/wake.js";
 import { apiRoutes } from "./routes/api.js";
+import { calendarRoutes } from "./routes/calendar.js";
 import { casePages } from "./routes/cases.js";
 import { customerRoutes } from "./routes/customer.js";
 import { hubRoutes } from "./routes/hub.js";
@@ -42,6 +43,8 @@ export function buildApp(platform: Platform) {
   // sign-in (routes/customer.ts).
   // The customer's hub first: it has a door of its own to the database, and no call of the panel answers under it.
   app.route("/api/c/hub", hubRoutes(platform, data));
+  // Read by a calendar program with no sign-in: before the panel's calls, which ask for one.
+  app.route("/api/c/calendar", calendarRoutes(platform));
   app.route("/api/c", customerRoutes(platform, data));
   app.route("/api", apiRoutes(platform, data));
   app.route("/cases", casePages(platform, signIn(platform, data)));

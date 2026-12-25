@@ -241,6 +241,18 @@ describe("the page of the meetings", () => {
     expect(address(router)).toBe(`${MEETINGS}?ac=gorusme-7`);
   });
 
+  it("makes the private calendar address in its window and shows it once", async () => {
+    const { router, user } = open(MEETINGS);
+    await user.click(await screen.findByRole("button", { name: "Takvim adresi" }));
+    expect(address(router)).toBe(`${MEETINGS}?ac=takvim`);
+    const win = await window_();
+    await user.click(await within(win).findByRole("button", { name: "Adres oluştur" }));
+    expect(await within(win).findByText(/\/api\/c\/calendar\/ornek1/)).toBeTruthy();
+    const inCalendar = within(win).getByRole("link", { name: "Takvimde aç" });
+    expect(inCalendar.getAttribute("href")).toMatch(/^webcal:/);
+    expect(within(win).queryByRole("button", { name: "Adres oluştur" })).toBeNull();
+  });
+
   it("says when a word is nowhere", async () => {
     const { user } = open(MEETINGS);
     await user.type(await screen.findByLabelText("Notlarda ve kararlarda ara"), "yokböyle");

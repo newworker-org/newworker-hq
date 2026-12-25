@@ -11,21 +11,24 @@ import {
   type HubAct,
   type HubRefusal,
 } from "@hq/contracts";
+import type { Platform } from "../../platform/types.js";
+import { sha256 } from "../../sha256.js";
 import type { Tx } from "../tx.js";
+import { newCalendar } from "./calendar.js";
+import { HubRefused } from "./refused.js";
 
-/** It was not done, and nothing was written. `word` is what the contract calls the reason. */
-export class HubRefused extends Error {
-  constructor(readonly word: HubRefusal) {
-    super(`refused: ${word}`);
-  }
-}
+export { HubRefused };
+
 const no = (word: HubRefusal): never => {
   throw new HubRefused(word);
 };
 
 type Body<A extends HubAct> = ReturnType<(typeof HUB_ACTS)[A]["body"]["parse"]>;
 type Done<A extends HubAct> = ReturnType<(typeof HUB_ACTS)[A]["answer"]["parse"]>;
-type Acts = { [A in HubAct]: (tx: Tx, body: Body<A>) => Promise<Done<A>> };
+/** `secrets` makes the one thing an act cannot: a long secret (the calendar address). */
+type Acts = {
+  [A in HubAct]: (tx: Tx, body: Body<A>, secrets: Platform["crypto"]) => Promise<Done<A>>;
+};
 
 /** Rows the database's own rules refuse, by the name of the rule. */
 const RULES: Record<string, HubRefusal> = {
@@ -289,6 +292,11 @@ export const acts: Acts = {
   send_request: (tx, b) => request(tx, b),
   write_line: writeLine,
   ask_meeting: (tx, b) => request(tx, { ...b, kind: "ask" }),
+  new_calendar: async (tx, _body, secrets) => {
+    const token = secrets.randomToken();
+    await newCalendar(tx, await sha256(token));
+    return { ok: true, path: `/api/c/calendar/${token}.ics` };
+  },
 };
 export type HubActHere = keyof typeof acts;
 export const isAct = (name: string): name is HubActHere => Object.hasOwn(acts, name);

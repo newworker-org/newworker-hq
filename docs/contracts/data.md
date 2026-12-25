@@ -925,7 +925,7 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
-## The hub (migrations 0108 to 0113)
+## The hub (migrations 0108 to 0114)
 
 The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
 
@@ -958,6 +958,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `hub_system_access` | who of us, or which product, may open a system of theirs | reads | its end once, last used, what stops |
 | `hub_letter` | the first day's note and who signed it. One stands | reads | only taken away |
 | `hub_visit` | when a person was last here, and the end of the visit before | reads its own, puts the letter away | `hub_seen()` writes it |
+| `hub_calendar` | a person's private calendar address, as the hash of its secret. One that has not ended per person | makes, ends and sees its own, never reads the hash back | only its end. The end of the person's access ends it. `hub_calendar_read()` answers the address with no sign-in |
 | `day_off` | a day on which nobody works, by time zone: the whole day, or from the hour in `off_from`. No customer in it | reads | never. A wrong one is taken away and written again |
 | `hub_template` | what the plan of a product starts from. No customer in it | no | never. A change is a new version |
 | `hub_draft` | a change we have not published | no | until it is published or dropped |

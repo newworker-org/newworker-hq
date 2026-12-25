@@ -133,6 +133,16 @@ export const hubUploadRow = z.object({
   at: timestamp,
 });
 
+/** A private calendar address of a customer's person, as the hash of its secret. One that has not ended per person. */
+export const hubCalendarRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  their_person: uuid,
+  token_sha256: text,
+  ended_at: timestamp.nullable(),
+  ...stamped,
+});
+
 export const hubStageRow = z.object({
   id: uuid,
   customer_id: uuid,
@@ -500,6 +510,7 @@ export const hubTables = {
   hub_count: hubCount,
   hub_file: hubFileRow,
   hub_upload: hubUploadRow,
+  hub_calendar: hubCalendarRow,
   hub_stage: hubStageRow,
   hub_stage_date: hubStageDateRow,
   hub_approval: hubApprovalRow,
@@ -708,6 +719,7 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 300)))",
   ],
   hub_test_result: ["CHECK (((out_of IS NULL) OR (result IS NOT NULL)))"],
+  hub_calendar: ["CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))"],
   hub_upload: [
     "CHECK (((bytes >= 1) AND (bytes <= 104857600)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 300)))",

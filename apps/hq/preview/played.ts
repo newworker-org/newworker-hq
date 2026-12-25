@@ -129,6 +129,9 @@ export function play(who: Who, day: string, wait = 120) {
     }
   };
 
+  let calendarSince: string | null = null;
+  let addresses = 0;
+
   // An act that makes a new thing says its number, the others only that it went through.
   const acts: { [A in HubAct]?: (body: never) => unknown } = {
     answer_date: (body: { date_id: string; answer: "accepted" | "declined"; note?: string }) => {
@@ -202,6 +205,11 @@ export function play(who: Who, day: string, wait = 120) {
       if (found[0].done_at) throw new Refused("already_done");
       for (const task of found) Object.assign(task, { done_at: now(), done_by: mine });
     },
+    new_calendar: () => {
+      calendarSince = now();
+      addresses += 1;
+      return { path: `/api/c/calendar/${`ornek${addresses}`.padEnd(43, "0")}.ics` };
+    },
     put_letter_away: () => {
       data.home.letter = null;
     },
@@ -229,6 +237,7 @@ export function play(who: Who, day: string, wait = 120) {
         const meeting = { no: m.no, title: m.title, starts_at: m.starts_at };
         const said = m.decisions.map((d) => ({
           ...{ meeting, kind: "decision" as const, topic: null, text: d.text },
+          reason: foldName(d.text).includes(needle) ? null : d.reason,
           words: `${d.text} ${d.reason ?? ""}`,
         }));
         const noted = m.notes.items.map((n) => ({
@@ -236,6 +245,7 @@ export function play(who: Who, day: string, wait = 120) {
           kind: n.topic === null ? ("summary" as const) : ("note" as const),
           topic: n.topic,
           text: n.text,
+          reason: null,
           words: `${n.topic ?? ""} ${n.text}`,
         }));
         return [...said, ...noted];
@@ -253,6 +263,7 @@ export function play(who: Who, day: string, wait = 120) {
     if (what === "home") return data.home;
     if (what === "plan") return data.plan;
     if (what === "people") return data.people;
+    if (what === "calendar") return { since: calendarSince };
     if (what === "meetings") return no ? data.meeting[no] : data.meetings;
     if (what === "requests") return no ? data.request[no] : data.requests;
     if (what === "stages") return data.stage[no];

@@ -10,6 +10,7 @@
 //   GET  /api/c/hub/meetings/search    a word or a decision in the shared notes (?q=)
 //   GET  /api/c/hub/stages/<no>        one stage whole
 //   GET  /api/c/hub/people             the people of both sides
+//   GET  /api/c/hub/calendar           whether I have a private calendar address
 //   GET  /api/c/hub/requests           the list, and how soon we answer
 //   GET  /api/c/hub/requests/<no>      one request whole
 //   GET  /api/c/hub/files/<no>         a file, always as a download
@@ -23,6 +24,7 @@ import {
   HUB_COMMON_REFUSALS,
   type HubAct,
   type HubRefusal,
+  hubCalendar,
   hubFileSent,
   hubMeetingSearch,
   hubRequest,
@@ -64,6 +66,10 @@ export const meetingQuery = (no: number) =>
     queryKey: [KEY, "meeting", no],
     queryFn: ({ signal }) => ask(place().shapes.meeting, hub(`meetings/${no}`), undefined, signal),
   });
+export const calendarQuery = queryOptions({
+  queryKey: [KEY, "calendar"],
+  queryFn: ({ signal }) => ask(hubCalendar, hub("calendar"), undefined, signal),
+});
 export const searchQuery = (words: string) =>
   queryOptions({
     queryKey: [KEY, "search", words],
