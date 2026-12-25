@@ -870,6 +870,14 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       }),
     );
 
+  /** Films nobody saw, by the page they belong to: three to click, the others counted. */
+  const films = customer.films ?? [];
+  const toWatch = [...new Set(films.map((f) => f.page))].map((page) => {
+    const those = films.filter((f) => f.page === page);
+    const more = those.length - 3;
+    return html`<p>${link(page)} sayfasının kodunda ${few(those.length)} film duruyor, sayfada göremedik. Kimse izlemedi, siz izleyin: ${those.slice(0, 3).map((f, i) => [i > 0 && ", ", link(f.film, `film ${i + 1}`)])}${more > 0 && ` ve ${few(more)} film daha`}.</p>`;
+  });
+
   /** The file's own words for a step follow the day. What a person typed may begin with a name, so it stands as it is. */
   const step = (s: WrittenCase["states"][number]) => {
     const words = s.next_step ?? "";
@@ -902,14 +910,14 @@ ${opening}
 ${firstRules}
 ${
   goesOn &&
-  lookUp.length > 0 &&
-  label(
-    "İlk mesajdan önce siz bakın",
+  lookUp.length + toWatch.length > 0 &&
+  label("İlk mesajdan önce siz bakın", [
     lookUp.map(
       (a) =>
         html`<p>${ruleOf(a.key)?.name}: “${w.case.name}” adını ${link(ruleOf(a.key)?.look_up ?? "")} adresinde arayın, bir dakika sürer.</p>`,
     ),
-  )
+    toWatch,
+  ])
 }
 ${now && !closed && label("Sıradaki adım", html`<p>${step(now)}.${now.owner && ` Sorumlu: ${ownerOf(now.owner)}`}</p>`)}
 </section>

@@ -716,7 +716,8 @@ describe("words that arrive late", () => {
   const look = (address: string): Look => ({
     ...{ address, at: new Date().toISOString(), final: address, status: 200, opened: "content" },
     ...{ title: "Örnek Kişi", date: "2026-11-03", text: "Örnek Kişi atandı." },
-    ...{ menu: [], channels: [], films: [], changed: null },
+    ...{ menu: [], channels: [], films: [], unseen: [], links: [], changed: null },
+    pictures: { silent: 0, said: [] },
   });
   const pages = (run: Run) =>
     owner(

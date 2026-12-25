@@ -6,10 +6,10 @@ import { bareHost } from "./doors.js";
 import type { Link, Seen } from "./types.js";
 
 /**
- * `scripts`: something on it runs, so there may be more than we see. `waits`: a box a visitor sees still waits for its
- * script. `leads`: it sends its reader on by itself.
+ * `scripts`: something on it runs, so there may be more than we see. `waits`: a box of the page itself still waits for its
+ * script. `own`: how much of its text is the page itself, and not its menu or foot. `leads`: it sends its reader on by itself.
  */
-export type Page = Seen & { scripts: boolean; waits: boolean; leads: string | null };
+export type Page = Seen & { scripts: boolean; waits: boolean; own: number; leads: string | null };
 
 const HIDDEN = new Set([
   "script",
@@ -28,7 +28,12 @@ const CHANNEL =
   /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com)\//i;
 const FILM =
   /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com|dailymotion\.com)\//i;
-const MOST = { menu: 120, channels: 12, films: 12 };
+/** The address of a film in the page's code, between two quotation marks. */
+const FILM_IN_CODE =
+  /["']((?:https?:)?\/[^"'()<>\s\\]{1,400}?\.(?:mp4|webm|mov|m3u8)(?!\w)(?:\?[^"'()<>\s\\]{0,200})?|https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/embed|player\.vimeo\.com\/video)\/[\w-]{1,40})[^"'()<>\s]{0,200}["']/gi;
+const MOST = { menu: 120, channels: 12, films: 12, links: 40, pictures: 20 };
+/** What stands in one of these is the text of the page, and not what stands beside it. */
+const TEXT = /^(main|article|p|h[1-6])$/;
 
 /**
  * Whether the page keeps an element from its visitors. Not hidden is what stands behind a tab or is found by a search
@@ -41,20 +46,46 @@ function isHidden(has: Record<string, string | undefined>): boolean {
   return !opens && !/S:[0-9a-f]+$/.test(has.id ?? "");
 }
 
+/**
+ * Whether a picture is small, or no picture at all: a sign, a drawn line, a grey box that waits for the real one. One that
+ * doesn't say how large it is counts as large, so nobody believes there was nothing to see.
+ */
+function isSmall(has: Record<string, string | undefined>): boolean {
+  const from = has["data-src"] ?? has["data-original"] ?? has.src ?? "";
+  if (/^data:/i.test(from) && !has.srcset && !has["data-srcset"]) return true;
+  if (/\.(svg|gif)([?#]|$)/i.test(from)) return true;
+  return Number.parseInt(has.width ?? "", 10) < 300 || Number.parseInt(has.height ?? "", 10) < 150;
+}
+const BEHIND = /background(-image)?\s*:[^;]*url\((?!\s*['"]?(data:|[^)]*\.(svg|gif)\b))/i;
+
 /** What stands where a script has not been: a name in braces, a line that says it is loading, an empty grey row. */
 const BRACES = /\{\{[^{}]{1,60}\}\}/;
 const LOADING = /^\s*(yükleniyor|loading)[\s.…]*$/i;
 const GREY = /(^|[\s_-])(skeleton|shimmer)([\s_-]|$)/i;
 const PROGRAM = /^(root|app|__next|__nuxt)$/;
+/** Where only a button will come, nothing is missing. */
+const BUTTON = /(^|[\s_-])(btn|button|cart|basket)([\s_-]|$)/i;
 /** A box with one of these waits while it is empty. "loader" is no sign: complete pages keep such boxes too. */
 const isWaiting = (has: Record<string, string | undefined>) =>
-  has["aria-busy"] === "true" || GREY.test(has.class ?? "") || PROGRAM.test(has.id ?? "");
+  has["aria-busy"] === "true" ||
+  (GREY.test(has.class ?? "") && !BUTTON.test(has.class ?? "")) ||
+  PROGRAM.test(has.id ?? "");
 
 const one = (words: string) => words.replace(/\s+/g, " ").trim();
 const SHOWS = /^(img|picture|video|iframe|canvas|input)$/;
 
 const isElement = (n: Tree.Node | null | undefined): n is Tree.Element => !!n && "tagName" in n;
 const attribute = (n: Tree.Element, name: string) => n.attrs.find((a) => a.name === name)?.value;
+
+/** Whether one of these stands anywhere inside. Without recursion: a page may be nested very deep. */
+function holds(from: Tree.ParentNode, tags: RegExp): boolean {
+  const stack: Tree.ChildNode[] = [...from.childNodes];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    if (isElement(n) && tags.test(n.tagName)) return true;
+    if ("childNodes" in n) stack.push(...n.childNodes);
+  }
+  return false;
+}
 
 /**
  * React sends a page in pieces: <!--$?--><template id="B:1"></template>what stands there meanwhile<!--/$-->, and later
@@ -82,12 +113,15 @@ function placed(nodes: Tree.ChildNode[], came: ReadonlySet<string>): Tree.ChildN
 export function lookAt(html: string, at: URL): Page {
   const seen: Page = {
     ...{ title: "", date: null, changed: null, text: "", menu: [], channels: [], films: [] },
-    ...{ scripts: false, waits: false, leads: null },
+    ...{ unseen: [], links: [], pictures: { silent: 0, said: [] } },
+    ...{ scripts: false, waits: false, own: 0, leads: null },
   };
   const metas = new Map<string, string>();
   const menu = new Map<string, string>();
   const channels = new Set<string>();
   const films = new Map<string, string>();
+  const links = new Map<string, { words: string; inText: boolean }>();
+  const said = new Set<string>();
   const came = new Set(
     [...html.matchAll(/\bid="([^"]{0,40}S:[0-9a-f]+)"/g)].map((m) => m[1] ?? ""),
   );
@@ -114,8 +148,22 @@ export function lookAt(html: string, at: URL): Page {
   };
 
   /** `beside`: a link stands right before it. */
-  type Step = { node: Tree.Node; inMenu: boolean; beside: boolean } | "line";
-  const stack: Step[] = [{ node: parse(html), inMenu: false, beside: false }];
+  type Step =
+    | {
+        node: Tree.Node;
+        inMenu: boolean;
+        /** In the head, the menu or the foot of the site: what waits there is not the page. */
+        inFrame: boolean;
+        inPage: boolean;
+        inMain: boolean;
+        inText: boolean;
+        beside: boolean;
+      }
+    | "line";
+  const nowhere = { inMenu: false, inFrame: false, inPage: false, inMain: false, inText: false };
+  const own = { inMain: 0, around: 0 };
+  let hasMain = false;
+  const stack: Step[] = [{ node: parse(html), ...nowhere, beside: false }];
   for (let step = stack.pop(); step; step = stack.pop()) {
     if (step === "line") {
       text += "\n";
@@ -123,12 +171,13 @@ export function lookAt(html: string, at: URL): Page {
     }
     const { node } = step;
     if ("value" in node) {
-      seen.waits ||= BRACES.test(node.value) || LOADING.test(node.value);
+      seen.waits ||= !step.inFrame && (BRACES.test(node.value) || LOADING.test(node.value));
+      if (!step.inMenu) own[step.inMain ? "inMain" : "around"] += one(node.value).length;
       text += node.value.replace(/\s+/g, " ");
       continue;
     }
     if (!("childNodes" in node)) continue;
-    let { inMenu } = step;
+    let { inMenu, inFrame, inPage, inMain, inText } = step;
     if (isElement(node)) {
       const tag = node.tagName;
       const has = Object.fromEntries(node.attrs.map((a) => [a.name, a.value]));
@@ -158,21 +207,48 @@ export function lookAt(html: string, at: URL): Page {
           films.set(film.href, heading);
       }
       // A piece that is made in the browser, or that never came: placed() took out the ones that did.
-      if (tag === "template")
+      if (tag === "template" && !inFrame)
         seen.waits ||=
           /^BAILOUT_TO_CLIENT/.test(has["data-dgst"] ?? "") ||
           /^(.*)B:[0-9a-f]+$/.test(has.id ?? "");
       if (HIDDEN.has(tag) || isHidden(has)) continue;
-      seen.waits ||= isWaiting(has) && wordsOf(node, "picture") === "";
+      const isPage = /^(main|article)$/.test(tag);
+      // An article has a head of its own, and a box that is called a menu may hold the whole page.
+      if (isPage) inMenu = inFrame = false;
+      inPage ||= isPage;
+      inMain ||= tag === "main";
+      hasMain ||= inMain;
+      const isCalled = (name: RegExp) =>
+        name.test(has.class ?? "") && !holds(node, /^(main|article|h1)$/);
+      inFrame ||=
+        tag === "nav" || (/^(header|footer)$/.test(tag) && !inPage) || isCalled(/nav-?bar/i);
+      inMenu ||= inFrame || isCalled(/menu|footer/i);
+      seen.waits ||= !inFrame && isWaiting(has) && wordsOf(node, "picture") === "";
       if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
-      inMenu ||= /^(header|nav|footer)$/.test(tag) || /menu|footer/i.test(has.class ?? "");
+      inText ||= TEXT.test(tag);
+      if (tag === "img" && !inMenu && !isSmall(has)) {
+        const words = one(has.alt ?? "")
+          .replace(/^\[object \w+\]$/, "")
+          .slice(0, 200);
+        if (words) said.add(words);
+        else seen.pictures.silent += 1;
+      }
+      if (BEHIND.test(has.style ?? "")) seen.pictures.silent += 1;
       const to = tag === "a" ? address(has.href) : null;
       if (to) {
         if (CHANNEL.test(to.href) && !/share|intent/i.test(to.href)) channels.add(to.href);
         to.hash = "";
-        const words = (wordsOf(node) || one(has["aria-label"] ?? "")).slice(0, 60);
+        const words = wordsOf(node) || one(has["aria-label"] ?? "");
         const stays = bareHost(to.hostname) === bareHost(at.hostname) && to.href !== at.href;
-        if (inMenu && stays && words && !menu.has(to.href)) menu.set(to.href, words);
+        if (inMenu && stays && words && !menu.has(to.href)) menu.set(to.href, words.slice(0, 60));
+        // Of two links to one place, a picture and its headline, the one that says more names it.
+        if (!inMenu && words && to.href !== at.href && !CHANNEL.test(to.href)) {
+          const there = links.get(to.href);
+          links.set(to.href, {
+            words: there && there.words.length >= words.length ? there.words : words.slice(0, 100),
+            inText: inText || there?.inText === true,
+          });
+        }
         // Two links side by side are two words, also where nothing stands between them.
         if (step.beside) text += " ";
       }
@@ -183,15 +259,22 @@ export function lookAt(html: string, at: URL): Page {
     }
     const isLink = (n: Tree.Node | undefined) => isElement(n) && n.tagName === "a";
     const steps = placed(node.childNodes, came).map((child, i, all) => ({
-      ...{ node: child, inMenu, beside: isLink(all[i - 1]) },
+      ...{ node: child, inMenu, inFrame, inPage, inMain, inText, beside: isLink(all[i - 1]) },
     }));
     stack.push(...steps.toReversed());
   }
 
   const inData = (key: string) =>
     new RegExp(`"${key}"\\s*:\\s*"([^"]{4,40})"`).exec(data)?.[1] ?? null;
-  const links = (from: Map<string, string>, most: number) =>
+  const listed = (from: Iterable<[string, string]>, most: number) =>
     [...from].slice(0, most).map(([to, words]) => ({ words, address: to }));
+  // In code an address may be written "https:\/\/", also twice over.
+  const plain = html.replace(/\\+(?=["'/])/g, "");
+  const inCode = [...plain.matchAll(FILM_IN_CODE)].flatMap((m) => address(m[1])?.href ?? []);
+  const inside = [...links].filter(([to]) => !menu.has(to));
+  const inOrder = [true, false].flatMap((inText) =>
+    inside.flatMap(([to, l]): [string, string][] => (l.inText === inText ? [[to, l.words]] : [])),
+  );
   return {
     ...seen,
     date:
@@ -200,13 +283,17 @@ export function lookAt(html: string, at: URL): Page {
       inData("datePublished") ??
       metas.get("date") ??
       null,
+    own: hasMain ? own.inMain : own.inMain + own.around,
     changed: metas.get("article:modified_time") ?? inData("dateModified"),
     text: text
       .split("\n")
       .map(one)
       .filter((l) => l !== "")
       .join("\n"),
-    ...{ menu: links(menu, MOST.menu), films: links(films, MOST.films) },
+    ...{ menu: listed(menu, MOST.menu), films: listed(films, MOST.films) },
+    unseen: [...new Set(inCode)].filter((film) => !films.has(film)).slice(0, MOST.films),
+    links: listed(inOrder, MOST.links),
+    pictures: { ...seen.pictures, said: [...said].slice(0, MOST.pictures) },
     channels: [...channels].slice(0, MOST.channels),
   };
 }

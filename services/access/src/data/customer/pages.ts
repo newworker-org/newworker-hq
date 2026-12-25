@@ -98,7 +98,11 @@ export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | nu
   const text = seen && kept(seen.text);
   const beside =
     seen &&
-    keptAll({ menu: seen.menu, channels: seen.channels, films: seen.films, changed: seen.changed });
+    keptAll({
+      ...{ menu: seen.menu, links: seen.links, channels: seen.channels, films: seen.films },
+      unseen: seen.unseen,
+      ...{ pictures: seen.pictures, changed: seen.changed },
+    });
   const final = mine && "final" in look && isAddress(look.final) ? look.final : null;
   const rows = await tx.query<{ id: string }>(
     `insert into case_page (customer_id, case_id, address, opened, why, status, final_address, title, page_day, text, beside, sha256, list_id, run_id)

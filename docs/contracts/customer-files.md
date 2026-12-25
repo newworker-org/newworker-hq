@@ -65,6 +65,7 @@ Which sites a program of ours may open, and who read their terms on which day. T
 - `job` names a routing job, never a model.
 - `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
 
+- `search_pages` names pages that search one site: `{key: news, name: Örnek Haber, address: "https://haber.example/ara?q={words}"}`. An agent opens only addresses it was given, and into one of these it may put words of its own. A page on a closed host is refused. Whether we may open it is asked at the door, like for any address. A team may leave it out.
 - `front` says what stands under the verdict on the page of a case: `opening`, the lines the writer writes, `contact`, the questions whose claims say whom to talk to, and `rules`, the stop rules whose answer a reader looks for first. A no is shown there as well, with its reason. A team may leave each of them out.
 
 ## The score
