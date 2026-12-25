@@ -438,12 +438,21 @@ async function tell(s: Set_, t: Story) {
     return close();
   }
 
+  /** The engine's own measure, so a story whose gate would stop it can't be told as finished. */
+  const gate = async (key: string) => {
+    const one = s.team.team.gates?.find((g) => g.key === key);
+    if (!one) throw new Error(`the demo's team has no gate "${key}"`);
+    await at(s, later(now, 1200), () => s.db.gate(run, { gate: one, again: null }));
+    const { state } = await s.db.runStands(run.id);
+    if (state !== "running") throw new Error(`${b.name}: the gate "${key}" holds it back`);
+  };
   const gather = stepsOf(s, b, "gather");
   await part("gather", gather, handClaims("file", "arastirmaci", gather));
   if (t.goes === "gate") {
     await at(s, later(now, 1500), () => stopAtGate(s, run, b));
     return close();
   }
+  await gate("coverage");
   if (t.goes === "checks") {
     await part("check", stepsOf(s, b, "check", { share: 0.6 }), nothing);
     await goesOn();
@@ -472,6 +481,7 @@ async function tell(s: Set_, t: Story) {
       order("check", "denetci"),
     );
   });
+  await gate("evidence");
   await part("write", stepsOf(s, b, "write"), async (from) => {
     const file: ReadingFile = {
       ...{ format: "reading/1", case: `https://${b.site}` },
@@ -484,6 +494,7 @@ async function tell(s: Set_, t: Story) {
     };
     await s.db.handIn(run, file, order("write", "yazar"));
   });
+  await gate("release");
   await at(s, later(now, 1500), () => s.db.finishRun(run));
   await close();
 

@@ -59,6 +59,16 @@ An approval's `id` says which row it stands for, and its option keys are fixed:
 
 A `limit` stands only while the run is the newest of its case and the case is open.
 
+**An answer is given once.** The second one gets `already_answered` with a sentence. `answer` with `unknown` puts the case to rest. `raise` needs more than the limit so far, at most 100 $, and what the month still holds. `end` leaves the run stopped, with the reason `person`.
+
+**A plan.** `costUsd`, `calls` and `minutes` are the middle of this team's last 50 finished runs at the same depth (from the fifth part to the fourth). With fewer than three, calls and minutes are 0, the cost is 0 to the limit, and a note says that it is not known. `stops` among the notes: the start refuses for the same reason. A company that is `known` and can't be started says why in its line; one with a file that can go on is `ready` with `about`. The month's free money counts what running work may still spend. No run starts before the set-up's first five steps are done.
+
+**A draft** is saved whole, and `rev` is the draft's own number, or null when none was open. `restore` writes a draft that leads back; it is published like any other. An assumption that is called wrong leaves the next version's file, so the agents never read it again, and a restore can't bring it back. A half answer keeps its share when the full points change.
+
+**Memory.** A line of a manager counts at once, one of a decider is a proposal. A run is given the active lines that stood at its order, of every team and of its own, and keeps those words (`case_run.setup`, `memory`). `team=all` in the filter: lines every team reads.
+
+**A wish** (`/system/:product/ask`, `/catalogue/:key/ask`) is a request in the hub with the page it came from, written once while it is open. `POST /people/invite` answers 201 with workPeople and sends the mail. `POST /people/:id/role` takes `{ role }`.
+
 **The list of cases.** `sort` is `waiting` (when left out: what asks a person first, then what is at work, what rests, what is closed), `score`, `looked`, `name` or `no`. `outcome=none` finds the cases without a score. `q` finds a name without its marks too ("dis" finds "Diş"). A facet counts what the other filters leave.
 
 **Refusals.** `not_signed_in` 401. `not_open`, `not_yours` 403. `not_found` 404. `bad_request` 400. `already_answered`, `changed_since` 409. `not_possible`, `over_limit` 422. `too_many` 429.
@@ -78,6 +88,18 @@ By rule, never by feeling (`services/access/src/customer/work/evidence.ts`).
 ## Gates
 
 A team's own `gates` come from its file. A team without any has the seven of `services/access/src/customer/work/gates.ts`: scope, quick, coverage, evidence, score, release, spend. Scope and spend are locked: a file that changes one gets ours back.
+
+**What a gate does to a run** (`services/access/src/data/customer/run-gate.ts`). Only the gates in a team's own file stop a run. A team whose file names none works as its flow says, and publishing one change to a gate writes all of them into the new version. Code measures a gate once, behind its stage and before the next one costs anything, with the same sums as the pages.
+
+| In the file | What happens |
+|---|---|
+| holds, `continue` | the run goes on |
+| holds, `ask`; does not hold, `ask` | the run stops with the reason `gate` and a row in `work_gate`. `go_on` takes it up where it stood, `stop` ends it |
+| does not hold, `stop` | the run ends there, and the case stays where it is |
+| does not hold, `rest` | the run ends there, and the case goes to the first resting state of the file |
+| does not hold, `repair` | coverage: the researcher gets one more order. evidence: what fell goes back once, as before. release: the lines are written once more. Still not enough: it asks |
+
+The gate of the score belongs to the flow: `ask` when it does not hold shows a person a case under the line too. A person always decides at its end, so it cannot be `continue`. The gate of the money is watched at every call; `limits.onLimit` = `stop` ends the run there and asks nobody. A quick look ordered alone passes no gate. `go-on` on a run that a gate stopped or that stayed under the line lets it through in the name of whoever pressed.
 
 They pass in their order, spend apart: that one is watched all the time. One that stands behind a gate that asks or was not reached is `ahead`: its checks have no value yet.
 

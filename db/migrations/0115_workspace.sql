@@ -241,7 +241,13 @@ begin
     end if;
     return new;
   end if;
-  if public.session_named() then new.from_person := coalesce(public.hub_person(), (select d.their_person from public.work_door() d)); end if;
+  if public.session_named() then
+    new.from_person := public.hub_person();
+    -- hq_hub never asks the workspace's door, and may not.
+    if new.from_person is null and current_user <> 'hq_hub' then
+      new.from_person := (select d.their_person from public.work_door() d);
+    end if;
+  end if;
   new.state := 'sent';
   new.first_answer_at := null;
   new.answer_due := public.hub_answer_due(new.customer_id, new.kind, new.at);

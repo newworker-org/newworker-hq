@@ -3,6 +3,7 @@
 
 import type { WorkApproval, WorkConfig, WorkPatch } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MODELS } from "../../../../scripts/demo/world.js";
 import { asOwner } from "./support.js";
 import { agency, DERYA, KEREM, NIL, ORHAN, TEAM } from "./work-support.js";
 
@@ -14,9 +15,7 @@ let viewer = "";
 beforeAll(async () => {
   h = await agency();
   h.platform.caseRuns = {
-    setups: {
-      a: { gather: "claude-opus-5-6", check: "claude-sonnet-5-6", write: "claude-opus-5-6" },
-    },
+    setups: { a: MODELS },
     ...{ searchPriced: "2026-12-25", limitUsdMost: 100, missing: null },
   };
   manager = (await h.enter(DERYA)).cookie;
