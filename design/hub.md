@@ -44,6 +44,6 @@ TASA Orbiter, the face of the public site, in one variable file (400 to 800). Th
 - One window at a time, never a side bar. Three sizes: small 480 for a question, medium 680 for a form, large 1120 (1240 from 2200) for a thing to read. As tall as what is in it. On a phone it fills the screen.
 - The next step replaces the inside, with an arrow back. The window is in the address (`?ac=...`, `hub/address.ts`): a link opens it, the browser's back button takes a step back and then closes it, a reload keeps it.
 - What was typed stays when the window closes, and goes when it is sent.
-- Esc, the cross and a press beside it close it, and the focus returns to where it was.
+- Esc, the cross and a press beside it close it, and the focus returns to where it was. A press counts only once the window has stood for half a second, so the second press of a double press closes and answers nothing.
 
 No radius, no shadow, no gradient, and motion only as an answer to a touch, as in the HQ.

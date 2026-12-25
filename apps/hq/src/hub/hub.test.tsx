@@ -4,7 +4,7 @@
 import { type AnyRouter, createMemoryHistory } from "@tanstack/react-router";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { play, type Who } from "../../preview/played.js";
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
@@ -37,6 +37,11 @@ const window_ = () => screen.findByRole("dialog");
 const row = (name: RegExp) => screen.findByRole("link", { name });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+// A test presses as soon as it sees; the half second a window stands still has its own test below.
+const STAND = windows.standMs;
+beforeEach(() => {
+  windows.standMs = 0;
+});
 afterEach(() => {
   act(() => windows.reset());
   forgetTyped();
@@ -124,6 +129,29 @@ describe("the one window", () => {
     await user.click(screen.getByRole("button", { name: "Kapat" }));
     await gone();
     await waitFor(() => expect(address(router)).toBe(MEETINGS));
+  });
+
+  it("stays when a press is made twice, and the second one answers nothing", async () => {
+    windows.standMs = STAND;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    try {
+      const { router, user, sent } = open("/c/is-birligi/plan?ac=asama-8");
+      const answer = await screen.findByRole("button", { name: "Tarihi yanıtla" });
+      clock.mockReturnValue(20_000);
+      await user.click(answer);
+      const accept = await screen.findByRole("button", { name: "Kabul et" });
+      clock.mockReturnValue(20_200);
+      await user.click(accept);
+      await user.click(document.querySelector("[data-win-dim]") as Element);
+      expect(sent).toEqual([]);
+      expect(address(router)).toBe("/c/is-birligi/plan?ac=asama-8.tarih");
+      clock.mockReturnValue(20_600);
+      await user.click(accept);
+      await screen.findByText("Yeni tarih kabul edildi");
+      expect(sent).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("keeps Tab inside", async () => {
@@ -342,14 +370,17 @@ describe("the plan", () => {
     await waitFor(() => expect(address(router)).toBe(`${PLAN}?urun=newshift`));
   });
 
-  it("folds a finished product, and says what is late and what comes in two weeks", async () => {
+  it("folds the finished stages into one row, and says what is late and what comes in two weeks", async () => {
     const { user } = open(PLAN, "many");
     expect(await screen.findByText("1 aşama gecikti")).toBeTruthy();
     expect(screen.getByText("İki hafta içinde 4 aşama")).toBeTruthy();
     expect(screen.getByText("6 gün gecikti")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /^Tüm arşiv/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Aşamaları göster" }));
-    expect(screen.getByRole("link", { name: /^Tüm arşiv/ })).toBeTruthy();
+    const mill = screen.getByRole("region", { name: "newmill" });
+    const fold = within(mill).getByRole("button", { name: "4 aşama tamamlandı" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await user.click(fold);
+    expect(within(mill).getByRole("link", { name: /^Tüm arşiv/ })).toBeTruthy();
   });
 
   it("lets me tick my own task only", async () => {
@@ -418,7 +449,12 @@ describe("asking for a meeting", () => {
     await user.type(await screen.findByLabelText("Konu"), "Yeni rapor");
     await user.click(await screen.findByRole("button", { name: "29 Aralık 2026, Salı, 10.00" }));
     await user.click(await screen.findByRole("button", { name: /^Örnek Mert/ }));
-    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    // Two presses in one go: the second comes before the button can say that it works.
+    const send = screen.getByRole("button", { name: "Gönder" });
+    act(() => {
+      send.click();
+      send.click();
+    });
     expect(await screen.findByText("Görüşme isteğiniz iletildi")).toBeTruthy();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({

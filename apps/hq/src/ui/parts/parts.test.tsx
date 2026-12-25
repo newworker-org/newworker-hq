@@ -292,12 +292,28 @@ describe("the one window part (B1)", () => {
     }
   });
 
-  it("odak: a press on the dimmed page closes it", () => {
-    const store = createWindows();
-    render(<WindowLayer store={store} stage follow={false} />);
-    act(() => store.open(odak("a")));
-    fireEvent.pointerDown(document.querySelector("[data-win-dim]") as Element, { button: 0 });
-    expect(store.get()).toEqual([]);
+  it("odak: a press on the dimmed page closes it, but not the second one of a double press", () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    try {
+      const store = createWindows();
+      render(<WindowLayer store={store} stage follow={false} />);
+      const beside = () =>
+        fireEvent.pointerDown(document.querySelector("[data-win-dim]") as Element, { button: 0 });
+      act(() => store.open(odak("a")));
+      clock.mockReturnValue(1300);
+      beside();
+      expect(store.live()).toHaveLength(1);
+      // Its inside is replaced: it has to stand again.
+      act(() => store.open({ ...odak("a"), step: "next" }));
+      clock.mockReturnValue(1700);
+      beside();
+      expect(store.live()).toHaveLength(1);
+      clock.mockReturnValue(1800);
+      beside();
+      expect(store.get()).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("serbest: no dim; Küçült folds it to its head, a press opens it; Sabitle and Büyüt are switches", () => {

@@ -26,6 +26,7 @@ import {
   hubStage,
 } from "@hq/contracts";
 import { type QueryKey, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import type { z } from "zod";
 import { ApiFailure, ask } from "../api/client.js";
 import { W } from "./words.js";
@@ -68,7 +69,7 @@ type ActAnswer<A extends HubAct> = z.output<(typeof HUB_ACTS)[A]["answer"]>;
 export function useAct<A extends HubAct>(act: A) {
   const queries = useQueryClient();
   const readAgain = () => queries.invalidateQueries({ queryKey: [KEY] as QueryKey });
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (body: ActBody<A>) =>
       ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, `/hub/acts/${act}`, {
         method: "POST",
@@ -79,6 +80,19 @@ export function useAct<A extends HubAct>(act: A) {
       if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain();
     },
   });
+  const { mutate, status, submittedAt } = mutation;
+  const going = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new sending starts it anew.
+  useEffect(() => {
+    going.current = status === "pending";
+  }, [status, submittedAt]);
+  /** Pressed twice, it is sent once: the second press comes before the button can say that it works. */
+  const once: typeof mutate = (...args) => {
+    if (going.current) return;
+    going.current = true;
+    mutate(...args);
+  };
+  return { ...mutation, mutate: once };
 }
 
 export type HubCode = HubRefusal | "offline" | "no_answer";

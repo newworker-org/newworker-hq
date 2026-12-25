@@ -122,7 +122,9 @@ function Lane({ product, today, scale }: { product: HubProduct; today: string; s
   const next = nextOf(product.stages, today);
   const said = product.stages.find((one) => one.no === near) ?? next ?? product.stages.at(-1);
   const all = next === undefined && near === null;
-  const first = product.start ? x(product.start) : (places[0] ?? 0);
+  // A stage can be done before the product's own start: the bar begins at the first of the two.
+  const start = places[0] ?? 0;
+  const first = product.start ? Math.min(x(product.start), start) : start;
   const last = Math.max(first, places[places.length - 1] ?? 0);
   const now = next === undefined ? last : Math.min(Math.max(scale.today, first), last);
   return (

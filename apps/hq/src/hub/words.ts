@@ -113,7 +113,7 @@ export const W = {
   ends: (day: string) => `Bitiş ${day}`,
   ended: (day: string) => `${day}, tamamlandı`,
   stagesDone: (done: number, all: number) => `${done}/${all} aşama`,
-  showStages: "Aşamaları göster",
+  stagesFinished: (n: number) => `${n} aşama tamamlandı`,
   daysLate: (n: number) => `${n} gün gecikti`,
   look: {
     wait: (n: number) => `${n} konu yanıt bekliyor`,

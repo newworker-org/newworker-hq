@@ -123,7 +123,7 @@ function Glance({ products, today }: { products: Product[]; today: string }) {
 
 const isFinished = (p: Product) => p.stages.length > 0 && p.stages.every(isClosed);
 
-/** One product. A finished one is one line until it is asked for. */
+/** One product. Its finished stages are one line until they are asked for: the line of time shows them already. */
 function ProductStages({
   product: p,
   today,
@@ -137,7 +137,17 @@ function ProductStages({
   heads: boolean;
 }) {
   const finished = isFinished(p);
-  const [open, setOpen] = useState(whole || !finished);
+  const done = p.stages.filter((one) => one.state === "done").length;
+  const [open, setOpen] = useState(whole && finished);
+  const fold = done > 0 && (
+    <Button
+      icon={open ? "down" : "chevron"}
+      label={W.stagesFinished(done)}
+      expanded={open}
+      onPress={() => setOpen(!open)}
+    />
+  );
+  const shown = open ? p.stages : p.stages.filter((one) => one.state !== "done");
   return (
     <section aria-label={p.product} className="grid gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -148,19 +158,23 @@ function ProductStages({
         <span className="flex items-center gap-4 text-grey-6 rail:ml-auto">
           {p.end && (
             <span className={finished ? "text-(--nw-good-word)" : ""}>
-              {finished ? W.ended(dayMonth(p.end)) : W.ends(dayMonth(p.end))}
+              {finished ? dayMonth(p.end) : W.ends(dayMonth(p.end))}
             </span>
           )}
-          {finished && !whole && (
-            <Button label={W.showStages} expanded={open} onPress={() => setOpen(!open)} />
-          )}
+          {finished && fold}
         </span>
       </div>
-      {open && p.stages.length > 0 && (
+      {(open || !finished) && p.stages.length > 0 && (
         <div>
           {heads && <Heads />}
-          <ol className="border-t border-grey-3">
-            {p.stages.map((stage) => (
+          {fold && !finished && (
+            <div className="flex items-center gap-x-4 border-t border-grey-3 px-2 py-2">
+              <Mark look="done" n={0} product={p.product} />
+              {fold}
+            </div>
+          )}
+          <ol className={`border-t ${fold && !finished ? "border-grey-2" : "border-grey-3"}`}>
+            {shown.map((stage) => (
               <li key={stage.id} className="border-b border-grey-2">
                 <StageRow stage={stage} product={p.product} today={today} />
               </li>

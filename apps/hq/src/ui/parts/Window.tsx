@@ -7,7 +7,7 @@
 // numbers, right Geri and the one main button). Grey-1 ground, 1 px grey-3 edge, no shadow.
 //
 // odak (deciding): centred in the page box, the page dimmed (night at 74%), one at a time. Esc or a
-// press on the dim closes it; while its job runs it folds into its job tile instead ("Sola al",
+// press on the dim closes it (once it has stood for half a second); while its job runs it folds into its job tile instead ("Sola al",
 // shrinking in 320 toward the element the caller names, or a plain close when there is none). Tab
 // stays inside. The first field has the focus on open.
 //
@@ -159,6 +159,9 @@ export const controlsOf = (win: Win): WinControl[] =>
 
 type Place = { x: number; y: number; w: number; h: number | "auto" };
 
+/** A double press is two within half a second. */
+const STAND_MS = 500;
+
 /**
  * The stack of windows: a small store outside React, so every page sees the same windows. The app has
  * one (`windows`); the bench makes one per drawn state.
@@ -195,6 +198,11 @@ export function createWindows() {
   }
 
   const store = {
+    /**
+     * How long a window stands still before a press counts, in ms. The second press of a double press lands on what the
+     * first one brought: beside a smaller window, or on a button that was not there before.
+     */
+    standMs: STAND_MS,
     get: () => open,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -1206,15 +1214,35 @@ export function WindowLayer({
     return () => window.removeEventListener("keydown", keys);
   }, [store]);
   const odak = list.find((w) => modeOf(w) === "odak");
+  // Since when the window has stood as it is: opened, or its inside replaced.
+  const since = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are the changes that start it anew.
+  useLayoutEffect(() => {
+    since.current = performance.now();
+  }, [odak?.id, odak?.step]);
+  const stands = () => performance.now() - since.current >= store.standMs;
   return (
-    <div ref={setLayer} data-win-layer="" className="pointer-events-none absolute inset-0">
+    <div
+      ref={setLayer}
+      data-win-layer=""
+      className="pointer-events-none absolute inset-0"
+      // Where an inside replaces another (step), the next one's button may lie under the pointer: a press made for the
+      // one before does not reach it. The keyboard's presses (detail 0) do.
+      onClickCapture={(event) => {
+        if (odak?.step === undefined || event.detail === 0 || stands()) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
       {follow && <FollowPage store={store} />}
       {odak && (
         <Dim
           key={odak.id}
           stage={stage}
           leaving={!!(odak.closing || odak.folding)}
-          onPress={() => store.escape(odak.id)}
+          onPress={() => {
+            if (stands()) store.escape(odak.id);
+          }}
         />
       )}
       {layer &&
