@@ -39,7 +39,7 @@ export function Home() {
   const query = useQuery(homeQuery);
   const home = query.data;
   const files = fileWord(useSending());
-  const open = (kind: "ask" | "request" | "file") => () => nav.open({ kind });
+  const open = (kind: "ask" | "newRequest" | "file") => () => nav.open({ kind });
   const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const next = home?.next_meeting;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
@@ -63,7 +63,7 @@ export function Home() {
             <Button kind="main" label={W.joinMeet} href={room} className="max-rail:col-span-3" />
           )}
           <Button label={W.askMeeting} onPress={open("ask")} className={THIRD} />
-          <Button label={W.newRequest} onPress={open("request")} className={THIRD} />
+          <Button label={W.newRequest} onPress={open("newRequest")} className={THIRD} />
           <Button label={files} onPress={open("file")} className={THIRD} />
         </div>
       </div>
@@ -201,8 +201,14 @@ function WaitRow({ wait: w }: { wait: HubWait }) {
         {inside}
       </WinLink>
     );
+  if (on.kind === "request")
+    return (
+      <WinLink to={{ kind: "request", no: on.no }} className={className}>
+        {inside}
+      </WinLink>
+    );
   return (
-    <PageLink to={on.kind === "task" ? PLAN : `${HUB}/talepler`} className={className}>
+    <PageLink to={PLAN} className={className}>
       {inside}
     </PageLink>
   );
@@ -358,7 +364,9 @@ function NewsLine({ line }: { line: HubNews }) {
   const to: HubWindow | null =
     line.on.kind === "stage" || line.on.kind === "meeting"
       ? { kind: line.on.kind, no: line.on.no, step: null }
-      : null;
+      : line.on.kind === "request"
+        ? { kind: "request", no: line.on.no }
+        : null;
   if (to)
     return (
       <WinLink to={to} className={press}>

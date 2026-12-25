@@ -273,7 +273,7 @@ describe("the main page", () => {
     expect(within(waits).getAllByRole("link")).toHaveLength(2);
   });
 
-  it("opens the next meeting, a stage of the plan and a page behind a row", async () => {
+  it("opens the next meeting, a stage of the plan and a request that waits", async () => {
     const { router, user } = open(HOME);
     const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
     expect(await within(meeting).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
@@ -289,7 +289,16 @@ describe("the main page", () => {
     await user.keyboard("{Escape}");
     await gone();
     await user.click(screen.getByRole("link", { name: /^Yeni çalışanımız raporu/ }));
-    expect(address(router)).toBe(`${HOME}/talepler`);
+    expect(address(router)).toBe(`${HOME}?ac=talep-5`);
+    const asked = within(await window_());
+    expect(await asked.findByText("Hangi e-posta adresiyle girecek?")).toBeTruthy();
+    expect(asked.getByText("Yanıtınız bekleniyor")).toBeTruthy();
+    expect(asked.queryByRole("textbox")).toBeNull();
+    // It was answered once, so no hour is promised any more.
+    expect(asked.queryByText("En geç yanıt")).toBeNull();
+    act(() => router.history.back());
+    await gone();
+    expect(address(router)).toBe(HOME);
   });
 
   it("reads the hours of a week with the arrow keys, and has them all in a table", async () => {
@@ -309,11 +318,14 @@ describe("the main page", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(16);
   });
 
-  it("tells the news without a link where no page is yet", async () => {
+  it("leads from the news to what can be opened, and gives no link where no page is yet", async () => {
     open(HOME);
     const news = await screen.findByRole("region", { name: "Son ziyaretinizden beri" });
-    expect(within(news).getByText("Rapor kendi sunum şablonumuzla gelsin")).toBeTruthy();
-    expect(within(news).queryByRole("link")).toBeNull();
+    expect(within(news).getByText("Üç aylık sonuç sayfası")).toBeTruthy();
+    const links = within(news).getAllByRole("link");
+    expect(links.map((one) => one.getAttribute("href"))).toEqual([
+      expect.stringMatching(/ac=talep-4$/),
+    ]);
   });
 
   it("has the door of the meeting on its day only", async () => {
@@ -586,6 +598,21 @@ describe("asking for a meeting", () => {
 
 describe("a request", () => {
   const HOME = "/c/is-birligi";
+  it("opens from a link to be read, and says plainly when there is none", async () => {
+    const { user } = open(`${HOME}?ac=talep-4`);
+    const shown = within(await window_());
+    expect(await shown.findByText(/^Mümkün\. Bir sonraki görüşmenin/)).toBeTruthy();
+    expect(shown.getByText("Üzerinde çalışılıyor")).toBeTruthy();
+    expect(shown.getByText("Talep 4")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await gone();
+  });
+
+  it("has no request behind a number nobody gave", async () => {
+    open(`${HOME}?ac=talep-99`);
+    expect(await screen.findByText("Bu kayıt bulunamadı.")).toBeTruthy();
+  });
+
   it("is sent with its kind, title, words and product, and says when we answer", async () => {
     const { router, user, sent } = open(HOME);
     await user.click(await screen.findByRole("button", { name: "Talep oluştur" }));

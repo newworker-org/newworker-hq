@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Win, type WinSize, windows } from "../ui/parts/Window.js";
 import type { HubWindow } from "./address.js";
-import { meetingQuery, peopleQuery, planQuery, stageQuery } from "./api.js";
+import { meetingQuery, peopleQuery, planQuery, requestQuery, stageQuery } from "./api.js";
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
@@ -15,6 +15,7 @@ import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
 import { FileBody, FileFoot } from "./windows/FileWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
 import { RequestBody, RequestFoot } from "./windows/RequestWindow.js";
+import { SentRequestBody } from "./windows/SentRequest.js";
 import { type StageAnswer, StageBody, StageFoot, stageStep } from "./windows/StageWindow.js";
 import { W } from "./words.js";
 
@@ -41,6 +42,10 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
   const stage = useQuery({
     ...stageQuery(win?.kind === "stage" ? win.no : 0),
     enabled: win?.kind === "stage",
+  }).data;
+  const asked = useQuery({
+    ...requestQuery(win?.kind === "request" ? win.no : 0),
+    enabled: win?.kind === "request",
   }).data;
   // What comes after a stage stands in the plan.
   const plan = useQuery({ ...planQuery, enabled: win?.kind === "stage" }).data;
@@ -90,7 +95,17 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
         ? { actions: <DateFoot no={win.no} saying={saying} say={say} /> }
         : undefined,
     };
-  if (win.kind === "request") {
+  if (win.kind === "request")
+    return {
+      now: asked ? "read" : "reading",
+      title: asked?.title ?? W.request,
+      sub: undefined,
+      size: SMALL,
+      focus: "window",
+      body: <SentRequestBody key={ac} no={win.no} />,
+      foot: undefined,
+    };
+  if (win.kind === "newRequest") {
     const requesting = { sent: request, onSent: onRequest };
     return {
       now: request === null ? "form" : "sent",
