@@ -1,0 +1,209 @@
+// The page reader of a customer's team: opens one public page with a plain request and says what stands there.
+//
+// The order, for every page: is it an address at all; may this site be opened (doors.ts); what does its robots.txt say
+// (robots.ts); then the page itself, and the same questions again for wherever it leads. It says who we are, signs in
+// nowhere, keeps no cookie, and never tries another name or another way in after a refusal.
+//
+// There is no browser in it, so nothing on a page runs. A page that only a script would fill says "needs_browser": there
+// may be something, and we could not see it.
+//
+// What is read is data. Nothing here looks at what the words say. Node only.
+
+import { textOf } from "../identity/fetch-site.js";
+import { checkAddress, onNeverList } from "../search/address.js";
+import type { PagesConfig } from "./config.js";
+import { type Doors, type Shut, shutTo } from "./doors.js";
+import { type Got, get, type Line, NotPublic } from "./get.js";
+import { lookAt, type Seen } from "./look.js";
+import { robotsClosedTo } from "./robots.js";
+
+type Asked = { address: string; at: string };
+/** Where the address led, and what its server answered. */
+type There = { final: string; status: number };
+export type Look = Asked &
+  (
+    | (There & Seen & { opened: "content" /** There was more than what is kept. */; cut: boolean })
+    /** The site said no: an error, or a wall that asks for a person. */
+    | (There & { opened: "refused" })
+    /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
+    | (There & { opened: "empty"; why: "needs_browser" | "not_a_page" | "no_words" })
+    /** We did not open it. */
+    | { opened: "shut"; why: "address" | Shut | "robots" | "robots_unread"; final?: string }
+    /** Nobody refused: the line broke, it took too long, or our run was stopped. It may be tried again. */
+    | { opened: "failed"; why: "network" | "time" | "stopped" }
+  );
+
+/** Reads one page. Never throws: a page that can't be read says why. */
+export type PageReader = {
+  open(address: string, doors: Doors, stopped?: AbortSignal): Promise<Look>;
+};
+
+/** A wall that asks for a person, whatever status it comes with. */
+const WALL =
+  /^(just a moment|attention required|access denied|are you a robot|bir dakika lütfen|güvenlik doğrulaması)/i;
+const HOPS_MOST = 5;
+const ROBOTS_BYTES = 524_288;
+
+export function pageReader({ config, ...line }: { config: PagesConfig } & Line): PageReader {
+  /** A site's robots.txt, null when nobody could read it, and until when it holds. */
+  const rules = new Map<string, { text: Promise<string | null>; until: number }>();
+  /** When a host may be asked again. */
+  const next = new Map<string, number>();
+  let free = config.pagesAtOnce;
+  const waiting: (() => void)[] = [];
+
+  function readable(raw: string): URL | null {
+    if (!checkAddress(raw, []).ok) return null;
+    const url = new URL(raw.trim());
+    url.hash = "";
+    const isName = /\.[a-z][a-z0-9-]*$/i.test(url.hostname.replace(/\.$/, ""));
+    return url.port === "" && isName ? url : null;
+  }
+
+  async function ask(url: URL, maxBytes: number, signal: AbortSignal): Promise<Got> {
+    const now = Date.now();
+    const from = Math.max(now, next.get(url.hostname) ?? 0);
+    next.set(url.hostname, from + config.hostPauseMs);
+    if (from > now) await new Promise((go) => setTimeout(go, from - now));
+    signal.throwIfAborted();
+    const headers = {
+      ...{ "user-agent": config.userAgent, "accept-language": "tr,en;q=0.7" },
+      accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
+    };
+    return get(url, { ...line, headers, maxBytes, signal });
+  }
+
+  /** The text of its robots.txt. Null: it can't be read, so we stay out (RFC 9309, 2.3.1). */
+  async function robotsOf(site: URL, signal: AbortSignal): Promise<string | null> {
+    let url: URL | null = new URL("/robots.txt", site);
+    for (let hop = 0; url !== null && hop <= HOPS_MOST; hop += 1) {
+      const got: Got = await ask(url, ROBOTS_BYTES, signal);
+      const { status, headers } = got;
+      if (status >= 200 && status < 300) return got.body.toString("utf8");
+      if (status >= 300 && status < 400 && headers.location)
+        url = readable(URL.parse(headers.location, url.href)?.href ?? "");
+      // No such file: nothing is closed. Any other trouble: we don't know.
+      else return status >= 400 && status < 500 && status !== 429 ? "" : null;
+    }
+    return null;
+  }
+
+  /** The rules of a site, asked for once however many of its pages are opened at the same moment. */
+  async function rulesOf(url: URL, signal: AbortSignal): Promise<string | null> {
+    for (;;) {
+      const known = rules.get(url.origin);
+      if (known === undefined || known.until <= Date.now()) break;
+      try {
+        return await known.text;
+      } catch (cause) {
+        // Another page's asking ended with that page. This one asks for itself.
+        if (signal.aborted || cause instanceof NotPublic) throw cause;
+        if (rules.get(url.origin) === known) rules.delete(url.origin);
+      }
+    }
+    const text = robotsOf(url, signal).catch((cause) => {
+      if (signal.aborted || cause instanceof NotPublic) throw cause;
+      return null;
+    });
+    const mine = { text, until: Date.now() + config.robotsKeepMs };
+    rules.set(url.origin, mine);
+    // One that couldn't be read is asked for again the next time.
+    const forget = () => rules.get(url.origin) === mine && rules.delete(url.origin);
+    text.then((words) => words === null && forget(), forget);
+    return text;
+  }
+
+  /** Null when robots.txt lets us in. */
+  async function robots(url: URL, signal: AbortSignal): Promise<"robots" | "robots_unread" | null> {
+    const text = await rulesOf(url, signal);
+    if (text === null) return "robots_unread";
+    const closed = robotsClosedTo(text, url.pathname + url.search, config.robotsNames);
+    return closed === null ? null : "robots";
+  }
+
+  async function read(first: URL, doors: Doors, asked: Asked, signal: AbortSignal): Promise<Look> {
+    let url = first;
+    for (let hop = 0; hop <= HOPS_MOST; hop += 1) {
+      const final = url.href;
+      const shut = (why: Extract<Look, { opened: "shut" }>["why"]): Look => ({
+        ...{ ...asked, opened: "shut", why },
+        ...(url === first ? {} : { final }),
+      });
+      const closed = onNeverList(url.hostname, config.neverHosts)
+        ? "closed"
+        : shutTo(url.hostname, doors);
+      if (closed !== null) return shut(closed);
+      let got: Got;
+      try {
+        const why = await robots(url, signal);
+        if (why !== null) return shut(why);
+        got = await ask(url, config.maxBytes, signal);
+      } catch (cause) {
+        if (cause instanceof NotPublic) return shut("address");
+        throw cause;
+      }
+
+      const { status, headers } = got;
+      const there = { ...asked, final, status };
+      const to = status >= 300 && status < 400 ? headers.location : undefined;
+      if (to !== undefined) {
+        const led = readable(URL.parse(to, url.href)?.href ?? "");
+        if (led === null) return { ...asked, opened: "shut", why: "address", final: to };
+        url = led;
+        continue;
+      }
+      const type = headers["content-type"] ?? "text/html";
+      if (status >= 400 || headers["cf-mitigated"] !== undefined)
+        return { ...there, opened: "refused" };
+      if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
+      const html = textOf(got.body, type);
+      const { scripts, leads, ...seen } = lookAt(html, url);
+      if (WALL.test(seen.title)) return { ...there, opened: "refused" };
+      if (seen.text.length < config.minChars) {
+        const led = leads === null ? null : readable(leads);
+        if (led !== null && led.href !== url.href) {
+          url = led;
+          continue;
+        }
+        return { ...there, opened: "empty", why: scripts ? "needs_browser" : "no_words" };
+      }
+      return {
+        ...{ ...there, opened: "content", ...seen, text: seen.text.slice(0, config.maxChars) },
+        cut: got.cut || seen.text.length > config.maxChars,
+      };
+    }
+    throw new Error("it leads round in a circle");
+  }
+
+  return {
+    async open(raw, doors, stopped) {
+      const asked: Asked = { address: raw, at: new Date().toISOString() };
+      const url = readable(raw);
+      if (url === null) return { ...asked, opened: "shut", why: "address" };
+      asked.address = url.href;
+      if (free > 0) free -= 1;
+      else await new Promise<void>((go) => waiting.push(go));
+      const late = AbortSignal.timeout(config.pageMs);
+      const signal = stopped ? AbortSignal.any([late, stopped]) : late;
+      const over = new Promise<never>((_, end) => {
+        if (signal.aborted) end(signal.reason);
+        signal.addEventListener("abort", () => end(signal.reason), { once: true });
+      });
+      over.catch(() => {});
+      try {
+        signal.throwIfAborted();
+        const work = read(url, doors, asked, signal);
+        work.catch(() => {});
+        // A name that is looked up can't be stopped, so the page doesn't wait for it.
+        return await Promise.race([work, over]);
+      } catch {
+        const why = stopped?.aborted ? "stopped" : late.aborted ? "time" : "network";
+        return { ...asked, opened: "failed", why };
+      } finally {
+        const go = waiting.shift();
+        if (go) go();
+        else free += 1;
+      }
+    },
+  };
+}
