@@ -8,6 +8,8 @@ import {
   type HubPlan,
   hubFrame,
   hubHome,
+  hubMeeting,
+  hubMeetings,
   hubPeople,
   hubPlan,
   hubStage,
@@ -50,6 +52,8 @@ function screens(name: Sample) {
     plan: HubPlan;
     people: unknown;
     stage: Record<string, unknown>;
+    meetings: unknown;
+    meeting: Record<string, unknown>;
   };
 }
 
@@ -76,7 +80,7 @@ const homes = {} as Record<Sample, HubHome>;
 
 const get = (cookie: string | undefined, path: string) =>
   h.call(`/api/c/hub/${path}`, cookie ? { cookie } : {});
-const READS = ["frame", "home", "plan", "stages/1", "people"];
+const READS = ["frame", "home", "plan", "stages/1", "people", "meetings", "meetings/1"];
 
 beforeAll(async () => {
   await loadHubSamples(OWNER_URL);
@@ -130,6 +134,20 @@ describe.each(["ajans", "uretim"] as const)(
         const reply = await get(cookies[name], `stages/${no}`);
         expect(reply.status, `stage ${no}: ${reply.text}`).toBe(200);
         expect(hubStage.parse(reply.json), `stage ${no}`).toEqual(hubStage.parse(sample));
+      }
+    });
+
+    it("the list of meetings, and every meeting whole", async () => {
+      expect(hubMeetings.parse((await get(cookies[name], "meetings")).json)).toEqual(
+        hubMeetings.parse(screens(name).meetings),
+      );
+      for (const [no, sample] of Object.entries(screens(name).meeting)) {
+        const reply = await get(cookies[name], `meetings/${no}`);
+        expect(reply.status, `meeting ${no}: ${reply.text}`).toBe(200);
+        const expected = hubMeeting.parse(sample);
+        // The sample still offers a file to a meeting that is over. The database refuses it, so the server says no.
+        if (expected.state !== "planned") expected.can.add_file = false;
+        expect(hubMeeting.parse(reply.json), `meeting ${no}`).toEqual(expected);
       }
     });
 
@@ -210,7 +228,7 @@ describe("what an answer costs", () => {
   it("ten products cost as many queries as one, on every page", async () => {
     const costs = async (cookie: string) => {
       const out: Record<string, number> = {};
-      for (const path of ["frame", "home", "plan", "stages/1", "people"]) {
+      for (const path of READS) {
         asked = 0;
         await get(cookie, path);
         out[path] = asked;

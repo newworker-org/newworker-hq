@@ -4,6 +4,8 @@
 //   GET /api/c/hub/home         the main page. Opening it is the visit from which the next news are counted
 //   GET /api/c/hub/plan         every product with its stages, and the tasks of both sides
 //   GET /api/c/hub/stages/:no   one stage whole
+//   GET /api/c/hub/meetings     every meeting, the newest start first
+//   GET /api/c/hub/meetings/:no one meeting whole
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
 //   GET /api/c/hub/files/:no    a file, always as a download
 //   PUT /api/c/hub/files/:id    the bytes of a file that "add_file" announced
@@ -20,6 +22,8 @@ import {
   hubFileSent,
   hubFrame,
   hubHome,
+  hubMeeting,
+  hubMeetings,
   hubPeople,
   hubPlan,
   hubStage,
@@ -31,6 +35,7 @@ import { acts, HubRefused, isAct, refusalOf } from "../data/hub/acts.js";
 import { download, keep } from "../data/hub/files.js";
 import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
+import { meeting, meetings } from "../data/hub/meetings.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
 import { hubWork, NotOpen } from "../data/hub/tx.js";
@@ -98,12 +103,19 @@ export function hubRoutes(platform: Platform, data: Data) {
   api.get("/home", async (c) => c.json(hubHome.parse(await inHub(c, home))));
   api.get("/plan", async (c) => c.json(hubPlan.parse(await inHub(c, plan))));
   api.get("/people", async (c) => c.json(hubPeople.parse(await inHub(c, people))));
+  api.get("/meetings", async (c) => c.json(hubMeetings.parse(await inHub(c, meetings))));
 
   api.get("/stages/:no", async (c) => {
     const no = numberIn(c.req.param("no"));
     // The door is asked for a number that cannot be one too: who may not come in learns nothing of the address.
     const found = await inHub(c, async (tx) => (no === null ? null : stage(tx, no)));
     return found === null ? nothing(c) : c.json(hubStage.parse(found));
+  });
+
+  api.get("/meetings/:no", async (c) => {
+    const no = numberIn(c.req.param("no"));
+    const found = await inHub(c, async (tx) => (no === null ? null : meeting(tx, no)));
+    return found === null ? nothing(c) : c.json(hubMeeting.parse(found));
   });
 
   api.post(
