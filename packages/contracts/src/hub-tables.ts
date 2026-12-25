@@ -314,6 +314,8 @@ export const hubMeetingRow = z.object({
   ended_at: timestamp.nullable(),
   /** The start before the last move. */
   moved_from: timestamp.nullable(),
+  /** What the customer reads beside a meeting that was moved or called off (0114). */
+  change_why: line(300).nullable(),
   note_state: z.enum(HUB_NOTE_STATES),
   shared_at: timestamp.nullable(),
   shared_by: who.nullable(),
@@ -644,6 +646,8 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((no > 0))",
     "CHECK ((((note_state = 'shared'::text) = (shared_at IS NOT NULL)) AND ((shared_at IS NULL) = (shared_by IS NULL))))",
     "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
+    "CHECK (((char_length(change_why) >= 1) AND (char_length(change_why) <= 300)))",
+    "CHECK (((change_why IS NULL) OR (moved_from IS NOT NULL) OR (state = 'cancelled'::text)))",
   ],
   hub_meeting_note: [
     "CHECK ((ord > 0))",

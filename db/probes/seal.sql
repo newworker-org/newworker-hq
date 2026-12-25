@@ -7070,6 +7070,17 @@ select pg_temp.same('p844 the calendar address answers with no sign-in, the meet
   pg_temp.hub(array[$q$owner>update person set disabled_at = now() where id = '00000000-0000-0000-0000-0000010800a1'$q$, $q$nosession>select coalesce(hub_calendar_read(md5('00000000-0000-0000-0000-0000000093a000000000-0000-0000-0000-0000000093a1') || md5('00000000-0000-0000-0000-0000000093a100000000-0000-0000-0000-0000000093a0'))::text, 'none')$q$]),
   '3 cancelled,id,link,minutes,starts_at,title none 0 42501 1 none|1 none|1 none|1 none');
 
+select pg_temp.same('p845 the line why a meeting changed stands only on one that was moved or called off, holds 300 letters at most, and the customer reads it and writes it never',
+  pg_temp.hub(array[
+    $q$ours>update hub_meeting set change_why = 'Örnek' where id = #m.a3#$q$,
+    $q$ours>update hub_meeting set starts_at = starts_at + interval '1 day', change_why = 'Örnek' where id = #m.a3#$q$,
+    $q$a1>select change_why from hub_meeting where id = #m.a3#$q$,
+    $q$a1>update hub_meeting set change_why = 'x'$q$,
+    $q$ours>update hub_meeting set change_why = repeat('x', 301) where id = #m.a3#$q$,
+    $q$ours>update hub_meeting set state = 'cancelled', change_why = 'Örnek iptal' where id = #m.a3#$q$,
+    $q$ours>select state || '/' || change_why from hub_meeting where id = #m.a3#$q$]),
+  'hub_meeting_change_why_when 1 Örnek 42501 hub_meeting_change_why 1 cancelled/Örnek iptal');
+
 rollback to savepoint probe_customer;
 
 rollback;

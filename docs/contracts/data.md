@@ -943,7 +943,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `hub_approval` | one question for approval, and the answer | reads, answers | only its answer |
 | `hub_delivery`, `hub_test` | what a stage hands over; a sentence that must hold | reads | yes. Removed ones stay here and are hidden |
 | `hub_test_result` | one try of a test | reads | never |
-| `hub_meeting` | a meeting: title, start, planned minutes, place, link, state, real start and end, the start before the last move, the state of its notes, whether a transcript is allowed | reads | yes. One that was held or cancelled neither moves nor comes back |
+| `hub_meeting` | a meeting: title, start, planned minutes, place, link, state, real start and end, the start before the last move, the line that says why it was moved or called off (`change_why`, only then), the state of its notes, whether a transcript is allowed | reads | yes. One that was held or cancelled neither moves nor comes back |
 | `hub_meeting_person` | somebody asked to a meeting, theirs or ours: coming, and came, did not or not known. No times | reads | `coming`, `joined`, removed |
 | `hub_meeting_point` | a point to talk about: open, talked, or moved to another meeting | reads, adds to a planned meeting | yes. A customer's point keeps its words and stays |
 | `hub_meeting_note` | what was said about a topic. Without a topic: the summary | reads once shared | until it is shared |

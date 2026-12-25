@@ -1,5 +1,7 @@
 set local hq.all_brains = 'on';
 
+-- Two things of the meetings: the private calendar address, and the line that says why a meeting was moved or called off.
+
 -- A private calendar address: one for each person of a customer, which a calendar program reads without a sign-in. The
 -- address holds a long secret; only its SHA-256 is kept here. It gives every meeting's title, time and link, never an
 -- agenda or a note. A new one ends the old, the end of the person's access ends it for good, and it gives nothing on a
@@ -78,3 +80,15 @@ begin
 end $$;
 revoke execute on function hub_calendar_read(text) from public;
 grant execute on function hub_calendar_read(text) to hq_hub;
+
+-- ---------- why a meeting changed ----------
+-- The line the customer reads beside a meeting that was moved or called off. A later move writes over it; the log keeps
+-- that the meeting changed.
+alter table hub_meeting
+  add column change_why text constraint hub_meeting_change_why check (char_length(change_why) between 1 and 300),
+  add constraint hub_meeting_change_why_when check (change_why is null or moved_from is not null or state = 'cancelled');
+drop trigger b_keeps on hub_meeting;
+create trigger b_keeps before update on hub_meeting for each row execute function
+  hub_keeps('title', 'product_id', 'starts_at', 'minutes', 'place', 'link', 'state', 'started_at', 'ended_at', 'note_state',
+            'transcript_ok', 'change_why');
+grant update (change_why) on hub_meeting to hq_app;
