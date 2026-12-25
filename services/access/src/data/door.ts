@@ -251,8 +251,8 @@ export async function askCode(
   return rows[0]?.id ?? null;
 }
 
-/** Where a customer's person is signed in: what the panel opens for them, or null, and whether the hub is theirs. */
-export type CustomerPlace = { panel: Panel | null; hub: boolean };
+/** Where a customer's person is signed in: what the panel opens for them, or null, and whether the hub and the workspace are theirs. */
+export type CustomerPlace = { panel: Panel | null; hub: boolean; work: boolean };
 
 /** The place of this person's session. Null: nothing is open to them. */
 export async function customerPlace(
@@ -260,9 +260,9 @@ export async function customerPlace(
   sessionId: string,
   personId: string,
 ): Promise<CustomerPlace | null> {
-  const { hub, panel: mayOpenPanel } = await doorOf(tx, sessionId);
+  const { hub, work, panel: mayOpenPanel } = await doorOf(tx, sessionId);
   const panel = mayOpenPanel ? await panelOf(tx, personId) : null;
-  return panel === null && !hub ? null : { panel, hub };
+  return panel === null && !hub && !work ? null : { panel, hub, work };
 }
 
 export type CodeTry =

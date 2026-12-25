@@ -3523,11 +3523,26 @@ export const customerSignInReply = z.object({
 });
 /**
  * The same two calls (sign-in and GET /api/c/session) for a person who may open the customer's hub: `hub` is there and
- * true. With a Brain it is today's answer and that word, without one `brain` and `role` are null.
+ * true. With a Brain it is today's answer and that word, without one `brain` and `role` are null. `work` says the same of
+ * the workspace (/c/alan).
  */
 export const customerPlaceReply = z.union([
-  customerSignInReply.extend({ hub: z.literal(true).optional() }),
-  z.object({ brain: z.null(), role: z.null(), hub: z.literal(true) }),
+  customerSignInReply.extend({
+    hub: z.literal(true).optional(),
+    work: z.literal(true).optional(),
+  }),
+  z.object({
+    brain: z.null(),
+    role: z.null(),
+    hub: z.literal(true),
+    work: z.literal(true).optional(),
+  }),
+  z.object({
+    brain: z.null(),
+    role: z.null(),
+    hub: z.undefined().optional(),
+    work: z.literal(true),
+  }),
 ]);
 export type CustomerPlace = z.infer<typeof customerPlaceReply>;
 /**

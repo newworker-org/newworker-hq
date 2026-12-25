@@ -14,5 +14,8 @@ export const GUEST_HEADERS: Readonly<Record<string, string>> = {
 /** Sets them on the reply after the route has answered, so a refusal and a fault carry them too. */
 export const guestHeaders: MiddlewareHandler = async (c, next) => {
   await next();
-  for (const [name, value] of Object.entries(GUEST_HEADERS)) c.res.headers.set(name, value);
+  // A company's logo never changes under its address, and every page draws many: the browser it was given to may keep it.
+  const kept = c.res.headers.get("cache-control")?.startsWith("private, max-age=") ?? false;
+  for (const [name, value] of Object.entries(GUEST_HEADERS))
+    if (!(kept && name === "cache-control")) c.res.headers.set(name, value);
 };

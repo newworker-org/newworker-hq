@@ -14,6 +14,7 @@ import { casePages } from "./routes/cases.js";
 import { customerRoutes } from "./routes/customer.js";
 import { hubRoutes } from "./routes/hub.js";
 import { pageRoute } from "./routes/page.js";
+import { workRoutes } from "./routes/work.js";
 import { guestHeaders } from "./share/headers.js";
 import { redactPath } from "./share/path.js";
 
@@ -42,6 +43,7 @@ export function buildApp(platform: Platform) {
   // sign-in (routes/customer.ts).
   // The customer's hub first: it has a door of its own to the database, and no call of the panel answers under it.
   app.route("/api/c/hub", hubRoutes(platform, data));
+  app.route("/api/c/work", workRoutes(platform, data));
   app.route("/api/c", customerRoutes(platform, data));
   app.route("/api", apiRoutes(platform, data));
   app.route("/cases", casePages(platform, signIn(platform, data)));

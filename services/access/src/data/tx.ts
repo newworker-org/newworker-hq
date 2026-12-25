@@ -181,7 +181,7 @@ export async function workAgain<T>(
 }
 
 /** The sides a customer's person may open. */
-export type CustomerDoor = { hub: boolean; panel: boolean };
+export type CustomerDoor = { hub: boolean; panel: boolean; work: boolean };
 
 /**
  * The door of this customer's session, asked from our side. The session is named for this one question and let go
@@ -191,10 +191,11 @@ export type CustomerDoor = { hub: boolean; panel: boolean };
 export async function doorOf(tx: Tx, sessionId: string): Promise<CustomerDoor> {
   await tx.query("select set_config('hq.session', $1, true)", [sessionId]);
   const rows = await tx.query<CustomerDoor>(
-    `select coalesce((select d.hub from public.customer_door() d), false) as hub, public.customer_panel_open() as panel`,
+    `select coalesce((select d.hub from public.customer_door() d), false) as hub, public.customer_panel_open() as panel,
+            exists (select from public.work_door()) as work`,
   );
   await tx.query("select set_config('hq.session', '', true)");
-  return rows[0] ?? { hub: false, panel: false };
+  return rows[0] ?? { hub: false, panel: false, work: false };
 }
 
 /**

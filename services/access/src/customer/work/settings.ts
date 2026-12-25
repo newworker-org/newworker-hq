@@ -7,7 +7,7 @@ import { familiesOf } from "./evidence.js";
 import { gatesOf } from "./gates.js";
 import { stagesOf } from "./line.js";
 
-const DEPTH = {
+export const DEPTH = {
   quick: { name: "Ön bakış", does: "Araştırmaya değip değmediğini gösteren birkaç soru." },
   standard: { name: "Standart", does: "Karar için gereken bütün sorular, her kaynakta bir tur." },
   deep: { name: "Derin", does: "Bütün sorular, daha çok kaynak ve daha uzun geçmiş." },

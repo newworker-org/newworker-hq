@@ -69,12 +69,13 @@ function later(c: Context, work: Promise<unknown>): void {
   }
 }
 
-/** Where a customer is, as the sign-in and the session answer it. `hub` is there only when it is open to them. */
-const placeOut = ({ panel, hub }: CustomerPlace) =>
+/** Where a customer is, as the sign-in and the session answer it. `hub` and `work` are there only when they are open. */
+const placeOut = ({ panel, hub, work }: CustomerPlace) =>
   customerPlaceReply.parse({
     brain: panel && { slug: panel.slug, name: panel.name },
     role: panel?.role ?? null,
     ...(hub ? { hub } : {}),
+    ...(work ? { work } : {}),
   });
 
 export function customerRoutes(platform: Platform, data: Data) {
