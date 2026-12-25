@@ -1365,6 +1365,9 @@ describe("a case written out and read back", () => {
         expect(next.no).toBe(3);
         const { versions } = JSON.parse(await far.writeOut(next.id));
         expect(versions).toMatchObject([{ n: 1, folder: "2026-12-27-1" }]);
+        // The page of all customers shows that team too, not the one with the highest number.
+        const [shelf] = await far.shelves();
+        expect(shelf?.products[0]?.team).toMatchObject({ n: 1, folder: "2026-12-27-1" });
       } finally {
         await there.end();
       }
@@ -1422,6 +1425,59 @@ describe("a case written out and read back", () => {
     await expect(readBack(OWNER_URL, written, ours(customer))).rejects.toThrow(
       /This address has a case already: case 1/,
     );
+  });
+
+  it("a case the newest team here doesn't fit is refused in words, and nothing is saved", async () => {
+    const { customer, caseId } = await full();
+    const written = await db.writeOut(caseId);
+    // The same case once more, as another one: its own rows get new ids, all it points to stays.
+    const from = JSON.parse(written);
+    const stays = [
+      customer.id,
+      productOf(customer),
+      ...from.versions.map((v: { id: string }) => v.id),
+    ];
+    for (const p of [...customer.ours, ...customer.people]) stays.push(p.id);
+    const twin = (change: (w: typeof from) => void) => {
+      const fresh = new Map<string, string>(stays.map((id) => [id, id]));
+      const text = written.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
+        if (!fresh.has(id)) fresh.set(id, randomUUID());
+        return fresh.get(id) ?? "";
+      });
+      const w = JSON.parse(text);
+      Object.assign(w.case, { address: null, address_key: null });
+      change(w);
+      return { id: w.case.id as string, text: JSON.stringify(w) };
+    };
+    const back = (w: { text: string }) => readBack(OWNER_URL, w.text, ours(customer));
+
+    const state = twin((w) => {
+      w.states.at(-1).state = "with_lawyer";
+    });
+    await expect(back(state)).rejects.toThrow(
+      /case would stand in the state "with_lawyer", which the newest team here, version 2, does not know/,
+    );
+    await expect(back(twin((w) => (w.case.mode = "fair")))).rejects.toThrow(/the mode "fair"/);
+
+    // The other way round: the file brings a newer team, and a case that is here doesn't fit it.
+    const newer = twin((w) => {
+      w.states.at(-1).state = "reading";
+      const v = structuredClone(w.versions.at(-1));
+      const { team } = v.file;
+      team.states = team.states.filter((x: { key: string }) => x.key !== "with_supplier");
+      w.versions.push({
+        ...v,
+        id: randomUUID(),
+        n: 9,
+        sha256: sha(),
+        at: "2026-12-30T12:00:00+00:00",
+      });
+    });
+    await expect(back(newer)).rejects.toThrow(/case 1 .*the state "with_supplier".*version 9/i);
+
+    for (const { id } of [state, newer]) await expect(db.stands(id)).rejects.toThrow();
+    // Without the fault it comes in.
+    expect(await back(twin(() => {}))).toMatchObject({ no: 2, was: 1 });
   });
 
   it("a second look at the same case writes the same text, and nothing of another customer is in it", async () => {

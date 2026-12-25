@@ -158,6 +158,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 - Load the customer first. People stand in the file by id only.
 - `case:read` signs in as the owner of the tables (`DATABASE_URL`), because no service may set a time in the log. It only adds. A case that is there already is refused, and so is a second case of the same address.
 - **Every machine counts from 1.** When the case's number is taken there, it gets the next free one, and the command says so. So do its team versions, all of them together and in their order. Everything points at ids, so nothing else changes. The newest version is the one loaded last, whatever its number is.
+- **Every case has to fit the newest team there.** New work uses that version, so it must know the state and the mode of the case that comes in and of those that are there. If it doesn't, nothing is saved, and the command says which case and which word.
 - A file from before migration 0097 has no `said`. It gets the answers its last score rested on.
 - **An erase does not reach a written file.** See "The two erases".
 
