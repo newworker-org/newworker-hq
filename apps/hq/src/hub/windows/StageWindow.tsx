@@ -219,15 +219,12 @@ function TestLine({ test }: { test: Test }) {
       <span className="font-medium">{test.sentence}</span>
       {last ? <TryLine one={last} limit={test.limit} /> : <Quiet>{W.notTried}</Quiet>}
       {before.length > 0 && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onPointerDown={press.onPointerDown}
-          onClick={() => setOpen(!open)}
-          className={`cursor-pointer justify-self-start text-grey-5 underline decoration-grey-4 underline-offset-3 hov:text-paper ${look.motion} ${look.focus}`}
-        >
-          {W.tries(before.length)}
-        </button>
+        <Button
+          label={W.tries(before.length)}
+          expanded={open}
+          onPress={() => setOpen(!open)}
+          className="justify-self-start"
+        />
       )}
       {open && before.map((one) => <TryLine key={one.id} one={one} limit={test.limit} quiet />)}
     </div>
