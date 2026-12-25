@@ -65,6 +65,14 @@ export async function hubHarness(parts: Partial<Platform> = {}) {
       tx.query("update customer_person set email = $2 where id = $1", [personId, to]),
     );
 
+  /** This person is with the customer no more, since yesterday. */
+  const gone = (customerId: string, personId: string) =>
+    inCustomer(h.pool, customerId, `ours:${founder.id}`, (tx) =>
+      tx.query("update customer_person set active_until = current_date - 1 where id = $1", [
+        personId,
+      ]),
+    );
+
   /** A customer of its own, in the hub's eyes: a company, its people with an address, one of us and one product. */
   async function customer(name: string, count = 1) {
     const short = unique();
@@ -119,6 +127,7 @@ export async function hubHarness(parts: Partial<Platform> = {}) {
   return {
     ...h,
     setEmail,
+    gone,
     mail,
     founder,
     press,

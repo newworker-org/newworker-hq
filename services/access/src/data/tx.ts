@@ -132,8 +132,7 @@ export async function work<T>(
       // A customer's work: the session first, for this transaction only, then its Brain from the members table.
       await client.query("select set_config('hq.session', $1, true)", [session]);
       const rows = await tx.query<{ brain_id: string | null; panel: boolean }>(
-        `select public.member_brain()::text as brain_id,
-                coalesce((select d.panel from public.customer_door() d), true) as panel`,
+        "select public.member_brain()::text as brain_id, public.customer_panel_open() as panel",
       );
       const brainId = rows[0]?.panel ? rows[0].brain_id : null;
       if (brainId === null) throw new NoMembership();
@@ -181,26 +180,21 @@ export async function workAgain<T>(
   }
 }
 
-/** The customer a session belongs to, its person there, and the sides that person may open (customer_door(), 0108). */
-export type CustomerDoor = {
-  customer_id: string;
-  their_person: string;
-  hub: boolean;
-  panel: boolean;
-};
+/** The sides a customer's person may open. */
+export type CustomerDoor = { hub: boolean; panel: boolean };
 
 /**
  * The door of this customer's session, asked from our side. The session is named for this one question and let go
- * again, so the rest of the piece of work is ours as before. Null: the person has no row in customer_access, as every
- * customer who came in before the hub.
+ * again, so the rest of the piece of work is ours as before. The database decides (0112): a customer of before the hub
+ * has the panel, and once there was an access, only a live one opens anything.
  */
-export async function doorOf(tx: Tx, sessionId: string): Promise<CustomerDoor | null> {
+export async function doorOf(tx: Tx, sessionId: string): Promise<CustomerDoor> {
   await tx.query("select set_config('hq.session', $1, true)", [sessionId]);
   const rows = await tx.query<CustomerDoor>(
-    "select customer_id::text, their_person::text, hub, panel from public.customer_door()",
+    `select coalesce((select d.hub from public.customer_door() d), false) as hub, public.customer_panel_open() as panel`,
   );
   await tx.query("select set_config('hq.session', '', true)");
-  return rows[0] ?? null;
+  return rows[0] ?? { hub: false, panel: false };
 }
 
 /**

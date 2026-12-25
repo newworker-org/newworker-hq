@@ -200,6 +200,37 @@ describe("a hub that is not open", () => {
     expect(await h.codeFor(c.first.email)).toBe("");
   });
 
+  it("an end opens nothing: the hub alone, a Brain beside it, and then the access ends or the last day passes", async () => {
+    const c = await h.customer("Örnek Son", 2);
+    for (const [person, over] of [
+      [c.first, () => h.press(c.short, "end-access", { person_id: c.first.id })],
+      [personOf(c, 1), () => h.gone(c.id, personOf(c, 1).id)],
+    ] as const) {
+      const cookie = await h.walkIn(c.short, person);
+      const slug = await brainFor("Örnek Son", person.email);
+      // A code that is on its way when the access ends opens nothing either.
+      await h.forgetCodes(person.email);
+      const late = await h.codeFor(person.email);
+      expect(late).toMatch(/^\d{6}$/);
+      await over();
+      const reply = await h.signIn(person.email, late);
+      expect([reply.status, reply.json, reply.setCookie]).toEqual([
+        403,
+        { error: "no_access" },
+        null,
+      ]);
+      await h.forgetCodes(person.email);
+      expect(await h.codeFor(person.email)).toBe("");
+      // The page they still have open: neither side answers, and the Brain is not named.
+      expect((await frameOf(cookie)).status).toBeGreaterThan(400);
+      const asked = await h.call(`/api/c/brains/${slug}`, { cookie });
+      expect(asked.status).toBeGreaterThan(400);
+      const session = await h.call("/api/c/session", { cookie });
+      expect(session.status).toBeGreaterThan(400);
+      expect(session.text + asked.text).not.toContain(slug);
+    }
+  });
+
   it("without its database account it answers 500 and says so, and the rest of the door works", async () => {
     const bare = harness(devSettings(`${unique()}@example.com`), {
       clock: new TestClock(Date.now()),
