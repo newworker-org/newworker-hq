@@ -998,15 +998,21 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
           .filter((a) => a.kind === "signal")
           .map((a) => ({ ...a, claims: behind(a).map((c) => c.id) })),
         w.claims,
+        [w.case.name],
       ).slice(0, 3)
     : [];
   const most = (score?.proven ?? 0) + looks.reduce((n, l) => n + l.points, 0);
+  const isEnough = most >= (score?.line ?? 0);
+  const aLook = ({ signals, claim: c, address, points }: (typeof looks)[number]) => {
+    // Without a question for a person, what nobody could find says itself what to look at, and where.
+    const says = c?.mark === "unknown" && signals.some((s) => !s.customer_question) && c.text;
+    const asks = signals.flatMap((s) => s.customer_question ?? (says ? [] : s.ask));
+    const [first, ...rest] = [...asks, ...(says ? [says] : [])];
+    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${rest.map((t) => html`<p>${t}</p>`)}${address && html`<p>Bakılacak yer: ${link(address)}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
+  };
   const couldChange =
     looks.length > 0 &&
-    html`<div class="now looks"><p class="label">Kararı değiştirebilecek ${few(looks.length)} bakış</p><ul>${looks.map(
-      (l) =>
-        html`<li><p class="ask"><span>${l.signals.map((s, i) => [i > 0 && " ", s.customer_question ?? s.ask])}</span><b>${l.points} puan</b></p>${l.address && html`<p>Bakılacak yer: ${link(l.address)}</p>`}${l.claim && fold("Neden bilmiyoruz", claim(l.claim), "rest")}</li>`,
-    )}</ul><p>${looks.length > 1 ? "Hepsi olumlu" : "Olumlu"} çıkarsa puan ${most} olur${most >= (score?.line ?? 0) ? " ve sınırı geçer" : ", sınırı yine geçemez"}.</p></div>`;
+    html`<div class="now looks"><p class="label">${isEnough ? "Kararı değiştirebilecek" : "En çok puan getirecek"} ${few(looks.length)} bakış</p><ul>${looks.map(aLook)}</ul><p>${looks.length > 1 ? "Hepsi olumlu" : "Olumlu"} çıkarsa puan ${most} olur${isEnough ? " ve sınırı geçer." : ". Sınır için kalan sorular da açılmalı."}</p></div>`;
   const forCall = [
     contact,
     opening,
