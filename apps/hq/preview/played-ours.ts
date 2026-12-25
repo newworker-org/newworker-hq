@@ -58,7 +58,7 @@ export function playOurs(who: Who, day: string, wait = 120) {
         {
           ...{ id: "00000000-0000-4000-8000-0000000000b1", object: "stage", stage: 8 },
           ...{ object_id: "00000000-0000-4000-8000-0000000000b2", change: { ready: 70 } },
-          ...{ was: { ready: 60 }, state: "waiting", by, at },
+          ...{ was: { ready: 60 }, person: null, state: "waiting", by, at },
         },
       ],
       hidden: [],
@@ -87,7 +87,8 @@ export function playOurs(who: Who, day: string, wait = 120) {
     const reply = await server(rest);
     if (!reply.ok) return reply;
     const found = await reply.json();
-    if (rest === "/home") return json({ ...found, marks: { ...marks, waits: waits(found) } });
+    if (rest === "/home")
+      return json({ ...found, marks: { ...marks, waits: waits(found), measures: [] } });
     const no = /^\/stages\/(\d+)$/.exec(rest)?.[1];
     if (no) {
       const mine = <T extends { stage: number | null }>(one: T) => one.stage === Number(no);

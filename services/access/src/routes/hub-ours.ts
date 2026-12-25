@@ -24,7 +24,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { SignedIn } from "../auth/sign-in.js";
 import { idOfShort } from "../data/customer/tx.js";
 import { download } from "../data/hub/files.js";
-import { isOursAct, OursRefused, oursActs, refusalOfOurs } from "../data/hub/ours/acts.js";
+import { isOursAct, oursActs, refusalOfOurs } from "../data/hub/ours/acts.js";
 import {
   oursCustomers,
   oursFrame,
@@ -33,7 +33,7 @@ import {
   oursPlan,
   oursStage,
 } from "../data/hub/ours/reads.js";
-import type { OursTx } from "../data/hub/ours/tx.js";
+import { OursRefused, type OursTx } from "../data/hub/ours/tx.js";
 import type { Platform } from "../platform/types.js";
 import { accessRoutes } from "./hub-ours-access.js";
 import { type InOursHub, inOurs, oursOnly, refused } from "./hub-ours-door.js";

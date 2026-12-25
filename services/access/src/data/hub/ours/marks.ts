@@ -35,16 +35,17 @@ const HIDDEN = `
   select 'file', f.no, f.name from hub_file f where not f.shown`;
 
 export async function marks(tx: OursTx, of: Of, known?: Names): Promise<HubOursMarks> {
-  type Written<T> = Omit<T, "by"> & { by: string };
   const only = (all: string, people: string) =>
     of === "all" ? `(${all}) x` : `(${all}) x where ${of === "people" ? people : "x.stage = $1"}`;
   const values = typeof of === "object" ? [of.stage] : [];
-  const drafts = await rowsOf<Written<HubOursDraft>>(
+  type Draft = Omit<HubOursDraft, "by" | "person"> & { by: string };
+  const drafts = await rowsOf<Draft>(
     tx,
     `select * from ${only(DRAFTS, "x.object = 'system_access'")} order by x.at, x.id`,
     values,
   );
-  const notes = await rowsOf<Written<HubOursNote>>(
+  type Note = Omit<HubOursNote, "by"> & { by: string };
+  const notes = await rowsOf<Note>(
     tx,
     `select * from ${only(NOTES, "x.person is not null")} order by x.at desc, x.id`,
     values,
@@ -52,5 +53,14 @@ export async function marks(tx: OursTx, of: Of, known?: Names): Promise<HubOursM
   const hidden = of === "all" ? await rowsOf<HubOursMarks["hidden"][number]>(tx, HIDDEN) : [];
   const who = known ?? (await names(tx));
   const named = <T extends { by: string }>(one: T) => ({ ...one, by: who.by(one.by) });
-  return { drafts: drafts.map(named), hidden, notes: notes.map(named) };
+  /** The one person a change names, of either side. */
+  const personOf = ({ change }: Draft) => {
+    const text = (value: unknown) => (typeof value === "string" ? value : null);
+    return who.of(text(change.approver), text(change.our_person) ?? text(change.signed_by));
+  };
+  return {
+    drafts: drafts.map((one) => ({ ...named(one), person: personOf(one) })),
+    hidden,
+    notes: notes.map(named),
+  };
 }
