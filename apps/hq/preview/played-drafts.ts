@@ -1,7 +1,16 @@
 // The drafts of our side, played: the rules of services/access/src/data/hub/ours/drafts.ts over the sample's rows, as far
 // as the screens can tell the two apart.
 
-import type { HubOursDraft, HubOursEdit, HubPeople, HubPerson, HubStage } from "@hq/contracts";
+import type {
+  HubOursChanges,
+  HubOursDraft,
+  HubOursEdit,
+  HubPeople,
+  HubPerson,
+  HubStage,
+} from "@hq/contracts";
+import type { Customer } from "./played.js";
+import { asChange } from "./played-publish.js";
 
 type Words = Record<string, unknown>;
 export class Refused extends Error {}
@@ -12,6 +21,7 @@ export function playDrafts(
   people: HubPeople,
   by: HubPerson | null,
   at: string,
+  data: Customer,
 ) {
   const drafts: HubOursDraft[] = [];
   const person = (change: Words) =>
@@ -59,6 +69,9 @@ export function playDrafts(
     return null;
   }
 
+  const nowOfDraft = (one: HubOursDraft) =>
+    nowOf({ object: one.object, id: one.object_id } as HubOursEdit);
+
   function edit(e: HubOursEdit): string | null {
     const change = e.change as Words;
     const made = drafts.find((one) => one.object_id === null && one.id === e.id);
@@ -78,6 +91,8 @@ export function playDrafts(
         if (draft) drop(draft);
         return null;
       }
+      // What is written now was written over what stands there now.
+      if (draft) draft.was = found.now;
       return draft ? rewrite(draft, next) : write(e, next, found.now, found.stage?.no ?? null);
     }
     const on = stages().find((one) => one.id === change.stage_id);
@@ -93,14 +108,35 @@ export function playDrafts(
       if (!one) throw new Refused("same_day");
       return (drop(one), null);
     }
-    const next = e.object === "letter" ? { ...change, signed_by: by?.id } : change;
+    const next =
+      e.object === "letter"
+        ? { ...change, signed_by: by?.id }
+        : e.object === "stage_date"
+          ? { ...change, seen: { agreed: on?.date, asked: on?.asked_date ?? null } }
+          : change;
     return one ? rewrite(one, next) : write(e, next, null, on?.no ?? null);
   }
 
   return {
     drafts,
     edit,
-    takeBack: (ids: string[]) => {
+    changes: (): HubOursChanges => ({
+      changes: drafts.map((one) =>
+        asChange(one, drafts, data, (one.object_id && (nowOfDraft(one)?.now ?? null)) || null),
+      ),
+      people: people.theirs,
+      seen: `s${JSON.stringify(drafts).length}-${drafts.map((one) => JSON.stringify(one.change).length).join("-")}`.slice(
+        0,
+        100,
+      ),
+    }),
+    takeBack: (ids: string[], only?: string) => {
+      const one = drafts.find((d) => d.id === ids[0]);
+      if (only && one && Object.keys(one.change).some((key) => key !== only && key !== "reason")) {
+        delete one.change[only];
+        if (only === "state") delete one.change.reason;
+        return;
+      }
       for (const id of ids) {
         const found = drafts.find((one) => one.id === id);
         if (!found) throw new Refused("not_found");

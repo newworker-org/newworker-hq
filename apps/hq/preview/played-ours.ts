@@ -17,6 +17,7 @@ import {
 } from "@hq/contracts";
 import { CUSTOMERS, play, type Who } from "./played.js";
 import { playDrafts, Refused } from "./played-drafts.js";
+import { putOut } from "./played-publish.js";
 
 /** The short names the addresses of our side carry. */
 export const SHORT: Record<Who, string> = {
@@ -29,9 +30,9 @@ export const SHORT: Record<Who, string> = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-export function playOurs(who: Who, day: string, wait = 120) {
-  const server = play(who, day, 0);
-  const read = async <T>(path: string) => (await (await server(path)).json()) as T;
+/** `server`: the customer's own side, where both are to be seen in turn. */
+export function playOurs(who: Who, day: string, wait = 120, server = play(who, day, 0)) {
+  const read = async <T>(path: string) => server.look<T>(path);
   const at = `${day}T09:00:00+03:00`;
 
   /** What the service would find: late stages, no next meeting, and what this customer sent. */
@@ -54,14 +55,19 @@ export function playOurs(who: Who, day: string, wait = 120) {
   const begin = async () => {
     const people = await read<HubPeople>("/people");
     const by = people.ours[0] ?? null;
-    const plan = await read<HubPlan>("/plan");
-    const nos = plan.products.flatMap((one) => one.stages).map((one) => one.no);
     let stages: HubStage[] = [];
     const look = async () => {
-      stages = await Promise.all(nos.map((no) => read<HubStage>(`/stages/${no}`)));
+      const all = (await read<HubPlan>("/plan")).products.flatMap((one) => one.stages);
+      stages = await Promise.all(all.map((one) => read<HubStage>(`/stages/${one.no}`)));
     };
     await look();
-    const { drafts, edit, takeBack } = playDrafts(() => stages, people, by, at);
+    const { drafts, edit, takeBack, changes } = playDrafts(
+      () => stages,
+      people,
+      by,
+      at,
+      server.data,
+    );
     const none = { by, at, person: null, stage: null, meeting: null, request: null };
     const notes: HubOursNote[] = [];
     const working = stages.find((one) => one.no === 8);
@@ -73,7 +79,16 @@ export function playOurs(who: Who, day: string, wait = 120) {
     }
     const acts = {
       edit: (body: HubOursEdit) => ({ id: edit(body) }),
-      take_back: (body: { drafts: string[] }) => takeBack(body.drafts),
+      take_back: (body: { drafts: string[]; only?: string }) => takeBack(body.drafts, body.only),
+      publish: ({ seen }: { seen: string }) => {
+        const list = changes();
+        if (list.seen !== seen) throw new Refused("changed_meanwhile");
+        const clashed = list.changes.filter((one) => one.clash).map((one) => one.id);
+        if (clashed.length > 0) return { published: 0, clashed, asked: [] };
+        const asked = putOut(server.data, [...drafts], day);
+        server.settle();
+        return { published: drafts.splice(0).length, clashed, asked };
+      },
       add_note: ({ corrects, ...body }: { text: string; corrects?: string }) => {
         const old = notes.findIndex((one) => one.id === corrects);
         if (old >= 0) notes.splice(old, 1);
@@ -82,7 +97,7 @@ export function playOurs(who: Who, day: string, wait = 120) {
         return { id: made.id };
       },
     };
-    return { people, drafts, notes, acts, look, stages: () => stages };
+    return { people, drafts, changes, notes, acts, look, stages: () => stages };
   };
   type Begun = Awaited<ReturnType<typeof begin>>;
   let begun: Promise<Begun> | undefined;
@@ -117,6 +132,10 @@ export function playOurs(who: Who, day: string, wait = 120) {
     const all = await begun;
     if (body !== undefined) return act(all, rest.replace("/acts/", ""), body);
     const { people, notes, drafts } = all;
+    if (rest === "/changes") {
+      await all.look();
+      return json(all.changes());
+    }
     const marks: HubOursMarks = { drafts, hidden: [], notes };
     if (rest === "/frame") {
       const frame = await read<HubFrame>("/frame");
@@ -124,9 +143,8 @@ export function playOurs(who: Who, day: string, wait = 120) {
       const found = waits(await read<HubHome>("/home")).length;
       return json({ ...frame, me, short, sides: { hub: { waits: found }, panel: null } });
     }
-    const reply = await server(rest);
-    if (!reply.ok) return reply;
-    const found = await reply.json();
+    const found = server.look<object | undefined>(rest);
+    if (!found) return json({ error: "not_found" }, 404);
     if (rest === "/home") {
       const measures = (found as HubHome).products.slice(0, 1).map(
         (one): HubOursMeasure => ({
@@ -134,7 +152,7 @@ export function playOurs(who: Who, day: string, wait = 120) {
           last: { day, value: 12.5 },
         }),
       );
-      return json({ ...found, marks: { ...marks, waits: waits(found), measures } });
+      return json({ ...found, marks: { ...marks, waits: waits(found as HubHome), measures } });
     }
     const no = /^\/stages\/(\d+)$/.exec(rest)?.[1];
     if (no) {

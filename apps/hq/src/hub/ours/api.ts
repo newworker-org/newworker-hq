@@ -9,6 +9,7 @@ import {
   type HubOursAct,
   type HubOursHome,
   type HubOursMarks,
+  hubOursChanges,
   hubOursCustomers,
 } from "@hq/contracts";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -22,6 +23,12 @@ import { O } from "./words.js";
 export const customersQuery = queryOptions({
   queryKey: ["customers"],
   queryFn: ({ signal }) => ask(hubOursCustomers, "/customers", undefined, signal),
+});
+
+/** Everything of this customer that is not published. Its key is the hub's, so it is read again after every act. */
+export const changesQuery = queryOptions({
+  queryKey: ["hub", "changes"],
+  queryFn: ({ signal }) => ask(hubOursChanges, `${place().api}/changes`, undefined, signal),
 });
 
 /** The same answers as the customer's, read through our shapes (place.ts): `marks` is in them. */

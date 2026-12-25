@@ -1,6 +1,6 @@
 // What our side adds to the main page: what waits for us, what waits for the customer, and what the customer does not see.
 
-import type { HubHome, HubOursDraft, HubOursWait, HubWait } from "@hq/contracts";
+import type { HubHome, HubOursWait, HubWait } from "@hq/contracts";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../../ui/parts/Button.js";
@@ -28,7 +28,7 @@ export const headline = (home: HubHome) => {
 export function Lead({ home }: { home: HubHome }) {
   const marks = homeMarks(home);
   if (!marks) return null;
-  const { waits, drafts, hidden } = marks;
+  const { waits, hidden } = marks;
   return (
     <>
       {waits.length > 0 && (
@@ -51,13 +51,8 @@ export function Lead({ home }: { home: HubHome }) {
           ))}
         </List>
       )}
-      {drafts.length + hidden.length > 0 && (
+      {hidden.length > 0 && (
         <List name={O.unseen}>
-          {drafts.map((one) => (
-            <li key={one.id}>
-              <Draft draft={one} home={home} />
-            </li>
-          ))}
           {hidden.map((one) => (
             <li key={`${one.kind}-${one.no}`}>
               <Line to={windowOf(one)} name={one.name} line={O.hidden[one.kind]} />
@@ -187,25 +182,6 @@ function TheirWait({ wait: w }: { wait: HubWait }) {
       name={w.on.name}
       line={[O.theirKind[w.kind], words].filter(Boolean).join(", ")}
       product={w.product?.product}
-    />
-  );
-}
-
-/** A change that is not published: what it is about, and whose it is. */
-function Draft({ draft: d, home }: { draft: HubOursDraft; home: HubHome }) {
-  // The stage it is in, or the new one it is, which has no number yet.
-  const stage = home.products
-    .flatMap((one) => one.stages)
-    .find((one) => (d.stage === null ? one.id === d.id : one.no === d.stage));
-  const place = { letter: "mektup", system_access: "erisim", measure_value: "deger" }[
-    d.object as string
-  ];
-  const what = O.draft[d.object] ?? O.changeName;
-  return (
-    <Line
-      to={stage ? stageWindow(stage) : place ? { kind: "ours", name: place, about: null } : null}
-      name={stage?.name ?? what}
-      line={`${stage ? what : O.changeName}, ${O.notPublished(d.by ? nameOf(d.by) : "newworker")}`}
     />
   );
 }

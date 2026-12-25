@@ -49,7 +49,6 @@ export const O = {
   } as Partial<Record<string, string>>,
   changeName: "Değişiklik",
   change: "Değiştir",
-  notPublished: (by: string) => `yayınlanmadı, ${by}`,
   hidden: { meeting: "Notu paylaşılmadı", file: "Paylaşılmadı" } as Partial<Record<string, string>>,
   notes: "Notlarımız",
   letter: "İlk gün notu",
@@ -103,6 +102,48 @@ export const O = {
   approvalBack: "Onay isteğini geri al",
   dayBack: "Tarih sorusunu geri al",
 
+  // What is not published, and publishing it
+  waiting: "Yayınlanmayan değişiklikler",
+  notOut: (n: number) => `${n} değişiklik yayınlanmadı`,
+  seeChanges: "Değişiklikleri gör",
+  publish: "Yayınla",
+  choose: (n: number) =>
+    n === 1 ? "Bir değişiklik karar bekliyor" : `${n} değişiklik karar bekliyor`,
+  allOut: "Yayınlanmayan değişiklik yok.",
+  before: "Önce",
+  none: "Yok",
+  place: (n: number) => `${n}. sırada`,
+  words: {
+    ...{ name: "Ad", approver: "Onay yetkisi", state: "Durum", ready: "Hazır olan" },
+    ...{ after: "Sıra", line: "Açıklama", link: "Bağlantı", limit: "Sınır", result: "Sonuç" },
+    until: "Erişimin bitişi",
+  } as Partial<Record<string, string>>,
+  fresh: {
+    ...{ stage: "Yeni aşama", delivery: "Yeni teslim", test: "Yeni test" },
+    system_access: "Yeni erişim",
+  } as Partial<Record<string, string>>,
+  isBack: "Geri alınacak",
+  isRemoved: "Kaldırılacak",
+  isAsked: "Müşteriye sorulacak",
+  meanwhile: "Bu arada değişti. Hangisi kalsın?",
+  keepNow: (value: string) => `Şimdiki: ${value}`,
+  keepOurs: (value: string) => `Bizimki: ${value}`,
+  stuck: {
+    closed: "Bu aşama bu arada kapandı. Değişikliği geri alın.",
+    gone: "Müşteri bu arada yanıtladı ya da satır kaldırıldı. Değişikliği geri alın.",
+  },
+  close: "Kapat",
+  published: "Yayınlandı",
+  isOut: (n: number) =>
+    n === 1 ? "Bir değişiklik müşteriye açıldı." : `${n} değişiklik müşteriye açıldı.`,
+  whoSees: "Yanıtı beklenenler",
+  asks: {
+    date: (day: string) => `yeni tarih ${day}`,
+    approval: (day: string) => `onay, son gün ${day}`,
+  },
+  nothingAsked: "Müşteriden yanıt beklenen yeni bir konu yok.",
+  nobodySees: "Yanıt verebilecek kişilerin henüz girişi yok.",
+
   // Ours and the rest
   addNote: "Not ekle",
   editNote: "Notu düzelt",
@@ -133,6 +174,8 @@ export const O = {
     same_day: "Bu tarih zaten geçerli.",
     test_tried: "Denenmiş bir testin metni değişmez. Yeni bir test ekleyin.",
     reason_missing: "Nedeni yazın.",
+    changed_meanwhile: "Bu arada bir değişiklik daha yapıldı. Listeye bakıp yeniden yayınlayın.",
+    nothing_to_publish: "Yayınlanacak değişiklik kalmadı.",
     bad_request: "Bu şekilde kaydedilemedi. Yazdıklarınızı kontrol edin.",
   } as Partial<Record<string, string>>,
 } as const;

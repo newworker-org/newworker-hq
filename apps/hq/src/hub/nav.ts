@@ -35,14 +35,18 @@ export function hubNav(router: AnyRouter) {
     /** Picks one product on the page one is on, or all of them. It is not a step of its own for "back". */
     pick: (urun: string | undefined) =>
       travel(router, { to: here(), search: urun ? { urun } : {}, replace: true }),
-    /** Opens a window, or takes a step inside the open one. */
-    open: (win: HubWindow) => {
+    /** Opens a window, or takes a step inside the open one. `instead`: the open one is over, and no way leads back to it. */
+    open: (win: HubWindow, { instead = false } = {}) => {
       const { hubSteps, hubDeep } = stepsNow(router);
       const shown = search().ac !== undefined;
       travel(router, {
         to: here(),
         search: { ...search(), ac: writeWindow(win) },
-        state: { hubSteps: hubSteps + 1, hubDeep: hubDeep || (shown && hubSteps === 0) },
+        replace: instead && shown,
+        state: {
+          hubSteps: hubSteps + (instead && shown ? 0 : 1),
+          hubDeep: hubDeep || (shown && hubSteps === 0),
+        },
       });
     },
     /** One step back inside the window. */

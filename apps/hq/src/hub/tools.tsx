@@ -47,6 +47,8 @@ export type HubTools = {
   Tests: ComponentType<{ stage: HubStage }>;
   StageFoot: ComponentType<{ stage: HubStage }>;
   StageNotes: ComponentType<{ no: number }>;
+  /** The bar at the foot of every page: what is not published. */
+  Waiting: ComponentType;
   /** The one window, with ours among them. */
   Windows: ComponentType;
 };

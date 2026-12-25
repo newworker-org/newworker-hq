@@ -13,6 +13,7 @@ import { Actions, Aside, headline, Lead } from "./OursHome.js";
 import { Deliveries, Stages, Tests } from "./Rows.js";
 import { StageFoot, useStageWindow } from "./StageWindows.js";
 import { useSetupWindow } from "./setup.js";
+import { useWaitingWindow, Waiting } from "./Waiting.js";
 
 /** The one window: ours where one of us has made it, else the customer's own. */
 function Windows() {
@@ -21,9 +22,10 @@ function Windows() {
   const ours = win?.kind === "ours" ? win : null;
   const stage = useStageWindow(ours?.name ?? null, ours?.about ?? null);
   const other = useOtherWindow(ours?.name ?? null, ours?.about ?? null);
+  const waiting = useWaitingWindow(ours?.name ?? null);
   const meeting = useMeetingWindow(win, ac);
   const setup = useSetupWindow(win, ac);
-  useShown(meeting ?? setup ?? stage ?? other ?? theirs);
+  useShown(meeting ?? setup ?? stage ?? waiting ?? other ?? theirs);
   return null;
 }
 
@@ -40,5 +42,6 @@ export const TOOLS: HubTools = {
   Tests,
   StageFoot,
   StageNotes,
+  Waiting,
   Windows,
 };

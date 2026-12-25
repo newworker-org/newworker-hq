@@ -354,6 +354,12 @@ describe("the order after the moves", () => {
         { id: "x", after: "a" },
       ]),
     ).toEqual([...["a", "x", "y", "b", "c"]]);
+    // A plan that is all new.
+    expect(placed([], [{ id: "a" }, { id: "b" }, { id: "x", after: "a" }])).toEqual([
+      "a",
+      "x",
+      "b",
+    ]);
     expect(
       placed(rows, [{ id: "x" }, { id: "b", after: "gone" }, { id: "a", after: "a" }]),
     ).toEqual([...["a", "b", "c", "x"]]);

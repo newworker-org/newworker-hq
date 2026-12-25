@@ -133,7 +133,8 @@ export function useWrite<Body, Answer>(send: (body: Body) => Promise<Answer>) {
       then.read?.();
     },
     onError: (error) => {
-      if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
+      const refused = error instanceof ApiFailure && error.said?.error !== undefined;
+      if (refused || !["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
     },
   });
   const { mutate, status, submittedAt } = mutation;

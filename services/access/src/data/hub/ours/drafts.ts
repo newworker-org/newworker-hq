@@ -55,7 +55,7 @@ async function rewrite(tx: OursTx, draft: Draft, change: Change, was: Change | n
   ]);
   return draft.id;
 }
-const drop = (tx: OursTx, ids: string[]) =>
+export const drop = (tx: OursTx, ids: string[]) =>
   tx.query(`update hub_draft set state = 'dropped' where id = any($1::uuid[]) and ${OPEN}`, [ids]);
 
 // ---------- what stands there now, in the words of a change ----------
@@ -64,31 +64,30 @@ const before = (table: string, parent: string, there = "true") =>
 const THERE = "p.removed_at is null";
 const CLOSED = "s.state in ('done', 'dropped') as closed";
 export const NOW = {
-  stage: `select x.name, x.approver, x.state, x.reason, x.ready, x.state in ('done', 'dropped') as closed,
+  stage: `select x.id, x.name, x.approver, x.state, x.reason, x.ready, x.state in ('done', 'dropped') as closed,
                  ${before("hub_stage", "product_id")} from hub_stage x`,
-  delivery: `select x.name, x.state, x.line, x.link, false as removed, ${CLOSED}, ${before("hub_delivery", "stage_id", THERE)}
+  delivery: `select x.id, x.name, x.state, x.line, x.link, false as removed, ${CLOSED}, ${before("hub_delivery", "stage_id", THERE)}
                from hub_delivery x join hub_stage s on s.id = x.stage_id and x.removed_at is null`,
-  test: `select x.sentence, x.limit_value as limit, false as removed, null as result, ${CLOSED}, ${before("hub_test", "stage_id", THERE)},
+  test: `select x.id, x.sentence, x.limit_value as limit, false as removed, null as result, ${CLOSED}, ${before("hub_test", "stage_id", THERE)},
                 exists (select from hub_test_result r where r.test_id = x.id) as tried
            from hub_test x join hub_stage s on s.id = x.stage_id and x.removed_at is null`,
-  stage_date: `select false as taken_back, false as closed from hub_stage_date x where x.state = 'asked'`,
-  approval: `select false as taken_back, false as closed from hub_approval x where x.answer is null and x.taken_back_at is null`,
-  system_access: `select x.until, false as closed from hub_system_access x where x.until is null`,
+  stage_date: `select x.id, false as taken_back, false as closed from hub_stage_date x where x.state = 'asked'`,
+  approval: `select x.id, false as taken_back, false as closed from hub_approval x where x.answer is null and x.taken_back_at is null`,
+  system_access: `select x.id, x.until, false as closed from hub_system_access x where x.until is null`,
 } as const;
+export const isRow = (object: string): object is keyof typeof NOW => Object.hasOwn(NOW, object);
 
-export async function nowOf(tx: OursTx, object: keyof typeof NOW, id: string) {
-  const sql = NOW[object];
-  const at = /\bwhere x\.[^)]*$/.test(sql) ? "and" : "where";
-  return (
-    await rowsOf<Change & { closed: boolean; tried?: boolean }>(tx, `${sql} ${at} x.id = $1`, [id])
-  )[0];
-}
+export type Now = Change & { id: string; closed: boolean; tried?: boolean };
+/** What stands there now of these rows. One that is not in the answer is gone, or its question was answered. */
+export const nowOf = (tx: OursTx, object: keyof typeof NOW, ids: string[]) =>
+  rowsOf<Now>(tx, `select * from (${NOW[object]}) n where n.id = any($1::uuid[])`, [ids]);
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+export const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Writes a change of a row that is there. What is as it stands leaves the draft; an empty draft is dropped. */
 async function changeRow(tx: OursTx, object: keyof typeof NOW, id: string, change: Change) {
-  const now = await nowOf(tx, object, id);
+  const [now] = await nowOf(tx, object, [id]);
   if (!now) return refuse("not_found");
   const keys = Object.keys(change);
   if (now.closed && keys.some((key) => key !== "after")) refuse("stage_closed");
@@ -273,10 +272,21 @@ async function edit(tx: OursTx, e: Edit): Promise<string | null> {
   return changeRow(tx, e.object as keyof typeof NOW, e.id, e.change);
 }
 
-/** Drops them, and with a new stage what was to hang on it. */
-export async function takeBack(tx: OursTx, ids: string[]) {
+/** Drops them, and with a new stage what was to hang on it. `only`: one word of a changed row, the rest waits on. */
+export async function takeBack(tx: OursTx, ids: string[], only?: string) {
   const found = await openDrafts(tx, "id = any($1::uuid[])", [ids]);
   if (found.length < new Set(ids).size) refuse("not_found");
+  const [one] = found;
+  if (only !== undefined && one && isRow(one.object) && one.object_id !== null) {
+    if (!Object.hasOwn(one.change, only)) refuse("not_found");
+    const { [only]: _, ...rest } = one.change;
+    const { [only]: __, ...was } = one.was ?? {};
+    settle(one.object, rest, was);
+    if (Object.keys(rest).length > 0) {
+      await rewrite(tx, one, rest, was);
+      return;
+    }
+  }
   await drop(tx, ids);
   await tx.query(
     `update hub_draft set state = 'dropped' where ${OPEN} and change ->> 'stage_id' = any($1::text[])`,
@@ -289,9 +299,9 @@ export const draftActs = {
     await oneAtATime(tx);
     return { ok: true as const, id: await edit(tx, body) };
   },
-  take_back: async (tx: OursTx, { drafts }: { drafts: string[] }) => {
+  take_back: async (tx: OursTx, { drafts, only }: { drafts: string[]; only?: string }) => {
     await oneAtATime(tx);
-    await takeBack(tx, drafts);
+    await takeBack(tx, drafts, only);
     return { ok: true as const };
   },
 };

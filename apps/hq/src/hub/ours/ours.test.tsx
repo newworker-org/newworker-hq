@@ -83,8 +83,9 @@ describe("a customer's place", () => {
       /^Yeni sektörler.*Yeni tarih, 8 Ocak yerine 14 Ocak$/,
     );
     expect((await region("Notlarımız")).textContent).toContain("Örnek iç not.");
-    const unseen = await region("Müşterinin görmedikleri");
-    await user.click(within(unseen).getByRole("link", { name: /^Yeni sektörler.*yayınlanmadı/ }));
+    // What is not published is said by the bar at the foot, once, and its list opens the stage.
+    await user.click(await screen.findByRole("button", { name: "Değişiklikleri gör" }));
+    await user.click(await screen.findByRole("link", { name: "Yeni sektörler" }));
     expect(at()).toBe(`${HOME}/?ac=asama-8`);
     const win = await screen.findByRole("dialog");
     expect(within(win).getByRole("region", { name: "Notlarımız" }).textContent).toContain(
