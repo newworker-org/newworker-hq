@@ -1,0 +1,28 @@
+# How a run of a customer's team asks its models and searches the web. Read by services/access/src/case-run/config.ts. A key
+# that is not listed here is refused. Which model does which part is in config/models.yaml (case_setups), how many questions
+# and lookups a run gets is in the team's own file and in its order, and what it may cost is in its order.
+
+# How hard each part thinks. The provider's own start value, said on purpose.
+effort: {gather: medium, check: medium, write: medium}
+
+# The longest answer to one call, thinking included. All of it is held before the call, so a small number leaves more of a
+# run's money free. An answer that was cut off is asked for once more, with the second number.
+answer_tokens: 6000
+answer_tokens_cut: 16000
+
+page_chars: 12000         # how much of a page an agent sees at once. The next part is one more "open", and no lookup
+links: 40                 # how many addresses it is told with a page
+turns_over_lookups: 30    # an agent that asks more often than its lookups and this many times more goes round in circles
+
+# Parallel's search. One request can hold two or three ways to say the same thing, and is one lookup.
+search:
+  url: https://api.parallel.ai/v1/search
+  mode: basic
+  results: 10
+  chars: 6000             # the words of all results together
+  country: tr
+  timeout_ms: 30000
+  # 5 dollars for 1,000 searches in this mode, up to 10 results each. A new price is a new date.
+  usd_per_search: 0.005
+  valid_from: "2026-12-25"
+  source: https://docs.parallel.ai/getting-started/pricing

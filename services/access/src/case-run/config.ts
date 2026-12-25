@@ -1,0 +1,81 @@
+// config/case-run.yaml, and the set-ups of config/models.yaml: how a customer's run asks its models and searches. Node only
+// (it reads files). An unknown key is refused.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { z } from "zod";
+import { MAX_TOKENS_LIMIT } from "../model/index.js";
+
+export const CONFIG = join(import.meta.dirname, "..", "..", "..", "..", "config");
+
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const parts = <T extends z.ZodType>(value: T) =>
+  z.strictObject({ gather: value, check: value, write: value });
+
+/** Which model does which part. Also read by scripts/lib/config.ts, so a wrong one never reaches a database. */
+export const caseSetups = z.record(
+  z.string().regex(/^[a-z][a-z0-9_]*$/),
+  parts(z.string().min(1)).refine((s) => s.check !== s.gather, {
+    message: "the model that checks may not be the one that gathers",
+  }),
+);
+export type SetupModels = z.infer<typeof caseSetups>[string];
+
+const tokens = z.number().int().min(1000).max(MAX_TOKENS_LIMIT);
+const shape = z
+  .strictObject({
+    effort: parts(z.enum(EFFORTS)),
+    answer_tokens: tokens,
+    answer_tokens_cut: tokens,
+    page_chars: z.number().int().min(1000).max(100_000),
+    links: z.number().int().min(0).max(200),
+    turns_over_lookups: z.number().int().min(5).max(200),
+    search: z.strictObject({
+      url: z.url({ protocol: /^https$/ }),
+      mode: z.enum(["turbo", "fast", "basic", "advanced"]),
+      results: z.number().int().min(1).max(10),
+      chars: z.number().int().min(1000).max(50_000),
+      country: z.string().regex(/^[a-z]{2}$/),
+      timeout_ms: z.number().int().min(1000).max(120_000),
+      usd_per_search: z.number().min(0.0001).max(1),
+      valid_from: z.iso.date(),
+      source: z.url(),
+    }),
+  })
+  .refine((c) => c.answer_tokens < c.answer_tokens_cut, {
+    message: "the second answer must be longer than the first",
+    path: ["answer_tokens_cut"],
+  })
+  .transform((c) => ({
+    ...{ effort: c.effort, answerTokens: c.answer_tokens, answerTokensCut: c.answer_tokens_cut },
+    ...{ pageChars: c.page_chars, links: c.links, turnsOverLookups: c.turns_over_lookups },
+    search: {
+      ...{ url: c.search.url, mode: c.search.mode, results: c.search.results },
+      ...{ chars: c.search.chars, country: c.search.country, timeoutMs: c.search.timeout_ms },
+      usd: String(c.search.usd_per_search),
+      ...{ validFrom: c.search.valid_from, source: c.search.source },
+    },
+  }));
+const models = z.object({
+  case_setups: caseSetups,
+  prices: z.array(z.object({ model: z.string() })),
+});
+
+export type CaseRunConfig = z.output<typeof shape> & { setups: Record<string, SetupModels> };
+export type SearchConfig = CaseRunConfig["search"];
+
+export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
+  const read = <T extends z.ZodType>(name: string, as: T): z.output<T> => {
+    const file = as.safeParse(load(readFileSync(join(dir, name), "utf8"), { schema: CORE_SCHEMA }));
+    if (file.success) return file.data;
+    const what = file.error.issues.map((i) => `${i.path.join(".") || "the file"}: ${i.message}`);
+    throw new Error(`config/${name}: ${what.join("; ")}`);
+  };
+  const { case_setups: setups, prices } = read("models.yaml", models);
+  for (const [name, setup] of Object.entries(setups))
+    for (const model of Object.values(setup))
+      if (!prices.some((p) => p.model === model))
+        throw new Error(`config/models.yaml: case_setups.${name}: there is no price for ${model}`);
+  return { ...read("case-run.yaml", shape), setups };
+}

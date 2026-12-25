@@ -219,6 +219,23 @@ export const teamFile = z.strictObject({
   }),
   sources: z.array(z.strictObject({ key, name: line(60) })).min(1),
   closed_hosts: z.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)).default([]),
+  /**
+   * Pages that search one site. An agent opens only addresses it was given, and here it may put its own words into one.
+   * Left out where a team has none, so the versions before keep their ids.
+   */
+  search_pages: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        address: web(500).regex(
+          /^https?:\/\/[^/?#{}]+\/[^{}]*\{words\}[^{}]*$/,
+          "it has {words} once, after the site",
+        ),
+      }),
+    )
+    .min(1)
+    .optional(),
   events: z
     .array(z.strictObject({ key, name: line(60), fresh_days: z.number().int().min(1) }))
     .default([]),
@@ -521,6 +538,7 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
     modes: team.modes,
     sources: team.sources,
     events: team.events,
+    search_pages: team.search_pages ?? [],
     file_parts: team.file_parts,
     questions: team.questions,
     score: team.score,
@@ -537,6 +555,11 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   const known = (place: string, value: string, list: readonly { key: string }[], what: string) => {
     if (!keys(list).has(value)) say(`${place}: there is no ${what} "${value}"`);
   };
+
+  for (const p of team.search_pages ?? []) {
+    const host = hostOf(p.address);
+    if (isUnder(host, team.closed_hosts)) say(`search_pages.${p.key}: ${host} is closed`);
+  }
 
   // points
   const total = team.score.reduce((n, p) => n + p.points, 0);
@@ -666,6 +689,9 @@ const hostOf = (address: string) => {
   }
 };
 
+const isUnder = (host: string, sites: readonly string[]) =>
+  sites.some((s) => host === s || host.endsWith(`.${s}`));
+
 /** What must hold inside the times of any agent's work. They are moments: two time zones can stand in one file. */
 export const workFaults = ({ started_at, ended_at }: ClaimsFile["work"]): string[] =>
   Date.parse(ended_at) < Date.parse(started_at) ? ["work: it ended before it started"] : [];
@@ -740,8 +766,7 @@ export function claimsFaults(
     }
     for (const address of [c.source?.address, ...(c.looked_at ?? []).map((l) => l.address)]) {
       const host = address === undefined ? "" : hostOf(address);
-      if (team.closed_hosts.some((h) => host === h || host.endsWith(`.${h}`)))
-        say(`${at}: ${host} is closed to us`);
+      if (isUnder(host, team.closed_hosts)) say(`${at}: ${host} is closed to us`);
     }
   }
   for (const t of file.ties) {

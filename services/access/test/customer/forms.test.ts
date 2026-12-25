@@ -57,6 +57,9 @@ describe("a customer's file", () => {
 });
 
 describe("a team's file and its profile", () => {
+  const searchPage = {
+    ...{ key: "news", name: "Örnek Haber", address: "https://haber.example/ara?q={words}" },
+  };
   const check = (v: VersionFile) => {
     const team = readForm(teamFile, v.team);
     const profile = readForm(profileFile, v.profile);
@@ -69,6 +72,8 @@ describe("a team's file and its profile", () => {
   };
 
   it("the example is right", () => expect(check(version())).toEqual([]));
+  it("may name the search pages an agent can open with words of its own", () =>
+    expect(check(changed(version(), (v) => (v.team.search_pages = [searchPage])))).toEqual([]));
 
   it.each<[string, (v: Loose) => void, RegExp]>([
     ["a word nobody knows", (v) => (v.team.colour = "blue"), /colour/],
@@ -223,6 +228,27 @@ describe("a team's file and its profile", () => {
       "a question with the name of a reading",
       (v) => (v.team.questions[0].key = "reading_who"),
       /questions.reading_who: "reading_" is kept for the writer/,
+    ],
+    [
+      "a search page twice",
+      (v) => (v.team.search_pages = [searchPage, searchPage]),
+      /search_pages: "news" stands twice/,
+    ],
+    [
+      "a search page on a site the team never opens",
+      (v) =>
+        (v.team.search_pages = [{ ...searchPage, address: "https://www.linkedin.com/?s={words}" }]),
+      /search_pages.news: www.linkedin.com is closed/,
+    ],
+    [
+      "a search page with no place for the words",
+      (v) => (v.team.search_pages = [{ ...searchPage, address: "https://haber.example/ara" }]),
+      /search_pages.0.address: .*\{words\} once, after the site/,
+    ],
+    [
+      "a search page whose site is made of the words",
+      (v) => (v.team.search_pages = [{ ...searchPage, address: "https://{words}.example/" }]),
+      /search_pages.0.address: .*\{words\} once, after the site/,
     ],
   ])("%s", (_, change, fault) => {
     expect(check(changed(version(), change)).join("\n")).toMatch(fault);
