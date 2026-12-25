@@ -26,6 +26,7 @@ import {
   uuid,
 } from "./columns.js";
 import { customerTables } from "./customer.js";
+import { hubTables } from "./hub-tables.js";
 import {
   ALARM_CODES,
   ANSWER_FACT_USES,
@@ -1468,7 +1469,10 @@ export const invitation = z.object({
   held: z.boolean(),
 });
 
-/** 0063: a six-digit sign-in code: only its hash, 10 minutes, once, for one invitation or one membership. */
+/**
+ * 0063: a six-digit sign-in code: only its hash, 10 minutes, once, for exactly one door: an invitation or a membership of a
+ * Brain, or an invitation or an access of a customer (0108).
+ */
 export const signInCode = z.object({
   id: uuid,
   email: normalAddress,
@@ -1479,6 +1483,8 @@ export const signInCode = z.object({
   expires_at: timestamp,
   used_at: timestamp.nullable(),
   tries: int.min(0).max(5),
+  hub_invitation_id: uuid.nullable(),
+  access_id: uuid.nullable(),
 });
 
 /** 0063: wrong codes in a row per address (0 to 4); the fifth locks it for 15 minutes. */
@@ -2228,6 +2234,7 @@ export const tables = {
   house_beat: houseBeat,
   alarm,
   ...customerTables,
+  ...hubTables,
 } as const;
 
 export type TableName = keyof typeof tables;

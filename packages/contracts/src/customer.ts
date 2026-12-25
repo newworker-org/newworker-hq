@@ -18,6 +18,8 @@ import {
 // ---------- the fixed words. What a person reads on screen comes from a file, never from here ----------
 export const CUSTOMER_STATES = ["preparing", "active", "paused", "ended"] as const;
 export const DUTY_SIDES = ["theirs", "ours"] as const;
+/** How a person likes to be reached. "hub": a line there. */
+export const CONTACT_WAYS = ["email", "phone", "hub"] as const;
 export const DUTY_TOPICS = ["direction", "daily", "access", "contract"] as const;
 /** The five kinds of state. A team's own states are in its version's file, and each says its kind. */
 export const CASE_STATE_KINDS = ["new", "working", "waiting", "resting", "closed"] as const;
@@ -88,6 +90,9 @@ export const CUSTOMER_LOG_OBJECTS = [
   "answer",
   "page",
   "run",
+  ...["access", "invitation", "settings"],
+  ...["file", "stage", "stage_date", "approval", "delivery", "test", "test_result"],
+  ...["draft", "private_note"],
 ] as const;
 
 // ---------- a run of a team on one case (0101) ----------
@@ -202,6 +207,13 @@ export const customerPerson = z.object({
   active_from: dateOnly,
   active_until: dateOnly.nullable(),
   erased_at: timestamp.nullable(),
+  /** 0108: how they can be reached, for the hub. An erase empties these too. */
+  email: text.nullable(),
+  phone: text.nullable(),
+  reach_from: text.nullable(),
+  reach_until: text.nullable(),
+  prefers: z.enum(CONTACT_WAYS).nullable(),
+  about: line(300).nullable(),
 });
 
 /** Who answers for a topic, on one side. A change ends the row and starts a new one. */
@@ -755,10 +767,16 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK ((who ~ '^((ours|theirs):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(agent|rule):[a-z][a-z0-9_]{0,39})$'::text))",
   ],
   customer_person: [
+    "CHECK (((char_length(about) >= 1) AND (char_length(about) <= 300)))",
     "CHECK (((char_length(address_as) >= 1) AND (char_length(address_as) <= 100)))",
-    "CHECK ((((erased_at IS NULL) = (name IS NOT NULL)) AND ((erased_at IS NULL) OR ((address_as IS NULL) AND (job_title IS NULL)))))",
+    "CHECK (((email <> ''::text) AND (char_length(email) <= 320) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
+    "CHECK ((((erased_at IS NULL) = (name IS NOT NULL)) AND ((erased_at IS NULL) OR (num_nonnulls(address_as, job_title, email, phone, reach_from, reach_until, prefers, about) = 0))))",
     "CHECK (((char_length(job_title) >= 1) AND (char_length(job_title) <= 200)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK ((phone ~ '^\\+?[0-9 ()-]{5,30}$'::text))",
+    "CHECK ((((reach_from IS NULL) = (reach_until IS NULL)) AND ((reach_until IS NULL) OR (reach_until > reach_from))))",
+    "CHECK ((reach_from ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))",
+    "CHECK ((reach_until ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))",
     "CHECK ((active_until >= active_from))",
   ],
   customer_product: [

@@ -11,9 +11,11 @@
 //     join pg_class c on c.oid = k.conrelid where k.contype = 'c' order by 1, 2;
 
 import { CUSTOMER_EXPECTED_CHECKS } from "./customer.js";
+import { HUB_EXPECTED_CHECKS } from "./hub-tables.js";
 
 export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ...CUSTOMER_EXPECTED_CHECKS,
+  ...HUB_EXPECTED_CHECKS,
   claim: [
     // mirrored by claim.short: text.max(48)
     "CHECK ((char_length(short) <= 48))",
@@ -361,14 +363,14 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((used_at IS NULL) = (member_id IS NULL)))",
     "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))",
   ],
-  // 0063. mirrored by signInCode in tables.ts: 10 minutes, used in time, for one invitation or one membership, a hash
+  // 0063. mirrored by signInCode in tables.ts: 10 minutes, used in time, for exactly one door (0108 adds two), a hash
   sign_in_code: [
     "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
-    "CHECK (((tries >= 0) AND (tries <= 5)))",
-    "CHECK (((used_at IS NULL) OR (used_at < expires_at)))",
+    "CHECK ((num_nonnulls(invitation_id, member_id, hub_invitation_id, access_id) = 1))",
     "CHECK ((code_sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((expires_at = (created_at + '00:10:00'::interval)))",
-    "CHECK ((num_nonnulls(invitation_id, member_id) = 1))",
+    "CHECK (((tries >= 0) AND (tries <= 5)))",
+    "CHECK (((used_at IS NULL) OR (used_at < expires_at)))",
   ],
   // 0063. mirrored by signInLock in tables.ts: the fifth wrong code locks, so the count is 0 to 4
   sign_in_lock: [
