@@ -15,12 +15,19 @@ import {
   workFrame,
 } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readBack } from "../../../../scripts/lib/case-read.js";
+import { createScratchDatabase } from "../../../../scripts/lib/db.js";
+import { loadHubSamples } from "../../../../scripts/lib/hub-samples.js";
+import { seedHubTemplates } from "../../../../scripts/lib/hub-templates.js";
+import { ensureLogins, loginUrls } from "../../../../scripts/lib/logins.js";
+import { migrate } from "../../../../scripts/lib/migrate.js";
 import { readTeam } from "../../src/customer/folder.js";
 import { customers } from "../../src/data/customer/index.js";
 import { inCustomer } from "../../src/data/customer/tx.js";
 import { atDoor, inWorkspace, WorkRefused } from "../../src/data/work/tx.js";
+import { nodePool } from "../../src/platform/node.js";
 import { TEAM_FOLDER } from "../customer/sample.js";
-import { asOwner } from "./support.js";
+import { asOwner, OWNER_URL } from "./support.js";
 import { agency, DERYA, KEREM, NIL, ORHAN, TEAM, workRole } from "./work-support.js";
 
 let h: Awaited<ReturnType<typeof agency>>;
@@ -342,3 +349,41 @@ describe("the pages", () => {
     expect((await h.get("/home", nil)).headers.get("cache-control")).toBe("no-store");
   });
 });
+
+it("a case with a gate, on a version made from another, is written out and read back whole", async () => {
+  const db = customers(h.pool, h.clock);
+  const [found] = await asOwner<{ id: string; product: string; who: string }>(
+    `select c.id, c.product_id as product, (select who from customer_log l where l.customer_id = c.customer_id and who like 'ours:%' limit 1) as who
+       from customer_case c where c.name = 'Örnek Diş Macunu'`,
+    [],
+    true,
+  );
+  const { id = "", product = "", who = "" } = found ?? {};
+  const written = await db.writeOut(id);
+  expect(JSON.parse(written).gates).toHaveLength(1);
+  const { versions } = JSON.parse(written) as { versions: { made_from: string | null }[] };
+  expect(versions.map((v) => v.made_from !== null)).toEqual([false, true]);
+  const other = await createScratchDatabase(OWNER_URL);
+  try {
+    await migrate(other.url);
+    await ensureLogins(other.url);
+    await seedHubTemplates(other.url);
+    await loadHubSamples(other.url);
+    const there = nodePool(loginUrls(other.url).ACCESS_DATABASE_URL, () => {});
+    try {
+      const { customer } = JSON.parse(written) as { customer: string };
+      await inCustomer(there, customer, who, (tx) =>
+        tx.query(
+          "insert into customer_product (id, customer_id, product, line, state, since) values ($1, $2, 'newfleet', 'Örnek hat', 'active', current_date - 46)",
+          [product, customer],
+        ),
+      );
+      await readBack(other.url, written, who);
+      expect(await customers(there, h.clock).writeOut(id)).toBe(written);
+    } finally {
+      await there.end();
+    }
+  } finally {
+    await other.drop();
+  }
+}, 60_000);
