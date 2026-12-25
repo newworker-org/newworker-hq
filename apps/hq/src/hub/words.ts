@@ -6,7 +6,7 @@ const inWords = (n: number) => COUNT[n] ?? String(n);
 
 export const W = {
   hub: "İş birliğimiz",
-  side: { hub: "İş birliğimiz", panel: "Panel" },
+  side: { work: "Çalışma alanı", hub: "İş birliğimiz", panel: "Beyin" },
   sides: "Alan",
   waits: "konu sizi bekliyor",
   pages: "Sayfalar",

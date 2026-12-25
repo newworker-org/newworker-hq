@@ -27,12 +27,10 @@ async function runningNow(tx: WorkTx) {
 export async function frameOf(tx: WorkTx) {
   const [row] = await rowsOf<{
     person: { id: string; name: string; title: string | null };
-    products: string[];
     steps: string[];
   }>(
     tx,
     `select (select json_build_object('id', id, 'name', name, 'title', job_title) from customer_person where id::text = $1) as person,
-            (select coalesce(json_agg(product), '[]') from customer_product where state in ('active', 'preparing')) as products,
             (select coalesce(json_agg(distinct step), '[]') from work_setup) as steps`,
     [tx.me.person],
   );
@@ -40,7 +38,9 @@ export async function frameOf(tx: WorkTx) {
   const waits = await waiting(tx);
   const running = await runningNow(tx);
   const { role } = tx.me;
-  const active = new Set([...row.products, ...tx.teams.map((t) => t.product)]);
+  // At work here: a team of it runs in this workspace. What is planned for later stands in the hub's plan, not here. A
+  // Brain that is open to this person puts newengine on in the route.
+  const active = new Set(tx.teams.map((t) => t.product));
   const steps = SETUP_STEPS.filter((s) => row.steps.includes(s.key)).length;
   return {
     workspace: { name: tx.company.name, logo: await ownLogo(tx), timeZone: tx.company.timeZone },

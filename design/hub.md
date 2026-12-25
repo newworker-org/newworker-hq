@@ -32,6 +32,14 @@ Yellow is the one main button of a view, the number of what waits, and the squar
 - newfleet: `#2A80E2` `#0961BB` `#E1EDFB`
 - newkeep: `#0097AB` `#007083` `#DBF0F3`
 
+On the dark look:
+
+- newmill: `#F08A24` `#F5A04D` `#2E1D0B`
+- newengine: `#2FB170` `#4CC38A` `#12301E`
+- newshift: `#A77BE0` `#B98CF2` `#261B38`
+- newfleet: `#3B8EEF` `#5BA4F5` `#132946`
+- newkeep: `#12AABF` `#3CC3D6` `#0B2B31`
+
 ## The marks of a plan
 
 One line of time, one lane a product, one numbered square a stage. Done is filled in the product's colour and has a tick, one in work has a thick edge in that colour, a planned one a thin grey edge. Late is red and stands on its corner, what waits for an answer is yellow, one that was dropped is struck through. Shape and colour both say it. A new day that was asked for stands beside the agreed one with a broken edge. Every mark is a link to its stage, and the stage's name, day and state are said in words beside the line.

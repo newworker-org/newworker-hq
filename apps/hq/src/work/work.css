@@ -1,0 +1,51 @@
+/* The workspace: the hub's dark look (hub/hub.css), a step denser, because people work in it all day. No colour is
+   named here (design/workspace.md). */
+
+[data-desk] {
+  --text-name: 14px;
+  --text-body: 14px;
+  --text-lbl: 13px;
+  --text-num: 13px;
+  --text-lead: 16px;
+}
+[data-desk] body {
+  font: 450 var(--text-name) / 1.45 var(--font-sans);
+}
+/* One main button a page, and it is paper: yellow is only for what waits for the person. */
+[data-desk] [data-part="button"][data-kind="main"] {
+  background: var(--color-paper);
+  border-color: var(--color-paper);
+  color: var(--color-night);
+}
+[data-desk] [data-part="button"][data-kind="main"]:hover {
+  background: var(--color-grey-7);
+  border-color: var(--color-grey-7);
+}
+[data-desk] [data-part="button"][data-kind="main"][aria-disabled] {
+  background: var(--color-grey-2);
+  border-color: var(--color-grey-2);
+  color: var(--color-grey-5);
+}
+[data-desk] [data-part="button"] {
+  min-block-size: 34px;
+}
+/* A logo made for paper dies on black: it stands on its own white square. */
+[data-desk] .logo-ground {
+  background: var(--color-data-4);
+}
+
+/* A report on paper: the same page, printed. */
+@media print {
+  [data-desk] [data-noprint] {
+    display: none;
+  }
+  [data-desk],
+  [data-desk] body,
+  [data-desk] #root,
+  [data-desk] [data-frame="work"],
+  [data-desk] main {
+    display: block;
+    block-size: auto;
+    overflow: visible;
+  }
+}

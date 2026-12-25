@@ -17,7 +17,7 @@ import { place } from "./place.js";
 import { outbox } from "./sending.js";
 
 /** The order of the switch, the same on both sides. */
-const SIDES: Side[] = ["hub", "panel"];
+const SIDES: Side[] = ["work", "hub", "panel"];
 const key = (person: string, side: Side) => `${person}.at.${side}`;
 
 /** Signs out, and leaves nothing of this person in the browser. Where the service did not answer, nothing changes. */

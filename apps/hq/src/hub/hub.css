@@ -110,6 +110,33 @@
   --p-soft: #dbf0f3;
 }
 
+/* The same five on the dark look: the mark, the word at 4.5 to 1 on grey-2, and a soft ground. */
+[data-look="dark"] [data-product="newmill"] {
+  --p: #f08a24;
+  --p-word: #f5a04d;
+  --p-soft: #2e1d0b;
+}
+[data-look="dark"] [data-product="newengine"] {
+  --p: #2fb170;
+  --p-word: #4cc38a;
+  --p-soft: #12301e;
+}
+[data-look="dark"] [data-product="newshift"] {
+  --p: #a77be0;
+  --p-word: #b98cf2;
+  --p-soft: #261b38;
+}
+[data-look="dark"] [data-product="newfleet"] {
+  --p: #3b8eef;
+  --p-word: #5ba4f5;
+  --p-soft: #132946;
+}
+[data-look="dark"] [data-product="newkeep"] {
+  --p: #12aabf;
+  --p-word: #3cc3d6;
+  --p-soft: #0b2b31;
+}
+
 /* A name of the theme (--color-paper) is worked out where it is written, at the root. Written again here, it follows
    the look of the part of the page it is used in. */
 :root[data-look],

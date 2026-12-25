@@ -111,6 +111,8 @@ export const hubFrame = z.object({
   me: hubPerson.extend({ address_as: z.string().nullable() }),
   /** Null: this side is not open to me, and the screen has no switch to it. `waits`: how many things wait for me there. */
   sides: z.object({
+    /** The workspace (workspace.ts). An answer from before it was there leaves it out. */
+    work: z.object({ waits: count }).nullable().default(null),
     hub: z.object({ waits: count }).nullable(),
     panel: z.object({ waits: count }).nullable(),
   }),

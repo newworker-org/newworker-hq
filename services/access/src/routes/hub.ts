@@ -94,7 +94,8 @@ export function hubRoutes(platform: Platform, data: Data) {
     const place = await data.customerPlace(sessionId, person.id);
     // Nothing in the panel waits for a customer today: what it asks of a person, it asks of us.
     const panel = place?.panel ? { waits: 0 } : null;
-    return c.json(hubFrame.parse({ ...found, sides: { ...found.sides, panel } }));
+    const work = place?.work ? { waits: 0 } : null;
+    return c.json(hubFrame.parse({ ...found, sides: { ...found.sides, work, panel } }));
   });
 
   api.get("/home", async (c) => c.json(hubHome.parse(await inHub(c, home))));

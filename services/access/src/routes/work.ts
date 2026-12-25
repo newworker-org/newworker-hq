@@ -130,6 +130,9 @@ export function workRoutes(platform: Platform, data: Data) {
     return c.json(
       workFrame.parse({
         ...{ ...found, person: { ...found.person, email: person.email } },
+        products: found.products.map((one) =>
+          one.key === "newengine" && place?.panel ? { ...one, active: true } : one,
+        ),
         sides: { hub: place?.hub ?? false, panel: Boolean(place?.panel) },
       }),
     );

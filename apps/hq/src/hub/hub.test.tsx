@@ -65,7 +65,7 @@ describe("the frame", () => {
     const sides = screen.getByRole("navigation", { name: "Alan" });
     expect(within(sides).getByRole("link", { name: "İş birliğimiz" })).toBeTruthy();
     expect(
-      within(sides).getByRole("link", { name: /^Panel\s*2\s*konu sizi bekliyor$/ }),
+      within(sides).getByRole("link", { name: /^Beyin\s*2\s*konu sizi bekliyor$/ }),
     ).toBeTruthy();
     expect(document.documentElement.getAttribute("data-look")).toBe("light");
   });

@@ -547,6 +547,7 @@ describe("the source", () => {
       "today/Queue.tsx",
       "ui/parts/PublicTag.tsx",
       "ui/parts/Window.tsx",
+      "work/kit/Say.tsx",
     ]);
     const yellow = /(?<![\w-])(fill|bg|text|border|outline)-yellow/;
     const found = shipped.flatMap((file) => {
@@ -641,6 +642,8 @@ describe("the source", () => {
       // F3: the public tag's time left in its last day, as the chip's.
       'ui/parts/PublicTag.tsx: <span className={`font-medium ${tag.last ? "text-yellow" : "text-paper"}`}>',
       'ui/parts/Window.tsx: {t.dot && <i aria-hidden="true" className="block size-1.5 flex-none bg-yellow" />}',
+      // The workspace (design/workspace.md): one tone, "it waits for you". Every word that is yellow there takes it.
+      'work/kit/Say.tsx: waits: "text-yellow",',
     ]);
   });
 

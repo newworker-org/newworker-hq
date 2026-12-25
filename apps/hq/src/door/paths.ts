@@ -6,9 +6,20 @@ export function isDoorPage(path: string): boolean {
   return clean === "/c" || clean === "/c/giris" || clean.startsWith("/c/davet/");
 }
 
-/** The two sides of what is behind the sign-in: the hub (src/hub/HubApp.tsx), and the Panel, which is all the rest. */
-export type Side = "hub" | "panel";
+/**
+ * The sides of what is behind the sign-in: the workspace (src/work/WorkApp.tsx), the hub (src/hub/HubApp.tsx), and the
+ * Panel of a company's Brain, which is all the rest.
+ */
+export type Side = "work" | "hub" | "panel";
 export const sideOf = (path: string): Side =>
-  /^\/c\/is-birligi([/?#]|$)/.test(path) ? "hub" : "panel";
+  /^\/c\/alan([/?#]|$)/.test(path)
+    ? "work"
+    : /^\/c\/is-birligi([/?#]|$)/.test(path)
+      ? "hub"
+      : "panel";
 /** The first page of each. */
-export const FIRST: Record<Side, string> = { hub: "/c/is-birligi", panel: "/c/bugun" };
+export const FIRST: Record<Side, string> = {
+  work: "/c/alan",
+  hub: "/c/is-birligi",
+  panel: "/c/bugun",
+};

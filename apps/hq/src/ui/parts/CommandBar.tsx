@@ -34,12 +34,18 @@ export function CommandPanel({
   query: startQuery = "",
   focus = false,
   onRun,
+  example = "Beyin, sayfa ya da iş arayın",
+  onQuery,
 }: {
   commands: Command[];
   recent?: string[];
   query?: string;
   focus?: boolean;
   onRun?: (command: Command) => void;
+  /** What stands in the empty line. */
+  example?: string;
+  /** Told of every change of the words, for commands that are asked of the service. */
+  onQuery?: (query: string) => void;
 }) {
   const [query, setQuery] = useState(startQuery);
   const found = useMemo(() => groups(commands, recent, query), [commands, recent, query]);
@@ -54,9 +60,10 @@ export function CommandPanel({
           autoFocus={focus}
           value={query}
           aria-label="Komut ara"
-          placeholder="Beyin, sayfa ya da iş arayın"
+          placeholder={example}
           onChange={(event) => {
             setQuery(event.target.value);
+            onQuery?.(event.target.value);
             setLit(0);
           }}
           onKeyDown={(event) => {
@@ -103,11 +110,15 @@ export function CommandBar({
   onOpenChange,
   commands,
   recent,
+  example,
+  onQuery,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   commands: Command[];
   recent?: string[];
+  example?: string;
+  onQuery?: (query: string) => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange} modal={false}>
@@ -121,6 +132,8 @@ export function CommandBar({
               focus
               commands={commands}
               recent={recent}
+              example={example}
+              onQuery={onQuery}
               onRun={(command) => {
                 onOpenChange(false);
                 command.run?.();

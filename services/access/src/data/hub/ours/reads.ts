@@ -33,7 +33,10 @@ export async function oursFrame(tx: OursTx): Promise<HubOursFrame> {
     [tx.me],
   );
   if (!row) throw new Error("the customer has no short name, or the reader is no person");
-  return { ...row, sides: { hub: { waits: (await oursWaits(tx)).length }, panel: null } };
+  return {
+    ...row,
+    sides: { work: null, hub: { waits: (await oursWaits(tx)).length }, panel: null },
+  };
 }
 
 /**
