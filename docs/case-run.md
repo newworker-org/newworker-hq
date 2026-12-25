@@ -2,6 +2,24 @@
 
 One order for one case is a **run** (`docs/contracts/data.md`, "A run on a case"). An agent of the run works in a **talk**: we give it an order, it searches, reads and hands in, and code writes down every step. The code is `services/access/src/case-run/`. How it asks its models and the search stands in `config/case-run.yaml`, which model does which part in `config/models.yaml` (`case_setups`).
 
+## Ordering one
+
+A person orders a run, says how much it may cost at most, and the program does the rest.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm case:run <case> --setup <a\|b> --limit <dollars> --by <who>` | orders it. Also: `--depth quick\|standard\|deep`, `--lookups <number>` in place of the team's own, `--goal card` for the quick look alone. `--dry` only says what it would start |
+| `pnpm run:show <run>` | where it stands: calls, lookups, dollars and minutes |
+| `pnpm run:stop <run> --by <who>` | stops it. A call on its way still counts |
+| `pnpm run:go-on <run> [--limit <dollars>] --by <who>` | a stopped or failed run goes on where it stood, with a higher limit if you say one. What is done isn't paid again |
+| `pnpm run:work` | the program that works on runs. On the test copy it runs beside the page |
+
+- **Before anything is paid the order says** the questions, the lookups, the models with the day of their prices, the mode of the case, and whether a quick look may end the run without a file. Only a mode that always goes on reaches the file under the line too.
+- **An order without a price is refused:** each model and the search need one, or the run couldn't be counted.
+- **`limit_usd_most`** in `config/case-run.yaml` is the highest limit one order may ask for, so a typing error stays small.
+- **The program** works on `runs_at_once` runs side by side, of all customers together. It needs the model's key and the search's (`PARALLEL_API_KEY`). Without one it takes no run and says so. When it is asked to stop, a call on its way has 30 seconds to end, and the run waits for the next program.
+- **What the commands and the program print** are ids, keys and numbers. A fault nobody foresaw is named by its kind and its place in the code, never by its words.
+
 ## The steps of a run
 
 After every step the run asks again what comes next (`steps.ts`), from the case and from what stands written down. So it makes no difference whether one program does the whole run or ten do a piece each.

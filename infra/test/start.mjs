@@ -1,14 +1,16 @@
-// The first process of the test copy's container: the page with its API, and the worker loop beside it.
+// The first process of the test copy's container: the page with its API, and beside it the worker loop and the
+// program that works on the runs of customers' teams.
 //
-//   node start.mjs <server file> <loop file>
+//   node start.mjs <server file> <loop file> <runner file>
 //
-// When one of the two ends, the other is asked to end too and this one ends with it: half a copy would look alive and do
-// nothing. The next visit starts both again (keep.ts). SIGTERM goes to both: the loop gives its running tasks back.
+// When one of them ends, the others are asked to end too and this one ends with them: half a copy would look alive and do
+// nothing. The next visit starts all again (keep.ts). SIGTERM goes to all: the loop gives its running tasks back, and the
+// runner its runs.
 
 import { spawn } from "node:child_process";
 
 const files = process.argv.slice(2);
-/** The loop needs up to 30 seconds to give its tasks back. */
+/** The loop and the runner need up to 30 seconds to give back what they hold. */
 const LAST_WORDS_MS = 40_000;
 
 let ending = false;

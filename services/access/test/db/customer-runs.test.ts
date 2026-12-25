@@ -18,6 +18,7 @@ import { type Ask, createModel, type ModelDeps } from "../../src/model/index.js"
 import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { json, version } from "../customer/sample.js";
+import { AT, page } from "../support/case-world.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { makeCustomer } from "./customer-support.js";
@@ -31,9 +32,9 @@ const owner = (sql: string, values: unknown[] = []) => asOwner(sql, values, true
 const one = async (sql: string, values: unknown[] = []) => (await owner(sql, values))[0] ?? {};
 
 const MODEL = "ornek-model-is";
-const SETUP = {
+const ORDER = {
   models: { gather: MODEL, check: MODEL, write: MODEL },
-  ...{ depth: "standard" as const, questions: 22, lookups: 40 },
+  ...{ depth: "standard" as const, lookups: 40, searchPriced: "2026-12-25" },
 };
 const HQ_WORKER = "ornek-hq";
 
@@ -68,7 +69,7 @@ type Mine = Awaited<ReturnType<typeof newCustomer>>;
 /** An order, and the run a runner took on it. */
 async function running(mine: Mine, limitUsd = "100", of?: string) {
   const caseId = of ?? (await mine.newCase());
-  const id = await db.orderRun({ caseId, goal: "file", setup: SETUP, limitUsd, who: mine.by });
+  const { id } = await db.orderRun({ caseId, goal: "file", ...ORDER, limitUsd, who: mine.by });
   const run = await db.takeRun(60);
   if (run?.id !== id) throw new Error("another run was taken");
   return run;
@@ -118,14 +119,16 @@ const refused = (work: Promise<unknown>) =>
     (cause: Error) => cause.message,
   );
 
+/** How many questions the example team asks at the depth of the order. */
+const ASKED = version().team.questions.filter((q) => q.depth !== "deep").length;
 describe("the order", () => {
   it("waits with what was ordered, and says so in the log", async () => {
     const mine = await newCustomer();
     const caseId = await mine.newCase();
-    const id = await db.orderRun({
+    const { id } = await db.orderRun({
       caseId,
       goal: "card",
-      setup: SETUP,
+      ...ORDER,
       limitUsd: "3",
       who: mine.by,
     });
@@ -137,7 +140,10 @@ describe("the order", () => {
     ).toEqual({
       case_id: caseId,
       goal: "card",
-      setup: SETUP,
+      setup: {
+        ...{ models: ORDER.models, depth: "standard", questions: ASKED, lookups: 40 },
+        prices: { [MODEL]: "2020-01-01", search: "2026-12-25" },
+      },
       usd: "3",
       state: "waiting",
       tries: 0,
@@ -161,7 +167,7 @@ describe("the order", () => {
   it("is refused for a case that has a run, for a closed one, and without a limit for the month", async () => {
     const mine = await newCustomer();
     const order = (caseId: string, who = mine.by) =>
-      refused(db.orderRun({ caseId, goal: "card", setup: SETUP, limitUsd: "3", who }));
+      refused(db.orderRun({ caseId, goal: "card", ...ORDER, limitUsd: "3", who }));
     const caseId = await mine.newCase();
     expect(await order(caseId)).toBe("done");
     expect(await order(caseId)).toContain("has a run already");
@@ -174,11 +180,73 @@ describe("the order", () => {
   });
 });
 
+describe("what the team's file says for an order", () => {
+  const setupOf = async (more: object) => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase();
+    const o = { caseId, goal: "card" as const, ...ORDER, limitUsd: "3", who: mine.by, ...more };
+    const { id } = await db.orderRun(o);
+    return (await one("select setup from case_run where id = $1", [id])).setup;
+  };
+  it("counts where the order says nothing: how many questions, and how many lookups", async () => {
+    const { limits, questions } = version().team;
+    for (const [depth, asked] of [
+      ["quick", ["quick"]],
+      ["deep", ["quick", "standard", "deep"]],
+    ] as const)
+      expect(await setupOf({ depth, lookups: undefined })).toMatchObject({
+        ...{ depth, lookups: limits.lookups[depth] },
+        questions: questions.filter((q) => (asked as readonly string[]).includes(q.depth)).length,
+      });
+  });
+  it("says before anything is paid whether the quick look may end the run", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase("Örnek Ambalaj", "https://ornek-ambalaj.example");
+    const o = { caseId, goal: "file" as const, ...ORDER, limitUsd: "3", who: mine.by };
+    const said = await db.planRun(o);
+    expect(said).toMatchObject({ mode: "list", cardEnds: ["one_answer", "under_line"] });
+    expect(said.setup).toMatchObject({ depth: "standard", lookups: 40 });
+    expect(await owner("select 1 from case_run where case_id = $1", [caseId])).toEqual([]);
+    await db.move({ caseId, to: "reading", who: mine.by });
+    expect(await db.planRun(o)).toMatchObject({ cardEnds: null });
+  });
+  it("is refused with a model that has no price yet", async () => {
+    const models = { ...ORDER.models, write: "ornek-model-none" };
+    expect(await refused(setupOf({ models }))).toBe("There is no price for ornek-model-none");
+  });
+});
+
+const SHUT = "https://ornek-dergi.example";
+describe("how a run stands", () => {
+  it("in numbers and keys: its take, its steps, its lookups, and its money", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine, "7");
+    expect(await db.runStands(run.id)).toEqual({
+      ...{ id: run.id, caseId: run.caseId, goal: "file", state: "running", tries: 1 },
+      ...{ reason: null, detail: null, waitsSince: null, limitUsd: "7", usd: "0" },
+      ...{ steps: 0, calls: 0, lookups: 0, seconds: expect.any(Number) },
+    });
+    await wrapper(run).ask(ask(run));
+    const step = { part: "gather", talk: 1, who: BY.who } as const;
+    const shut = { address: `${SHUT}/b`, at: AT, opened: "shut", why: "closed" } as const;
+    for (const look of [page(`${SHUT}/a`, { text: "Örnek" }), shut])
+      await db.pageRead(run, { who: BY.who, look, listId: null }, (pageId) => ({
+        ...{ ...step, kind: "page", pageId },
+      }));
+    await db.addStep(run, { ...step, kind: "note", message: { text: "Örnek" } });
+    await db.endRun(run, { state: "stopped", reason: "rule", detail: "bankrupt" });
+    expect(await db.runStands(run.id)).toMatchObject({
+      ...{ state: "stopped", reason: "rule", detail: "bankrupt", usd: "2" },
+      ...{ steps: 4, calls: 1, lookups: 1 },
+    });
+  });
+});
+
 describe("who holds a run", () => {
   it("is taken once, and again when its runner is gone. The one before can do nothing more", async () => {
     const mine = await newCustomer();
     const run = await running(mine);
-    expect(run).toMatchObject({ goal: "file", setup: SETUP, tries: 1 });
+    expect(run).toMatchObject({ goal: "file", setup: { depth: "standard" }, tries: 1 });
     expect(await db.takeRun(60)).toBeNull();
     expect(await db.keepRun(run, 60)).toBe(true);
 
@@ -887,7 +955,7 @@ describe("the case while a run works on it", () => {
     expect(await state(run)).toMatchObject({ state: "stopped", reason: "person" });
     await db.move({ caseId, to: "reading", who: mine.by });
     await db.move({ caseId, to: "to_decide", who: mine.by });
-    const order = db.orderRun({ caseId, goal: "file", setup: SETUP, limitUsd: "1", who: mine.by });
+    const order = db.orderRun({ caseId, goal: "file", ...ORDER, limitUsd: "1", who: mine.by });
     expect(await refused(order)).toContain('stands in "to_decide" and waits for a person');
   });
 

@@ -9,6 +9,19 @@ import { MAX_TOKENS_LIMIT } from "../model/index.js";
 
 export const CONFIG = join(import.meta.dirname, "..", "..", "..", "..", "config");
 
+/** The key of the search service. The value in .env.example is no key, so a copied file calls nothing. */
+const PARALLEL_KEY = "PARALLEL_API_KEY";
+export const EXAMPLE_PARALLEL_KEY = "ornek-parallel-key-not-real";
+export function readParallelKey(env: Readonly<Record<string, string | undefined>>) {
+  const key = env[PARALLEL_KEY]?.trim();
+  const none = (why: string) => ({ key: null, missing: `${PARALLEL_KEY} ${why}.` });
+  if (!key) return none("is not set");
+  if (key === EXAMPLE_PARALLEL_KEY) return none("is still the fake value from .env.example");
+  // Anything else could break a header, and an error about it may carry the key into a log.
+  if (!/^[!-~]+$/.test(key)) return none("holds a space or a sign that is not printable ASCII");
+  return { key, missing: null };
+}
+
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const parts = <T extends z.ZodType>(value: T) =>
   z.strictObject({ gather: value, check: value, write: value });
@@ -36,6 +49,8 @@ const shape = z
     check_lookups: z.number().int().min(1).max(200),
     repair_lookups: z.number().int().min(0).max(100),
     wait_hours: z.number().int().min(1).max(72),
+    runs_at_once: z.number().int().min(1).max(10),
+    limit_usd_most: z.number().positive().max(100),
     search: z.strictObject({
       url: z.url({ protocol: /^https$/ }),
       mode: z.enum(["turbo", "fast", "basic", "advanced"]),
@@ -63,6 +78,8 @@ const shape = z
       checkLookups: c.check_lookups,
       repairLookups: c.repair_lookups,
       waitHours: c.wait_hours,
+      runsAtOnce: c.runs_at_once,
+      limitUsdMost: c.limit_usd_most,
     },
     search: {
       ...{ url: c.search.url, mode: c.search.mode, results: c.search.results },

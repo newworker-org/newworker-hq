@@ -5,20 +5,28 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readCaseRunConfig } from "../../src/case-run/config.js";
 import { type Runs, workRun } from "../../src/case-run/run.js";
-import type { SourcesFile } from "../../src/customer/forms.js";
 import { customers, type TakenRun } from "../../src/data/customer/index.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import { json } from "../customer/sample.js";
 import {
-  does,
-  makeWorld,
-  page,
-  SITE,
-  type Turn,
-  type World,
-  wordsOf,
-} from "../support/case-world.js";
+  ALL,
+  CHECK,
+  FOUND,
+  GATHER,
+  HOME,
+  hand,
+  LINES,
+  NEWS,
+  open,
+  PRESS,
+  plants,
+  QUICK,
+  QUICK_WORK,
+  says,
+  siteList,
+  WRITE,
+} from "../support/case-play.js";
+import { does, makeWorld, SITE, type Turn, type World, wordsOf } from "../support/case-world.js";
 import { fakeCards } from "../support/model.js";
 import { makeCustomer } from "./customer-support.js";
 import { ACCESS_URL, asOwner } from "./support.js";
@@ -33,18 +41,6 @@ const MODELS = {
   check: "ornek-model-prueft",
   write: "ornek-model-schreibt",
 };
-const ZAM = "https://ornek-dergi.example/zam";
-
-const HOME = page(`${SITE}/`, {
-  title: "Örnek Ambalaj",
-  text: "Örnek Holding çatısı altında cam kavanoz üretiyoruz. Bursa ve İzmir'de iki tesisimiz var.",
-  links: [{ words: "Basın", address: `${SITE}/basin` }],
-});
-const PRESS = page(`${SITE}/basin`, {
-  ...{ title: "Fiyatlar", date: "2026-12-02" },
-  text: "Örnek Ambalaj, 1 Aralık itibarıyla fiyatlarını yüzde 12 artırdı.",
-});
-const NEWS = page(ZAM, { title: "Dergi", text: "Örnek Ambalaj'ın üç tesisi olduğu söyleniyor." });
 let w: World;
 
 beforeAll(async () => {
@@ -56,13 +52,8 @@ beforeAll(async () => {
       [model],
     );
   await asOwner("update budget set usd = 100000 where scope = 'month'");
-  const file = json("sources.json") as SourcesFile;
-  const line = {
-    ...file.sources[0],
-    host: "ornek-ambalaj.example",
-  } as SourcesFile["sources"][number];
   const { by } = await makeCustomer(db);
-  await db.loadSites({ file: { ...file, sources: [...file.sources, line] }, who: by });
+  await db.loadSites({ file: siteList(), who: by });
 });
 afterAll(() => pool.end());
 beforeEach(async () => {
@@ -75,9 +66,9 @@ beforeEach(async () => {
 async function ordered({ goal = "file", name = "Örnek Ambalaj", limitUsd = "100" } = {}) {
   const mine = await makeCustomer(db);
   const caseId = await mine.newCase(name, SITE);
-  const id = await db.orderRun({
+  const { id } = await db.orderRun({
     ...{ caseId, goal: goal as "file" | "card", limitUsd, who: mine.by },
-    setup: { models: MODELS, depth: "standard", questions: 5, lookups: 12 },
+    ...{ models: MODELS, depth: "standard", lookups: 12, searchPriced: "2026-12-25" },
   });
   return { mine, caseId, id };
 }
@@ -123,103 +114,6 @@ const claims = async (caseId: string) =>
       [caseId],
     )
   ).map((c) => [c.no, c.question, c.mark, c.verdict].join(" "));
-
-// ---------- what the models do ----------
-const open = (address: string) => does("open", { address });
-const hand = (input: object) => does("hand_in", input);
-const OWNER = {
-  ...{ key: "a", question: "owner", mark: "sourced", page: 1, value: "Örnek Holding" },
-  ...{ text: "Cam kavanoz üretiyor.", quote: "Örnek Holding çatısı altında cam kavanoz" },
-};
-const QUICK_WORK = {
-  claims: [
-    OWNER,
-    {
-      ...{ key: "b", question: "changed", mark: "sourced", page: 2, event: "price_rise" },
-      ...{ happened_on: "2026-12-01", text: "Zam yaptı.", quote: "fiyatlarını yüzde 12 artırdı" },
-    },
-    {
-      ...{
-        key: "c",
-        question: "buyer",
-        mark: "unknown",
-        looked_at: [1],
-        searched: ["satış müdürü"],
-      },
-      text: "Satışı kimin yürüttüğü bulunamadı.",
-    },
-    {
-      ...{ key: "d", question: "trouble", mark: "sourced", absent: true, value: "no" },
-      ...{ text: "Bu sayfada iflas kaydı yok.", looked_at: [2] },
-    },
-  ],
-  signals: [
-    { signal: "steady", answer: "full", claims: ["d"], why: "Evet: kayıt yok." },
-    { signal: "recent_change", answer: "full", claims: ["b"], why: "Evet: zam yaptı." },
-  ],
-  stops: [{ rule: "bankrupt", answer: "no", claims: ["d"], why: "Hayır: kayıt yok." }],
-  done: true,
-};
-const QUICK = [open(`${SITE}`), open("/basin"), hand(QUICK_WORK)];
-const plants = (key: string, page: number, quote: string) => ({
-  ...{ key, question: "second_plant", mark: "sourced", page, quote, value: "2" },
-  text: "Birden fazla tesisi var.",
-});
-const PLANT = { signal: "backup_plant", answer: "full", why: "Evet: iki tesis." };
-const GATHER = [
-  does("search", { words: ["örnek ambalaj tesis"], where: "our_sites" }),
-  open(ZAM),
-  hand({
-    claims: [
-      plants("e", 3, "üç tesisi olduğu söyleniyor"),
-      {
-        ...{ key: "g", question: "owner", mark: "guess", text: "Kavanozu kendisi yapıyor." },
-        basis: "Sitesinde öyle duruyor.",
-      },
-    ],
-    ties: [{ from: "g", to: 1, kind: "rests_on" }],
-    signals: [{ ...PLANT, claims: ["e"] }],
-    done: true,
-  }),
-];
-const says = (verdict: string, ...numbers: number[]) =>
-  numbers.map((claim) => ({ claim, verdict, saw: "Sayfada böyle." }));
-const CHECK = [
-  ...[open(`${SITE}/`), open(`${SITE}/basin`), open(ZAM)],
-  hand({ checks: [...says("holds", 1, 2, 4), ...says("does_not_hold", 5)], done: true }),
-  // The conclusion has a talk of its own, once what it rests on was seen.
-  hand({ checks: says("holds", 6), done: true }),
-];
-const REPAIR = [
-  hand({
-    claims: [plants("h", 1, "Bursa ve İzmir'de iki tesisimiz var")],
-    signals: [{ ...PLANT, claims: ["h"] }],
-    done: true,
-  }),
-];
-const RECHECK = [open(`${SITE}/`), hand({ checks: says("holds", 7), done: true })];
-const WRITE = [
-  hand({
-    lines: [
-      {
-        ...{ about: "idea", text: "Teslim süresini konuşun.", because: "Fiyat arttı." },
-        ...{ claims: [2], profile: ["price-first"] },
-      },
-      {
-        ...{ about: "first_words", text: "Yeni fiyatlarınızı gördük." },
-        ...{ because: "Zam taze.", claims: [2] },
-      },
-    ],
-    done: true,
-  }),
-];
-const ALL: Turn[] = [...QUICK, ...GATHER, ...CHECK, ...REPAIR, ...RECHECK, ...WRITE];
-const FOUND = [
-  ...["1 owner sourced holds", "2 changed sourced holds", "3 buyer unknown "],
-  ...["4 trouble sourced holds", "5 second_plant sourced does_not_hold", "6 owner guess holds"],
-  "7 second_plant sourced holds",
-];
-const LINES = ["8 reading_idea guess ", "9 reading_first_words guess "];
 
 describe("a whole run", () => {
   it("goes from its order to a file a person can decide on", async () => {

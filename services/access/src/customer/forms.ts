@@ -528,7 +528,7 @@ export function customerFaults(file: CustomerFile): string[] {
   return faults;
 }
 
-const DEPTHS = ["quick", "standard", "deep"] as const;
+export const DEPTHS = ["quick", "standard", "deep"] as const;
 /** Whether a question of depth "asked" is part of work done to depth "done". */
 export const isAsked = (asked: (typeof DEPTHS)[number], done: (typeof DEPTHS)[number]) =>
   DEPTHS.indexOf(asked) <= DEPTHS.indexOf(done);

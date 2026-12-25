@@ -87,11 +87,27 @@ export type PoolOptions = {
 };
 
 /**
+ * One tick: takes the next piece of work, when one is due and `background` may have it. `stopping` fires when the grace
+ * after a stop is over: what is still going stops and gives its work back.
+ */
+export type Tick = (background: (run: Promise<RunEnd>) => void) => Promise<StartResult>;
+
+/** HQ's own tasks. */
+export const runPool = (deps: LoopDeps, o: PoolOptions): Promise<number> =>
+  poolOf((stopping) => {
+    const runDeps: LoopDeps = { ...deps, stopping };
+    return (background) => tickStart(runDeps, background);
+  }, o);
+
+/**
  * Runs the loop with up to `slots` tasks at once until it is stopped (or, by mode, after one tick or once idle).
  * Answers the number of ticks. A run that throws stops the loop: no new task is taken, the others end, and the
  * error is thrown, as the loop of one task at a time threw it.
  */
-export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
+export async function poolOf(
+  ticksOf: (stopping: AbortSignal) => Tick,
+  o: PoolOptions,
+): Promise<number> {
   if (!Number.isInteger(o.slots) || o.slots < SLOTS.min || o.slots > SLOTS.max) {
     throw new Error(`the loop runs ${SLOTS.min} to ${SLOTS.max} tasks at once, not ${o.slots}`);
   }
@@ -100,7 +116,7 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
   const graceMs = o.graceMs ?? STOP_GRACE_MS;
   // Fired when the grace after a stop is over: every run still going stops and gives its task back.
   const stopping = new AbortController();
-  const runDeps: LoopDeps = { ...deps, stopping: stopping.signal };
+  const tick = ticksOf(stopping.signal);
   const running = new Set<Promise<void>>();
   let coolUntil = Number.NEGATIVE_INFINITY;
   let failure: { cause: unknown } | null = null;
@@ -162,7 +178,7 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
         await nap(null);
         continue;
       }
-      const done: StartResult = await tickStart(runDeps, background);
+      const done: StartResult = await tick(background);
       ticks += 1;
       // The open run's cap keeps tasks waiting: said once, and again when it changes.
       const capped = done.kind === "idle" ? (done.why ?? null) : null;

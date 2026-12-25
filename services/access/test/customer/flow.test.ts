@@ -1,7 +1,7 @@
 // Which state follows from a score (src/customer/flow.ts). Pure. The team is the invented supplier team.
 
 import { describe, expect, it } from "vitest";
-import { type Now, nextState, ownerOf, plusDays } from "../../src/customer/flow.js";
+import { cardEnds, type Now, nextState, ownerOf, plusDays } from "../../src/customer/flow.js";
 import type { Scored } from "../../src/customer/score.js";
 import { version } from "./sample.js";
 
@@ -39,6 +39,17 @@ const next = (
     newWork: more.newWork ?? false,
     atWork: more.atWork ?? false,
   });
+
+describe("where the quick score ends the work", () => {
+  it("is what leads to no state in which somebody works, in this mode", () => {
+    const { team } = version();
+    expect(cardEnds(team, "list")).toEqual(["one_answer", "under_line"]);
+    const one = team.flow.modes.one ?? {};
+    team.flow.modes.one = { ...one, card: { one_answer: "reading", under_line: "reading" } };
+    expect(cardEnds(team, "one")).toEqual([]);
+    expect(cardEnds(team, "list")).toEqual(["one_answer", "under_line"]);
+  });
+});
 
 describe("after the quick score", () => {
   it.each([

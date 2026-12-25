@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bundle, faultOf, SERVER } from "./bundle.mjs";
+import { bundle, faultOf, RUNNER, SERVER } from "./bundle.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "services", "access", "src");
@@ -70,6 +70,26 @@ describe("the server's bundle", () => {
     // Every file of config/ is read before the database is asked, and nobody answers on port 1.
     const out = start({ ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" });
     expect(out.stderr).toMatch(/will not start.*ECONNREFUSED/s);
+    expect(out.status).toBe(1);
+  }, 60_000);
+});
+
+describe("the bundle of the program that works on customers' runs", () => {
+  it("starts with node alone, reads config/ from its own root, and says which key is missing", async () => {
+    const runner = join(app, "services", "access", "dist", "cli", "case-runner.mjs");
+    await bundle(runner, RUNNER);
+    const start = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [runner, "--until-idle"], {
+        ...{ cwd: tmpdir(), env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" },
+        timeout: 20_000,
+      });
+    expect(start({})).toMatchObject({
+      status: 2,
+      stdout: expect.stringContaining("ACCESS_DATABASE_URL is not set."),
+    });
+    const out = start({ ACCESS_DATABASE_URL: "postgres://ornek:ornek@127.0.0.1:1/ornek" });
+    expect(out.stdout).toMatch(/ANTHROPIC_API_KEY.*No run is taken/);
+    expect(out.stderr).toMatch(/ECONNREFUSED/);
     expect(out.status).toBe(1);
   }, 60_000);
 });
