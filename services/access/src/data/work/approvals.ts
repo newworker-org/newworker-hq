@@ -12,7 +12,7 @@ import { usd, WORDS } from "../../customer/work/words.js";
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
 import { type NameOf, namesOf } from "./names.js";
-import { type RunRow, runsBy } from "./runs.js";
+import { ASKS_AT_LIMIT, type RunRow, runsBy } from "./runs.js";
 import { refOf, type Team } from "./teams.js";
 import { mayDo, rowsOf, type WorkTx } from "./tx.js";
 
@@ -92,7 +92,7 @@ export async function waiting(tx: WorkTx, only: Narrow = {}): Promise<WorkApprov
   const limits = await rowsOf<{ id: string }>(
     tx,
     `select r.id from case_run r
-      where r.state = 'stopped' and r.reason = 'money' and ($1::uuid is null or r.case_id = $1) and ($2::uuid is null or r.id = $2)
+      where r.state = 'stopped' and r.reason = 'money' and ${ASKS_AT_LIMIT} and ($1::uuid is null or r.case_id = $1) and ($2::uuid is null or r.id = $2)
         and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
         and exists (select from case_state t where t.case_id = r.case_id and t.until is null and t.kind <> 'closed')`,
     [only.caseId ?? null, only.runId ?? null],

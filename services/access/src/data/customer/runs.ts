@@ -27,6 +27,8 @@ export type RunSetup = {
   /** How many questions are asked, and how often an agent may look something up. */
   questions: number;
   lookups: number;
+  /** The lines of the workspace's memory it is given. Left out: there was none. */
+  memory?: string[];
 };
 export type NewRun = {
   caseId: string;
@@ -37,6 +39,8 @@ export type NewRun = {
   lookups?: number;
   /** The day of the price of a search. The days of the models' prices are read here. */
   searchPriced: string;
+  /** A version made for this start alone. Left out: the one in use. */
+  versionId?: string;
   /** The most this run may cost, in dollars. */
   limitUsd: string;
   who: string;
@@ -109,6 +113,16 @@ async function hasNoRun(tx: CustomerTx, caseId: string) {
   if (open[0]) refuse(`This case has a run already: ${open[0].id}`);
 }
 
+/** The version a start names, or the one in use. */
+async function versionFor(tx: CustomerTx, product: string, id: string | undefined) {
+  if (id === undefined) return newestVersion(tx, product);
+  const rows = await tx.query<Awaited<ReturnType<typeof newestVersion>>>(
+    "select id::text, n, folder, file from team_version where product_id = $1 and id = $2",
+    [product, id],
+  );
+  return rows[0] ?? refuse("There is no such version of this team");
+}
+
 /** What this order would start. It refuses what the order would refuse, and writes nothing. */
 export async function planRun(
   tx: CustomerTx,
@@ -117,7 +131,7 @@ export async function planRun(
 ): Promise<RunPlan & { versionId: string }> {
   const { product, mode, kind } = await takesWork(tx, o.caseId);
   await hasNoRun(tx, o.caseId);
-  const version = await newestVersion(tx, product);
+  const version = await versionFor(tx, product, o.versionId);
   const { team } = version.file;
   for (const job of ["case_research", "case_check"])
     if (!team.agents.some((a) => a.job === job))
@@ -126,6 +140,12 @@ export async function planRun(
   for (const model of new Set(Object.values(o.models)))
     prices[model] =
       (await priceOn(tx, model, day))?.valid_from ?? refuse(`There is no price for ${model}`);
+  // Only what a person accepted is given to the agents, and only at the start.
+  const memory = await tx.query<{ id: string }>(
+    `select id::text from work_memory where state = 'active' and erased_at is null
+        and (product_id is null or product_id = $1) and (case_id is null or case_id = $2) order by at, id limit 100`,
+    [product, o.caseId],
+  );
   return {
     ...{ versionId: version.id, mode },
     cardEnds: kind === "working" && o.goal === "file" ? null : cardEnds(team, mode),
@@ -133,6 +153,7 @@ export async function planRun(
       ...{ models: o.models, prices, depth: o.depth },
       questions: askedOf(team).filter((q) => isAsked(q.depth, o.depth)).length,
       lookups: o.lookups ?? team.limits.lookups[o.depth],
+      ...(memory.length > 0 ? { memory: memory.map((m) => m.id) } : {}),
     },
   };
 }
@@ -295,7 +316,7 @@ export async function waitRun(
 
 export type RunEnd =
   | { state: "done" }
-  | { state: "stopped"; reason: "rule" | "below_line" | "money"; detail?: string }
+  | { state: "stopped"; reason: "rule" | "below_line" | "money" | "gate"; detail?: string }
   | {
       state: "failed";
       reason: "refused_twice" | "declined" | "not_recorded" | "broken";

@@ -286,6 +286,15 @@ async function enter(
   );
 }
 
+/** Lays a case aside because a gate of its team says so. One that rests or waits for a person already stays there. */
+export async function layAside(tx: CustomerTx, at: At): Promise<void> {
+  const { kind } = await stands(tx, at.caseId);
+  const to = at.version.file.team.states.find((s) => s.kind === "resting");
+  if (!to || (kind !== "working" && kind !== "new")) return;
+  await tx.as("rule:flow");
+  await enter(tx, at, { state: to.key, because: "under_line" });
+}
+
 /** Who answers for what today. A person of theirs who has left, or was erased, answers for nothing. */
 function openDuties(tx: CustomerTx, today: string) {
   return tx.query<Parameters<typeof ownerOf>[1][number]>(

@@ -24,6 +24,8 @@ export function measured(
   run: RunRow | null,
   answers: readonly GateAnswer[],
   names: NameOf,
+  /** The gate that is being measured now: what stands behind it has not begun. */
+  now?: string,
 ): Map<string, Measured> {
   const { team } = f.team.file;
   const gates = gatesOf(team);
@@ -36,7 +38,8 @@ export function measured(
   const has = new Set(f.every.map((c) => c.question));
   const answered = must.filter((q) => has.has(q.key)).length;
   const evidence = evidenceIn(f);
-  const sourced = f.every.filter((c) => c.mark === "sourced" && !isPerson(c.who));
+  // What a repair replaced fell, and nothing rests on it any more.
+  const sourced = f.claims.filter((c) => c.mark === "sourced" && !isPerson(c.who));
   const checked = sourced.filter((c) => c.verdict !== null);
   const held = checked.filter(holds).length;
   const carried = new Set(f.answers.flatMap((a) => (a.proven > 0 ? a.claims : [])));
@@ -144,7 +147,7 @@ export function measured(
       const isMet = checks.every((c) => c.ok !== false);
       const passed = asked?.state === "passed";
       const wentOn = isPast(g, run, f);
-      const state = !came[g.key]
+      const state = !(came[g.key] || g.key === now)
         ? "ahead"
         : asked?.state === "open"
           ? "asks"

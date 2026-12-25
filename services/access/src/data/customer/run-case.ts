@@ -60,6 +60,10 @@ export type RunCase = {
   /** The team as it was when the run was ordered. */
   version: VersionFile;
   claims: RunClaim[];
+  /** The gates of the team a person let this run through. */
+  passed?: string[];
+  /** What the company told its teams, as it stood when the run was ordered. */
+  memory?: { kind: string; says: string }[];
   /** Every answer that was given, the oldest first, with the numbers of its claims. */
   answers: {
     kind: "signal" | "rule";
@@ -98,6 +102,19 @@ export async function runCase(
     ...{ ...brand, mode, today, state: now.state, kind: now.kind },
     asks: now.kind === "waiting" ? (await ledTo(tx, caseId)).asks : null,
     ...{ customer: { names, site }, version: version.file, claims },
+    passed: (
+      await tx.query<{ gate: string }>(
+        "select gate from work_gate where run_id = $1 and state = 'passed'",
+        [run.id],
+      )
+    ).map((g) => g.gate),
+    memory: await tx.query<{ kind: string; says: string }>(
+      `select m.kind, h.text as says from case_run r
+         join work_memory m on m.id::text in (select jsonb_array_elements_text(coalesce(r.setup -> 'memory', '[]')))
+         join lateral (select state, text from work_memory_change h where h.memory_id = m.id and h.at <= r.at order by h.at desc, h.id limit 1) h on true
+        where r.id = $1 and h.text is not null order by m.at, m.id`,
+      [run.id],
+    ),
     answers: (await handedAnswers(tx, caseId)).map(({ kind, key, said, claims: ids }) => ({
       ...{ kind, key, said, claims: ids.flatMap((id) => no.get(id) ?? []) },
     })),

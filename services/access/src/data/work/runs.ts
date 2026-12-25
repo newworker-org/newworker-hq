@@ -44,13 +44,16 @@ export type RunRow = {
   asks_money: boolean;
 };
 
+/** A team whose file says "stop" at the limit asks nobody: its run is over. */
+export const ASKS_AT_LIMIT = `not exists (select from team_version v where v.id = r.version_id and v.file #>> '{team,limits,on_limit}' = 'stop')`;
+
 const RUN = `select r.id, r.no, c.product_id, r.case_id, c.no as case_no, ${FACE} as about, r.goal, r.state, r.reason, r.detail, r.limit_usd::float8 as limit, r.who, r.at,
     r.started_at as started, r.ended_at as ended,
     (extract(epoch from coalesce(r.ended_at, case when r.state = 'running' then now() end) - r.started_at) * 1000)::bigint as ms,
     (select coalesce(sum(s.cost_usd), 0)::float8 from case_step s where s.run_id = r.id) as cost,
     (select s.part from case_step s where s.run_id = r.id order by s.n desc limit 1) as part,
     (select g.gate from work_gate g where g.run_id = r.id and g.state = 'open') as gate,
-    r.state = 'stopped' and r.reason = 'money' and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
+    r.state = 'stopped' and r.reason = 'money' and ${ASKS_AT_LIMIT} and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
       and exists (select from case_state t where t.case_id = r.case_id and t.until is null and t.kind <> 'closed') as asks_money
   from case_run r join customer_case c on c.id = r.case_id`;
 
@@ -209,7 +212,12 @@ export async function wholeRun(tx: WorkTx, team: Team, r: RunRow) {
     },
     can: {
       stop: mayAct && (r.state === "running" || r.state === "waiting"),
-      goOn: mayAct && (r.state === "stopped" || r.state === "failed") && r.reason !== "words_gone",
+      // One that asks goes on with its answer (routes/work-acts.ts), so nobody goes around it here.
+      goOn:
+        mayAct &&
+        (r.state === "stopped" || r.state === "failed") &&
+        r.gate === null &&
+        !["words_gone", "rule", "case_closed", "money"].includes(r.reason ?? ""),
     },
     /** What this start changed, for the one who knows how to say a patch in words (the plan and the configuration). */
     patch: more.patch,

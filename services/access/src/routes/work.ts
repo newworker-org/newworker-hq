@@ -49,6 +49,7 @@ import { runList, runOf, runSteps, wholeRun } from "../data/work/runs.js";
 import type { Team } from "../data/work/teams.js";
 import { inWorkspace, teamOf, WorkRefused, type WorkTx } from "../data/work/tx.js";
 import type { Platform } from "../platform/types.js";
+import { workActs } from "./work-acts.js";
 
 type Theirs = { Variables: { who: Found } };
 export type WorkContext = Context<Theirs>;
@@ -65,7 +66,7 @@ export type WorkDoor = {
   ) => Promise<T>;
 };
 /** The files of the other calls. Each adds its own and nothing else. */
-const PARTS: ((door: WorkDoor) => void)[] = [];
+const PARTS: ((door: WorkDoor) => void)[] = [workActs];
 
 const STATUS: Record<WorkRefusal, 400 | 401 | 403 | 404 | 409 | 422 | 429> = {
   ...{ not_signed_in: 401, not_open: 403, not_yours: 403, not_found: 404, bad_request: 400 },

@@ -45,10 +45,13 @@ function isFree(team: TeamFile, now: Now): boolean {
   return s.kind !== "waiting" || s.asks === "answer";
 }
 
-/** Where each outcome of a score leads, in one mode. */
+/** Where each outcome of a score leads, in one mode. A gate of the score that asks also shows a person what fell under the line. */
 export const flowOf = (team: TeamFile, mode: string, stage: "card" | "file") => ({
   ...team.flow[stage],
   ...team.flow.modes[mode]?.[stage],
+  ...(stage === "file" && team.gates?.some((g) => g.key === "score" && g.on_fail === "ask")
+    ? { under_line: { ...team.flow.file, ...team.flow.modes[mode]?.file }.passed }
+    : {}),
 });
 
 /** The outcomes of the quick score after which nobody works on the case any more, beside a stop rule. */

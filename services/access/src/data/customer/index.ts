@@ -20,6 +20,7 @@ import {
 } from "./pages.js";
 import { addReading } from "./reading.js";
 import { door, runCase } from "./run-case.js";
+import { atGate } from "./run-gate.js";
 import { runShown, runsOf } from "./run-look.js";
 import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
@@ -180,6 +181,9 @@ export function customers(pool: DbPool, clock: Clock) {
     /** The run's first step: the customer's lists. On one of them the run ends here. */
     door: (run: runs.TakenRun) =>
       inRun(run, RUNNER, async (tx) => door(tx, run, await today(tx))).catch(orNotMine),
+    /** Measures the gate the run stands at, and does what the team's file says of it (run-gate.ts). */
+    gate: (run: runs.TakenRun, due: Parameters<typeof atGate>[2]) =>
+      inRun(run, RUNNER, async (tx) => atGate(tx, run, due, await today(tx))).catch(orNotMine),
     endRun: (run: runs.RunHeld, end: runs.RunEnd) =>
       inRun(run, RUNNER, (tx) => runs.endRun(tx, run, end)),
     /** Its work is done: the run ends, and its last score moves the case. False: no longer this runner's. */

@@ -231,6 +231,56 @@ begin
   return had.id is not null;
 end $$;
 
+-- 0110's, for a person who has the workspace and not the hub: a request is theirs too.
+create or replace function hub_request_rules() returns trigger language plpgsql
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.state <> old.state and new.state = 'sent' then
+      raise exception 'a request that was read is not unread again' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+  if public.session_named() then new.from_person := coalesce(public.hub_person(), (select d.their_person from public.work_door() d)); end if;
+  new.state := 'sent';
+  new.first_answer_at := null;
+  new.answer_due := public.hub_answer_due(new.customer_id, new.kind, new.at);
+  if new.instead_of is not null and (select m.state from public.hub_meeting m where m.id = new.instead_of) is distinct from 'planned' then
+    raise exception 'the meeting is over' using errcode = '23514', constraint = 'hub_meeting_over';
+  end if;
+  -- No key can hold a list to its rows, so this does: people of this customer, or of ours that it can see.
+  if exists (select from unnest(new.people) x(id)
+              where not exists (select from public.customer_person p where p.customer_id = new.customer_id and p.id = x.id)
+                and not exists (select from public.our_card o where o.person_id = x.id)) then
+    raise exception 'the request names somebody this customer does not know' using errcode = '23503', constraint = 'hub_request_people_known';
+  end if;
+  return new;
+end $$;
+
+-- A wish from the workspace ("Görüşme iste"), as a request in the hub. The same page asks once while its request is open.
+-- True: it was written now.
+create function work_ask(p_title text, p_text text, p_page text) returns boolean
+  language plpgsql volatile security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  me record;
+  made boolean := false;
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+begin
+  select d.customer_id, d.their_person into me from public.work_door() d where d.work_role in ('manager', 'decider');
+  if not found then
+    raise exception 'a viewer of this workspace asks for nothing' using errcode = '42501';
+  end if;
+  perform set_config('hq.all_brains', 'on', true);
+  perform 1 from public.customer c where c.id = me.customer_id for no key update;
+  if not exists (select from public.hub_request r where r.customer_id = me.customer_id and r.page = p_page and r.state <> 'done') then
+    insert into public.hub_request (customer_id, kind, title, text, page, from_person) values (me.customer_id, 'ask', p_title, p_text, p_page, me.their_person);
+    made := true;
+  end if;
+  perform set_config('hq.all_brains', before, true);
+  return made;
+end $$;
+
 -- ---------- the logo of a company ----------
 -- Of a case, or with none the customer's own. The newest one counts. A picture that may carry a script (SVG) is not taken.
 create table company_logo (
@@ -522,6 +572,6 @@ grant update (kind, text, state, product_id, why) on work_memory to hq_app;
 grant update (ask, facts, reason) on work_gate to hq_maint;
 grant update (text, why, erased_at) on work_memory, work_memory_change to hq_maint;
 
-revoke execute on function work_door(), work_manager(), work_invite(text, text, text, text), work_role_change(uuid, text), hub_invitation_find(text),
+revoke execute on function work_door(), work_manager(), work_invite(text, text, text, text), work_role_change(uuid, text), work_ask(text, text, text), hub_invitation_find(text),
   team_draft_counts(), work_gate_answers(), work_memory_kept(), work_setup_stamp() from public;
-grant execute on function work_door(), work_invite(text, text, text, text), work_role_change(uuid, text), hub_invitation_find(text) to hq_app;
+grant execute on function work_door(), work_invite(text, text, text, text), work_role_change(uuid, text), work_ask(text, text, text), hub_invitation_find(text) to hq_app;

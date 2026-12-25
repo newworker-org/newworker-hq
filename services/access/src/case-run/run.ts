@@ -20,8 +20,8 @@ import {
   systemOf,
   writeOrder,
 } from "./orders.js";
-import { agentOf, answersNow, RESEARCH, type Todo, toRepair, whatNext } from "./steps.js";
-import { readTalk } from "./talk.js";
+import { agentOf, answersNow, gateDue, RESEARCH, type Todo, toRepair, whatNext } from "./steps.js";
+import { readTalk, type Said } from "./talk.js";
 import { tallyOf } from "./tally.js";
 import type { Web } from "./tools.js";
 import type { Author } from "./work.js";
@@ -77,7 +77,9 @@ async function goOn(r: Runs, run: TakenRun): Promise<void> {
     if (c === null) return;
     const steps = await db.stepsSaid(run);
     const todo = whatNext(run.goal, c, steps, config.checkClaims);
-    if (todo.do === "door") await db.door(run);
+    const due = gateDue(run.goal, c, steps, todo);
+    if (due) await db.gate(run, due);
+    else if (todo.do === "door") await db.door(run);
     else if (todo.do === "end") await db.endRun(run, todo.end);
     else if (todo.do === "finish") await db.finishRun(run);
     else if ((await converse(r, await talkOf(r, run, c, steps, todo))) === "left") return;
@@ -146,10 +148,12 @@ async function talkOf(
   const back = part === "repair" ? toRepair(c) : null;
   const isQuick = part === "quick";
   const depth = isQuick ? "quick" : run.setup.depth;
+  const sentBack =
+    part === "gather" && steps.some((s) => (s.message as Said | null)?.again === part);
   const lookups = isQuick
     ? Math.min(team.limits.lookups.quick, run.setup.lookups)
-    : back
-      ? usedBefore(mine, "repair") + config.repairLookups
+    : back || sentBack
+      ? usedBefore(mine, part) + config.repairLookups
       : run.setup.lookups;
   const fallen = new Set(toRepair(c).claims.map((k) => k.no));
   const stands = live(c).filter((k) => !fallen.has(k.no) && (isPerson(k.who) || k.grounded));
@@ -187,13 +191,19 @@ async function talkOf(
         ? quickOrder(c, lookups)
         : back
           ? repairOrder(c, back, config.repairLookups)
-          : gatherOrder(c, { depth, lookups, goesOn: mine.length > 0 }),
+          : gatherOrder(c, { depth, lookups, goesOn: mine.length > 0, sentBack }),
     }),
   };
 }
 
 /** How often the researcher had looked something up when this part was ordered, or until now. */
 function usedBefore(mine: readonly StepSaid[], part: RunPart): number {
-  const at = mine.findIndex((s) => s.part === part && s.kind === "order");
+  const orders = mine.filter((s) => s.part === part && s.kind === "order");
+  // An order that is carried out already is the one before: the new one is not written yet.
+  const last = orders.at(-1);
+  const isDone = mine.some(
+    (s) => last && s.n > last.n && s.part === part && (s.message as Said | null)?.done === true,
+  );
+  const at = last && !isDone ? mine.indexOf(last) : -1;
   return readTalk(at < 0 ? mine : mine.slice(0, at)).lookups;
 }

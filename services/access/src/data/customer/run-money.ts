@@ -61,9 +61,12 @@ export function runMoney(pool: DbPool, run: RunHeld, by: RunCaller): ModelData {
     tx: CustomerTx,
     input: Pick<Input, "month" | "brainMonth">,
   ): Promise<Spend> {
-    // The product's month is the customer's own, on the database's clock, which dates the steps.
+    // The product's month is the customer's own, on the database's clock, which dates the steps. A company may set its team
+    // a lower one in its settings, and that holds from the moment it is published.
     const rows = await tx.query<{ run: string; cap: string; product: string }>(
-      `with mine as (select c.product_id, p.month_usd,
+      `with mine as (select c.product_id,
+                            least(p.month_usd, (select (v.file #>> '{team,limits,month_usd}')::numeric from team_version v
+                                                 where v.product_id = p.id and not v.for_run order by v.at desc, v.n desc limit 1)) as month_usd,
                             date_trunc('month', now() at time zone u.time_zone) at time zone u.time_zone as start
                        from case_run r join customer_case c on c.id = r.case_id
                        join customer_product p on p.id = c.product_id join customer u on u.id = r.customer_id where r.id = $1),
