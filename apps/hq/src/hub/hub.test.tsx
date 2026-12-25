@@ -9,7 +9,6 @@ import { line, play, playedPut, type Who } from "../../preview/played.js";
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
 import { windows } from "../ui/parts/Window.js";
-import { forgetPlaces } from "./Frame.js";
 import { HubApp, makeHubRouter } from "./HubApp.js";
 import * as ics from "./ics.js";
 import { forgetTyped, keep } from "./kept.js";
@@ -50,7 +49,6 @@ afterEach(() => {
   forgetTyped();
   outbox.clear();
   line.down = false;
-  forgetPlaces();
   setApiRoot("/api");
   document.documentElement.removeAttribute("data-look");
 });
@@ -70,17 +68,6 @@ describe("the frame", () => {
       within(sides).getByRole("link", { name: /^Panel\s*2\s*konu sizi bekliyor$/ }),
     ).toBeTruthy();
     expect(document.documentElement.getAttribute("data-look")).toBe("light");
-  });
-
-  it("goes to the Panel in its dark look, and back to the page it left", async () => {
-    const { router, user } = open(MEETINGS);
-    await row(/^Aralık22/);
-    await user.click(screen.getByRole("link", { name: /^Panel/ }));
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeTruthy();
-    expect(document.documentElement.getAttribute("data-look")).toBe("dark");
-    await user.click(screen.getByRole("link", { name: /^İş birliğimiz/ }));
-    await row(/^Aralık22/);
-    expect(address(router)).toBe(MEETINGS);
   });
 
   it("has no switch for a person with one side only", async () => {
@@ -394,7 +381,6 @@ describe("the main page", () => {
     const asked = within(await window_());
     expect(await asked.findByText("Hangi e-posta adresiyle girecek?")).toBeTruthy();
     expect(asked.getByText("Yanıtınız bekleniyor")).toBeTruthy();
-    expect(asked.queryByRole("textbox")).toBeNull();
     // It was answered once, so no hour is promised any more.
     expect(asked.queryByText("En geç yanıt")).toBeNull();
     act(() => router.history.back());
@@ -734,8 +720,9 @@ describe("signing out", () => {
   });
   const mark = () => screen.findByRole("button", { name: "Örnek Derya" });
 
-  it.each([HOME, "/c/panel"])("forgets everything and goes to the door, from %s", async (at) => {
-    const { user, sent } = open(at);
+  it("forgets everything and goes to the door", async () => {
+    const { user, sent } = open(HOME);
+    const wrong = vi.spyOn(console, "error").mockImplementation(() => {});
     await user.click(await mark());
     expect(within(await screen.findByRole("menu")).getByText("Örnek Derya")).toBeTruthy();
     act(() => {
@@ -745,6 +732,10 @@ describe("signing out", () => {
     await user.click(screen.getByRole("menuitem", { name: "Çıkış" }));
     await waitFor(() => expect(go).toHaveBeenCalledWith("/c/giris"));
     expect(sent.map((one) => one.path)).toEqual(["/api/c/sign-out"]);
+    // No page is drawn once more from what was forgotten.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(wrong.mock.calls.map(([first]) => String(first))).toEqual([]);
+    wrong.mockRestore();
     expect(outbox.get()).toEqual([]);
     expect(Object.keys(sessionStorage).filter((key) => key.startsWith("hub.typed"))).toEqual([]);
   });
@@ -781,6 +772,52 @@ describe("a request", () => {
   it("has no request behind a number nobody gave", async () => {
     open(`${HOME}?ac=talep-99`);
     expect(await screen.findByText("Bu kayıt bulunamadı.")).toBeTruthy();
+  });
+
+  it("waits for the person: opens from the main page, takes one answer, and says who goes on", async () => {
+    const { user, sent } = open(HOME);
+    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
+    await user.click(within(waits).getByRole("link", { name: /Yeni çalışanımız/ }));
+    const shown = within(await window_());
+    expect(await shown.findByText("Hangi e-posta adresiyle girecek?")).toBeTruthy();
+    const field = shown.getByRole("textbox", { name: "Yanıtınız" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    const send = shown.getByRole("button", { name: "Gönder" });
+    await user.type(field, "   ");
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    await user.type(field, "deniz@ornek-ajans.example");
+    await user.click(send);
+    expect((await shown.findByRole("status")).textContent).toBe("Yanıtınız iletildi");
+    expect(shown.getByText("Örnek Can")).toBeTruthy();
+    expect(shown.queryByRole("textbox")).toBeNull();
+    expect(shown.queryByRole("button", { name: "Gönder" })).toBeNull();
+    expect(sent).toEqual([
+      {
+        path: "/api/c/hub/acts/write_line",
+        body: { request_id: expect.any(String), text: "deniz@ornek-ajans.example" },
+      },
+    ]);
+    // It no longer waits, and opened again it is there to read.
+    await user.keyboard("{Escape}");
+    await gone();
+    await waitFor(() =>
+      expect(within(waits).queryByRole("link", { name: /Yeni çalışanımız/ })).toBeNull(),
+    );
+  });
+
+  it("says when it was too much in an hour, and keeps what was typed", async () => {
+    const { user } = open(`${HOME}?ac=talep-5`);
+    const field = await screen.findByRole("textbox", { name: "Yanıtınız" });
+    await user.type(field, "Yarın yazarım");
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
+      init?.body
+        ? new Response(JSON.stringify({ error: "too_many" }), { status: 429 })
+        : served(path, init),
+    );
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Bir saat içinde çok fazla/);
+    expect((field as HTMLTextAreaElement).value).toBe("Yarın yazarım");
   });
 
   it("is sent with its kind, title, words and product, and says when we answer", async () => {
@@ -1032,6 +1069,6 @@ describe("the word after an answer", () => {
     await read();
     expect(await said()).toBe(word);
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(Object.keys(sessionStorage).filter((key) => key.startsWith("hub.typed"))).toEqual([]);
+    expect(Object.keys(sessionStorage).filter((key) => key.includes(".why."))).toEqual([]);
   });
 });

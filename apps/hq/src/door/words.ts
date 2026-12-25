@@ -13,6 +13,7 @@ export const W = {
   codeSent: (email: string) =>
     `${email} adresine, kayıtlıysa, bir kod gönderdik. Kod 10 dakika geçerlidir.`,
   newCode: "Yeni kod gönder",
+  newCodeIn: (seconds: number) => `Yeni kod gönder, ${seconds} sn`,
   code: "Kod",
   enter: "Giriş yap",
   otherEmail: "Başka bir adres yaz",
@@ -32,7 +33,9 @@ export const W = {
   brain: (name: string) => `${name} Beyni`,
   owner: "Sahip",
   member: "Üye",
+  places: "Yerler",
   signOut: "Çıkış",
+  notSignedOut: "Çıkış yapılamadı. Yeniden deneyin.",
   invite: "Davet et",
 } as const;
 

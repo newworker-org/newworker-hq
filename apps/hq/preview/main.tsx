@@ -1,4 +1,4 @@
-// The preview: the real hub over the played server, and above it, outside the app, a strip that changes who is signed in
+// The preview: the real hub and the Panel beside it over the played server, and above it, outside the app, a strip that changes who is signed in
 // and what day it is. Its addresses stand after a "#", so a folder of static files is enough.
 
 import { createHashHistory } from "@tanstack/react-router";
@@ -6,8 +6,7 @@ import { StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { setApiRoot } from "../src/api/client.js";
 import { makeQueryClient } from "../src/api/queries.js";
-import { forgetPlaces } from "../src/hub/Frame.js";
-import { HubApp, makeHubRouter } from "../src/hub/HubApp.js";
+import { TheirApp } from "../src/door/TheirApp.js";
 import { forgetTyped } from "../src/hub/kept.js";
 import { outside } from "../src/hub/nav.js";
 import { theirEyes } from "../src/hub/ours/eyes.js";
@@ -18,6 +17,7 @@ import { outbox } from "../src/hub/sending.js";
 import { windows } from "../src/ui/parts/Window.js";
 import { CUSTOMERS, line, play, standIn, type Who } from "./played.js";
 import { playOurs, SHORT } from "./played-ours.js";
+import { playPanel } from "./played-panel.js";
 import "../src/index.css";
 import "./strip.css";
 
@@ -43,7 +43,6 @@ let app: Root | null = null;
 function start({ who, day, ours }: Scene, at?: string) {
   app?.unmount();
   windows.reset();
-  forgetPlaces();
   setApiRoot(ours ? "/api" : "/api/c");
   setPlace(ours ? oursPlace(SHORT[who]) : THEIRS);
   theirEyes.set(false);
@@ -57,7 +56,7 @@ function start({ who, day, ours }: Scene, at?: string) {
   } catch {
     // Kept for this visit only.
   }
-  standIn(play(who, day), ours ? playOurs(who, day) : undefined);
+  standIn(play(who, day), ours ? playOurs(who, day) : undefined, playPanel(CUSTOMERS[who].name));
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
   app = createRoot(root);
@@ -66,7 +65,7 @@ function start({ who, day, ours }: Scene, at?: string) {
       {ours ? (
         oursApp(addressNow(), makeQueryClient(), createHashHistory())
       ) : (
-        <HubApp router={makeHubRouter(createHashHistory())} queries={makeQueryClient()} />
+        <TheirApp history={createHashHistory()} queries={makeQueryClient()} />
       )}
     </StrictMode>,
   );

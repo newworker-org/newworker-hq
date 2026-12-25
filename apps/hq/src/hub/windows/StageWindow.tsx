@@ -4,16 +4,17 @@
 
 import type { HubPlan, HubStage } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, FileText } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { FIRST } from "../../door/paths.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
 import { look, press } from "../../ui/parts/state.js";
 import { fileHref, planQuery, sayFailure, stageQuery, useAct } from "../api.js";
 import { dayMonth, daysBetween, fullDay, howFar, placeInTime } from "../dates.js";
-import { PANEL } from "../Frame.js";
 import { useTyped } from "../kept.js";
-import { useHrefs, useHubNav } from "../nav.js";
+import { useHubNav } from "../nav.js";
 import { Named } from "../People.js";
 import { ProductName } from "../ProductName.js";
 import { StageTag } from "../StageTag.js";
@@ -149,13 +150,22 @@ function Deliveries({ stage }: { stage: HubStage }) {
 }
 
 function Delivery({ one }: { one: HubStage["deliveries"][number] }) {
-  const href = useHrefs();
+  const { history } = useRouter();
+  const { sides } = useFrame();
   const at = one.file
     ? { href: fileHref(one.file.no), download: one.file.name, icon: ArrowDownToLine }
     : one.link
       ? { href: one.link, target: "_blank", rel: "noreferrer", icon: ArrowUpRight }
-      : one.page
-        ? { href: href(PANEL), icon: ArrowRight }
+      : one.page && sides.panel
+        ? {
+            href: history.createHref(FIRST.panel),
+            onClick: (event: MouseEvent) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              history.push(FIRST.panel);
+            },
+            icon: ArrowRight,
+          }
         : null;
   const line =
     one.line ??

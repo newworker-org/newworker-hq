@@ -107,9 +107,9 @@ export function play(who: Who, day: string, wait = 120) {
   /** Told of, their bytes not here yet. */
   const told = new Map<string, z.output<(typeof HUB_ACTS)["add_file"]["body"]>>();
   let fileNo = 100;
-  /** What waited for an answer about this stage is answered. */
-  const answered = (stage: HubStage, kind: "date" | "approval") => {
-    const left = data.home.waits.filter((one) => one.kind !== kind || one.on.no !== stage.no);
+  /** What waited for an answer about this stage or request is answered. */
+  const answered = (on: { no: number }, kind: "date" | "approval" | "answer") => {
+    const left = data.home.waits.filter((one) => one.kind !== kind || one.on.no !== on.no);
     if (data.frame.sides.hub) data.frame.sides.hub.waits -= data.home.waits.length - left.length;
     data.home.waits = left;
   };
@@ -221,6 +221,17 @@ export function play(who: Who, day: string, wait = 120) {
       text?: string;
       product_id?: string;
     }) => newRequest(body.kind, body.title, body.text, body.product_id),
+    write_line: (body: { request_id: string; text: string }) => {
+      const whole = Object.values(data.request).find((one) => one.id === body.request_id);
+      const short = data.requests.requests.find((one) => one.id === body.request_id);
+      if (!whole || !short) throw new Refused("not_found");
+      whole.lines.push({ id: id(), by: mine, at: now(), text: body.text, file: null });
+      for (const one of [whole, short]) {
+        one.last_at = now();
+        if (one.state === "waits_for_you" || one.state === "done") one.state = "working";
+      }
+      answered(whole, "answer");
+    },
     add_file: (body: z.output<(typeof HUB_ACTS)["add_file"]["body"]>) => {
       const file = id();
       told.set(file, body);
@@ -347,10 +358,11 @@ export function playedPut(server: ReturnType<typeof play>, stepMs: number) {
   };
 }
 
-/** Takes the place of fetch. Only the hub's own paths are answered; every other call is refused, here. */
+/** Takes the place of fetch. Only the hub's paths and the Panel's are answered; every other call is refused, here. */
 export function standIn(
   server: ReturnType<typeof play>,
   ours?: (path: string, body?: string) => Promise<Response>,
+  panel?: (path: string, body?: string) => Promise<Response>,
 ) {
   window.XMLHttpRequest = playedPut(server, 120) as unknown as typeof XMLHttpRequest;
   window.fetch = (input, init) => {
@@ -359,6 +371,11 @@ export function standIn(
     if (ours && path === "/api/sign-out") return Promise.resolve(answer({ next: null }));
     if (ours && (path === OURS || path.startsWith(`${OURS}/`)))
       return ours(path.slice(OURS.length), typeof init?.body === "string" ? init.body : undefined);
+    if (panel && /^\/api\/c\/(session|me|brains\/)/.test(path))
+      return panel(
+        path.slice("/api/c".length),
+        typeof init?.body === "string" ? init.body : undefined,
+      );
     if (!path.startsWith("/api/c/hub/") && path !== SIGN_OUT)
       return Promise.reject(new TypeError(`the preview calls nothing outside: ${path}`));
     // A file is told of before its line breaks: that shows more than a call that never went.

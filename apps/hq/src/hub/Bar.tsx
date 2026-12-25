@@ -4,13 +4,14 @@
 // The hub adds nothing there.
 
 import type { ReactNode } from "react";
+import type { Side } from "../door/paths.js";
 import { look, press } from "../ui/parts/state.js";
 import { BAR_LOOK } from "./look.js";
 import { CompanyMark, type Person } from "./People.js";
 import { PersonMenu } from "./PersonMenu.js";
 import { W } from "./words.js";
 
-export type Side = "hub" | "panel";
+export type { Side };
 export type SideLink = { side: Side; href: string; waiting: number };
 
 export function Bar({

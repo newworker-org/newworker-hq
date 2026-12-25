@@ -23,7 +23,7 @@ import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
 import { FileBody, FileFoot } from "./windows/FileWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
 import { RequestBody, RequestFoot } from "./windows/RequestWindow.js";
-import { SentRequestBody } from "./windows/SentRequest.js";
+import { canReply, SentRequestBody, SentRequestFoot } from "./windows/SentRequest.js";
 import { type StageAnswer, StageBody, StageFoot, stageStep } from "./windows/StageWindow.js";
 import { W } from "./words.js";
 
@@ -69,6 +69,7 @@ export function useInside(
   const [saying, say] = useState(false);
   const [sent, onSent] = useState<string[] | null>(null);
   const [request, onRequest] = useState<number | null>(null);
+  const [replied, onReplied] = useState(false);
   const files = useSending();
   const [answered, onAnswered] = useState<StageAnswer | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another inside starts anew.
@@ -77,6 +78,7 @@ export function useInside(
     onSent(null);
     onAddress(null);
     onRequest(null);
+    onReplied(false);
     onAnswered(null);
     if (win?.kind !== "file") return;
     outbox.open();
@@ -114,16 +116,19 @@ export function useInside(
         ? { actions: <DateFoot no={win.no} saying={saying} say={say} /> }
         : undefined,
     };
-  if (win.kind === "request")
+  if (win.kind === "request") {
+    const replying = { no: win.no, replied, onReplied };
+    const asks = !replied && canReply(asked);
     return {
-      now: asked ? "read" : "reading",
+      now: asked ? (replied ? "replied" : asks ? "form" : "read") : "reading",
       title: asked?.title ?? W.request,
       sub: undefined,
       size: SMALL,
-      focus: "window",
-      body: <SentRequestBody key={ac} no={win.no} />,
-      foot: undefined,
+      focus: asks ? "field" : "window",
+      body: <SentRequestBody key={ac} {...replying} />,
+      foot: asks ? { actions: <SentRequestFoot {...replying} /> } : undefined,
     };
+  }
   if (win.kind === "calendar") {
     const now = address ? "made" : calendar ? (calendar.since ? "has" : "none") : "reading";
     return {

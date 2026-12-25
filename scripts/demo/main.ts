@@ -1,7 +1,7 @@
 // pnpm demo                     HQ on this machine with a made-up model and web: order a run and watch it. Ctrl-C ends it
 // pnpm demo --run-seconds 10    a run to the finished file takes about so long (120 when left out)
 // pnpm demo --port 8800         another port (8787, or a free one when that is taken)
-// pnpm demo --no-build          don't build the HQ page first. The pages then have no colours and no fonts of ours
+// pnpm demo --no-build          don't build the HQ page, also when it is missing or older than its source
 //
 // No key, no internet, no money. It reads no .env: a key or a real database written there can't reach it. It makes a
 // database of its own on the local server and drops it at the end. The server itself is stopped only when this started it.
@@ -10,7 +10,7 @@
 // (world.ts).
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,9 +248,23 @@ async function web(
   return [server, async () => void (await Promise.all([platform.db.end(), platform.hubDb?.end()]))];
 }
 
+/** The pages were never built, or something they are made of was written after them. */
+function pagesAreOld(): boolean {
+  const app = join(REPO_ROOT, "apps", "hq");
+  const built = statSync(join(app, "dist", "index.html"), { throwIfNoEntry: false })?.mtimeMs;
+  if (built === undefined) return true;
+  const inside = [join(app, "src"), join(REPO_ROOT, "packages", "contracts", "src")].flatMap(
+    (dir) => readdirSync(dir, { recursive: true, encoding: "utf8" }).map((name) => join(dir, name)),
+  );
+  const pages = ["index.html", "door.html", "share.html", "vite.config.ts"].map((name) =>
+    join(app, name),
+  );
+  return [...inside, ...pages].some((path) => statSync(path).mtimeMs > built);
+}
+
 async function demo() {
-  if (!flags["no-build"] && !existsSync(join(REPO_ROOT, "apps", "hq", "dist", "index.html"))) {
-    say("demo: building the HQ page once.");
+  if (!flags["no-build"] && pagesAreOld()) {
+    say("demo: building the HQ page.");
     if (!(await command("pnpm", ["--filter", "@hq/app", "build"])))
       fail("The HQ page didn't build.");
   }

@@ -4,6 +4,7 @@ import type {
   HubOursCustomers,
   HubOursFrame,
   HubOursHome,
+  HubOursMeasure,
   HubOursPeople,
   HubOursPlan,
   HubOursStage,
@@ -85,9 +86,18 @@ const OURS: HomeOf = {
       ) x on x.object = l.object and x.id = l.object_id)`,
 };
 
+const MEASURES = `
+  select m.id, m.name, m.unit, p.product, case when v.day is not null then json_build_object('day', v.day, 'value', v.value) end as last
+    from hub_measure m left join customer_product p on p.id = m.product_id
+    left join lateral (select v.day, v.value from hub_measure_value v
+                        where v.measure_id = m.id and not exists (select from hub_measure_value c where c.corrects = v.id)
+                        order by v.day desc limit 1) v on true
+   where m.removed_at is null order by m.no`;
+
 export async function oursHome(tx: OursTx): Promise<HubOursHome> {
   const found = await home(tx, OURS);
-  return { ...found, marks: { ...(await marks(tx, "all")), waits: await oursWaits(tx) } };
+  const measures = await rowsOf<HubOursMeasure>(tx, MEASURES);
+  return { ...found, marks: { ...(await marks(tx, "all")), waits: await oursWaits(tx), measures } };
 }
 
 export async function oursPlan(tx: OursTx): Promise<HubOursPlan> {
@@ -103,12 +113,25 @@ export async function oursPeople(tx: OursTx): Promise<HubOursPeople> {
   return { ...(await people(tx)), marks: await marks(tx, "people") };
 }
 
+/** So many customers are read at once. Each takes a connection, and the pool serves everybody. */
+const AT_ONCE = 4;
 /** Every customer by name. The seal lets nobody look across them, so each is asked in a transaction of its own. */
 export async function oursCustomers(pool: DbPool): Promise<HubOursCustomers> {
-  const all = await Promise.all(
-    (await everyCustomer(pool)).map((id) => inCustomer(pool, id, null, inShort)),
-  );
-  return { customers: all.flat().sort((a, b) => a.name.localeCompare(b.name, "tr")) };
+  return {
+    customers: (await ofEach(pool, inShort)).sort((a, b) => a.name.localeCompare(b.name, "tr")),
+  };
+}
+
+/** What each customer answers, a few at a time. */
+export async function ofEach<T>(pool: DbPool, read: (tx: Tx) => Promise<T[]>): Promise<T[]> {
+  const left = await everyCustomer(pool);
+  const found: T[] = [];
+  const one = async () => {
+    for (let id = left.pop(); id !== undefined; id = left.pop())
+      found.push(...(await inCustomer(pool, id, null, read)));
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, one));
+  return found;
 }
 
 const inShort = (tx: Tx) =>
