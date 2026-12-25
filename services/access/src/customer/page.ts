@@ -184,6 +184,7 @@ const CHECKED: Record<string, string> = {
 };
 const OPENED: Record<string, string> = {
   content: "okundu",
+  part: "bir bölümü görüldü",
   refused: "açılmadı",
   empty: "boş geldi",
 };

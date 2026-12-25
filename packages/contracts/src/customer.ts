@@ -47,7 +47,16 @@ export const SCORE_HELD_BACK = [
   "replaced",
   "not_yet",
 ] as const;
-export const PAGE_OPENED = ["content", "refused", "empty"] as const;
+/** What a claim says of a page it looked at. "part": seen, but not whole. */
+export const PAGE_OPENED = ["content", "part", "refused", "empty"] as const;
+/** What the page reader says (docs/page-reader.md), and why it saw a part, or nothing. */
+export const CASE_PAGE_OPENED = [...PAGE_OPENED, "shut", "failed"] as const;
+export const CASE_PAGE_WHY = [
+  ...["script", "cut"],
+  ...["needs_browser", "not_a_page", "no_words"],
+  ...["address", "closed", "ask", "terms", "robots", "robots_unread"],
+  ...["network", "time", "stopped"],
+] as const;
 export const CUSTOMER_LOG_ACTS = [
   "added",
   "changed",
@@ -71,6 +80,7 @@ export const CUSTOMER_LOG_OBJECTS = [
   "score",
   "work",
   "answer",
+  "page",
 ] as const;
 
 /**
@@ -370,6 +380,30 @@ export const siteList = z.object({
   at: timestamp,
 });
 
+/** One time a page was opened for a case. Its words go after some days, the rest stays. */
+export const casePage = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  address: web(2000),
+  opened: z.enum(CASE_PAGE_OPENED),
+  why: z.enum(CASE_PAGE_WHY).nullable(),
+  status: int.nullable(),
+  final_address: web(2000).nullable(),
+  title: line(300).nullable(),
+  page_day: dateOnly.nullable(),
+  text: z.string().nullable(),
+  beside: jsonObject.nullable(),
+  sha256: text.nullable(),
+  list_id: uuid.nullable(),
+  run_id: uuid.nullable(),
+  who,
+  at: timestamp,
+});
+
+/** A site opened for one brand before anybody read its terms. Names no customer. */
+export const siteFirst = z.object({ host: text, case_id: uuid, at: timestamp, wanted: int });
+
 /** One line for every act. Ids and fixed words only: no name, no quote, no address. */
 export const customerLog = z.object({
   id: uuid,
@@ -409,7 +443,9 @@ export const customerTables = {
   case_score_answer: caseScoreAnswer,
   case_score_claim: caseScoreClaim,
   case_state: caseState,
+  case_page: casePage,
   site_list: siteList,
+  site_first: siteFirst,
   customer_log: customerLog,
 } as const;
 
@@ -427,7 +463,9 @@ export type CaseScore = z.infer<typeof caseScore>;
 export type CaseScoreAnswer = z.infer<typeof caseScoreAnswer>;
 export type CaseScoreClaim = z.infer<typeof caseScoreClaim>;
 export type CaseState = z.infer<typeof caseState>;
+export type CasePage = z.infer<typeof casePage>;
 export type SiteList = z.infer<typeof siteList>;
+export type SiteFirst = z.infer<typeof siteFirst>;
 export type CustomerLog = z.infer<typeof customerLog>;
 
 export const CUSTOMER_CHECKED_VALUES = {
@@ -440,6 +478,8 @@ export const CUSTOMER_CHECKED_VALUES = {
   "case_claim_check.verdict": CASE_CHECK_VERDICTS,
   "case_answer.kind": SCORE_ANSWER_KINDS,
   "case_answer.said": SCORE_ANSWERS,
+  "case_page.opened": CASE_PAGE_OPENED,
+  "case_page.why": CASE_PAGE_WHY,
   "case_score.stage": SCORE_STAGES,
   "case_score.outcome": SCORE_OUTCOMES,
   "case_score_answer.kind": SCORE_ANSWER_KINDS,
@@ -481,7 +521,7 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (((who ~~ 'agent:%'::text) = (model IS NOT NULL)))",
     "CHECK ((event ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK (((event IS NULL) = (happened_on IS NULL)))",
-    'CHECK (((jsonb_typeof(looked_at) = \'array\'::text) AND (jsonb_array_length(looked_at) > 0) AND (NOT jsonb_path_exists(looked_at, \'$[*]?(!(@."address" like_regex "^https?://") || !((@."opened" == "content" || @."opened" == "refused") || @."opened" == "empty"))\'::jsonpath))))',
+    'CHECK (((jsonb_typeof(looked_at) = \'array\'::text) AND (jsonb_array_length(looked_at) > 0) AND (NOT jsonb_path_exists(looked_at, \'$[*]?(!(@."address" like_regex "^https?://") || !(((@."opened" == "content" || @."opened" == "part") || @."opened" == "refused") || @."opened" == "empty"))\'::jsonpath))))',
     "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
     "CHECK ((no > 0))",
     "CHECK (((profile_lines IS NULL) OR ((mark = 'guess'::text) AND (array_to_string(profile_lines, ','::text, ''::text) ~ '^[a-z][a-z0-9_-]{0,59}(,[a-z][a-z0-9_-]{0,59})*$'::text))))",
@@ -500,6 +540,16 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (((char_length(saw) >= 1) AND (char_length(saw) <= 2000)))",
   ],
   case_claim_tie: ["CHECK ((to_claim <> from_claim))"],
+  case_page: [
+    "CHECK (((address ~ '^https?://'::text) AND (char_length(address) <= 2000)))",
+    "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 300)))",
+    "CHECK (((final_address ~ '^https?://'::text) AND (char_length(final_address) <= 2000)))",
+    "CHECK (((status >= 100) AND (status <= 599)))",
+    "CHECK ((jsonb_typeof(beside) = 'object'::text))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+    "CHECK (\nCASE opened\n    WHEN 'part'::text THEN COALESCE((why = ANY (ARRAY['script'::text, 'cut'::text])), false)\n    WHEN 'empty'::text THEN COALESCE((why = ANY (ARRAY['needs_browser'::text, 'not_a_page'::text, 'no_words'::text])), false)\n    WHEN 'shut'::text THEN COALESCE((why = ANY (ARRAY['address'::text, 'closed'::text, 'ask'::text, 'terms'::text, 'robots'::text, 'robots_unread'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((why = ANY (ARRAY['network'::text, 'time'::text, 'stopped'::text])), false)\n    ELSE (why IS NULL)\nEND)",
+    "CHECK (\nCASE\n    WHEN (opened = ANY (ARRAY['content'::text, 'part'::text])) THEN ((sha256 IS NOT NULL) AND ((text IS NULL) = (beside IS NULL)))\n    ELSE ((title IS NULL) AND (page_day IS NULL) AND (text IS NULL) AND (beside IS NULL) AND (sha256 IS NULL))\nEND)",
+  ],
   case_score: [
     "CHECK ((asks ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK (((outcome = 'one_answer'::text) = (asks IS NOT NULL)))",
@@ -568,6 +618,10 @@ export const CUSTOMER_EXPECTED_CHECKS = {
   customer_short_name: [
     "CHECK (((short ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND ((char_length(short) >= 2) AND (char_length(short) <= 40))))",
     "CHECK ((until >= since))",
+  ],
+  site_first: [
+    "CHECK (((host ~ '^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$'::text) AND (host !~ '^www\\.'::text) AND (char_length(host) <= 253)))",
+    "CHECK ((wanted >= 0))",
   ],
   site_list: [
     "CHECK ((n > 0))",

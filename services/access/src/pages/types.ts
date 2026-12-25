@@ -1,0 +1,36 @@
+// What the page reader says of a page. Types only, and no Node module: the data module names them too, and it runs on a
+// Worker as well.
+
+import type { Shut } from "./doors.js";
+
+export type Link = { words: string; address: string };
+export type Seen = {
+  title: string;
+  /** The day the page gives for itself, and the day it says it was changed. As written there. */
+  date: string | null;
+  changed: string | null;
+  text: string;
+  /** The links in the page's own menu and foot that stay on the site. */
+  menu: Link[];
+  /** Links to the social channels it names. */
+  channels: string[];
+  /** The films that stand on it, its own files and those of a film site, each with the heading above it. */
+  films: Link[];
+};
+export type Asked = { address: string; at: string };
+/** Where the address led, and what its server answered. */
+type There = { final: string; status: number };
+export type Look = Asked &
+  (
+    | (There & Seen & { opened: "content" })
+    /** We saw only a part of it: the rest waits for a script, or the page is longer than what we keep. */
+    | (There & Seen & { opened: "part"; why: "script" | "cut" })
+    /** The site said no: an error, or a wall that asks for a person. */
+    | (There & { opened: "refused" })
+    /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
+    | (There & { opened: "empty"; why: "needs_browser" | "not_a_page" | "no_words" })
+    /** We did not open it. */
+    | { opened: "shut"; why: "address" | Shut | "robots" | "robots_unread"; final?: string }
+    /** Nobody refused: the line broke, it took too long, or our run was stopped. It may be tried again. */
+    | { opened: "failed"; why: "network" | "time" | "stopped" }
+  );

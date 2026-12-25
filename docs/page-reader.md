@@ -1,6 +1,6 @@
 # The page reader
 
-How the customer research team opens a page. Code: `services/access/src/pages/`. Settings: `config/pages.yaml`. Nothing calls it yet: the runner of the research team will.
+How the customer research team opens a page, and what stays of it. Code: `services/access/src/pages/`, and `data/customer/pages.ts` for what is kept. Settings: `config/pages.yaml`. Nothing calls it yet: the runner of the research team will.
 
 It sends one plain request and reads what comes back. There is no browser in it, so nothing on a page runs. It presses nothing, fills nothing in, signs in nowhere and keeps no cookie. A browser opens strangers' pages with a whole program of its own. It comes back when it has a container of its own, away from our keys.
 
@@ -10,8 +10,10 @@ In this order, before the page is asked for:
 
 1. **Is it an address?** http or https, a name and not a number, no password, no port.
 2. **Is the site closed?** Closed for good are the hosts in `config/pages.yaml`, those in the team's own file (`closed_hosts`), and every site whose line says `closed`.
-3. **Has somebody read its terms?** `ask` means nobody opens it until we asked and got a yes, not for the first brand either. A site without a line may be opened for one brand. Before the second one somebody has to read its terms and write the line. The brand's own site needs none.
+3. **Has somebody read its terms?** `ask` means nobody opens it until we asked and got a yes, not for the first brand either. A site without a line may be opened for one brand, across all customers. Before the second one somebody has to read its terms and write the line. The brand's own site and the customer's need none.
 4. **What does its robots.txt say?** It is read first, once for a site, and every name in `robots_names` has to be let in. When it can't be read, the site stays shut. When there is none, it is open.
+
+Whether a brand is the first on a site without a line is asked last, right before the page itself, and a yes is kept at once (`site_first`). So of two brands that ask at the same moment one gets it. A site counts with everything above and below it: `haber.ornek.example` is `ornek.example`. It counts as opened from the moment we ask for a page, also when the site then says no.
 
 When the address leads somewhere else, 1 to 4 are asked again for that place. If the answer is no, nothing of the page is kept.
 
@@ -22,25 +24,38 @@ After a refusal it never tries another name or another way in. Between two reque
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
 | `content` | The page was read: its text, its title, the day it gives for itself, the links in its menu and foot, the channels it names, and the films that stand on it | `content` |
+| `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script. `cut`: the page is longer than what we keep | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |
 | `shut` | We did not open it, and `why` says for which of the reasons above | `refused` |
 | `failed` | Nobody refused: the line broke, it took longer than 45 seconds, or our run was stopped. It may be tried again | not opened |
 
-A page that can't be read is never "there is nothing".
+A page that can't be read is never "there is nothing". Nor is one we saw in part: a claim that something is not there needs pages that all opened with `content`.
 
 What stands behind a tab is read, because a visitor can open it. What a page hides from its visitors is left out.
 
 ## What it can't see
 
-- **A part that only a script writes.** When the rest of the page has words, the page says `content` and nothing says that a part is missing: a list, a counter, a row of proposals. So "it does not stand on the page" can't rest on this reader alone.
+- **A part that only a script writes, when nothing on the page says so.** `part` rests on what a visitor would see waiting: words in braces (`{{ price }}`), the mark React leaves for a piece made in the browser or one that never came, a line that says nothing but "Yükleniyor…", empty grey rows, an empty box for a whole program. A row of proposals or a counter that a script adds without such a sign stays unseen, and the page says `content`. So "it does not stand on the page" is the checker's to look at too.
 - **Capital letters that only the page's style makes.** It gives the words as they were written.
 - **How long a film is, or from which day.** A film is named with its address and the heading above it.
 - **Files.** A PDF says `not_a_page`.
 
 ## What it can't reach
 
-It looks up each name itself and connects to the very address it looked at. Nothing private and nothing on this machine, also when a page leads there. It reads 5 MB of a page, counted after it is unpacked, and keeps 200,000 characters. `cut` says when there was more.
+It looks up each name itself and connects to the very address it looked at. Nothing private and nothing on this machine, also when a page leads there. It reads 5 MB of a page, counted after it is unpacked, and keeps 200,000 characters.
+
+## What is kept
+
+Every page a case asked for is a row of `case_page`, also one that said no: its address, where it led, how it opened and why not, its title, the day it gives for itself, who asked, in which run, and which list of sites stood. The log gets one line that names the row, not the page.
+
+- **The words go after 14 days** (`words_days`, a start value): the text, and the links of its menu, its channels and its films. They are somebody else's. The quotes stay in the claims, and the fingerprint of the text stays, so a page that is read again can be compared. The work loop looks once an hour, and the log says for each case that it happened.
+- **They go at once when a person is erased** from the case, on every page of it, because nobody has looked who stands in them. The name also goes out of the titles and the addresses. The command says which other cases hold it, their pages included.
+- **A written-out case** holds the rows without the words: the file stays when the words go.
+
+## Sites that wait for a reader of their terms
+
+`pnpm sites:to-read <file>` writes the sites that were opened for one brand and have no line yet, those a second brand wanted first, with the number of pages it did not get. The file goes outside this repository, and the command prints only how many. A line in the list of sites ends the wait ([customer-files.md](contracts/customer-files.md), "The list of sites").
 
 ## Orders on a page
 

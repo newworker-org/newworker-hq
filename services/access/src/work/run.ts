@@ -97,6 +97,7 @@ import {
   tallyRound,
   waitNotes,
 } from "./loop.js";
+import { pageWordsRound } from "./page-words.js";
 import { printRound } from "./print.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
@@ -622,6 +623,7 @@ async function tickWith(
     await archiveRound(deps);
     await expiredWaitsRound(deps);
     await dangerDayRound(deps);
+    await pageWordsRound(deps);
     await newMonthRound(deps);
     await pausedNotes(deps);
     await reviewRound(deps);

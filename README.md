@@ -219,6 +219,7 @@ A customer that bought only an agent team has no Brain. Its team, its cases and 
 | `pnpm team:check <folder>` | List every fault of a team's folder. Needs no database |
 | `pnpm team:load <folder> --product <id> --by <who>` | Save the folder as the product's next version |
 | `pnpm sites:load <file> --by <who>` | Save the list of sites whose terms somebody read. One for all teams |
+| `pnpm sites:to-read <file>` | Write down the sites opened for one brand that still wait for somebody to read their terms |
 | `pnpm case:open --product <id> --mode <key> --name <name> [--address <web address>] --by <who>` | Open a case. The same address is refused, the same name is asked about |
 | `pnpm case:add <case> <file>`, `pnpm case:check <case> <file>` | Take a researcher's claims or a checker's verdicts, score again, move the case on. `case:add` also takes the writer's lines, which change no score |
 | `pnpm case:answer <case> --about <key> --answer <answer> [--test] --by <who>` | Take a person's answer to a signal's question or a stop rule |

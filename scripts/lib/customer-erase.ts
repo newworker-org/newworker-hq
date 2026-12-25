@@ -102,6 +102,13 @@ const PLACES = [
     read: "select id::text, '' as sub, null::int as no, next_step, reason from case_state where case_id = $1",
     write: "update case_state set next_step = $3, reason = $4 where id = $1 and $2 = ''",
   },
+  {
+    object: "page",
+    columns: ["address", "final_address", "title"],
+    read: "select id::text, '' as sub, null::int as no, address, final_address, title from case_page where case_id = $1",
+    write:
+      "update case_page set address = $3, final_address = $4, title = $5 where id = $1 and $2 = ''",
+  },
 ] as const;
 
 type Looked = { address: string; opened: string }[];
@@ -110,7 +117,7 @@ function without(column: string, value: unknown, names: readonly string[]): unkn
   if (value === null) return null;
   const every = (blank: (text: string, name: string) => string, text: string) =>
     names.reduce(blank, text);
-  if (column === "source_address") return every(blankAddress, String(value));
+  if (/address$/.test(column)) return every(blankAddress, String(value));
   if (column === "looked_at")
     return JSON.stringify(
       (value as Looked).map((l) => ({ ...l, address: every(blankAddress, l.address) })),
@@ -195,7 +202,13 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
         where case_id = $2 and why is not null and claims && $1::uuid[] returning id::text`,
       [ids, caseId],
     );
+    // The words of every page this case read go at once: nobody has looked who stands in them.
+    const pages = await rows<{ id: string }>(
+      "update case_page set text = null, beside = null where case_id = $1 and text is not null returning id::text",
+      [caseId],
+    );
     const changed = new Map<string, Set<string>>([
+      ["page", new Set(pages.map((r) => r.id))],
       ["check", new Set(saw.map((r) => r.id))],
       ["answer", new Set(said.map((r) => r.id))],
       ["score", new Set(why.map((r) => r.id))],
@@ -239,12 +252,17 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
       for (const { columns, read } of PLACES)
         for (const row of await rows<Row>(read, [other.id]))
           holds ||= columns.some((k) => without(k, row[k], names) !== written(row[k]));
+      const seen = await rows<{ words: string }>(
+        "select concat_ws(' ', text, beside::text) as words from case_page where case_id = $1 and text is not null",
+        [other.id],
+      );
+      holds ||= seen.some(({ words }) => names.some((n) => hasName(words, n)));
       if (holds) others.push(other.no);
     }
 
     return {
       ...{ no: c.no, label, emptied: emptied.map((e) => e.no).toSorted((a, b) => a - b) },
-      ...{ looked: people.length > 0, found, parts, words, others },
+      ...{ looked: people.length > 0, found, parts, words, others, pages: pages.length },
       left: { ...left, own: leftAlone.some((l) => l.own), short: leftAlone.some((l) => l.short) },
       own: names.some((n) => hasName(c.own, n)),
       versions: versions.filter((v) => names.some((n) => hasName(v.file, n))).map((v) => v.n),
@@ -252,6 +270,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
   });
   await forget(url, [
     ...["case_claim", "case_claim_check", "case_answer", "case_score_answer", "case_state"],
+    "case_page",
   ]);
   return done;
 }
@@ -273,6 +292,10 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
     `case ${p.no}: what we hold about ${p.label} is erased`,
     `claims emptied: ${p.emptied.join(", ") || "none"}`,
   ];
+  if (p.pages > 0)
+    lines.push(
+      `the words of ${p.pages} page${p.pages === 1 ? "" : "s"} it read are deleted. Their quotes stay in the claims`,
+    );
   if (!p.looked)
     lines.push(
       "No claim gives this person's name, so no other text was looked through. If you know it, run this again with --name",
@@ -323,7 +346,14 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
 /** Every table with a customer's rows, those that point to another before it. */
 const TABLES = [
   ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
-  ...["case_answer", "case_claim_check", "case_claim_tie", "case_claim", "customer_case"],
+  ...[
+    "case_page",
+    "case_answer",
+    "case_claim_check",
+    "case_claim_tie",
+    "case_claim",
+    "customer_case",
+  ],
   "team_version",
   ...["customer_duty", "customer_product", "customer_person", "customer_short_name", "customer"],
 ];

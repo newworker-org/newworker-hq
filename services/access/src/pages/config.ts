@@ -20,6 +20,7 @@ const shape = z
     max_bytes: z.number().int().min(100_000),
     max_chars: z.number().int().min(1000),
     min_chars: z.number().int().min(1),
+    words_days: z.number().int().min(1).max(90),
   })
   .transform((c) => ({
     ...{
@@ -33,7 +34,12 @@ const shape = z
       pageMs: c.page_ms,
       hostPauseMs: c.host_pause_ms,
     },
-    ...{ maxBytes: c.max_bytes, maxChars: c.max_chars, minChars: c.min_chars },
+    ...{
+      maxBytes: c.max_bytes,
+      maxChars: c.max_chars,
+      minChars: c.min_chars,
+      wordsDays: c.words_days,
+    },
   }));
 export type PagesConfig = z.output<typeof shape>;
 

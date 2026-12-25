@@ -105,6 +105,7 @@ import {
   writeRoomItem,
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
+import { forgetPages } from "./customer/pages.js";
 import {
   askDanger,
   cancelDanger,
@@ -1460,6 +1461,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return resumeTeam(tx, { ...input, brainId: brain.id });
         }),
     },
+
+    /** The words of the pages a customer's team read so many days ago or earlier, deleted. The loop's round. */
+    forgetPages: (days: number, now: Date) => forgetPages(pool, days, now),
 
     // ---------- archive a Brain (src/data/archive.ts; api.md C12) ----------
     /** POST /api/brains/:slug/archive. "not_found", "own", or how many tasks it stopped. */

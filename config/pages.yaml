@@ -22,3 +22,4 @@ page_ms: 45000            # one page from start to end, its robots.txt and the w
 max_bytes: 5242880        # 5 MiB of one page, unpacked. What stands after that is left out
 max_chars: 200000         # the text kept of one page
 min_chars: 80             # a page with less text than this showed nothing
+words_days: 14            # after so many days the words of a page a case read are deleted. Its address, title and day stay. A start value

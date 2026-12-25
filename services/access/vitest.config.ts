@@ -52,6 +52,8 @@ export const OWN_DATABASE = [
   "test/db/job-life.test.ts",
   // 0099: the list of sites is one for all teams, and every claim that comes in is held against it.
   "test/db/customer-sites.test.ts",
+  // 0100: which brand opened a site first is asked across all teams, and the 14 days of a page's words are counted for all.
+  "test/db/customer-pages.test.ts",
   "test/db/match.test.ts",
   "test/db/phases.test.ts",
   "test/db/reports.test.ts",

@@ -4,7 +4,8 @@
 //
 // It is made in one statement, so it is one moment. The same case gives the same text, letter by letter, here and after
 // it was read back: rows are in a fixed order, and times are written in UTC with all their digits. People stand in it by
-// id only; their names are in the customer's own file.
+// id only; their names are in the customer's own file. A page stands in it without its words: those go after some days, and
+// this file stays.
 
 import { type CustomerTx, refuse } from "./tx.js";
 
@@ -31,6 +32,7 @@ export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> 
                             from case_score_answer x join case_score z on z.id = x.score_id where x.case_id = c.id),
               'answer_claims', (select coalesce(json_agg(x order by z.n, x.kind desc, x.key, x.claim_id), '[]')
                                   from case_score_claim x join case_score z on z.id = x.score_id where x.case_id = c.id),
+              'pages', (select coalesce(json_agg(to_jsonb(x) - 'text' - 'beside' order by x.at, x.id), '[]') from case_page x where x.case_id = c.id),
               'states', (select json_agg(x order by x.at) from case_state x where x.case_id = c.id),
               'log', (select json_agg(to_jsonb(l) - 'seq' order by l.at, l.seq) from customer_log l where l.case_id = c.id)) as written
        from customer_case c where c.id = $1`,
