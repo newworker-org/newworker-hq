@@ -40,7 +40,7 @@ export function Plan() {
   const products = alone ? all.filter((one) => one.product === alone) : all;
   const headed = products.find((one) => alone !== undefined || !isFinished(one));
   return (
-    <div className="grid max-w-[2040px] gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
+    <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <H1 className="text-title outline-none">{W.tabs.plan}</H1>
         {query.data && <Glance products={products} today={today} />}

@@ -3,7 +3,7 @@
 // its first meeting and its plan, and looks whole.
 
 import type { HubHome, HubMeetingShort, HubNews, HubProduct, HubWait } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { H1 } from "../ui/bits.js";
@@ -40,14 +40,21 @@ export function Home() {
   const home = query.data;
   const files = fileWord(useSending());
   const open = (kind: "ask" | "newRequest" | "file") => () => nav.open({ kind });
-  const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const next = home?.next_meeting;
+  // The page comes whole: the agenda of the next meeting is a second question, and a card that grows moves the page.
+  const agenda = useQuery({
+    ...meetingQuery(next?.no ?? 0),
+    enabled: next != null,
+    placeholderData: keepPreviousData,
+  });
+  const whole = home && (!next || !agenda.isPending);
+  const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
   const news = home ? newsLines(home, me.id) : [];
   const left = home && (home.waits.length > 0 || next || news.length > 0);
   const right = home && (home.products.length > 0 || home.hours);
   return (
-    <div className="grid max-w-[2040px] gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
+    <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div className="grid gap-1">
           <H1 className="text-title leading-tight outline-none">
@@ -67,7 +74,7 @@ export function Home() {
           <Button label={files} onPress={open("file")} className={THIRD} />
         </div>
       </div>
-      {!home ? (
+      {!whole ? (
         <Reading query={query} blocks={["h-40 w-full", "h-60 w-full"]} />
       ) : (
         <div

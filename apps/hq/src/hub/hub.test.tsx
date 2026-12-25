@@ -258,7 +258,7 @@ describe("the main page", () => {
       await screen.findByRole("heading", { level: 1, name: "Üç konu sizi bekliyor" }),
     ).toBeTruthy();
     expect(screen.getByText("Birlikte 102. gün")).toBeTruthy();
-    const waits = screen.getByRole("region", { name: "Sizi bekleyenler" });
+    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
     expect(within(waits).getAllByRole("link")).toHaveLength(3);
     expect(within(waits).queryByRole("button")).toBeNull();
     await user.click(within(waits).getByRole("link", { name: /^Yeni sektörler.*8 Ocak.*14 Ocak/ }));
@@ -318,6 +318,26 @@ describe("the main page", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(16);
   });
 
+  it("keeps the week a finger tapped, and lets go of the one under a mouse", async () => {
+    open(HOME);
+    const week = await screen.findByRole("slider", { name: "Hafta" });
+    const now = () => week.getAttribute("aria-valuenow");
+    const last = now();
+    for (const kind of ["touch", "mouse"]) {
+      const at = { pointerType: kind, clientX: 1 };
+      fireEvent.pointerDown(week, at);
+      expect(now()).toBe("0");
+      fireEvent.pointerLeave(week, at);
+      expect(now()).toBe(kind === "touch" ? "0" : last);
+    }
+  });
+
+  it("shows the next meeting together with its agenda, never the card first", async () => {
+    open(HOME);
+    const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
+    expect(within(meeting).getByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+  });
+
   it("leads from the news to what can be opened, and gives no link where no page is yet", async () => {
     open(HOME);
     const news = await screen.findByRole("region", { name: "Son ziyaretinizden beri" });
@@ -340,7 +360,7 @@ describe("the main page", () => {
       await screen.findByRole("heading", { level: 1, name: "Sizi bekleyen konu yok" }),
     ).toBeTruthy();
     expect(screen.getByText("Birlikte ilk gün")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Plan" })).toBeTruthy();
     for (const name of ["Sizi bekleyenler", "Son ziyaretinizden beri", "saat kazanıldı"])
       expect(screen.queryByRole("region", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "Google Meet ile katıl" })).toBeNull();
