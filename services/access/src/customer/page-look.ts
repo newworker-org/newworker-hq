@@ -19,6 +19,12 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .says>.claim>summary{font-size:18px}
 summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-yellow)}
+.alarm{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-risk)}
+.alarm>.label{color:var(--nw-risk)}
+.looks li{padding-block:8px}
+.looks li+li{border-block-start:var(--nw-line) solid var(--nw-grey-2)}
+.looks li>p+p,.looks li>.rest>summary{font-size:14px}
+.calling{margin-block-start:16px;border-block:var(--nw-line) solid var(--nw-grey-3);padding-block:4px}
 .unknown{margin-block-start:32px;padding-block:12px;border-block:var(--nw-line) solid var(--nw-grey-3)}
 .score,.file{margin-block-start:56px}
 .score>h2,.file>h2{font-size:24px;margin-block-end:12px}
@@ -36,7 +42,6 @@ summary:focus-visible,a:focus-visible{outline:2px solid var(--nw-paper);outline-
 .tag::before{content:"\\00a0 "}
 .heard{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .tag.warn{color:var(--nw-data-2)}
-.tag.bad{color:var(--nw-risk)}
 .see{display:grid;grid-template-columns:16px 1fr;align-items:baseline;padding-block:4px}
 .see::before{content:"\\2192";color:var(--nw-grey-5);font-size:12px}
 .see a{text-decoration-color:var(--nw-grey-3)}

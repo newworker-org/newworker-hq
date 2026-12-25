@@ -67,7 +67,7 @@ After every step the run asks again what comes next (`steps.ts`), from the case 
 | --- | --- | --- |
 | researcher | its instructions, the questions up to the depth, the signals they feed, the stop rules of the mode, the profile and the customer's own clients | brand, mode, day, lookups, and the claims of the case by number |
 | checker | its instructions | the claims with their pages and quotes, and nothing of what they are good for: no question, no signal, no reason. For a conclusion and for a line of the writer: the claims it names with their quotes, the lines of the profile it names, and how it was drawn from them |
-| writer | its instructions and the profile | the claims that stand, without a source. Names of people stand as `[ad]` |
+| writer | its instructions and the profile | the claims that stand, without a source. Names of people stand as `[ad]`. A claim the page warns of carries the name of its rule as `warning` |
 
 No agent sees points, the line, where a case goes, or the list of whom never to contact. Whatever came from a page stands in an order between two marks, as data.
 

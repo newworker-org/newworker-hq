@@ -130,7 +130,7 @@ export function sampleCase(change: Change = {}): WrittenCase {
     versions: [{ id: "v1", n: 1, at: at(0), folder: "2026-12-25-1", file }],
     case: {
       ...{ id: "c1", no: 1, name, address: "https://www.ornek-ambalaj.example" },
-      ...{ fields: { country: "Türkiye" }, who: by, at: at(0) },
+      ...{ fields: { country: "Türkiye" }, mode: change.mode ?? "list", who: by, at: at(0) },
     },
     ...{ claims, checks },
     ties: handed.ties.map((t) => ({ from_claim: t.from, to_claim: `${t.to}`, kind: t.kind })),
