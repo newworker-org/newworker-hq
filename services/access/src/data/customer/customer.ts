@@ -230,3 +230,12 @@ export async function newestVersion(tx: CustomerTx, productId: string) {
   );
   return rows[0] ?? refuse("This product has no team yet: load one with pnpm team:load");
 }
+type TeamVersion = Awaited<ReturnType<typeof newestVersion>>;
+/** The version a run works with, from its order to its end. */
+export async function versionOfRun(tx: CustomerTx, runId: string): Promise<TeamVersion> {
+  const rows = await tx.query<TeamVersion>(
+    "select v.id::text, v.n, v.folder, v.file from case_run r join team_version v on v.id = r.version_id where r.id = $1",
+    [runId],
+  );
+  return rows[0] ?? refuse(`There is no such run: ${runId}`);
+}

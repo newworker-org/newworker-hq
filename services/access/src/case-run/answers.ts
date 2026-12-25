@@ -23,7 +23,7 @@ const framed = (mark: string, lines: string[]) => [
 
 // ---------- addresses ----------
 /** One address however it is written: with or without "www.", "https", a last slash or a "#". */
-function same(address: string): string | null {
+export function same(address: string): string | null {
   const url = normalise(address);
   return url && `${bareHost(url.host)}${url.pathname}${url.search}`;
 }
@@ -43,10 +43,18 @@ export function whereTo(
   if (key === null) return null;
   for (const address of knows.values()) if (same(address) === key) return address;
   for (const page of searchPages) {
+    const words = typedInto(wanted, [page]);
+    if (words !== null) return page.address.replace(WORDS, () => encodeURIComponent(words));
+  }
+  return null;
+}
+/** The words that stand in a search page of the team. Null: this is no such address. */
+export function typedInto(address: string, searchPages: readonly SearchPage[]): string | null {
+  for (const page of searchPages) {
     const [before = "", after = ""] = page.address.split(WORDS);
-    if (!wanted.startsWith(before) || !wanted.endsWith(after)) continue;
-    const words = wordsOf(wanted.slice(before.length, wanted.length - after.length));
-    if (words !== null) return `${before}${encodeURIComponent(words)}${after}`;
+    if (!address.startsWith(before) || !address.endsWith(after)) continue;
+    const words = wordsOf(address.slice(before.length, address.length - after.length));
+    if (words !== null) return words;
   }
   return null;
 }
@@ -61,21 +69,35 @@ function wordsOf(typed: string): string | null {
 }
 
 // ---------- a search ----------
-/** `closed`: whether we stay out of that address, so nobody spends a lookup on it. */
-export function foundAnswer(found: readonly Found[], closed: (address: string) => boolean): Told {
+/** Whether a site is open to us. "unread": nobody of ours has read its terms, so it stays shut until somebody has. */
+export type DoorOf = (address: string) => "open" | "shut" | "unread";
+const MARK = {
+  open: [],
+  shut: ["We may not open this site."],
+  unread: ["Not open yet: nobody of ours has read the terms of this site."],
+};
+export function foundAnswer(found: readonly Found[], door: DoorOf): Told {
   if (found.length === 0) return { text: "The search found nothing.", knows: {} };
-  const open = found.filter((f) => !closed(f.address)).map((f) => [f.address, f.address]);
+  const known = found.filter((f) => door(f.address) !== "shut").map((f) => [f.address, f.address]);
   const lines = found.map((f) =>
     [
       f.address,
       `${f.title ?? "no title"} · ${f.day ?? "no day"}`,
       ...(f.words.length > 0 ? [f.words.join(" … ").replace(/\s+/g, " ")] : []),
-      ...(closed(f.address) ? ["We may not open this site."] : []),
+      ...MARK[door(f.address)],
     ].join("\n"),
   );
+  const isAny = found.some((f) => door(f.address) === "unread");
   return {
-    text: framed("results", [lines.join("\n\n")]).join("\n"),
-    knows: Object.fromEntries(open),
+    text: [
+      ...framed("results", [lines.join("\n\n")]),
+      ...(isAny
+        ? [
+            "A site that is not open yet shows you nothing. When you would need it, open it once: then a person hears of it.",
+          ]
+        : []),
+    ].join("\n"),
+    knows: Object.fromEntries(known),
   };
 }
 
@@ -147,6 +169,8 @@ export type PageFrame = {
   menu: number;
   /** Addresses the agent has already: they are not told again. */
   knows: ReadonlyMap<string, string>;
+  /** A page with fewer letters of its own shows nothing missing. */
+  absentNeeds: number;
 };
 
 export function pageAnswer(look: Look, frame: PageFrame): Told {
@@ -198,6 +222,11 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
   ];
   const { silent } = seen.pictures;
   const after = [
+    ...(look.opened === "content" && seen.own < frame.absentNeeds
+      ? [
+          `It has only ${seen.own} letters of its own. Quote what stands there, and never say because of it that something is missing.`,
+        ]
+      : []),
     ...(silent > 0
       ? [
           `${silent} large ${silent === 1 ? "picture" : "pictures"} on it carry no words. What they show can't be read here.`,

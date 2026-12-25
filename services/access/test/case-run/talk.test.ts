@@ -24,6 +24,7 @@ const ORDER: [StepSaid["kind"], Said] = [
 const steps = (...said: [StepSaid["kind"], Said | null][]): StepSaid[] =>
   said.map(([kind, message], i) => ({
     ...{ n: i + 1, part: "gather", talk: 1, kind, state: "ok", pageId: null },
+    at: `2026-12-25T10:0${i}:00Z`,
     message: JSON.parse(JSON.stringify(message)),
   }));
 const text = (t: string) => ({ type: "text", text: t });
@@ -92,7 +93,7 @@ describe("a talk", () => {
   it("begins a new piece of work with a new order, and keeps what it has seen", () => {
     const page = {
       ...{ n: 1, id: "id-1", address: "https://a.example/", opened: "content" as const },
-      ...{ title: "T", day: null, at: "2026-12-25T10:00:00Z" },
+      ...{ title: "T", day: null, at: "2026-12-25T10:00:00Z", own: 900 },
     };
     const t = readTalk(
       steps(
@@ -103,13 +104,14 @@ describe("a talk", () => {
       ),
     );
     expect(t).toMatchObject({ done: false, took: [], refused: [], left: [], lookups: 1 });
+    expect([t.turns, t.orderedAt]).toEqual([0, "2026-12-25T10:03:00Z"]);
     expect([t.pages.size, t.knows.size, t.system]).toEqual([1, 1, "Sen araştırmacısın"]);
   });
 
   it("adds up what was learnt on the way: lookups, pages, addresses and what was handed in", () => {
     const page = (n: number) => ({
       ...{ n, id: `id-${n}`, address: `https://a.example/${n}`, opened: "content" as const },
-      ...{ title: "T", day: null, at: "2026-12-25T10:00:00Z" },
+      ...{ title: "T", day: null, at: "2026-12-25T10:00:00Z", own: 900 },
     });
     const t = readTalk(
       steps(

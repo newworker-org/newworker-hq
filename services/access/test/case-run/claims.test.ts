@@ -1,14 +1,15 @@
 // What a researcher hands in, piece by piece (src/case-run/claims.ts). Pure: the pages stand here.
 
 import { describe, expect, it } from "vitest";
-import { claimsWork } from "../../src/case-run/claims.js";
+import { type ClaimsJob, claimsWork } from "../../src/case-run/claims.js";
 import type { LeftOut, PageSeen, Said } from "../../src/case-run/talk.js";
 import { claimsFaults, claimsFile } from "../../src/customer/forms.js";
 import { version } from "../customer/sample.js";
 
 const page = (n: number, more: Partial<PageSeen> = {}): PageSeen => ({
   ...{ n, id: `id-${n}`, address: `https://ornek-ambalaj.example/${n}`, opened: "content" },
-  ...{ title: `Sayfa ${n}`, day: "2026-12-02", at: `2026-12-25T10:0${n}:00Z`, ...more },
+  ...{ title: `Sayfa ${n}`, day: "2026-12-02", at: `2026-12-25T10:0${n}:00Z` },
+  ...{ own: 900, ...more },
 });
 const WORDS: Record<string, string[]> = {
   "id-1": [
@@ -27,15 +28,17 @@ const PAGES = [
 const clock = { now: () => new Date("2026-12-25T10:30:00Z") };
 
 /** A talk that hands in one piece after the other, as the loop does it. */
-function talk(pages = PAGES, answered: string[] = []) {
+function talk(pages = PAGES, more: Partial<ClaimsJob> = {}) {
   const work = claimsWork({
     ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock },
     ...{ case: "https://ornek-ambalaj.example", by: { agent: "researcher", model: "ornek-model" } },
-    ...{ answered: new Set(answered), startedAt: "2026-12-25T10:00:00Z" },
+    ...{ before: new Map(), has: new Set(), said: new Set(), absentNeeds: 600 },
     words: async (p) => WORDS[p.id] ?? [],
+    ...more,
   });
   const so = { took: [] as unknown[], refused: [] as string[], left: [] as LeftOut[], lookups: 5 };
-  const now = () => ({ ...so, pages: new Map(pages.map((p) => [p.n, p])) });
+  const orderedAt = "2026-12-25T10:00:00Z";
+  const now = () => ({ ...so, orderedAt, pages: new Map(pages.map((p) => [p.n, p])) });
   return {
     still: () => work.still(now()),
     async hand(input: unknown) {
@@ -160,9 +163,19 @@ describe("a piece of a researcher's work", () => {
       { from: "g", to: "z", kind: "rests_on" },
       { from: "g", to: 4, kind: "corrects" },
     ];
-    const { said, text } = await talk().hand({ claims: [OWNER, guess], ties });
+    const t = talk(PAGES, { before: new Map([[4, "owner"]]) });
+    const { said, text } = await t.hand({ claims: [OWNER, guess], ties });
     expect(text).toMatch(/there is no claim "z"/);
     expect((said.took as { ties: unknown[] }).ties).toEqual([ties[0], ties[2]]);
+  });
+  it("doesn't believe a page with a few words of its own that something is missing, and still quotes it", async () => {
+    const t = talk([page(1, { own: 599 }), page(2, { own: 600 })]);
+    const nothing = { ...TROUBLE, looked_at: [1, 2] };
+    const { said, text } = await t.hand({ claims: [OWNER, nothing] });
+    expect(text).toMatch(/^Taken: a\./);
+    expect(text).toMatch(/d: page 1 has only 599 letters of its own.*Write unknown, not absent/);
+    expect(said.refused).toEqual(["claim d"]);
+    expect((await t.hand({ claims: [TROUBLE] })).text).toMatch(/^Taken: d\./);
   });
   it("says it when it can't read a piece at all", async () => {
     const { said, text } = await talk().hand({ claims: "a, b" });
@@ -176,7 +189,8 @@ describe("the whole of it", () => {
 
   it("becomes a claims/1 file that holds", async () => {
     const t = talk();
-    const { file } = await t.hand({ ...all, done: true });
+    const { file, said } = await t.hand({ ...all, done: true, note: "Sayfa 3 bizi almadı." });
+    expect(said.note).toBe("Sayfa 3 bizi almadı.");
     const read = claimsFile.parse(file);
     expect(claimsFaults(read, version(), new Set())).toEqual([]);
     expect(read).toMatchObject({
@@ -226,8 +240,40 @@ describe("the whole of it", () => {
     });
   });
   it("asks nothing that the case has an answer to already", async () => {
-    const t = talk(PAGES, ["owner", "buyer", "trouble", "changed"]);
+    const questions = ["owner", "buyer", "trouble", "changed"];
+    const t = talk(PAGES, {
+      ...{ before: new Map(questions.map((q, i) => [i + 1, q])), has: new Set(questions) },
+      said: new Set(["steady", "bankrupt", "nothing_new"]),
+    });
     expect(t.still()).toBe("Every must question has a claim.");
+    expect((await t.hand({ done: true })).text).toMatch(
+      /nothing was said to signal recent_change\./,
+    );
+    // It looked again and has nothing to add. The case keeps what it has.
+    expect((await t.hand({ done: true })).file).toMatchObject({ claims: [], ties: [] });
+  });
+  it("asks in a repair for what fell and nothing else, and says of what stays open that it wasn't proven", async () => {
+    const t = talk(PAGES, {
+      before: new Map([
+        [1, "owner"],
+        [2, "trouble"],
+        [3, "changed"],
+      ]),
+      said: new Set(["steady", "recent_change", "bankrupt", "nothing_new"]),
+      only: { questions: new Set(["trouble"]), answers: new Set(["steady", "bankrupt"]) },
+    });
+    expect(t.still()).toBe("Must questions without a claim: trouble.");
+    expect((await t.hand({ done: true })).text).toMatch(
+      /nothing was said to question trouble, signal steady, stop bankrupt\./,
+    );
+    const read = claimsFile.parse((await t.hand({ done: true })).file);
+    expect(read.claims).toMatchObject([
+      {
+        question: "trouble",
+        mark: "unknown",
+        text: "Bulduğumuz cevabı sayfasında doğrulayamadık.",
+      },
+    ]);
   });
   it("is no file when no page was opened", async () => {
     const t = talk([]);

@@ -104,6 +104,8 @@ describe("the page reader", () => {
         { address: "https://www.youtube.com/embed/ornek", words: "Ustamız anlatıyor" },
       ],
       ...{ unseen: [], links: [], pictures: { silent: 0, said: [] } },
+      // The letters of <main>, without the menu, the foot and the film's words.
+      own: `Sabun${LONG}DefneZeytin & gül`.length,
     });
     // One page, and nothing that stands on it.
     expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt", "www.ornek-marka.example/tr"]);
@@ -258,6 +260,22 @@ describe("the page reader", () => {
     const lost = await r.open("http://ornek-yeni.example/", known);
     expect(lost).toMatchObject({ opened: "failed" });
     expect(askedAt()).not.toContain("ornek-yeni.example/");
+  });
+
+  it("opens nothing without a line for a customer's run, not even robots.txt", async () => {
+    sites = {
+      "ornek-liste.example/": page(`<p>${LONG}</p>`),
+      "ornek-yeni.example/": page(`<p>${LONG}</p>`),
+    };
+    const r = start();
+    const open = { host: "ornek-liste.example", verdict: "open" as const };
+    const known = doors({ sites: [open], first: null });
+    expect((await r.open("http://ornek-liste.example/", known)).opened).toBe("content");
+    asked.length = 0;
+    expect(await r.open("http://ornek-yeni.example/", known)).toMatchObject({
+      ...{ opened: "shut", why: "terms" },
+    });
+    expect(asked).toEqual([]);
   });
 
   it("does not take an address it can't mean: no web address, a password in it, a port, a number", async () => {

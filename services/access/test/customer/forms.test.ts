@@ -11,6 +11,8 @@ import {
   customerFile,
   profileFile,
   readForm,
+  type SourcesFile,
+  sourcesFaults,
   teamFile,
   type VersionFile,
   versionFaults,
@@ -26,6 +28,26 @@ const changed = (value: unknown, change: (v: Loose) => void): Loose => {
 };
 const faultsOf = (read: { ok: true } | { ok: false; faults: string[] }) =>
   read.ok ? [] : read.faults;
+
+describe("the list of sites", () => {
+  const list = json("sources.json") as SourcesFile;
+  const withOpen = (n: number): SourcesFile => ({
+    ...list,
+    sources: [
+      ...list.sources.filter((s) => s.verdict !== "open"),
+      ...Array.from({ length: n }, (_, i) => ({
+        ...{ host: `ornek-${i}.example`, verdict: "open" as const, read_on: "2026-12-20" },
+        ...{ terms: null, says: "Örnek." },
+      })),
+    ],
+  });
+  it("may have no more open sites than one search can name, so a run never meets such a list", () => {
+    expect(sourcesFaults(withOpen(200), [])).toEqual([]);
+    expect(sourcesFaults(withOpen(201), [])).toEqual([
+      "sources: 201 sites are open, and one search can name 200 of them",
+    ]);
+  });
+});
 
 describe("a customer's file", () => {
   const good = yaml(join(FIXTURES, "customer.yaml"));
@@ -274,6 +296,22 @@ describe("a researcher's file", () => {
       if (fault) for (const c of v.claims) c.read_at = "2026-12-25T09:00:00+03:00";
     });
     expect(check(file).join("\n")).toMatch(fault ? /^work: it ended before it started$/ : /^$/);
+  });
+
+  it("an answer may rest on a claim that is in the case already, by its number", () => {
+    const [signal] = good.signals as Loose[];
+    const question = good.claims.find((x: Loose) => x.key === signal.claims[0]).question;
+    const other = version().team.questions.find((q) => !q.feeds.includes(signal.signal))?.key;
+    const file = changed(good, (v) => (v.signals[0].claims = [12]));
+    const faults = (before: [number, string][]) => {
+      const read = readForm(claimsFile, file);
+      return read.ok
+        ? claimsFaults(read.value, version(), new Set(), new Map(before))
+        : read.faults;
+    };
+    expect(faults([[12, question]])).toEqual([]);
+    expect(faults([])).toEqual([`signal ${signal.signal}: there is no claim 12 in this case`]);
+    expect(faults([[12, other ?? ""]])[0]).toMatch(/claim 12 answers ".*", which says nothing/);
   });
 
   it("only a claim that names somebody needs the label", () => {

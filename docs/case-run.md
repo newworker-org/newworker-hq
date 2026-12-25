@@ -2,6 +2,36 @@
 
 One order for one case is a **run** (`docs/contracts/data.md`, "A run on a case"). An agent of the run works in a **talk**: we give it an order, it searches, reads and hands in, and code writes down every step. The code is `services/access/src/case-run/`. How it asks its models and the search stands in `config/case-run.yaml`, which model does which part in `config/models.yaml` (`case_setups`).
 
+## The steps of a run
+
+After every step the run asks again what comes next (`steps.ts`), from the case and from what stands written down. So it makes no difference whether one program does the whole run or ten do a piece each.
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| `door` | code | looks the brand up in the customer's lists. On one of them the run ends before a model costs anything |
+| `quick` | the researcher | the quick look, up to the team's `lookups.quick`. Under the line, or with one question only the customer can answer, the run ends here |
+| `gather` | the researcher, same talk | the finished file, to the depth and the lookups of the order |
+| `check` | the checker | opens the pages again, `check_claims` at a time, each time in an empty talk. The claims of one page go together. A conclusion comes once what it rests on was seen |
+| `repair` | the researcher, same talk | once: what fell, with what the checker saw, and the answers that stood on it. `repair_lookups` more |
+| `recheck` | the checker | looks at what the repair brought |
+| `write` | the writer | the opening lines and a line for each part. No web. A team without a writer skips it |
+| `file` | code | the last score moves the case |
+
+- **The model that checks is never the one that gathered.** The three models stand in the order (`case_setups` in `config/models.yaml`).
+- **The researcher's one talk** holds up to three orders, so nothing is read or paid for twice.
+- **While a run works on a case, the case stays in work.** Its scores are made and kept. Only a stop rule, the quick look and the end of the run move it. A person who takes the case in hand stops the run.
+- **While a runner holds a run** it says so every 45 seconds. When the answer is no, because a person stopped it or another runner has it, the call on its way is broken off and counts at its highest cost.
+
+### What an agent is told, and what not
+
+| | Never changes in its talk | Its order |
+| --- | --- | --- |
+| researcher | its instructions, the questions up to the depth, the signals they feed, the stop rules of the mode, the profile and the customer's own clients | brand, mode, day, lookups, and the claims of the case by number |
+| checker | its instructions | the claims with their pages and quotes, and nothing of what they are good for: no question, no signal, no reason |
+| writer | its instructions and the profile | the claims that stand, without a source. Names of people stand as `[ad]` |
+
+No agent sees points, the line, where a case goes, or the list of whom never to contact. Whatever came from a page stands in an order between two marks, as data.
+
 ## A talk is what its steps say
 
 Before every call the talk is built again from the steps in the database (`talk.ts`). So a run that was stopped goes on with the same words, letter for letter. The provider needs that: it refuses a talk whose earlier words changed, and it reads the part it knows from its cache for a twentieth of the price.
@@ -15,7 +45,7 @@ Before every call the talk is built again from the steps in the database (`talk.
 
 | Tool | What it does | What code decides |
 | --- | --- | --- |
-| `search` | one to three ways to say the same thing, on the sites of our list that are open (`our_sites`) or on the whole web (`web`) | which sites those are, and what is left out of a search: phone numbers, e-mail addresses, numbers of papers |
+| `search` | one to three ways to say the same thing, on the sites of our list that are open (`our_sites`) or on the whole web (`web`) | which sites those are, and what no search may hold: phone numbers, e-mail addresses, numbers of papers, and the customer's own name or site, so nobody outside learns whom they look at |
 | `open` | one public page: its words, links, day, films, and how it opened | whether we may open the site (`docs/page-reader.md`), and whether the agent was given this address |
 | `hand_in` | its work, a few pieces at a time | whether each piece holds against the rules and against the page |
 
@@ -23,6 +53,7 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 
 - **It opens only an address it was given** in this talk: in its order, by a search, or on a page it read. The one exception are the `search_pages` of its team, where it puts words of its own into the address. So a page can't make an agent carry our words out in an address somebody made up.
 - **A page is told between two marks,** and nothing of ours stands there. A page can't write those marks itself. It is data, and there is no tool a page could use.
+- **A site without a line stays shut,** also the brand's own, until somebody has read its terms. A search marks it, and an agent that wants it opens it once: that costs nothing, and the run's page lists it for a person.
 - **Lookups:** a search is one and a page is one, also when it fails. A site we stay out of is none, and neither is the next part of a long page. The answer to every call says how many are left and which must questions have no claim yet. At the end of its lookups an agent can still hand in.
 
 ## Handing in claims
@@ -34,13 +65,20 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 - With `"done": true` the pieces become one `claims/1` file, which goes through the same rules as one that was handed in by command. What is still open is said once. The second `done` makes it `unknown`.
 - **Until then the claims are kept in the run, not in the case.** A run that stops for money keeps them and goes on with a higher limit.
 
+- **A page with a few words of its own shows nothing missing** (`absent_needs_chars`). It may be quoted. "There is none" on such a page is refused, and the agent writes `unknown`.
+- With the last piece the agent may leave a note for a person: which sites refused, which pages gave orders, what only a person can see.
+
+**A checker's verdict** counts only when the page was opened in its own talk, or tried. "It is not there" needs all the pages the claim names, each opened whole. A claim it never came to counts as not opened, and a conclusion it left out stays unchecked and gives no point.
+
+**A writer's line** is held against the rules alone, so one that can't stand doesn't take the others with it.
+
 ## When a talk doesn't go on
 
 | What happens | What the run does |
 | --- | --- |
 | a limit is reached | stops: `money`, and which limit |
-| HQ's switch, or this program stops | goes back in line, and goes on where it stands |
-| the provider or the search is down | waits longer each time, then goes on |
+| HQ's switch, or this program stops | goes back in line, and goes on where it stands. A call on its way may end first, because it is paid for either way. When the program has no time left for that, the call is broken off and counts at its highest cost |
+| the provider or the search is down | waits longer each time and says for which. After `wait_hours` without an answer it stops for a person: `waited` |
 | an answer is cut off | asks once more with room for a longer one. Cut twice: `failed` |
 | the model declines, or the finished work is refused twice | `failed`, for a person. We never change the model quietly |
 | it asks for nothing and hands in nothing, twice | `failed` |

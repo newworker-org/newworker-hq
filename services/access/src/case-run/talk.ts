@@ -16,6 +16,8 @@ export type PageSeen = {
   opened: Look["opened"];
   title: string | null;
   day: string | null;
+  /** How many letters of it are the page itself, without its menu and foot. */
+  own: number;
   /** When it was read. */
   at: string;
 };
@@ -27,6 +29,8 @@ export type Said = {
   tools?: ModelTool[];
   /** We, or a tool. */
   text?: string;
+  /** We: the numbers of the claims a check is about. */
+  about?: number[];
   /** The model: its content as it came, as one text, so that nobody changes a letter of it, and why it stopped. */
   reply?: string;
   stop?: string | null;
@@ -36,6 +40,9 @@ export type Said = {
 
   // What code learnt with it.
   lookup?: 1;
+  /** A search: where it looked, and how much it found. */
+  where?: "our_sites" | "web";
+  found?: number;
   page?: PageSeen;
   /** Addresses it may open from now on: as they were shown, and in full. */
   knows?: Record<string, string>;
@@ -44,6 +51,8 @@ export type Said = {
   refused?: string[];
   /** Claims refused twice. They stay out, and a person should know which question that hit. */
   left?: LeftOut[];
+  /** What the agent wants a person to know, in its own words. */
+  note?: string;
   /** The work is handed in. */
   done?: true;
 };
@@ -56,7 +65,9 @@ export type Talk = {
   messages: ModelMessage[];
   /** What the agent asked for and has no answer to yet. */
   calls: Call[];
-  /** How often the model answered. */
+  /** When the last order was given. */
+  orderedAt: string;
+  /** How often the model answered since then. */
   turns: number;
   /** Its last answer was cut off, so it is asked once more. */
   cut: boolean;
@@ -77,7 +88,8 @@ const WHOLE = new Set(["tool_use", "end_turn"]);
 
 export function readTalk(steps: readonly StepSaid[]): Talk {
   const talk: Talk = {
-    ...{ system: "", tools: [], messages: [], calls: [], turns: 0, cut: false, idle: false },
+    ...{ system: "", tools: [], messages: [], calls: [], cut: false, idle: false },
+    ...{ orderedAt: "", turns: 0 },
     ...{ lookups: 0, pages: new Map(), knows: new Map(), took: [], refused: [] },
     ...{ left: [], done: false },
   };
@@ -91,7 +103,10 @@ export function readTalk(steps: readonly StepSaid[]): Talk {
     if (said === null) continue;
     // Another order is another piece of work in the same talk. What it has seen, it keeps.
     if (step.kind === "order")
-      Object.assign(talk, { took: [], refused: [], left: [], done: false });
+      Object.assign(talk, {
+        ...{ took: [], refused: [], left: [], done: false },
+        ...{ orderedAt: step.at, turns: 0 },
+      });
     if (said.reply !== undefined) {
       talk.turns += 1;
       talk.cut = said.stop === "max_tokens";

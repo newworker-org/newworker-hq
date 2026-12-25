@@ -69,6 +69,7 @@ const page = (address: string, more: object = {}): Look => ({
     unseen: [],
     links: [],
     pictures: { silent: 0, said: [] },
+    own: 700,
     ...more,
   },
 });

@@ -31,6 +31,11 @@ const shape = z
     page_chars: z.number().int().min(1000).max(100_000),
     menu_elsewhere: z.number().int().min(0).max(200),
     turns_over_lookups: z.number().int().min(5).max(200),
+    absent_needs_chars: z.number().int().min(0).max(10_000),
+    check_claims: z.number().int().min(1).max(50),
+    check_lookups: z.number().int().min(1).max(200),
+    repair_lookups: z.number().int().min(0).max(100),
+    wait_hours: z.number().int().min(1).max(72),
     search: z.strictObject({
       url: z.url({ protocol: /^https$/ }),
       mode: z.enum(["turbo", "fast", "basic", "advanced"]),
@@ -53,6 +58,11 @@ const shape = z
       pageChars: c.page_chars,
       menuElsewhere: c.menu_elsewhere,
       turnsOverLookups: c.turns_over_lookups,
+      absentNeedsChars: c.absent_needs_chars,
+      checkClaims: c.check_claims,
+      checkLookups: c.check_lookups,
+      repairLookups: c.repair_lookups,
+      waitHours: c.wait_hours,
     },
     search: {
       ...{ url: c.search.url, mode: c.search.mode, results: c.search.results },

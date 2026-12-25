@@ -10,6 +10,7 @@ import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
 import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead, wordsOf } from "./pages.js";
 import { addReading } from "./reading.js";
+import { door, runCase } from "./run-case.js";
 import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
 import { loadSites, type NewSites } from "./sites.js";
@@ -24,7 +25,17 @@ import {
 import { writeOut } from "./written.js";
 
 export type { After, Stands } from "./case.js";
-export type { NewRun, RunEnd, RunHeld, RunPart, RunSetup, RunStep, TakenRun } from "./runs.js";
+export type { RunCase, RunClaim } from "./run-case.js";
+export type {
+  NewRun,
+  RunEnd,
+  RunHeld,
+  RunPart,
+  RunSetup,
+  RunStep,
+  StepSaid,
+  TakenRun,
+} from "./runs.js";
 export { Refused } from "./tx.js";
 
 /** A day in a time zone, written 2026-12-25. */
@@ -50,6 +61,11 @@ export function customers(pool: DbPool, clock: Clock) {
   const inRun = <T>(run: runs.RunHeld, who: string, work: (tx: CustomerTx) => Promise<T>) =>
     inCustomer(pool, run.customerId, who, work);
   const RUNNER = "rule:runner";
+  /** What a runner that no longer has its run is told: nothing was written. */
+  const orNotMine = (cause: unknown): false => {
+    if (cause instanceof Refused && cause.lines[0] === runs.NOT_MINE) return false;
+    throw cause;
+  };
 
   return {
     idOfShort: (short: string) => idOfShort(pool, short),
@@ -62,10 +78,11 @@ export function customers(pool: DbPool, clock: Clock) {
     /** Saves the list of sites whose terms somebody read. One for every customer. The same content twice is one list. */
     loadSites: (l: NewSites) => loadSites(pool, l),
     /** Which sites a case may open, and the list of sites that stands (docs/page-reader.md). */
-    doors: async (caseId: string): Promise<Doors & { listId: string | null }> => ({
-      ...(await inCase(caseId, null, (tx) => linesOf(tx, caseId))),
-      first: (host) => firstOn(pool, caseId, host),
-    }),
+    doors: async (caseId: string) =>
+      ({
+        ...(await inCase(caseId, null, (tx) => linesOf(tx, caseId))),
+        first: (host: string) => firstOn(pool, caseId, host),
+      }) satisfies Doors,
     /** Sites that wait for somebody to read their terms: each was opened for one brand. */
     sitesToRead: () => sitesToRead(pool),
     /** Keeps what the reader said of a page. Its id, or null for what was no address. */
@@ -126,8 +143,22 @@ export function customers(pool: DbPool, clock: Clock) {
       inRun(run, RUNNER, (tx) => runs.keepRun(tx, run, seconds)),
     giveBackRun: (run: runs.RunHeld, how: Parameters<typeof runs.giveBackRun>[2]) =>
       inRun(run, RUNNER, (tx) => runs.giveBackRun(tx, run, how)),
+    waitRun: (run: runs.RunHeld, how: Parameters<typeof runs.waitRun>[2]) =>
+      inRun(run, RUNNER, (tx) => runs.waitRun(tx, run, how)),
+    /** The case as this run sees it. Null: no longer this runner's. */
+    runCase: (run: runs.TakenRun) =>
+      inRun(run, RUNNER, async (tx) => runCase(tx, run, await today(tx))),
+    /** The run's first step: the customer's lists. On one of them the run ends here. */
+    door: (run: runs.TakenRun) =>
+      inRun(run, RUNNER, async (tx) => door(tx, run, await today(tx))).catch(orNotMine),
     endRun: (run: runs.RunHeld, end: runs.RunEnd) =>
       inRun(run, RUNNER, (tx) => runs.endRun(tx, run, end)),
+    /** Its work is done: the run ends, and its last score moves the case. False: no longer this runner's. */
+    finishRun: (run: runs.TakenRun) =>
+      inRun(run, RUNNER, async (tx) => cases.finishRun(tx, run, await today(tx))).catch(orNotMine),
+    claimsOfRun: (run: runs.RunHeld) => inRun(run, RUNNER, (tx) => runs.claimsOfRun(tx, run.id)),
+    saveTally: (run: runs.RunHeld, tally: object) =>
+      inRun(run, RUNNER, (tx) => runs.saveTally(tx, run, tally)),
     addStep: (run: runs.RunHeld, step: runs.RunStep & { who: string }) =>
       inRun(run, step.who, (tx) => runs.addStep(tx, run, step)),
     stepsSaid: (run: runs.RunHeld) => inRun(run, RUNNER, (tx) => runs.stepsSaid(tx, run.id)),

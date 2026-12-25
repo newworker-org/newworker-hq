@@ -1,0 +1,430 @@
+// A whole run of a customer's team (src/case-run/run.ts): from its order to the finished file, through the real database and
+// the real money wrapper. The models, the search service and the pages are made up, and so is every name.
+// Own database (vitest.config.ts): any run there is may be taken, and the list of sites is one for all.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readCaseRunConfig } from "../../src/case-run/config.js";
+import { type Runs, workRun } from "../../src/case-run/run.js";
+import type { SourcesFile } from "../../src/customer/forms.js";
+import { customers, type TakenRun } from "../../src/data/customer/index.js";
+import { createModel } from "../../src/model/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import { json } from "../customer/sample.js";
+import {
+  does,
+  makeWorld,
+  page,
+  SITE,
+  type Turn,
+  type World,
+  wordsOf,
+} from "../support/case-world.js";
+import { fakeCards } from "../support/model.js";
+import { makeCustomer } from "./customer-support.js";
+import { ACCESS_URL, asOwner } from "./support.js";
+
+const pool = nodePool(ACCESS_URL, () => {});
+const clock = { now: () => new Date() };
+const db = customers(pool, clock);
+const owner = (sql: string, values: unknown[] = []) => asOwner(sql, values, true);
+const config = readCaseRunConfig();
+const MODELS = {
+  gather: "ornek-model-sammelt",
+  check: "ornek-model-prueft",
+  write: "ornek-model-schreibt",
+};
+const ZAM = "https://ornek-dergi.example/zam";
+
+const HOME = page(`${SITE}/`, {
+  title: "Örnek Ambalaj",
+  text: "Örnek Holding çatısı altında cam kavanoz üretiyoruz. Bursa ve İzmir'de iki tesisimiz var.",
+  links: [{ words: "Basın", address: `${SITE}/basin` }],
+});
+const PRESS = page(`${SITE}/basin`, {
+  ...{ title: "Fiyatlar", date: "2026-12-02" },
+  text: "Örnek Ambalaj, 1 Aralık itibarıyla fiyatlarını yüzde 12 artırdı.",
+});
+const NEWS = page(ZAM, { title: "Dergi", text: "Örnek Ambalaj'ın üç tesisi olduğu söyleniyor." });
+let w: World;
+
+beforeAll(async () => {
+  // A dollar for a million tokens, in and out.
+  for (const model of Object.values(MODELS))
+    await asOwner(
+      `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+       values ($1, '2020-01-01', 1, 1, 1, 1, 1)`,
+      [model],
+    );
+  await asOwner("update budget set usd = 100000 where scope = 'month'");
+  const file = json("sources.json") as SourcesFile;
+  const line = {
+    ...file.sources[0],
+    host: "ornek-ambalaj.example",
+  } as SourcesFile["sources"][number];
+  const { by } = await makeCustomer(db);
+  await db.loadSites({ file: { ...file, sources: [...file.sources, line] }, who: by });
+});
+afterAll(() => pool.end());
+beforeEach(async () => {
+  w = makeWorld(HOME, PRESS, NEWS);
+  for (const { id } of await owner("select id from case_run where ended_at is null"))
+    await db.stopRun(String(id), "rule:test");
+});
+
+// ---------- a run ----------
+async function ordered({ goal = "file", name = "Örnek Ambalaj", limitUsd = "100" } = {}) {
+  const mine = await makeCustomer(db);
+  const caseId = await mine.newCase(name, SITE);
+  const id = await db.orderRun({
+    ...{ caseId, goal: goal as "file" | "card", limitUsd, who: mine.by },
+    setup: { models: MODELS, depth: "standard", questions: 5, lookups: 12 },
+  });
+  return { mine, caseId, id };
+}
+async function taken(): Promise<TakenRun | null> {
+  await owner("update case_run set wake_at = now() where state = 'waiting'");
+  return db.takeRun(600);
+}
+const runner = (more: Partial<Runs> = {}): Runs => ({
+  ...{ db, config, clock, reader: w.reader, fetch: w.fetch, searchKey: "ornek-anahtar" },
+  ...{ stops: new AbortController().signal, cut: new AbortController().signal },
+  modelOf: (data, signal) =>
+    createModel({
+      ...{ data, signal, provider: w.fake, cards: fakeCards({}), clock, log: () => {} },
+      stepRetryMs: [0, 0],
+    }),
+  ...more,
+});
+async function works(more: Partial<Runs> = {}) {
+  const run = await taken();
+  if (!run) throw new Error("no run waits");
+  await workRun(runner(more), run);
+  return run;
+}
+const state = async (id: string) =>
+  (await owner("select state, reason, detail from case_run where id = $1", [id]))[0];
+const caseState = async (caseId: string) =>
+  (await owner("select state from case_state where case_id = $1 and until is null", [caseId]))[0]
+    ?.state;
+/** The orders of a run: its part, its talk and the model that answered first. */
+const orders = async (id: string) =>
+  (
+    await owner(
+      `select s.part, s.talk, (select x.model from case_step x where x.run_id = s.run_id and x.n > s.n and x.kind = 'model' order by x.n limit 1) as model
+         from case_step s where s.run_id = $1 and s.kind = 'order' order by s.n`,
+      [id],
+    )
+  ).map((s) => [s.part, s.talk, s.model]);
+const claims = async (caseId: string) =>
+  (
+    await owner(
+      `select c.no, c.question, c.mark, (select verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
+         from case_claim c where c.case_id = $1 order by c.no`,
+      [caseId],
+    )
+  ).map((c) => [c.no, c.question, c.mark, c.verdict].join(" "));
+
+// ---------- what the models do ----------
+const open = (address: string) => does("open", { address });
+const hand = (input: object) => does("hand_in", input);
+const OWNER = {
+  ...{ key: "a", question: "owner", mark: "sourced", page: 1, value: "Örnek Holding" },
+  ...{ text: "Cam kavanoz üretiyor.", quote: "Örnek Holding çatısı altında cam kavanoz" },
+};
+const QUICK_WORK = {
+  claims: [
+    OWNER,
+    {
+      ...{ key: "b", question: "changed", mark: "sourced", page: 2, event: "price_rise" },
+      ...{ happened_on: "2026-12-01", text: "Zam yaptı.", quote: "fiyatlarını yüzde 12 artırdı" },
+    },
+    {
+      ...{
+        key: "c",
+        question: "buyer",
+        mark: "unknown",
+        looked_at: [1],
+        searched: ["satış müdürü"],
+      },
+      text: "Satışı kimin yürüttüğü bulunamadı.",
+    },
+    {
+      ...{ key: "d", question: "trouble", mark: "sourced", absent: true, value: "no" },
+      ...{ text: "Bu sayfada iflas kaydı yok.", looked_at: [2] },
+    },
+  ],
+  signals: [
+    { signal: "steady", answer: "full", claims: ["d"], why: "Evet: kayıt yok." },
+    { signal: "recent_change", answer: "full", claims: ["b"], why: "Evet: zam yaptı." },
+  ],
+  stops: [{ rule: "bankrupt", answer: "no", claims: ["d"], why: "Hayır: kayıt yok." }],
+  done: true,
+};
+const QUICK = [open(`${SITE}`), open("/basin"), hand(QUICK_WORK)];
+const plants = (key: string, page: number, quote: string) => ({
+  ...{ key, question: "second_plant", mark: "sourced", page, quote, value: "2" },
+  text: "Birden fazla tesisi var.",
+});
+const PLANT = { signal: "backup_plant", answer: "full", why: "Evet: iki tesis." };
+const GATHER = [
+  does("search", { words: ["örnek ambalaj tesis"], where: "our_sites" }),
+  open(ZAM),
+  hand({
+    claims: [
+      plants("e", 3, "üç tesisi olduğu söyleniyor"),
+      {
+        ...{ key: "g", question: "owner", mark: "guess", text: "Kavanozu kendisi yapıyor." },
+        basis: "Sitesinde öyle duruyor.",
+      },
+    ],
+    ties: [{ from: "g", to: 1, kind: "rests_on" }],
+    signals: [{ ...PLANT, claims: ["e"] }],
+    done: true,
+  }),
+];
+const says = (verdict: string, ...numbers: number[]) =>
+  numbers.map((claim) => ({ claim, verdict, saw: "Sayfada böyle." }));
+const CHECK = [
+  ...[open(`${SITE}/`), open(`${SITE}/basin`), open(ZAM)],
+  hand({ checks: [...says("holds", 1, 2, 4), ...says("does_not_hold", 5)], done: true }),
+  // The conclusion has a talk of its own, once what it rests on was seen.
+  hand({ checks: says("holds", 6), done: true }),
+];
+const REPAIR = [
+  hand({
+    claims: [plants("h", 1, "Bursa ve İzmir'de iki tesisimiz var")],
+    signals: [{ ...PLANT, claims: ["h"] }],
+    done: true,
+  }),
+];
+const RECHECK = [open(`${SITE}/`), hand({ checks: says("holds", 7), done: true })];
+const WRITE = [
+  hand({
+    lines: [
+      {
+        ...{ about: "idea", text: "Teslim süresini konuşun.", because: "Fiyat arttı." },
+        ...{ claims: [2], profile: ["price-first"] },
+      },
+      {
+        ...{ about: "first_words", text: "Yeni fiyatlarınızı gördük." },
+        ...{ because: "Zam taze.", claims: [2] },
+      },
+    ],
+    done: true,
+  }),
+];
+const ALL: Turn[] = [...QUICK, ...GATHER, ...CHECK, ...REPAIR, ...RECHECK, ...WRITE];
+const FOUND = [
+  ...["1 owner sourced holds", "2 changed sourced holds", "3 buyer unknown "],
+  ...["4 trouble sourced holds", "5 second_plant sourced does_not_hold", "6 owner guess holds"],
+  "7 second_plant sourced holds",
+];
+const LINES = ["8 reading_idea guess ", "9 reading_first_words guess "];
+
+describe("a whole run", () => {
+  it("goes from its order to a file a person can decide on", async () => {
+    const { id, caseId } = await ordered();
+    w.plays(...ALL);
+    await works();
+    expect(await state(id)).toEqual({ state: "done", reason: null, detail: null });
+    expect(await caseState(caseId)).toBe("to_decide");
+    expect(await claims(caseId)).toEqual([...FOUND, ...LINES]);
+    expect(await orders(id)).toEqual([
+      ["quick", 1, MODELS.gather],
+      ["gather", 1, MODELS.gather],
+      ["check", 2, MODELS.check],
+      ["check", 3, MODELS.check],
+      ["repair", 1, MODELS.gather],
+      ["recheck", 4, MODELS.check],
+      ["write", 5, MODELS.write],
+    ]);
+    expect(await owner("select tally from case_run where id = $1", [id])).toEqual([
+      {
+        tally: {
+          searches: {
+            our_sites: { made: 1, found: 2, opened: 1, held: 0 },
+            web: { made: 0, found: 0, opened: 0, held: 0 },
+          },
+          left: {},
+        },
+      },
+    ]);
+  });
+
+  it("gives the checker and the writer an empty talk, without a word of whoever came before", async () => {
+    await ordered();
+    w.plays(...ALL);
+    await works();
+    const of = (model: string) => w.fake.sent.filter((r) => r.model === model);
+    for (const r of [...of(MODELS.check), ...of(MODELS.write)]) {
+      const words = JSON.stringify([r.system, r.messages]);
+      expect(words).not.toMatch(/researcher|second_plant|steady|backup_plant|Evet: /);
+    }
+    // Each talk of the checker begins with its order alone.
+    const first = of(MODELS.check).filter((r) => wordsOf(r).length === 1);
+    expect(first).toHaveLength(3);
+    expect(of(MODELS.write).map((r) => JSON.stringify(r.system))).toEqual([
+      expect.stringContaining("# Writer"),
+    ]);
+  });
+
+  it("costs what its steps cost, and HQ's own count without a name says the same", async () => {
+    const before = async () =>
+      Number(
+        (await asOwner("select coalesce(sum(cost_usd), 0)::float as usd from spend_kept"))[0]?.usd,
+      );
+    const was = await before();
+    const { id } = await ordered();
+    w.plays(...ALL);
+    await works();
+    const [sum] = await owner(
+      "select sum(cost_usd)::float as usd from case_step where run_id = $1",
+      [id],
+    );
+    // Every call to a model costs 0.0002 here, and the one search 0.005.
+    expect(sum?.usd).toBeCloseTo(ALL.length * 0.0002 + 0.005, 6);
+    expect((await before()) - was).toBeCloseTo(Number(sum?.usd), 6);
+    expect(await asOwner("select 1 from spend_held")).toEqual([]);
+  });
+
+  it("stopped after every single call and taken by another runner each time, ends the same and costs the same", async () => {
+    const { id, caseId } = await ordered();
+    const rest = w.plays(...ALL);
+    for (let takes = 0; rest.length > 0; takes++) {
+      if (takes > ALL.length) throw new Error("it goes round in circles");
+      const stop = new AbortController();
+      const before = rest.length;
+      // The answer came, and the program stops before it does anything with it.
+      const waits = runner({ stops: stop.signal });
+      const run = await taken();
+      if (!run) throw new Error("no run waits");
+      const said = waits.db.stepsSaid;
+      waits.db = {
+        ...waits.db,
+        stepsSaid: async (r) => {
+          if (rest.length < before) stop.abort();
+          return said(r);
+        },
+      };
+      await workRun(waits, run);
+    }
+    expect((await state(id))?.state).toBe("waiting");
+    await works();
+    expect((await state(id))?.state).toBe("done");
+    expect(await caseState(caseId)).toBe("to_decide");
+    expect(await claims(caseId)).toEqual([...FOUND, ...LINES]);
+    expect(w.fake.sent).toHaveLength(ALL.length);
+    expect([w.opened.length, w.asked.length]).toEqual([7, 1]);
+  });
+});
+
+describe("a repair", () => {
+  it("may find nothing: then the file says so, and the run goes on to its end", async () => {
+    const { id, caseId } = await ordered();
+    const done = hand({ done: true });
+    w.plays(...QUICK, ...GATHER, ...CHECK, done, done, ...WRITE);
+    await works();
+    expect((await state(id))?.state).toBe("done");
+    expect(await claims(caseId)).toEqual([
+      ...FOUND.slice(0, 6),
+      ...["7 second_plant unknown ", "8 reading_idea guess ", "9 reading_first_words guess "],
+    ]);
+  });
+  it("may have nothing to add where another claim answers the question already", async () => {
+    const { id, caseId } = await ordered();
+    const [search, news, first] = GATHER as [Turn, Turn, { name: string; input: object }[]];
+    const input = first[0]?.input as { claims: object[] };
+    const more = { ...input, claims: [...input.claims, plants("f", 1, "iki tesisimiz var")] };
+    const [a, b, c] = CHECK as [Turn, Turn, Turn];
+    const checks = [...says("holds", 1, 2, 4, 7), ...says("does_not_hold", 5)];
+    const done = hand({ done: true });
+    w.plays(
+      ...[...QUICK, search, news, hand(more), a, b, c, hand({ checks, done: true })],
+      ...[hand({ checks: says("holds", 6), done: true }), done, done, ...WRITE],
+    );
+    await works();
+    expect((await state(id))?.state).toBe("done");
+    expect(await claims(caseId)).toHaveLength(9);
+    expect(await orders(id)).toContainEqual(["repair", 1, MODELS.gather]);
+  });
+});
+
+describe("a run that ends early", () => {
+  it("stops at the door for a brand on the customer's list, before any model is asked", async () => {
+    const { id, caseId } = await ordered({ name: "Örnek Teneke" });
+    w.plays();
+    await works();
+    expect(await state(id)).toEqual({ state: "stopped", reason: "rule", detail: "never_contact" });
+    expect(await caseState(caseId)).toBe("closed");
+    expect([w.fake.sent.length, w.opened.length]).toEqual([0, 0]);
+    expect(
+      await owner("select part, kind, cost_usd::float as usd from case_step where run_id = $1", [
+        id,
+      ]),
+    ).toEqual([{ part: "door", kind: "note", usd: 0 }]);
+  });
+  it("goes no further when the quick look leaves the brand under the line", async () => {
+    const { id, caseId } = await ordered();
+    const [, , last] = QUICK;
+    const none = { signal: "steady", answer: "none", claims: ["d"], why: "Hayır." };
+    const poor = { ...QUICK_WORK, signals: [none, ...QUICK_WORK.signals.slice(1)] };
+    expect(last).toBeDefined();
+    w.plays(...QUICK.slice(0, 2), hand(poor));
+    await works();
+    expect(await state(id)).toEqual({ state: "stopped", reason: "below_line", detail: null });
+    expect(await caseState(caseId)).toBe("later");
+  });
+  it("of the quick look alone is done after it", async () => {
+    const { id, caseId } = await ordered({ goal: "card" });
+    w.plays(...QUICK);
+    await works();
+    expect((await state(id))?.state).toBe("done");
+    expect(await caseState(caseId)).toBe("reading");
+    expect(await orders(id)).toEqual([["quick", 1, MODELS.gather]]);
+  });
+  it("breaks off a call that is on its way when a person stops it, and counts the call", async () => {
+    const { mine, id } = await ordered();
+    w.plays(...ALL);
+    let ended = false;
+    w.fake.during = async () => {
+      if (w.fake.sent.length < 2) return;
+      await db.stopRun(id, mine.by);
+      await new Promise((done) => setTimeout(done, 3000));
+      ended = true;
+    };
+    await works({ keepEveryMs: 50 });
+    expect(ended).toBe(false);
+    expect(await state(id)).toEqual({ state: "stopped", reason: "person", detail: null });
+    const calls = await owner(
+      "select state, cost_usd::float as usd from case_step where run_id = $1 and kind = 'model' order by n",
+      [id],
+    );
+    expect(calls).toHaveLength(2);
+    // Nobody knows what the second one cost, so it counts at the most it could.
+    expect(Number(calls[1]?.usd)).toBeGreaterThan(Number(calls[0]?.usd));
+    expect(await asOwner("select 1 from spend_held")).toEqual([]);
+  });
+});
+
+describe("a site nobody has read the terms of", () => {
+  it("stays shut, costs no lookup, and is kept for a person to read", async () => {
+    const { id } = await ordered({ goal: "card" });
+    w.finds = ["https://ornek-yeni.example/a"];
+    const [first, second, last] = QUICK as [Turn, Turn, Turn];
+    const web = does("search", { words: ["örnek ambalaj"], where: "web" });
+    w.plays(first, second, web, open("https://ornek-yeni.example/a"), last);
+    await works();
+    expect(w.opened).not.toContain("https://ornek-yeni.example/a");
+    const said = await owner(
+      "select message ->> 'text' as text from case_step where run_id = $1 and kind in ('search', 'page') order by n",
+      [id],
+    );
+    expect(said[2]?.text).toContain("Not open yet: nobody of ours has read the terms");
+    expect(said[3]?.text).toMatch(
+      /Nobody of ours has read the terms of this site yet\.\nLookups left: 7\./,
+    );
+    expect(
+      await owner("select address from case_page where run_id = $1 and why = 'terms'", [id]),
+    ).toEqual([{ address: "https://ornek-yeni.example/a" }]);
+  });
+});

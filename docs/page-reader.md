@@ -11,6 +11,7 @@ In this order, before the page is asked for:
 1. **Is it an address?** http or https, a name and not a number, no password, no port.
 2. **Is the site closed?** Closed for good are the hosts in `config/pages.yaml`, those in the team's own file (`closed_hosts`), and every site whose line says `closed`.
 3. **Has somebody read its terms?** `ask` means nobody opens it until we asked and got a yes, not for the first brand either. A site without a line may be opened for one brand, across all customers. Before the second one somebody has to read its terms and write the line. The brand's own site and the customer's need none.
+   **A customer's run is stricter:** it opens no site without a line, the brand's own included, and doesn't even ask for its robots.txt. Such a page is kept as `shut`, `terms`, costs no lookup, and stands on the run's page for a person.
 4. **What does its robots.txt say?** It is read first, once for a site, and every name in `robots_names` has to be let in. When it can't be read, the site stays shut. When there is none, it is open.
 
 Whether a brand is the first on a site without a line is asked last, right before the page itself, and a yes is kept at once (`site_first`). So of two brands that ask at the same moment one gets it. A site counts with everything above and below it: `haber.ornek.example` is `ornek.example`. It counts as opened from the moment we ask for a page, also when the site then says no.
@@ -33,6 +34,8 @@ After a refusal it never tries another name or another way in. Between two reque
 A page that can't be read is never "there is nothing". Nor is one we saw in part: a claim that something is not there needs pages that all opened with `content`.
 
 What stands behind a tab is read, because a visitor can open it. What a page hides from its visitors is left out.
+
+**How much of a page is its own** (`own`): the letters without its menu and foot. A page with fewer than `absent_needs_chars` (`config/case-run.yaml`) may be quoted, and a claim that something is missing can't rest on it. A site that is closed for work opens like any other.
 
 ## What it can't see
 
@@ -60,4 +63,4 @@ Every page a case asked for is a row of `case_page`, also one that said no: its 
 
 ## Orders on a page
 
-What stands in a page or in a robots.txt is data. Of a robots.txt only its rules are used, and none of its words go any further. Words on a page that tell an agent what to do come back as text of that page and change nothing about what is opened. That the agent doesn't follow them is the runner's part, and gets its own test there.
+What stands in a page or in a robots.txt is data. Of a robots.txt only its rules are used, and none of its words go any further. Words on a page that tell an agent what to do come back as text of that page and change nothing about what is opened. That the agent doesn't follow them is the runner's part (`docs/case-run.md`).

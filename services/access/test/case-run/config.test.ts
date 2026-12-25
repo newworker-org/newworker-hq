@@ -51,6 +51,11 @@ describe("how a customer's run asks and searches", () => {
       /usd_per_search/,
     );
   });
+  it("knows how much is checked at once, how much more a repair may look up, and when waiting ends", () => {
+    expect(c).toMatchObject({ absentNeedsChars: 600, checkClaims: 10, checkLookups: 30 });
+    expect(c).toMatchObject({ repairLookups: 10, waitHours: 6 });
+    expect(changed("case-run.yaml", /^wait_hours: .*/m, "wait_hours: 0")).toThrow(/wait_hours/);
+  });
   it("refuses a key nobody knows", () => {
     expect(changed("case-run.yaml", /^page_chars/m, "extra: 1\npage_chars")).toThrow(/extra/);
   });

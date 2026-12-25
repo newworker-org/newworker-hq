@@ -56,6 +56,7 @@ export const OWN_DATABASE = [
   "test/db/customer-pages.test.ts",
   // A talk of such a run, for the same reason, and with a list of sites of its own.
   "test/db/customer-talk.test.ts",
+  "test/db/customer-run.test.ts",
   // 0101: a customer's run spends inside HQ's month and total, which this file owns, and any run there is may be taken.
   "test/db/customer-runs.test.ts",
   "test/db/match.test.ts",

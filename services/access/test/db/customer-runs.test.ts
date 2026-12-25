@@ -17,7 +17,7 @@ import { work } from "../../src/data/tx.js";
 import { type Ask, createModel, type ModelDeps } from "../../src/model/index.js";
 import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
-import { json } from "../customer/sample.js";
+import { json, version } from "../customer/sample.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { makeCustomer } from "./customer-support.js";
@@ -31,7 +31,10 @@ const owner = (sql: string, values: unknown[] = []) => asOwner(sql, values, true
 const one = async (sql: string, values: unknown[] = []) => (await owner(sql, values))[0] ?? {};
 
 const MODEL = "ornek-model-is";
-const SETUP = { models: { gather: MODEL }, questions: 22, lookups: 40 };
+const SETUP = {
+  models: { gather: MODEL, check: MODEL, write: MODEL },
+  ...{ depth: "standard" as const, questions: 22, lookups: 40 },
+};
 const HQ_WORKER = "ornek-hq";
 
 beforeAll(async () => {
@@ -216,12 +219,46 @@ describe("who holds a run", () => {
 
   it("gives it back for a while, and takes it when that is over", async () => {
     const run = await running(await newCustomer());
-    expect(await db.giveBackRun(run, { reason: "model_down", seconds: 600 })).toBe(true);
-    expect(await state(run)).toMatchObject({ state: "waiting", reason: "model_down" });
+    expect(await db.giveBackRun(run, { seconds: 600 })).toBe(true);
+    expect(await state(run)).toMatchObject({ state: "waiting", reason: null });
     expect(await db.takeRun(60)).toBeNull();
     await owner("update case_run set wake_at = now() where id = $1", [run.id]);
     expect(await db.takeRun(60)).toMatchObject({ id: run.id, tries: 2 });
     expect(await state(run)).toMatchObject({ state: "running", reason: null, lapses: 0 });
+  });
+
+  it("waits for a service that doesn't answer, says which, and stops after so many hours without an answer", async () => {
+    const run = await running(await newCustomer());
+    const wait = (held: Run, reason: "model_down" | "search_down", again: boolean) =>
+      db.waitRun(held, { reason, seconds: 60, again, hours: 6 });
+    const later = async (hours: number) => {
+      await owner(
+        "update case_run set wake_at = now(), waits_since = waits_since - make_interval(hours => $2) where id = $1",
+        [run.id, hours],
+      );
+      const held = await db.takeRun(60);
+      if (held?.id !== run.id) throw new Error("another run was taken");
+      return held;
+    };
+    expect(await wait(run, "model_down", false)).toBe(true);
+    expect(await state(run)).toMatchObject({ state: "waiting", reason: "model_down" });
+    // It answered in between, so the hours begin again.
+    let held = await later(7);
+    await wait(held, "search_down", false);
+    expect(await state(run)).toMatchObject({ state: "waiting", reason: "search_down" });
+    held = await later(5);
+    await wait(held, "search_down", true);
+    expect(await state(run)).toMatchObject({ state: "waiting", reason: "search_down" });
+    held = await later(1);
+    expect(await wait(held, "search_down", true)).toBe(true);
+    expect(await state(run)).toMatchObject({
+      ...{ state: "stopped", reason: "waited", detail: "search_down" },
+    });
+    expect(await wait(held, "search_down", true)).toBe(false);
+    // Somebody lets it go on: the hours begin again.
+    await db.goOnRun(run.id, "rule:test");
+    const [row] = await owner("select waits_since, ended_at from case_run where id = $1", [run.id]);
+    expect(row).toEqual({ waits_since: null, ended_at: null });
   });
 
   it("stops for a person, and goes on for one, also with more money", async () => {
@@ -266,7 +303,7 @@ describe("HQ's switch, and its question whether work waits", () => {
     expect((await data.dueWork()).loop).toBe(false);
     const run = await running(mine);
     expect((await data.dueWork()).loop).toBe(true);
-    await db.giveBackRun(run, { reason: "model_down", seconds: 600 });
+    await db.giveBackRun(run, { seconds: 600 });
     expect((await data.dueWork()).loop).toBe(true);
     await db.stopRun(run.id, mine.by);
     expect((await data.dueWork()).loop).toBe(false);
@@ -692,7 +729,7 @@ describe("words that arrive late", () => {
     ...{ address, at: new Date().toISOString(), final: address, status: 200, opened: "content" },
     ...{ title: "Örnek Kişi", date: "2026-11-03", text: "Örnek Kişi atandı." },
     ...{ menu: [], channels: [], films: [], unseen: [], links: [], changed: null },
-    pictures: { silent: 0, said: [] },
+    ...{ pictures: { silent: 0, said: [] }, own: 700 },
   });
   const pages = (run: Run) =>
     owner(
@@ -777,6 +814,112 @@ describe("words that arrive late", () => {
       () => db.addReading({ caseId, file: reading, sha256: sha(), run }),
     ])
       expect(await refused(late())).toContain("another runner has it. Nothing was written");
+  });
+});
+
+describe("the case while a run works on it", () => {
+  const sha = () => randomUUID().replaceAll("-", "").repeat(2);
+  const CASE = ["Örnek Ambalaj", "https://ornek-ambalaj.example"] as const;
+  const claims = (stage: "card" | "file") => claimsFile.parse({ ...json("claims.json"), stage });
+  const allHold = () => {
+    const file = checksFile.parse(json("checks.json"));
+    for (const c of file.checks) c.verdict = "holds";
+    return file;
+  };
+  const caseState = async (caseId: string) => (await db.stands(caseId)).state;
+
+  it("stands where it is until the run has finished, and then goes where its last score leads", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase(...CASE);
+    const run = await running(mine, "100", caseId);
+    // The quick look moves it at once: it only asks whether the work goes on.
+    await db.addClaims({ caseId, file: claims("card"), sha256: sha(), run });
+    expect(await caseState(caseId)).toBe("reading");
+    const again = { ...claims("file"), depth: "standard" as const };
+    expect(await db.addClaims({ caseId, file: again, sha256: sha(), run })).toMatchObject({
+      ...{ state: "reading", stays: "at_work" },
+    });
+    // A person's answer in the middle of it moves nothing either.
+    const said = { caseId, key: "our_share", answer: "full" as const, who: mine.by };
+    expect(await db.answer(said)).toMatchObject({ state: "reading", stays: "at_work" });
+    const checks = allHold();
+    checks.checks = checks.checks.map((c) => ({ ...c, claim: c.claim + 5 }));
+    expect(await db.addChecks({ caseId, file: checks, sha256: sha(), run })).toMatchObject({
+      stays: "at_work",
+    });
+    const scores = async () =>
+      (await one("select count(*)::int as n from case_score where case_id = $1", [caseId])).n;
+    const before = await scores();
+    expect(await db.finishRun(run)).toBe(true);
+    // The first five claims of the same run still stand unchecked behind nothing: the last answers count.
+    expect([await caseState(caseId), await scores()]).toEqual(["to_decide", before]);
+    expect(await state(run)).toMatchObject({ state: "done", reason: null });
+    expect(await db.finishRun(run)).toBe(false);
+  });
+
+  it("is closed at once by a stop rule, and the run ends with it", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase(...CASE);
+    const run = await running(mine, "100", caseId);
+    await db.addClaims({ caseId, file: claims("card"), sha256: sha(), run });
+    const file = claims("file");
+    file.stops = [{ rule: "bankrupt", answer: "yes", claims: ["c"], why: "Evet: karar var." }];
+    // In the finished file it waits for the checker, as every claim behind the score does.
+    expect(await db.addClaims({ caseId, file, sha256: sha(), run })).toMatchObject({
+      ...{ state: "reading", stays: "unchecked" },
+    });
+    const checks = allHold();
+    checks.checks = checks.checks.map((c) => ({ ...c, claim: c.claim + 5 }));
+    await db.addChecks({ caseId, file: checks, sha256: sha(), run });
+    expect(await caseState(caseId)).toBe("closed");
+    expect(await state(run)).toMatchObject({
+      state: "stopped",
+      reason: "rule",
+      detail: "bankrupt",
+    });
+  });
+
+  it("its run stops when a person takes it in hand, and none is ordered while it waits for a person", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase(...CASE);
+    const run = await running(mine, "100", caseId);
+    await db.move({ caseId, to: "later", who: mine.by });
+    expect(await state(run)).toMatchObject({ state: "stopped", reason: "person" });
+    await db.move({ caseId, to: "reading", who: mine.by });
+    await db.move({ caseId, to: "to_decide", who: mine.by });
+    const order = db.orderRun({ caseId, goal: "file", setup: SETUP, limitUsd: "1", who: mine.by });
+    expect(await refused(order)).toContain('stands in "to_decide" and waits for a person');
+  });
+
+  it("holds what is handed in against the run's own version of the team, not a newer one", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase(...CASE);
+    const run = await running(mine, "100", caseId);
+    const newer = version();
+    newer.profile.customer = mine.customer.short;
+    for (const q of newer.team.questions) if (q.key === "second_plant") q.must = true;
+    newer.team.questions.push({ ...newer.team.questions[0], key: "extra", must: true } as never);
+    const folder = "2026-12-25-2";
+    await db.loadTeam({ productId: mine.productId, folder, version: newer, who: mine.by });
+    await db.addClaims({ caseId, file: claims("card"), sha256: sha(), run });
+    const versions = await owner(
+      `select distinct v.folder from team_version v where v.id in
+         (select version_id from case_claim where case_id = $1 union select version_id from case_score where case_id = $1)`,
+      [caseId],
+    );
+    expect(versions).toEqual([{ folder: "2026-12-25-1" }]);
+    expect(await refused(db.addClaims({ caseId, file: claims("card"), sha256: sha() }))).toContain(
+      "question extra: no claim",
+    );
+  });
+
+  it("leaves a tally of its search when its words are gone", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    await db.endRun(run, { state: "stopped", reason: "money", detail: "run" });
+    const tally = { searches: { our_sites: { made: 2 } } };
+    await db.saveTally(run, tally);
+    expect((await one("select tally from case_run where id = $1", [run.id])).tally).toEqual(tally);
   });
 });
 

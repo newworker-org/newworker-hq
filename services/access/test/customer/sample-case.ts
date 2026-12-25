@@ -92,12 +92,15 @@ export function sampleCase(change: Change = {}): WrittenCase {
 
   const said: Said[] = [
     ...handed.signals.map((s) => ({
-      ...s,
+      ...{ ...s, claims: s.claims.map(String) },
       kind: "signal" as const,
       key: s.signal,
       said: s.answer,
     })),
-    ...handed.stops.map((s) => ({ ...s, kind: "rule" as const, key: s.rule, said: s.answer })),
+    ...handed.stops.map((s) => ({
+      ...{ ...s, claims: s.claims.map(String) },
+      ...{ kind: "rule" as const, key: s.rule, said: s.answer },
+    })),
   ];
   if (told) {
     const kind = file.team.stop_rules.some((r) => r.key === told.key) ? "rule" : "signal";

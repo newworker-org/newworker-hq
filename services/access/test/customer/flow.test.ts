@@ -27,7 +27,7 @@ const next = (
   stage: "card" | "file",
   s: Scored,
   from: Now,
-  more: { mode?: string; unchecked?: number; newWork?: boolean } = {},
+  more: { mode?: string; unchecked?: number; newWork?: boolean; atWork?: boolean } = {},
 ) =>
   nextState({
     team: version().team,
@@ -37,6 +37,7 @@ const next = (
     now: from,
     unchecked: more.unchecked ?? 0,
     newWork: more.newWork ?? false,
+    atWork: more.atWork ?? false,
   });
 
 describe("after the quick score", () => {
@@ -65,6 +66,18 @@ describe("after the quick score", () => {
     expect(next("card", scored("passed"), now("new"), { unchecked: 3 })).toMatchObject({
       move: { state: "reading" },
     });
+  });
+});
+
+describe("while a run is still at work on the file", () => {
+  it("no score moves the case but one that stops it", () => {
+    const at = (s: Scored, stage: "card" | "file" = "file") =>
+      next(stage, s, now("reading"), { atWork: true, newWork: true });
+    for (const outcome of ["passed", "one_answer", "under_line"] as const)
+      expect(at(scored(outcome))).toEqual({ stays: "at_work" });
+    expect(at(scored("stopped"))).toMatchObject({ move: { state: "closed" } });
+    // The quick look only asks whether the work goes on at all.
+    expect(at(scored("under_line"), "card")).toMatchObject({ move: { state: "later" } });
   });
 });
 

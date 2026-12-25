@@ -21,10 +21,17 @@ export type Lines = {
 export type Doors = Lines & {
   /**
    * Asked for a site nobody has read the terms of, right before its first page: whether this is the first brand to open
-   * it. A yes is kept, so of two brands that ask at the same moment one gets it.
+   * it. A yes is kept, so of two brands that ask at the same moment one gets it. Null: no brand opens such a site, which
+   * is how a customer's run reads.
    */
-  first(host: string): Promise<boolean>;
+  first: ((host: string) => Promise<boolean>) | null;
 };
+
+/**
+ * How many sites one search may name: https://docs.parallel.ai/resources/source-policy, read on 2026-12-25. A list with
+ * more to search on is refused when it is loaded, so no run meets it.
+ */
+export const SEARCH_SITES_MOST = 200;
 
 /** Why a site stays shut: it is closed, its terms want a permission first, or nobody has read them. */
 export type Shut = "closed" | "ask" | "terms";

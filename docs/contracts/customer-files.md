@@ -151,7 +151,7 @@ The same name, or a similar name or address, is asked about: `--same-name` says 
 
 ## A second look
 
-A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click.
+A later file adds its claims to the case, and the newest answer to a question or a signal counts. A tie, a signal and a stop rule may name a claim that is in the case already, by its number: `{"from": "a", "to": 14, "kind": "corrects"}`, `"claims": ["a", 14]`. On the page, a claim that corrects another takes the place of that one alone. New claims that correct nothing count as the whole question answered again, and every earlier claim of it goes behind a click. **A run is one look, however often it hands in:** its own claims stay beside each other, and only one that corrects another takes a place. An unknown makes room for whatever the same run finds out later.
 
 **A later claim takes the place of an earlier one only when it holds.** What a person said holds at once, what an agent wrote when the checker says so:
 

@@ -49,9 +49,12 @@ describe("what a search tells", () => {
   const found = [
     { address: "https://a.example/1", title: "Bir", day: "2026-12-02", words: ["ilk", "söz"] },
     { address: "https://film.example/2", title: null, day: null, words: [] },
+    { address: "https://yeni.example/3", title: "Üç", day: null, words: [] },
   ];
+  const door = (a: string) =>
+    a.includes("film") ? ("shut" as const) : a.includes("yeni") ? "unread" : "open";
   it("numbers nothing and proves nothing: addresses, titles, days, words, and which site is closed", () => {
-    const { text, knows } = foundAnswer(found, (a) => a.includes("film"));
+    const { text, knows } = foundAnswer(found.slice(0, 2), door);
     expect(text).toBe(
       [
         "<results>",
@@ -68,7 +71,15 @@ describe("what a search tells", () => {
     expect(knows).toEqual({ "https://a.example/1": "https://a.example/1" });
   });
   it("says when nothing was found", () => {
-    expect(foundAnswer([], () => false).text).toBe("The search found nothing.");
+    expect(foundAnswer([], door).text).toBe("The search found nothing.");
+  });
+  it("marks a site nobody has read the terms of, and lets it be asked for once", () => {
+    const { text, knows } = foundAnswer(found, door);
+    expect(text).toContain(
+      "Not open yet: nobody of ours has read the terms of this site.\n</results>\n",
+    );
+    expect(text).toMatch(/open it once: then a person hears of it\.$/);
+    expect(Object.keys(knows)).toEqual(["https://a.example/1", "https://yeni.example/3"]);
   });
 });
 
@@ -84,6 +95,7 @@ describe("what a page tells", () => {
     unseen: ["https://ornek.example/kis.mp4"],
     links: [{ words: "Haberin tamamı", address: "https://ornek.example/haber/1" }],
     pictures: { silent: 2, said: ["Yılbaşı kampanyası"] },
+    own: 700,
   };
   const look = (more: Partial<Look> = {}) =>
     ({
@@ -91,7 +103,9 @@ describe("what a page tells", () => {
       ...{ final: "https://ornek.example/tr", status: 200, opened: "content", ...seen, ...more },
     }) as Look;
   const say = (l: Look, more = {}) =>
-    pageAnswer(l, { n: 3, chars: 1000, menu: 120, knows: new Map(), ...more });
+    pageAnswer(l, {
+      ...{ n: 3, chars: 1000, menu: 120, knows: new Map(), absentNeeds: 600, ...more },
+    });
 
   it("keeps the page's words between two marks, and gives its links as it may open them", () => {
     const { text, knows } = say(look());

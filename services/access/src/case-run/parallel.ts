@@ -2,6 +2,7 @@
 // goes through the money wrapper (callPriced), like serper (../search/serper.ts), whose rules hold here too: sent once, and
 // the key stands in one header and nowhere else.
 
+import { SEARCH_SITES_MOST } from "../pages/doors.js";
 import { withoutKey } from "../search/serper.js";
 import type { SearchConfig } from "./config.js";
 
@@ -20,9 +21,6 @@ export class ParallelError extends Error {
 /** What a search found. Its words show what a page is about. They are no proof: the page itself has to be opened. */
 export type Found = { address: string; title: string | null; day: string | null; words: string[] };
 
-/** How many sites one request may name: https://docs.parallel.ai/resources/source-policy, read on 2026-12-25. */
-const SITES_MOST = 200;
-
 const text = (v: unknown): string | null =>
   typeof v === "string" && v.trim() !== "" ? v.trim() : null;
 
@@ -36,8 +34,10 @@ export async function parallelSearch(input: {
 }): Promise<Found[]> {
   const { config, key, sites } = input;
   if (sites?.length === 0) throw new Error("there is no site to search on");
-  if (sites && sites.length > SITES_MOST)
-    throw new Error(`the list has ${sites.length} sites, and one search takes ${SITES_MOST}`);
+  if (sites && sites.length > SEARCH_SITES_MOST)
+    throw new Error(
+      `the list has ${sites.length} sites, and one search takes ${SEARCH_SITES_MOST}`,
+    );
   let response: Response;
   try {
     response = await (input.fetch ?? fetch)(config.url, {
