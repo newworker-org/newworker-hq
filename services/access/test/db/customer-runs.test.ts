@@ -3,16 +3,10 @@
 // the total, and counts every step and every hold there is. Made-up model, no network, made-up names.
 
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readBack } from "../../../../scripts/lib/case-read.js";
 import { eraseCommand } from "../../../../scripts/lib/customer-erase.js";
-import {
-  type CustomerFile,
-  checksFile,
-  claimsFile,
-  readingFile,
-} from "../../src/customer/forms.js";
+import { checksFile, claimsFile, readingFile } from "../../src/customer/forms.js";
 import { customers } from "../../src/data/customer/index.js";
 import { keepPage } from "../../src/data/customer/pages.js";
 import { runMoney } from "../../src/data/customer/run-money.js";
@@ -23,10 +17,11 @@ import { work } from "../../src/data/tx.js";
 import { type Ask, createModel, type ModelDeps } from "../../src/model/index.js";
 import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
-import { FIXTURES, json, version, yaml } from "../customer/sample.js";
+import { json } from "../customer/sample.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
-import { ACCESS_URL, asOwner, inHq, OWNER_URL, unique } from "./support.js";
+import { makeCustomer } from "./customer-support.js";
+import { ACCESS_URL, asOwner, OWNER_URL } from "./support.js";
 
 const pool = nodePool(ACCESS_URL, () => {});
 const clock = { now: () => new Date() };
@@ -64,27 +59,7 @@ beforeEach(async () => {
   await asOwner("delete from spend_held");
 });
 
-async function newCustomer(monthUsd: number | null = 1000) {
-  let text = JSON.stringify(yaml(join(FIXTURES, "customer.yaml")));
-  for (const id of new Set(text.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g)))
-    text = text.replaceAll(id, randomUUID());
-  const c: CustomerFile = { people: [], ...JSON.parse(text), short: unique() };
-  for (const p of c.ours) p.email = `${unique()}@example.com`;
-  for (const p of c.products) p.month_usd = monthUsd;
-  const by = `ours:${c.ours[0]?.id}`;
-  await inHq(c.ours);
-  await db.load(c, by);
-  const productId = c.products[0]?.id ?? "";
-  const file = version();
-  file.profile.customer = c.short;
-  await db.loadTeam({ productId, folder: "2026-12-25-1", version: file, who: by });
-  const newCase = async (name = `Örnek ${unique()}`, address: string | null = null) =>
-    (await db.openCase({ productId, mode: "list", name, address, who: by })).id;
-  /** Loads the customer again, with its products changed. */
-  const load = (state: CustomerFile["state"], month_usd: number | null) =>
-    db.load({ ...c, state, products: c.products.map((p) => ({ ...p, month_usd })) }, by);
-  return { customer: c, by, productId, newCase, load };
-}
+const newCustomer = (monthUsd?: number | null) => makeCustomer(db, monthUsd);
 type Mine = Awaited<ReturnType<typeof newCustomer>>;
 
 /** An order, and the run a runner took on it. */

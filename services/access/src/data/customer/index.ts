@@ -4,14 +4,23 @@
 import type { ChecksFile, ClaimsFile, CustomerFile, ReadingFile } from "../../customer/forms.js";
 import type { Doors } from "../../pages/doors.js";
 import type { Clock, DbPool } from "../../platform/types.js";
+import { sha256 } from "../../sha256.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
-import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead } from "./pages.js";
+import { firstOn, keepPage, linesOf, type ReadPage, sitesToRead, wordsOf } from "./pages.js";
 import { addReading } from "./reading.js";
+import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
 import { loadSites, type NewSites } from "./sites.js";
-import { type CustomerTx, customerWith, everyCustomer, idOfShort, inCustomer } from "./tx.js";
+import {
+  type CustomerTx,
+  customerWith,
+  everyCustomer,
+  idOfShort,
+  inCustomer,
+  Refused,
+} from "./tx.js";
 import { writeOut } from "./written.js";
 
 export type { After, Stands } from "./case.js";
@@ -122,6 +131,52 @@ export function customers(pool: DbPool, clock: Clock) {
     addStep: (run: runs.RunHeld, step: runs.RunStep & { who: string }) =>
       inRun(run, step.who, (tx) => runs.addStep(tx, run, step)),
     stepsSaid: (run: runs.RunHeld) => inRun(run, RUNNER, (tx) => runs.stepsSaid(tx, run.id)),
+    /** What the money wrapper needs for the calls of one talk. */
+    moneyOf: (run: runs.RunHeld, by: RunCaller) => runMoney(pool, run, by),
+    /**
+     * Keeps a page an agent of this run opened, and the step that tells it: both or neither, so no page is opened twice
+     * when the run goes on. "step" gets the page's id, null for what was no address. False: no longer this runner's.
+     */
+    pageRead: (
+      run: runs.TakenRun,
+      p: Pick<ReadPage, "who" | "look" | "listId">,
+      step: (pageId: string | null) => runs.RunStep,
+    ): Promise<boolean> =>
+      inRun(run, p.who, async (tx) => {
+        const id = await keepPage(tx, { ...p, caseId: run.caseId, run });
+        if ((await runs.caseOfMine(tx, run)) === null) return false;
+        await runs.writeCaseStep(tx, run.id, step(id));
+        return true;
+      }),
+    pageWords: (run: runs.RunHeld, pageId: string) =>
+      inRun(run, RUNNER, (tx) => wordsOf(tx, pageId)),
+    /**
+     * What an agent of this run hands in when its work is done, and the step that says so: both or neither, so nothing
+     * stands twice when the run goes on. Null: no longer this runner's. Throws Refused when a rule speaks against it.
+     */
+    handIn: async (
+      run: runs.TakenRun,
+      file: ClaimsFile | ChecksFile | ReadingFile,
+      step: runs.RunStep,
+    ): Promise<cases.After | null> => {
+      const h = { caseId: run.caseId, sha256: await sha256(JSON.stringify(file)), run };
+      try {
+        return await inRun(run, `agent:${file.by.agent}`, async (tx) => {
+          const day = await today(tx);
+          const after =
+            file.format === "claims/1"
+              ? await cases.addClaims(tx, { ...h, file }, day)
+              : file.format === "checks/1"
+                ? await cases.addChecks(tx, { ...h, file }, day)
+                : await addReading(tx, { ...h, file }, day);
+          await runs.writeCaseStep(tx, run.id, step);
+          return after;
+        });
+      } catch (cause) {
+        if (cause instanceof Refused && cause.lines[0] === runs.NOT_MINE) return null;
+        throw cause;
+      }
+    },
   };
 }
 export type Customers = ReturnType<typeof customers>;

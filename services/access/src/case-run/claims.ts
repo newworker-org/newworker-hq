@@ -1,0 +1,342 @@
+// How a researcher hands in: a few claims at a time, while it reads (docs/contracts/customer-files.md, "claims/1"). Pure.
+//
+// The agent names a page by its number. Where the page is, what it is called, its day, when it was read and whether it opened
+// is the reader's to say, so code writes that. And code looks the quote up in the text we kept, at once: words that don't
+// stand there are refused while the agent still has the page before it.
+//
+// What was taken stands in the step of its call. So nothing stands twice when a run goes on after a crash, and a claim handed
+// in again under the same key takes the place of the first. At the end the pieces are one claims/1 file, which is held
+// against the same rules as every other one (claimsFaults), once here and once more where it is saved.
+
+import { z } from "zod";
+import {
+  type ClaimsFile,
+  claimsFaults,
+  claimsFile,
+  isAsked,
+  type VersionFile,
+} from "../customer/forms.js";
+import type { ModelTool } from "../model/provider.js";
+import type { Look } from "../pages/types.js";
+import type { Clock } from "../platform/types.js";
+import type { LeftOut, PageSeen, Said, Talk } from "./talk.js";
+
+/** What a talk knows that a hand-in needs. */
+export type Known = Pick<Talk, "took" | "refused" | "left" | "pages" | "lookups">;
+export type Handed = {
+  /** What its step keeps, with the words for the agent. */
+  said: Pick<Said, "text" | "took" | "refused" | "left" | "failed">;
+  /** The whole work, when the agent says that it is done and nothing is open. */
+  file?: ClaimsFile;
+};
+/** One kind of work an agent hands in. */
+export type Work = {
+  tool: ModelTool;
+  take(input: unknown, talk: Known): Promise<Handed>;
+  /** What is still open, in one sentence for the agent. */
+  still(talk: Known): string;
+};
+
+export type ClaimsJob = Pick<ClaimsFile, "case" | "by" | "stage" | "depth"> & {
+  version: VersionFile;
+  mode: string;
+  /** The questions the case has a claim for already. */
+  answered: ReadonlySet<string>;
+  startedAt: string;
+  clock: Clock;
+  /** All words we kept of a page: its text, its title, its links. */
+  words: (page: PageSeen) => Promise<string[]>;
+};
+
+type Claim = ClaimsFile["claims"][number];
+type Piece = Pick<ClaimsFile, "claims" | "ties" | "signals" | "stops">;
+
+// What the customer reads where nothing was found or nothing held. One claim each, in place of an answer.
+const NOT_LOOKED = "Bu soruya bakılmadı.";
+const NOT_PROVEN = "Bulduğumuz cevabı sayfasında doğrulayamadık.";
+
+// ---------- the form ----------
+const form = claimsFile.shape;
+const pageNumber = z.number().int().min(1);
+/** A claim as claims/1 has it, without what code writes from the page. */
+const claim = form.claims.element.omit({ source: true, read_at: true, test: true }).extend({
+  absent: z.boolean().optional(),
+  page: pageNumber.optional().describe("sourced: the number of the page that says it"),
+  looked_at: z
+    .array(pageNumber)
+    .min(1)
+    .optional()
+    .describe("absent and unknown: the numbers of the pages you looked at"),
+});
+const tie = form.ties.unwrap().element;
+const signal = form.signals.element;
+const stop = form.stops.unwrap().element;
+const whole = z.strictObject({
+  ...{ claims: z.array(claim).optional(), ties: z.array(tie).optional() },
+  ...{ signals: z.array(signal).optional(), stops: z.array(stop).optional() },
+  done: z.boolean().optional().describe("true with the last piece: the work is finished"),
+});
+const list = z.array(z.unknown()).default([]);
+const piece = z.strictObject({
+  ...{ claims: list, ties: list, signals: list, stops: list, done: z.boolean().default(false) },
+});
+
+const DESCRIPTION = `Hands in your work, a few claims at a time, as soon as you have them. What is taken is safe, also when the run stops.
+- A claim names its page by number, as "open" gave it: "page" for a sourced one, "looked_at" for an absent or unknown one. Leave out the address, the title, the page's day and the time: they are written from the page.
+- "quote" is looked up on the page at once, letter by letter.
+- The same "key" again takes the place of the first. A claim that is refused twice is left out, and its question becomes unknown.
+- "signals" and "stops" name claims that were taken, so hand them in with the last claims or after them.
+- With "done": true your work is finished, and nothing can be added.`;
+
+const schemaOf = (type: z.ZodType) => {
+  const { $schema, ...schema } = z.toJSONSchema(type, { io: "input" });
+  return schema as ModelTool["input_schema"];
+};
+
+// ---------- words on a page ----------
+/** Spaces, line breaks and kinds of quotation marks and dashes don't count. Every letter does. */
+export const even = (text: string) =>
+  text
+    .normalize("NFC")
+    .replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "")
+    .replace(/[“”„‟«»＂]/g, '"')
+    .replace(/[‘’‚‛`´′]/g, "'")
+    .replace(/[‐‑‒–—―−]/g, "-")
+    .replaceAll("…", "...")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** How a page counts in a claim: one we stayed out of refused, and one the line broke on showed nothing. */
+const openedAs = (opened: Look["opened"]) =>
+  opened === "shut" ? "refused" : opened === "failed" ? "empty" : opened;
+const asLooked = (p: PageSeen) => ({ address: p.address, opened: openedAs(p.opened) });
+
+/** What the agent left empty on purpose is as good as left out. */
+const bare = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(bare)
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).flatMap(([k, v]) => (v === null ? [] : [[k, bare(v)]])),
+        )
+      : value;
+const why = (error: z.ZodError) =>
+  error.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ");
+
+export function claimsWork(job: ClaimsJob): Work {
+  const { team } = job.version;
+  const asked = team.questions.filter((q) => isAsked(q.depth, job.depth));
+  const fed = new Set(asked.flatMap((q) => q.feeds));
+  const everyQuestion = new Set(team.questions.map((q) => q.key));
+
+  /** All that was taken so far, each thing once, as it was said last. */
+  function drafted(took: readonly unknown[]): Piece {
+    const claims = new Map<string, Claim>();
+    const ties = new Map<string, Piece["ties"][number]>();
+    const signals = new Map<string, Piece["signals"][number]>();
+    const stops = new Map<string, Piece["stops"][number]>();
+    for (const p of took as Partial<Piece>[]) {
+      for (const c of p.claims ?? []) claims.set(c.key, c);
+      for (const t of p.ties ?? []) ties.set(`${t.from} ${t.to} ${t.kind}`, t);
+      for (const s of p.signals ?? []) signals.set(s.signal, s);
+      for (const s of p.stops ?? []) stops.set(s.rule, s);
+    }
+    return {
+      ...{ claims: [...claims.values()], ties: [...ties.values()] },
+      ...{ signals: [...signals.values()], stops: [...stops.values()] },
+    };
+  }
+  const fileOf = (all: Piece, talk: Known): ClaimsFile => ({
+    ...{ format: "claims/1", case: job.case, by: job.by, stage: job.stage, depth: job.depth },
+    work: {
+      ...{ started_at: job.startedAt, ended_at: job.clock.now().toISOString() },
+      ...{ lookups: talk.lookups, cost_usd: null },
+    },
+    ...all,
+  });
+  /** What the rules say of these things alone. That a question is still open is asked at the end. */
+  const faultsOf = (all: Partial<Piece>, talk: Known, about: string) =>
+    claimsFaults(
+      fileOf({ claims: [], ties: [], signals: [], stops: [], ...all }, talk),
+      job.version,
+      everyQuestion,
+    ).map((f) => f.replace(`${about}: `, ""));
+
+  const missing = (all: Piece) => {
+    const have = new Set([...job.answered, ...all.claims.map((c) => c.question)]);
+    return asked.filter((q) => q.must && !have.has(q.key)).map((q) => q.key);
+  };
+  const unanswered = (all: Piece) => {
+    const signals = team.score.flatMap((p) => p.signals).filter((s) => fed.has(s.key));
+    const stops = team.stop_rules.filter(
+      (r) => r.active && r.list === undefined && job.mode in r.modes && fed.has(r.key),
+    );
+    return [
+      ...signals
+        .filter((s) => !all.signals.some((x) => x.signal === s.key))
+        .map((s) => `signal ${s.key}`),
+      ...stops.filter((r) => !all.stops.some((x) => x.rule === r.key)).map((r) => `stop ${r.key}`),
+    ];
+  };
+
+  /** A claim of the agent as claims/1 has it, or why not. */
+  async function claimOf(raw: unknown, talk: Known): Promise<Claim | string> {
+    const read = claim.safeParse(raw);
+    if (!read.success) return why(read.error);
+    const { page: n, looked_at: numbers, ...c } = read.data;
+    const no = [n, ...(numbers ?? [])].find((x) => x !== undefined && !talk.pages.has(x));
+    if (no !== undefined) return `there is no page ${no}`;
+    const isQuoted = c.mark === "sourced" && !c.absent;
+    // One that saw nothing may name its page in either field: it means the same.
+    const looks = new Set([...(numbers ?? []), ...(isQuoted || n === undefined ? [] : [n])]);
+    const looked = [...looks].flatMap((x) => talk.pages.get(x) ?? []);
+    const lookedAt = looked.length > 0 ? { looked_at: looked.map(asLooked) } : {};
+    const last = looked
+      .map((p) => p.at)
+      .toSorted()
+      .at(-1);
+    let full: Claim;
+    if (isQuoted) {
+      const page = n === undefined ? undefined : talk.pages.get(n);
+      if (!page || !c.quote) return "sourced needs page and quote";
+      if (page.opened !== "content" && page.opened !== "part") return `page ${n} did not open`;
+      const quote = even(c.quote);
+      if (!(await job.words(page)).some((w) => even(w).includes(quote)))
+        return `page ${n} does not say this, letter by letter. Copy the quote from the page, one unbroken piece`;
+      const title = (page.title ?? new URL(page.address).hostname).slice(0, 500);
+      const source = { address: page.address, title, date: page.day };
+      full = { ...c, absent: false, test: false, ...lookedAt, source, read_at: page.at };
+    } else
+      full = {
+        ...{ ...c, absent: c.absent ?? false, test: false, ...lookedAt },
+        ...(last === undefined ? {} : { read_at: last }),
+      };
+    const faults = faultsOf({ claims: [full] }, talk, `claim ${c.key}`);
+    return faults.length > 0 ? faults.join("; ") : full;
+  }
+
+  /** An unknown for every must question that is still open, so the file says that nobody answered it. */
+  function filled(all: Piece, talk: Known, left: readonly LeftOut[]): Piece {
+    const last = [...talk.pages.values()].at(-1);
+    const more = missing(all).flatMap((question, i): Claim[] => {
+      const out = left.find((l) => l.question === question);
+      const page = talk.pages.get(out?.page ?? 0) ?? last;
+      if (!page) return [];
+      return [
+        {
+          ...{ key: `code-${i + 1}`, question, mark: "unknown", absent: false, test: false },
+          ...{ text: out ? NOT_PROVEN : NOT_LOOKED, looked_at: [asLooked(page)] },
+          read_at: page.at,
+        },
+      ];
+    });
+    return { ...all, claims: [...all.claims, ...more] };
+  }
+
+  async function take(input: unknown, talk: Known): Promise<Handed> {
+    const read = piece.safeParse(bare(input));
+    if (!read.success)
+      return { said: { text: `Nothing was taken. ${why(read.error)}`, failed: true } };
+    const given = read.data;
+    const took: Piece = { claims: [], ties: [], signals: [], stops: [] };
+    const names: string[] = [];
+    const refused: string[] = [];
+    const left: LeftOut[] = [];
+    const faults: string[] = [];
+    const all = () => drafted([...talk.took, took]);
+    const no = (name: string, reason: string) => {
+      refused.push(name);
+      faults.push(`- ${name.replace(/^claim /, "")}: ${reason}`);
+    };
+
+    for (const [i, raw] of given.claims.entries()) {
+      const key = String((raw as { key?: unknown } | null)?.key ?? `number ${i + 1}`);
+      const name = `claim ${key}`;
+      const before = talk.refused.filter((r) => r === name).length;
+      if (before >= 2) {
+        faults.push(`- ${key}: it was refused twice, so it stays out`);
+        continue;
+      }
+      const c = await claimOf(raw, talk);
+      if (typeof c === "string") {
+        no(name, before === 1 ? `${c}. Refused twice, so it is left out` : c);
+        const { question, page } = (raw ?? {}) as { question?: unknown; page?: unknown };
+        if (before === 1 && typeof question === "string" && everyQuestion.has(question))
+          left.push({ key, question, page: typeof page === "number" ? page : null });
+      } else {
+        took.claims.push(c);
+        names.push(c.key);
+      }
+    }
+    const rest = <K extends "ties" | "signals" | "stops">(
+      kind: K,
+      type: z.ZodType<Piece[K][number]>,
+      nameOf: (x: Piece[K][number]) => string,
+    ) => {
+      for (const [i, raw] of given[kind].entries()) {
+        const x = type.safeParse(raw);
+        if (!x.success) {
+          no(`${kind} ${i + 1}`, why(x.error));
+          continue;
+        }
+        const name = nameOf(x.data);
+        const found = faultsOf({ claims: all().claims, [kind]: [x.data] }, talk, name);
+        if (found.length > 0) no(name, found.join("; "));
+        else {
+          (took[kind] as Piece[K][number][]).push(x.data);
+          if (kind !== "ties") names.push(name);
+        }
+      }
+    };
+    rest("ties", tie, (t) => `tie ${t.from} to ${t.to}`);
+    rest("signals", signal, (s) => `signal ${s.signal}`);
+    rest("stops", stop, (s) => `stop ${s.rule}`);
+
+    const file = given.done ? end() : undefined;
+    function end(): ClaimsFile | undefined {
+      const questions = missing(all()).join(", ");
+      const open = [...(questions ? [`question ${questions}`] : []), ...unanswered(all())];
+      // Said once. The second time it is the agent's word that there is no more to say.
+      if (open.length > 0 && !talk.refused.includes("done")) {
+        refused.push("done");
+        faults.push(
+          `- Not finished: nothing was said to ${open.join(", ")}. Hand that in, or say "done" once more and it becomes unknown`,
+        );
+        return undefined;
+      }
+      const whole = filled(all(), talk, [...talk.left, ...left]);
+      if (whole.claims.length === 0 || missing(whole).length > 0) {
+        refused.push("done");
+        faults.push("- Not finished: no page was opened, so there is nothing to hand in");
+        return undefined;
+      }
+      return fileOf(whole, talk);
+    }
+
+    const isEmpty = names.length === 0 && took.ties.length === 0;
+    const text = [
+      isEmpty
+        ? "Nothing was taken."
+        : `Taken: ${[...names, ...took.ties.map(() => "a tie")].join(", ")}.`,
+      ...(faults.length > 0 ? ["Not taken:", ...faults] : []),
+    ].join("\n");
+    return {
+      said: {
+        ...{ text, ...(isEmpty ? {} : { took }), ...(refused.length > 0 ? { refused } : {}) },
+        ...(left.length > 0 ? { left } : {}),
+      },
+      ...(file ? { file } : {}),
+    };
+  }
+
+  return {
+    tool: { name: "hand_in", description: DESCRIPTION, input_schema: schemaOf(whole) },
+    take,
+    still(talk) {
+      const open = missing(drafted(talk.took));
+      return open.length > 0
+        ? `Must questions without a claim: ${open.join(", ")}.`
+        : "Every must question has a claim.";
+    },
+  };
+}

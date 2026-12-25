@@ -54,6 +54,8 @@ export const OWN_DATABASE = [
   "test/db/customer-sites.test.ts",
   // 0100: which brand opened a site first is asked across all teams, and the 14 days of a page's words are counted for all.
   "test/db/customer-pages.test.ts",
+  // A talk of such a run, for the same reason, and with a list of sites of its own.
+  "test/db/customer-talk.test.ts",
   // 0101: a customer's run spends inside HQ's month and total, which this file owns, and any run there is may be taken.
   "test/db/customer-runs.test.ts",
   "test/db/match.test.ts",

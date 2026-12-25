@@ -1,6 +1,6 @@
 # The page reader
 
-How the customer research team opens a page, and what stays of it. Code: `services/access/src/pages/`, and `data/customer/pages.ts` for what is kept. Settings: `config/pages.yaml`. Nothing calls it yet: the runner of the research team will.
+How the customer research team opens a page, and what stays of it. Code: `services/access/src/pages/`, and `data/customer/pages.ts` for what is kept. Settings: `config/pages.yaml`. An agent of a run opens its pages with it (`docs/case-run.md`).
 
 It sends one plain request and reads what comes back. There is no browser in it, so nothing on a page runs. It presses nothing, fills nothing in, signs in nowhere and keeps no cookie. A browser opens strangers' pages with a whole program of its own. It comes back when it has a container of its own, away from our keys.
 

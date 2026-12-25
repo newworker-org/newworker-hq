@@ -1,0 +1,47 @@
+# How an agent of a customer's team works in a run
+
+One order for one case is a **run** (`docs/contracts/data.md`, "A run on a case"). An agent of the run works in a **talk**: we give it an order, it searches, reads and hands in, and code writes down every step. The code is `services/access/src/case-run/`. How it asks its models and the search stands in `config/case-run.yaml`, which model does which part in `config/models.yaml` (`case_setups`).
+
+## A talk is what its steps say
+
+Before every call the talk is built again from the steps in the database (`talk.ts`). So a run that was stopped goes on with the same words, letter for letter. The provider needs that: it refuses a talk whose earlier words changed, and it reads the part it knows from its cache for a twentieth of the price.
+
+- **Nothing in a talk depends on the time, on the config or on the program that runs it.** Our words and the tools are written into the first step, and what a tool answered is written once, when it answered.
+- **One step for each thing.** A search is paid and written at once with what it found. A page is kept and told in one transaction. A finished work and its step are too. So nothing is searched, read, paid or handed in twice.
+- **At most one call is lost** when a program dies: the one on its way. It counts at its highest cost.
+- **A second order in the same talk** is another piece of work. The agent keeps what it has read.
+
+## What an agent can do
+
+| Tool | What it does | What code decides |
+| --- | --- | --- |
+| `search` | one to three ways to say the same thing, on the sites of our list that are open (`our_sites`) or on the whole web (`web`) | which sites those are, and what is left out of a search: phone numbers, e-mail addresses, numbers of papers |
+| `open` | one public page: its words, links, day, films, and how it opened | whether we may open the site (`docs/page-reader.md`), and whether the agent was given this address |
+| `hand_in` | its work, a few pieces at a time | whether each piece holds against the rules and against the page |
+
+It can do nothing else. It can't send, write elsewhere, or reach another case.
+
+- **It opens only an address it was given** in this talk: in its order, by a search, or on a page it read. The one exception are the `search_pages` of its team, where it puts words of its own into the address. So a page can't make an agent carry our words out in an address somebody made up.
+- **A page is told between two marks,** and nothing of ours stands there. A page can't write those marks itself. It is data, and there is no tool a page could use.
+- **Lookups:** a search is one and a page is one, also when it fails. A site we stay out of is none, and neither is the next part of a long page. The answer to every call says how many are left and which must questions have no claim yet. At the end of its lookups an agent can still hand in.
+
+## Handing in claims
+
+- An agent names a page **by its number**. The address, the title, the page's day, when it was read and whether it opened are written by code from what the reader kept.
+- **A quote is looked up at once,** letter by letter, in everything we kept of that page: its text, its title, and the words and addresses of its links, channels and films. Spaces, and the kinds of quotation marks and dashes, don't count.
+- What is refused comes back with its reason. **A claim that is refused twice is left out.** When its question has no other claim it becomes `unknown`, and the run says so.
+- The same key again takes the place of the first. What was taken stands in the step, so nothing stands twice when the run goes on.
+- With `"done": true` the pieces become one `claims/1` file, which goes through the same rules as one that was handed in by command. What is still open is said once. The second `done` makes it `unknown`.
+- **Until then the claims are kept in the run, not in the case.** A run that stops for money keeps them and goes on with a higher limit.
+
+## When a talk doesn't go on
+
+| What happens | What the run does |
+| --- | --- |
+| a limit is reached | stops: `money`, and which limit |
+| HQ's switch, or this program stops | goes back in line, and goes on where it stands |
+| the provider or the search is down | waits longer each time, then goes on |
+| an answer is cut off | asks once more with room for a longer one. Cut twice: `failed` |
+| the model declines, or the finished work is refused twice | `failed`, for a person. We never change the model quietly |
+| it asks for nothing and hands in nothing, twice | `failed` |
+| it asks again and again without an end | `failed`, after its lookups and `turns_over_lookups` more answers |
