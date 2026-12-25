@@ -49,3 +49,17 @@
     overflow: visible;
   }
 }
+
+/* The report on paper: A4. The page takes the hub's light values while it prints (report/paper.ts). */
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm;
+  }
+  [data-desk],
+  [data-desk] body,
+  [data-desk] [data-frame="work"],
+  [data-desk] .logo-ground {
+    background: var(--color-grey-1);
+  }
+}
