@@ -9,20 +9,24 @@ import type { Customers, RunPart, TakenRun } from "../data/customer/index.js";
 import { findIdentifiers } from "../model/finders.js";
 import type { Model } from "../model/index.js";
 import type { ModelTool } from "../model/provider.js";
-import { type Doors, doorOf } from "../pages/doors.js";
+import { doorOf, type Lines } from "../pages/doors.js";
 import type { PageReader } from "../pages/reader.js";
 import {
+  type DoorOf,
   foundAnswer,
   framedPart,
   pageAnswer,
   partLine,
   partOf,
   type SearchPage,
+  typedInto,
   whereTo,
 } from "./answers.js";
 import type { CaseRunConfig } from "./config.js";
 import { ParallelError, parallelSearch } from "./parallel.js";
+import { namesCustomer } from "./secret.js";
 import type { Call, PageSeen, Said, Talk } from "./talk.js";
+import { schemaOf } from "./work.js";
 
 /**
  * How a step went. "on": the next one. "left": the run has ended or is no longer ours, or the program stops. "wait": a
@@ -32,7 +36,7 @@ export type Next =
   | "on"
   | "left"
   /** "tries": nobody knows what is wrong, so it is tried so often and no more. */
-  | { wait: "model" | "search" | "busy"; tries?: number }
+  | { wait: "model_down" | "search_down" | null; tries?: number }
   | { fail: string };
 export type Tool = { tool: ModelTool; run(call: Call, talk: Talk): Promise<Next> };
 
@@ -40,7 +44,14 @@ export type Tool = { tool: ModelTool; run(call: Call, talk: Talk): Promise<Next>
 export type Speaker = { run: TakenRun; part: RunPart; talk: number; who: string };
 export type Web = {
   reader: PageReader;
-  doors: Doors & { listId: string | null };
+  /**
+   * What is known of the sites. A run opens none that has no line, the brand's own included: "own" is the customer's own
+   * site, whose terms are theirs to give.
+   */
+  doors: Lines & { listId: string | null };
+  /** The brand this is about, and the customer, whose name goes to nobody. */
+  brand: { names: readonly string[]; address: string | null };
+  customer: { names: readonly string[]; site: string | null };
   /** Pages of the team where an agent may put words of its own into the address. */
   searchPages: readonly SearchPage[];
   searchKey: string;
@@ -53,7 +64,8 @@ type Needs = Speaker & {
   config: CaseRunConfig;
   /** How often this talk may search or open a page. */
   lookups: number;
-  signal: AbortSignal;
+  /** Breaks off what is on its way. */
+  cut: AbortSignal;
   /** What is still open in its work, said after every answer. */
   still(talk: Talk): string;
 };
@@ -73,10 +85,6 @@ const openForm = z.strictObject({
   page: z.number().int().min(1).optional().describe("the number of a page you opened"),
   part: z.number().int().min(1).optional().describe("which part of that page"),
 });
-const schemaOf = (type: z.ZodType) => {
-  const { $schema, ...schema } = z.toJSONSchema(type, { io: "input" });
-  return schema as ModelTool["input_schema"];
-};
 
 const SEARCH = `Searches the web and gives addresses with a few words of each. One search is one lookup. What a search shows is no proof: open the page.
 "our_sites" finds more that you can open. "web" finds more, and some of it is closed to us.`;
@@ -100,9 +108,17 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
 
   const ours = () =>
     web.doors.sites.map((s) => s.host).filter((host) => doorOf(host, web.doors) === "open");
-  const isShut = (address: string) => {
-    const door = doorOf(new URL(address).hostname, web.doors);
-    return door === "closed" || door === "ask";
+  const door: DoorOf = (address) => {
+    const is = doorOf(new URL(address).hostname, web.doors);
+    return is === "closed" || is === "ask" ? "shut" : is;
+  };
+  /** Why these words don't leave the house. Null: they may. */
+  const heldBack = (words: string): string | null => {
+    if (findIdentifiers(words).length > 0)
+      return "Leave out telephone numbers, e-mail addresses and the like.";
+    return namesCustomer(words, web.customer, web.brand.names)
+      ? "Leave out the customer's name: nobody outside learns whom they look at."
+      : null;
   };
 
   async function search(call: Call, talk: Talk): Promise<Next> {
@@ -110,12 +126,8 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     if (!read.success)
       return no_(call, talk, `Nothing was searched. ${z.prettifyError(read.error)}`);
     const { words, where } = read.data;
-    if (words.some((w) => findIdentifiers(w).length > 0))
-      return no_(
-        call,
-        talk,
-        "Nothing was searched. Leave out telephone numbers, e-mail addresses and the like.",
-      );
+    const held = words.map(heldBack).find((why) => why !== null);
+    if (held) return no_(call, talk, `Nothing was searched. ${held}`);
     if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
     const sites = where === "our_sites" ? ours() : undefined;
     if (sites?.length === 0)
@@ -139,17 +151,20 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
           throw error;
         }),
       keep: (found): Said => {
-        const { text, knows } = foundAnswer(found, isShut);
-        return { tool: call.id, text: `${text}\n${status(talk, 1)}`, lookup: 1, knows };
+        const { text, knows } = foundAnswer(found, door);
+        return {
+          ...{ tool: call.id, text: `${text}\n${status(talk, 1)}`, lookup: 1, knows },
+          ...{ where, found: found.length },
+        };
       },
     });
     if (answer.ok) return "on";
-    if (n.signal.aborted || answer.why !== "failed")
-      return answer.why === "busy" ? { wait: "busy" } : "left";
+    if (n.cut.aborted || answer.why !== "failed")
+      return answer.why === "busy" ? { wait: null } : "left";
     // Refused for its words: the agent can choose others. Anything else is no fault of its own.
     if (cause instanceof ParallelError && (cause.status === 400 || cause.status === 422))
       return no_(call, talk, "The search service did not take these words. Say it in another way.");
-    return { wait: "search" };
+    return { wait: "search_down" };
   }
 
   async function open(call: Call, talk: Talk): Promise<Next> {
@@ -166,16 +181,19 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
         talk,
         "Nothing was opened. You were not given this address. Open one from a search or from a page.",
       );
+    const held = heldBack(typedInto(to, web.searchPages) ?? "");
+    if (held) return no_(call, talk, `Nothing was opened. ${held}`);
     const had = [...talk.pages.values()].find((p) => p.address === to && isRead(p));
     if (had)
       return no_(call, talk, `Nothing was opened. You have it already: it is page ${had.n}.`);
     if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
 
-    const look = await web.reader.open(to, web.doors, n.signal);
-    if (n.signal.aborted) return "left";
+    const look = await web.reader.open(to, { ...web.doors, first: null }, n.cut);
+    if (n.cut.aborted) return "left";
     const number = talk.pages.size + 1;
     const { text, knows } = pageAnswer(look, {
       ...{ n: number, chars: config.pageChars, knows: talk.knows },
+      absentNeeds: config.absentNeedsChars,
       menu: ownSite(to) ? Number.POSITIVE_INFINITY : config.menuElsewhere,
     });
     // A page we stayed out of cost nobody anything.
@@ -196,7 +214,7 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
                   title: seen?.title || null,
                   day: /^\d{4}-\d\d-\d\d/.exec(seen?.date ?? "")?.[0] ?? null,
                 },
-                at: look.at,
+                ...{ own: seen?.own ?? 0, at: look.at },
               },
             }),
       } satisfies Said,
@@ -204,8 +222,10 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     return mine ? "on" : "left";
   }
   const isRead = (p: PageSeen) => p.opened === "content" || p.opened === "part";
+  const brandSite = URL.parse(web.brand.address ?? "")?.hostname;
   const ownSite = (address: string) =>
-    doorOf(new URL(address).hostname, { closed: [], sites: [], own: web.doors.own }) === "open";
+    brandSite !== undefined &&
+    doorOf(new URL(address).hostname, { closed: [], sites: [], own: [brandSite] }) === "open";
 
   async function nextPart(call: Call, talk: Talk, page: number, wanted: number): Promise<Next> {
     const seen = talk.pages.get(page);

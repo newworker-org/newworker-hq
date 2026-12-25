@@ -3,19 +3,28 @@
 // Own database (vitest.config.ts): any run there is may be taken, and the list of sites is one for all.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { claimsWork } from "../../src/case-run/claims.js";
+import { type ClaimsJob, claimsWork } from "../../src/case-run/claims.js";
 import { readCaseRunConfig } from "../../src/case-run/config.js";
 import { converse, type Runner, type Talking } from "../../src/case-run/loop.js";
+import type { Web } from "../../src/case-run/tools.js";
 import type { SourcesFile } from "../../src/customer/forms.js";
 import { customers, type TakenRun } from "../../src/data/customer/index.js";
 import { createData } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
-import type { ModelReply, ModelRequest } from "../../src/model/provider.js";
-import type { Look, Seen } from "../../src/pages/types.js";
+import type { ModelRequest } from "../../src/model/provider.js";
+import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { json, version } from "../customer/sample.js";
-import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
-import { TestClock } from "../support/platform.js";
+import {
+  does,
+  makeWorld,
+  page,
+  SITE,
+  type Turn,
+  type World,
+  wordsOf,
+} from "../support/case-world.js";
+import { fakeCards, providerError } from "../support/model.js";
 import { makeCustomer } from "./customer-support.js";
 import { ACCESS_URL, asOwner } from "./support.js";
 
@@ -25,9 +34,6 @@ const db = customers(pool, clock);
 const owner = (sql: string, values: unknown[] = []) => asOwner(sql, values, true);
 const config = readCaseRunConfig();
 const MODEL = "ornek-model-is";
-const SITE = "https://ornek-ambalaj.example";
-/** When everything here was read, and the work began. */
-const AT = new Date().toISOString();
 
 beforeAll(async () => {
   // A dollar for a million tokens, in and out.
@@ -40,16 +46,7 @@ beforeAll(async () => {
 });
 afterAll(() => pool.end());
 
-// ---------- the made-up web ----------
-const NOTHING: Seen = {
-  ...{ title: "", date: null, changed: null, text: "", menu: [], channels: [], films: [] },
-  unseen: [],
-  ...{ links: [], pictures: { silent: 0, said: [] } },
-};
-const page = (address: string, more: Partial<Seen>): Look => ({
-  ...{ address, at: AT, final: address, status: 200, ...NOTHING },
-  ...{ ...more, opened: "content" },
-});
+// ---------- what there is to read ----------
 const HOME = page(`${SITE}/`, {
   ...{ title: "Örnek Ambalaj", text: "Örnek Holding çatısı altında cam kavanoz üretiyoruz." },
   links: [{ words: "Basın", address: `${SITE}/basin` }],
@@ -58,64 +55,12 @@ const PRESS = page(`${SITE}/basin`, {
   ...{ title: "Fiyatlar", date: "2026-12-02" },
   text: "Örnek Ambalaj, 1 Aralık itibarıyla fiyatlarını yüzde 12 artırdı.",
 });
-let web: Record<string, Look>;
-let opened: string[];
-let asked: { words: string[]; sites?: string[] }[];
-let searchFails: number | null;
-
-const fetchFake = (async (_url: string, init: RequestInit) => {
-  const body = JSON.parse(String(init.body));
-  const sites = body.advanced_settings.source_policy?.include_domains;
-  asked.push({ words: body.search_queries, ...(sites ? { sites } : {}) });
-  if (searchFails !== null)
-    return Response.json({ type: "error", error: { message: "no" } }, { status: searchFails });
-  const result = (url: string) => ({ url, title: "Örnek", publish_date: null, excerpts: ["zam"] });
-  return Response.json({
-    results: [result("https://ornek-dergi.example/zam"), result("https://instagram.com/ornek")],
-  });
-}) as unknown as typeof fetch;
-
-// ---------- the made-up model ----------
-type Turn =
-  | { name: string; input: unknown }[]
-  | "talks"
-  | "cut"
-  | "refuses"
-  | Error
-  | (() => Promise<void> | void);
-const does = (name: string, input: unknown): Turn => [{ name, input }];
-let fake: FakeModel;
-/** Answers with one turn after the other. A function runs while the call is on its way, and the next one answers. */
-function plays(...turns: Turn[]) {
-  let n = 0;
-  fake.intercept = (request) => {
-    const turn = turns.shift();
-    if (turn === undefined) throw new Error("the model was asked once more than the test says");
-    if (turn instanceof Error) throw turn;
-    const done = reply(request.model, fake.usage);
-    if (turn === "talks") return done;
-    if (turn === "cut" || turn === "refuses")
-      return { ...done, stop_reason: turn === "cut" ? "max_tokens" : "refusal" } as ModelReply;
-    n += 1;
-    const thought = { type: "thinking", thinking: "", signature: `imza-${n}` };
-    const content = (turn as { name: string; input: unknown }[]).map((t, i) => ({
-      ...{ type: "tool_use", id: `call-${n}-${i}`, ...t },
-    }));
-    return { ...done, stop_reason: "tool_use", content: [thought, ...content] } as ModelReply;
-  };
-  return turns;
-}
+let w: World;
+let fake: World["fake"];
 
 beforeEach(async () => {
-  fake = new FakeModel(new TestClock());
-  fake.count = 100;
-  fake.usage = { input_tokens: 100, output_tokens: 100 };
-  [web, opened, asked, searchFails] = [
-    { [HOME.address]: HOME, [PRESS.address]: PRESS },
-    [],
-    [],
-    null,
-  ];
+  w = makeWorld(HOME, PRESS);
+  fake = w.fake;
   for (const { id } of await owner("select id from case_run where ended_at is null"))
     await db.stopRun(String(id), "rule:test");
   await asOwner("delete from worker_switch where worker = 'case-run'");
@@ -130,7 +75,10 @@ async function ordered(limitUsd = "100") {
   const caseId = await mine.newCase("Örnek Ambalaj", SITE);
   await db.orderRun({
     ...{ caseId, goal: "card", limitUsd, who: mine.by },
-    setup: { models: { gather: MODEL }, questions: 8, lookups: 10 },
+    setup: {
+      models: { gather: MODEL, check: MODEL, write: MODEL },
+      ...{ depth: "quick", questions: 8, lookups: 10 },
+    },
   });
   const run = await taken();
   return { mine, caseId, run };
@@ -142,45 +90,36 @@ async function taken() {
   return run;
 }
 const running = (more: Partial<Runner> = {}): Runner => ({
-  ...{ db, config, signal: new AbortController().signal },
-  modelOf: (data) =>
+  ...{ db, config, stops: new AbortController().signal, cut: new AbortController().signal },
+  modelOf: (data, signal) =>
     createModel({
-      ...{ data, provider: fake, cards: fakeCards({}), clock, log: () => {} },
+      ...{ data, signal, provider: fake, cards: fakeCards({}), clock, log: () => {} },
       stepRetryMs: [0, 0],
     }),
-  web: {
-    reader: {
-      open: async (address) => {
-        opened.push(address);
-        return (
-          web[address] ?? {
-            address,
-            at: AT,
-            opened: "failed",
-            why: "network",
-          }
-        );
-      },
-    },
-    doors: {
-      ...{ closed: ["instagram.com"], own: ["ornek-ambalaj.example"], listId: null },
-      sites: (json("sources.json") as SourcesFile).sources,
-      first: async () => true,
-    },
-    searchPages: [],
-    ...{ searchKey: "ornek-anahtar", fetch: fetchFake },
-  },
   ...more,
+});
+const webOf = (): Web => ({
+  ...{ reader: w.reader, fetch: w.fetch, searchKey: "ornek-anahtar" },
+  doors: {
+    ...{ closed: ["instagram.com"], own: ["ornek-ambalaj.example"], listId: null },
+    sites: (json("sources.json") as SourcesFile).sources,
+  },
+  brand: { names: ["Örnek Ambalaj"], address: SITE },
+  customer: { names: ["Örnek Mutfak"], site: "https://ornek-mutfak.example" },
+  searchPages: [
+    { key: "dergi", name: "Dergi", address: "https://ornek-dergi.example/ara?q={words}" },
+  ],
+});
+/** A claims job as the runner makes it, for a case that holds nothing yet. */
+const jobOf = (run: TakenRun, address = SITE): ClaimsJob => ({
+  ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock, case: address },
+  ...{ by: { agent: "researcher", model: MODEL }, absentNeeds: config.absentNeedsChars },
+  ...{ before: new Map(), has: new Set(), said: new Set() },
+  words: async (p) => (await db.pageWords(run, p.id)) ?? [],
 });
 const talking = (run: TakenRun, more: Partial<Talking> = {}): Talking => ({
   ...{ run, part: "gather", talk: 1, who: "agent:researcher", model: MODEL, effort: "medium" },
-  lookups: 5,
-  work: claimsWork({
-    ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock, case: SITE },
-    ...{ by: { agent: "researcher", model: MODEL }, answered: new Set<string>() },
-    startedAt: AT,
-    words: async (p) => (await db.pageWords(run, p.id)) ?? [],
-  }),
+  ...{ web: webOf(), lookups: 5, work: claimsWork(jobOf(run)) },
   order: () => ({
     system: "Sen araştırmacısın.",
     text: "Örnek Ambalaj'a bak.",
@@ -200,12 +139,6 @@ const claims = async (caseId: string) =>
   (
     await owner("select question, mark from case_claim where case_id = $1 order by no", [caseId])
   ).map((c) => `${c.question}/${c.mark}`);
-
-/** The talk of a request without its cache marks: what the provider compares with the turn before. */
-const wordsOf = (r: ModelRequest) =>
-  JSON.parse(
-    JSON.stringify(r.messages, (k, v) => (k === "cache_control" ? undefined : v)),
-  ) as unknown[];
 
 const OPEN_HOME = does("open", { address: `${SITE}/` });
 const OPEN_PRESS = does("open", { address: "/basin" });
@@ -255,7 +188,7 @@ const HANDED = ["owner/sourced", "changed/sourced", "buyer/unknown", "trouble/so
 describe("a talk", () => {
   it("goes from its order to the case, one step for each thing, and only ever grows", async () => {
     const { run, caseId } = await ordered();
-    plays(...ALL);
+    w.plays(...ALL);
     expect(await converse(running(), talking(run))).toBe("done");
     expect(await kinds(run)).toEqual([
       ...["order", "model", "search", "model", "page", "model", "page"],
@@ -280,11 +213,11 @@ describe("a talk", () => {
     async (at) => {
       const { run, caseId } = await ordered();
       const stop = new AbortController();
-      const rest = plays(...ALL);
+      const rest = w.plays(...ALL);
       fake.during = async () => {
         if (fake.sent.length === at) stop.abort();
       };
-      expect(await converse(running({ signal: stop.signal }), talking(run))).toBe("left");
+      expect(await converse(running({ stops: stop.signal }), talking(run))).toBe("left");
       expect(await state(run)).toEqual({ state: "waiting", reason: null, detail: null });
       expect(rest).toHaveLength(5 - at);
       fake.during = null;
@@ -296,13 +229,40 @@ describe("a talk", () => {
           wordsOf(fake.sent[i - 1] as ModelRequest),
         );
       expect(await claims(caseId)).toEqual(HANDED);
-      expect([opened.length, asked.length]).toEqual([2, 1]);
+      expect([w.opened.length, w.asked.length]).toEqual([2, 1]);
     },
   );
 
+  it("whose program has no time left breaks off its call, counts it, and asks again later", async () => {
+    const { run, caseId } = await ordered();
+    const cut = new AbortController();
+    w.plays(SEARCH, OPEN_HOME);
+    let ended = false;
+    fake.during = async () => {
+      if (fake.sent.length < 2) return;
+      cut.abort();
+      await new Promise((done) => setTimeout(done, 500));
+      ended = true;
+    };
+    expect(await converse(running({ cut: cut.signal }), talking(run))).toBe("left");
+    expect(ended).toBe(false);
+    expect(await state(run)).toEqual({ state: "waiting", reason: null, detail: null });
+    const calls = await owner(
+      "select cost_usd::float as usd from case_step where run_id = $1 and kind = 'model' order by n",
+      [run.id],
+    );
+    expect(calls).toHaveLength(2);
+    expect(Number(calls[1]?.usd)).toBeGreaterThan(Number(calls[0]?.usd));
+    fake.during = null;
+    w.plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST);
+    expect(await converse(running(), talking(await taken()))).toBe("done");
+    expect(wordsOf(fake.sent[2] as ModelRequest)).toEqual(wordsOf(fake.sent[1] as ModelRequest));
+    expect(await claims(caseId)).toEqual(HANDED);
+  });
+
   it("writes nothing more once another runner has it, and nothing stands in the case", async () => {
     const { run, caseId } = await ordered();
-    plays(...ALL);
+    w.plays(...ALL);
     fake.during = async () => {
       if (fake.sent.length < 5) return;
       await owner("update case_run set lease_until = now() - interval '1 second' where id = $1", [
@@ -315,7 +275,7 @@ describe("a talk", () => {
     expect(await state(run)).toMatchObject({ state: "running" });
     // The one that has it hands the same work in, once.
     fake.during = null;
-    plays(LAST);
+    w.plays(LAST);
     expect(await converse(running(), talking({ ...run, tries: run.tries + 1 }))).toBe("done");
     expect(await claims(caseId)).toEqual(HANDED);
   });
@@ -323,7 +283,7 @@ describe("a talk", () => {
   it("stops at its limit, and goes on where it stood when a person raises it", async () => {
     // A call holds at most 110 tokens in and 6,000 out, 0.00611 dollars, and costs 0.0002.
     const { run, caseId, mine } = await ordered("0.0063");
-    plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST);
+    w.plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST);
     expect(await converse(running(), talking(run))).toBe("left");
     expect(await state(run)).toEqual({ state: "stopped", reason: "money", detail: "run" });
     const sent = fake.sent.length;
@@ -339,7 +299,7 @@ describe("HQ's switch", () => {
   it("lets a talk wait where it stands", async () => {
     const { run, mine } = await ordered();
     const data = createData(pool);
-    plays(...ALL);
+    w.plays(...ALL);
     fake.during = async () => {
       if (fake.sent.length === 2) await data.switches.set("case-run", true, mine.by.slice(5));
     };
@@ -356,7 +316,7 @@ describe("HQ's switch", () => {
 describe("a model that does not do its part", () => {
   const end = async (...turns: Turn[]) => {
     const { run } = await ordered();
-    plays(...turns);
+    w.plays(...turns);
     expect(await converse(running(), talking(run))).toBe("left");
     return { run, state: await state(run) };
   };
@@ -398,10 +358,10 @@ describe("a model that does not do its part", () => {
       );
     expect(await wait()).toBeGreaterThan(40);
     expect(await wait()).toBeLessThan(75);
-    plays(providerError(529));
+    w.plays(providerError(529));
     await converse(running(), talking(await taken()));
     expect(await wait()).toBeGreaterThan(90);
-    plays(...ALL);
+    w.plays(...ALL);
     expect(await converse(running(), talking(await taken()))).toBe("done");
   });
   it("ends the run when its request is wrong, for it would be wrong again", async () => {
@@ -411,13 +371,8 @@ describe("a model that does not do its part", () => {
   it("hears once why the case doesn't take its work, and the second time the run ends", async () => {
     const { run } = await ordered();
     // The case stands under another address than the work says, which only the database knows.
-    const work = claimsWork({
-      ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock },
-      ...{ case: "https://baska.example", by: { agent: "researcher", model: MODEL } },
-      ...{ answered: new Set<string>(), startedAt: AT },
-      words: async (p) => (await db.pageWords(run, p.id)) ?? [],
-    });
-    plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST, does("hand_in", { done: true }));
+    const work = claimsWork(jobOf(run, "https://baska.example"));
+    w.plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST, does("hand_in", { done: true }));
     expect(await converse(running(), talking(run, { work }))).toBe("left");
     expect(await state(run)).toEqual({ state: "failed", reason: "refused_twice", detail: null });
     expect(JSON.stringify(wordsOf(fake.sent[4] as ModelRequest).at(-1))).toContain(
@@ -429,7 +384,7 @@ describe("a model that does not do its part", () => {
 describe("a search", () => {
   const one = async (input: unknown, more: Partial<Talking> = {}) => {
     const { run } = await ordered();
-    plays(does("search", input), "talks", "talks");
+    w.plays(does("search", input), "talks", "talks");
     await converse(running(), talking(run, more));
     const steps = await stepsOf(run);
     return { run, step: steps[2], text: String((steps[2]?.message as { text?: string })?.text) };
@@ -438,7 +393,7 @@ describe("a search", () => {
   it("stays on the sites our list marks open, or takes the whole web", async () => {
     await one({ words: ["örnek zam", "örnek fiyat"], where: "our_sites" });
     const { step, text } = await one({ words: ["örnek zam"], where: "web" });
-    expect(asked).toEqual([
+    expect(w.asked).toEqual([
       { words: ["örnek zam", "örnek fiyat"], sites: ["ornek-dergi.example"] },
       { words: ["örnek zam"] },
     ]);
@@ -457,17 +412,31 @@ describe("a search", () => {
     expect((await one({ words: ["örnek"], where: "web" }, { lookups: 0 })).text).toMatch(
       /no lookups left/,
     );
-    expect(asked).toEqual([]);
+    expect(w.asked).toEqual([]);
+  });
+  it("is not made with the customer's name in it, and neither is a search on a site's own page", async () => {
+    const { text } = await one({
+      words: ["örnek ambalaj", "Örnek Mutfak tedarikçi"],
+      where: "web",
+    });
+    expect(text).toMatch(/Leave out the customer's name/);
+    expect(w.asked).toEqual([]);
+    const { run } = await ordered();
+    const on = (words: string) =>
+      does("open", { address: `https://ornek-dergi.example/ara?q=${words}` });
+    w.plays(on("örnek mutfak"), on("örnek ambalaj"), "talks", "talks");
+    await converse(running(), talking(run));
+    expect(w.opened).toEqual(["https://ornek-dergi.example/ara?q=%C3%B6rnek%20ambalaj"]);
   });
   it("tells the agent when its words were refused, and waits when the service is down", async () => {
-    searchFails = 422;
+    w.searchFails = 422;
     expect((await one({ words: ["örnek"], where: "web" })).run).toBeDefined();
     const { run } = await ordered();
-    plays(...ALL);
-    searchFails = 503;
+    w.plays(...ALL);
+    w.searchFails = 503;
     expect(await converse(running(), talking(run))).toBe("left");
-    expect(await state(run)).toMatchObject({ state: "waiting", reason: "model_down" });
-    searchFails = null;
+    expect(await state(run)).toMatchObject({ state: "waiting", reason: "search_down" });
+    w.searchFails = null;
     expect(await converse(running(), talking(await taken()))).toBe("done");
     expect(fake.sent.length).toBe(3 + 5);
   });
@@ -476,7 +445,7 @@ describe("a search", () => {
 describe("a page", () => {
   const after = async (...turns: Turn[]) => {
     const { run } = await ordered();
-    plays(...turns, does("hand_in", {}), "talks", "talks");
+    w.plays(...turns, does("hand_in", {}), "talks", "talks");
     await converse(running(), talking(run));
     const steps = await stepsOf(run);
     return { run, texts: steps.map((s) => String((s.message as { text?: string } | null)?.text)) };
@@ -487,7 +456,7 @@ describe("a page", () => {
       ...[does("open", { address: "https://uydurma.example/?q=gizli" }), OPEN_PRESS],
       ...[OPEN_HOME, OPEN_PRESS, does("open", { address: `${SITE}/basin` })],
     );
-    expect(opened).toEqual([`${SITE}/`, `${SITE}/basin`]);
+    expect(w.opened).toEqual([`${SITE}/`, `${SITE}/basin`]);
     expect(texts[2]).toContain("You were not given this address");
     expect(texts[4]).toContain("You were not given this address");
     expect(texts[6]).toMatch(/^Page 1: it opened\.[\s\S]*- Basın: \/basin[\s\S]*Lookups left: 4\./);
@@ -496,7 +465,7 @@ describe("a page", () => {
   });
   it("gives its next part without a lookup", async () => {
     const long = Array.from({ length: 3000 }, (_, i) => `kelime${i}`).join(" ");
-    web[HOME.address] = page(HOME.address, { title: "Uzun", text: long });
+    w.web[HOME.address] = page(HOME.address, { title: "Uzun", text: long });
     const { texts } = await after(
       OPEN_HOME,
       does("open", { page: 1, part: 2 }),
@@ -507,10 +476,10 @@ describe("a page", () => {
       /^Page 1:\n<page>\nkelime\d+ [\s\S]*This is part 2 of 3[\s\S]*Lookups left: 4\./,
     );
     expect(texts[6]).toContain("Page 1 has no part 99");
-    expect(opened).toHaveLength(1);
+    expect(w.opened).toHaveLength(1);
   });
   it("costs no lookup when we stay out, and says how it went", async () => {
-    web[HOME.address] = {
+    w.web[HOME.address] = {
       ...{ address: HOME.address, at: HOME.at },
       opened: "shut",
       why: "robots",
@@ -519,11 +488,23 @@ describe("a page", () => {
     expect(texts[2]).toMatch(/^Page 1: we didn't open it\.[\s\S]*Lookups left: 5\./);
     expect(await kinds(run)).toContain("page");
   });
+  it("shows nothing missing when it has a few words of its own", async () => {
+    w.web[PRESS.address] = { ...PRESS, own: 40 } as Look;
+    const { run, caseId } = await ordered();
+    w.plays(OPEN_HOME, OPEN_PRESS, FIRST, LAST, does("hand_in", { done: true }));
+    expect(await converse(running(), talking(run))).toBe("done");
+    const steps = await stepsOf(run);
+    const texts = steps.map((s) => String((s.message as { text?: string }).text));
+    expect(texts.join("\n")).toMatch(/It has only 40 letters of its own\./);
+    expect(texts.join("\n")).toMatch(/d: page 2 has only 40 letters of its own/);
+    // The question was asked and stays open: an unknown, and no "there is no such record".
+    expect(await claims(caseId)).toContain("trouble/unknown");
+  });
   it("is not opened when no lookup is left", async () => {
     const { run } = await ordered();
-    plays(OPEN_HOME, OPEN_PRESS, "talks", "talks");
+    w.plays(OPEN_HOME, OPEN_PRESS, "talks", "talks");
     await converse(running(), talking(run, { lookups: 1 }));
-    expect(opened).toEqual([`${SITE}/`]);
+    expect(w.opened).toEqual([`${SITE}/`]);
     expect(JSON.stringify(wordsOf(fake.sent[2] as ModelRequest).at(-1))).toContain(
       "no lookups left",
     );
