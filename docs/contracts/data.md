@@ -925,7 +925,7 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
-## The hub (migrations 0108 to 0111)
+## The hub (migrations 0108 to 0112)
 
 The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
 
@@ -936,7 +936,8 @@ The hub is the page where a customer and we work together, above all products. I
 | `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people of ours who hold or held a duty for it, were asked to a meeting, own a request or a task it reads, signed its letter or open one of its systems | yes |
 | `hub_settings` | the times to a first answer, the working day, the mark, the day it opened | reads | yes |
 | `hub_count` | the last `no` given out for each kind of thing | no | the database counts |
-| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own | `shown`, and its place once: a stage, a meeting or a request |
+| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own through `hub_upload_done()` | `shown`, and its place once: a stage, a meeting or a request |
+| `hub_upload` | a file a customer's sign-in said it will send. Gone once the file is there | reads and adds its own sign-in's | never. It lasts an hour |
 | `hub_stage` | a stage of a product's plan | reads | yes, until it is closed |
 | `hub_stage_date` | a day a stage had or was asked for | reads, answers | only its answer |
 | `hub_approval` | one question for approval, and the answer | reads, answers | only its answer |
@@ -975,7 +976,9 @@ The hub is the page where a customer and we work together, above all products. I
 - **The main page is one query for each part.** `hub_waits` gives what waits for the person who asks: a new day, an approval, an open task, a request that waits for an answer. The next meeting is one row of `hub_meeting`, the hours are `hub_measure` joined with `hub_measure_reading`, the news are `hub_news`.
 - **The news.** `hub_news` gives what happened, to what, when and who did it. It reads the log's lines through `hub_news_lines()`, which lets only a fixed list of them out, and keeps those whose row the reader can see, so nothing of an unshared meeting shows. `hub_seen()` is called when the hub opens: it writes the visit and answers since when the news are new. Half an hour without a call ends a visit. Empty: the first visit.
 - **Signing in.** The codes and sessions of 0063 stay. A code stands for one door: an invitation or a membership of a Brain, or an invitation to the hub or an access. `sign_in_code_try` says which. An invitation to the hub is a founder's own press and goes to the address of its person. The program that uses it up writes the `customer_access` row and then marks the invitation. When an access ends, every session of that sign-in ends in the same statement, so a change of what somebody may open signs them out once.
+- **An end never opens anything.** `customer_panel_open()` says whether the named session may open the panel, the customer's pages of before the hub. A live access says it itself. With no row in `customer_access` ever it is open, as before the hub. With rows and none live it is shut, and `sign_in_code_new` gives no code through a membership of a Brain, silently. `customer_door()` answers no row in both of the last two cases, so it can't tell them apart. The erase of a customer deletes those rows, so it switches its sign-ins off (`person.disabled_at`), but for one that is open at another customer.
+- **A customer's file comes in two calls.** The first adds a row to `hub_upload` and answers its id. The bytes follow, the server checks them against that row and stores them. Then it calls `hub_upload_done(id, storage_key)`, which writes the `hub_file` row with the same id and answers its `no`. It answers nothing, and writes nothing, for a row that is unknown, used, older than an hour or another sign-in's, or whose meeting is over by now. The bytes stored for it are then the server's to delete. A `storage_key` that does not start with the customer's id is refused, and the row can still be used.
 - **A new table of the hub** gets the seal, the erase right, its log line and its list of columns that may change from one call, `hub_table(...)`. Then it needs its rules for `hq_hub`, if a customer sees it, its line in `scripts/lib/customer-erase.ts`, and its probes.
 - **Two invented customers** stand in `packages/contracts/samples/hub/data` as plain files: Örnek Ajans in the middle of its work, Örnek Üretim on its first day. `pnpm hub:samples` loads them into a database on this machine, `pnpm demo` into its own. The dates move by whole weeks up to the present. Loading again changes nothing. Their files are names and sizes, nothing is stored for them.
-- Probes p803 to p832.
+- Probes p803 to p837.
 

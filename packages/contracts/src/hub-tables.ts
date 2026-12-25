@@ -1,4 +1,4 @@
-// The tables of the customer's hub (migrations 0108 to 0111; docs/contracts/data.md, "The hub"). What a screen reads is in
+// The tables of the customer's hub (migrations 0108 to 0112; docs/contracts/data.md, "The hub"). What a screen reads is in
 // hub.ts. As in customer.ts, one place for the schemas, the lists and the checks: tables.ts, values.ts and checks.ts take
 // them from here, so the drift test holds them to the database.
 
@@ -116,6 +116,21 @@ export const hubFileRow = z.object({
   meeting_id: uuid.nullable(),
   request_id: uuid.nullable(),
   ...stamped,
+});
+
+/** A file a customer's sign-in said it will send. It becomes the `hub_file` row with the same id once its bytes are stored. */
+export const hubUploadRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  session_id: uuid,
+  name: line(300),
+  type: line(100),
+  bytes: count,
+  sha256: text,
+  stage_id: uuid.nullable(),
+  meeting_id: uuid.nullable(),
+  request_id: uuid.nullable(),
+  at: timestamp,
 });
 
 export const hubStageRow = z.object({
@@ -475,6 +490,7 @@ export const hubTables = {
   hub_settings: hubSettings,
   hub_count: hubCount,
   hub_file: hubFileRow,
+  hub_upload: hubUploadRow,
   hub_stage: hubStageRow,
   hub_stage_date: hubStageDateRow,
   hub_approval: hubApprovalRow,
@@ -676,6 +692,13 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 300)))",
   ],
   hub_test_result: ["CHECK (((out_of IS NULL) OR (result IS NOT NULL)))"],
+  hub_upload: [
+    "CHECK (((bytes >= 1) AND (bytes <= 104857600)))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 300)))",
+    "CHECK ((num_nonnulls(stage_id, meeting_id, request_id) <= 1))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+    "CHECK (((type ~ '^[a-z0-9.+-]+/[a-z0-9.+-]+$'::text) AND (char_length(type) <= 100)))",
+  ],
   hub_visit: ["CHECK ((since_at <= seen_at))"],
   our_card: [
     "CHECK (((char_length(about) >= 1) AND (char_length(about) <= 300)))",
