@@ -249,6 +249,7 @@ export function play(who: Who, day: string, wait = 120) {
   };
 
   return async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
+    if (path === SIGN_OUT) return answer({ ok: true });
     if (bytes) return take(path.replace("/files/", ""), bytes);
     // As long as a real answer takes, so that waiting can be seen.
     await new Promise((resolve) => setTimeout(resolve, body === undefined ? wait : wait * 3));
@@ -271,6 +272,9 @@ export function play(who: Who, day: string, wait = 120) {
     return answer({ ok: true, ...(made as object | undefined) });
   };
 }
+
+/** The one call of the door the hub makes. */
+const SIGN_OUT = "/api/c/sign-out";
 
 /** The line to the service: `down` breaks everything that is sent, a file in the middle of its way. */
 export const line = { down: false };
@@ -306,13 +310,13 @@ export function standIn(server: ReturnType<typeof play>) {
   window.XMLHttpRequest = playedPut(server, 120) as unknown as typeof XMLHttpRequest;
   window.fetch = (input, init) => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!path.startsWith("/api/c/hub/"))
+    if (!path.startsWith("/api/c/hub/") && path !== SIGN_OUT)
       return Promise.reject(new TypeError(`the preview calls nothing outside: ${path}`));
     // A file is told of before its line breaks: that shows more than a call that never went.
     if (line.down && init?.body && !path.endsWith("/add_file"))
       return new Promise((_, reject) => setTimeout(() => reject(new TypeError("line down")), 400));
     return server(
-      path.slice("/api/c/hub".length),
+      path.replace("/api/c/hub", ""),
       typeof init?.body === "string" ? init.body : undefined,
     );
   };

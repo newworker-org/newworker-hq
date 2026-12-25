@@ -6,7 +6,8 @@
 import type { ReactNode } from "react";
 import { look, press } from "../ui/parts/state.js";
 import { BAR_LOOK } from "./look.js";
-import { CompanyMark, Face, type Person } from "./People.js";
+import { CompanyMark, type Person } from "./People.js";
+import { PersonMenu } from "./PersonMenu.js";
 import { W } from "./words.js";
 
 export type Side = "hub" | "panel";
@@ -18,6 +19,7 @@ export function Bar({
   at,
   sides,
   onSide,
+  onSignOut,
   children,
 }: {
   company: { name: string; mark: string | null };
@@ -26,6 +28,7 @@ export function Bar({
   /** The sides this person may open, in the order they stand. One side only: no switch. */
   sides: SideLink[];
   onSide: (side: Side) => void;
+  onSignOut: () => Promise<void>;
   children?: ReactNode;
 }) {
   return (
@@ -63,7 +66,7 @@ export function Bar({
         </nav>
       )}
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
-      <Face person={person} />
+      <PersonMenu person={person} onSignOut={onSignOut} />
     </header>
   );
 }

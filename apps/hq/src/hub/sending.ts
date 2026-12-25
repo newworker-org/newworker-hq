@@ -58,7 +58,11 @@ export const outbox = {
     set([...list, ...made]);
   },
   drop: (key: string) => set(list.filter((one) => one.key !== key)),
-  clear: () => set([]),
+  /** All of it, also what is going: the one on its way may still arrive, no other starts. */
+  clear() {
+    window.removeEventListener("beforeunload", hold);
+    set([]);
+  },
   /** The window opens. It starts anew after an end that was seen, or where there is nothing to tell. */
   open() {
     if (atEnd(list) && list.every((one) => one.told || one.state === "sent")) set([]);

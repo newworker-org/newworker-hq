@@ -39,6 +39,8 @@ One line of time, one lane a product, one numbered square a stage. Done is fille
 
 TASA Orbiter, the face of the public site, in one variable file (400 to 800). The sizes are a step larger than the HQ's, because a customer reads this once a week: words 15, lead 17, small 13. Buttons are 36 px high and fields 40; on a phone buttons are 42 and what one types is 16.
 
+The person's mark at the end of the bar opens a small menu on both sides: the name, the title, and the way out. It is as light or dark as the page under the bar.
+
 ## Windows
 
 - One window at a time, never a side bar. Three sizes: small 480 for a question, medium 680 for a form, large 1120 (1240 from 2200) for a thing to read. As tall as what is in it. On a phone it fills the screen.

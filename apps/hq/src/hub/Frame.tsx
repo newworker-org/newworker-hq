@@ -2,18 +2,21 @@
 // it the windows. Who the person is, their company and what they may open come from the service (HubFrame), which reads
 // them from the sign-in, never from the address.
 
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { signOut } from "../door/api.js";
 import { Button } from "../ui/parts/Button.js";
 import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
 import { Tabs } from "../ui/parts/Tabs.js";
-import { WindowLayer } from "../ui/parts/Window.js";
+import { WindowLayer, windows } from "../ui/parts/Window.js";
 import { codeOf, frameQuery, sayFailure } from "./api.js";
 import { Bar, type Side } from "./Bar.js";
+import { forgetTyped } from "./kept.js";
 import { useLook } from "./look.js";
 import { useNarrow } from "./narrow.js";
-import { useHrefs, useHubNav } from "./nav.js";
+import { outside, useHrefs, useHubNav } from "./nav.js";
+import { outbox } from "./sending.js";
 import { HubWindows } from "./Windows.js";
 import { W } from "./words.js";
 
@@ -36,6 +39,20 @@ export const forgetPlaces = () => {
   lastAt.panel = PANEL;
 };
 
+const DOOR = "/c/giris";
+/** Signs out, and leaves nothing of this person in the browser. Where the service did not answer, nothing changes. */
+async function leave(queries: QueryClient) {
+  await signOut();
+  outbox.clear();
+  forgetTyped();
+  forgetPlaces();
+  windows.reset();
+  queries.clear();
+  // A browser may keep the left page whole and show it again on "back": then it is read anew, and says who is signed in.
+  window.addEventListener("pageshow", (event) => event.persisted && window.location.reload());
+  outside.go(DOOR);
+}
+
 /** The order of the switch, the same on both sides. */
 const SIDES: Side[] = ["hub", "panel"];
 
@@ -54,6 +71,7 @@ export function HubFrame() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const href = useHrefs();
   const nav = useHubNav();
+  const queries = useQueryClient();
   const side = sideOf(path);
   useLook(side === "hub" ? "light" : "dark");
   useEffect(() => {
@@ -65,7 +83,7 @@ export function HubFrame() {
       <div className="p-6">
         {frame.error ? (
           codeOf(frame.error) === "not_signed_in" ? (
-            <PageEmpty line={W.signedOut} action={<Button label={W.signIn} href="/c/giris" />} />
+            <PageEmpty line={W.signedOut} action={<Button label={W.signIn} href={DOOR} />} />
           ) : (
             <PageEmpty
               line={sayFailure(frame.error)}
@@ -98,6 +116,7 @@ export function HubFrame() {
             : [];
         })}
         onSide={(to) => nav.page(lastAt[to])}
+        onSignOut={() => leave(queries)}
       />
       {side === "hub" && <PageTabs path={path} go={nav.page} />}
       <main
