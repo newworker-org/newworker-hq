@@ -2,7 +2,13 @@
 // the meetings before left open. Notes, decisions and tasks of a meeting that are not shared are not asked for by their
 // state here: the database does not show them to a customer at all (0110).
 
-import type { HubDecision, HubMeeting, HubMeetingShort, HubMeetings } from "@hq/contracts";
+import type {
+  HubDecision,
+  HubMeeting,
+  HubMeetingSearch,
+  HubMeetingShort,
+  HubMeetings,
+} from "@hq/contracts";
 import type { Tx } from "../tx.js";
 import { type Names, names } from "./people.js";
 import { fileOut, type TaskRow, tasksOut } from "./rows.js";
@@ -211,4 +217,35 @@ export async function meeting(tx: HubTx, no: number): Promise<HubMeeting | null>
     // The database takes a point and a file for a planned meeting only (0110, 0112).
     can: { add_point: planned, add_file: planned },
   };
+}
+
+/**
+ * The rule of the HQ's bar (apps/hq/src/ui/fold.ts) in SQL: capitals are small letters, and a Turkish letter is found by
+ * its plain one, so "istanbul", "İstanbul" and "ISTANBUL" are the same word. It does not lean on the database's collation.
+ */
+const fold = (text: string) =>
+  `lower(translate(normalize(${text}, NFC), 'İIıŞşĞğÜüÖöÇçÂâÎîÛû', 'iiissgguuooccaaiiuu'))`;
+
+/**
+ * A word in what was said and decided. Only shared notes: the database shows a customer no other. A decision's reason
+ * counts too. `words` is a parameter, and is looked for as it stands: no sign in it means anything.
+ */
+export async function search(tx: Tx, words: string): Promise<HubMeetingSearch> {
+  const found = await rowsOf<HubMeetingSearch["found"][number]>(
+    tx,
+    `select json_build_object('no', m.no, 'title', m.title, 'starts_at', m.starts_at) as meeting,
+            x.kind, x.topic, x.text
+       from (select meeting_id, case when topic is null then 'summary' else 'note' end as kind, topic, text,
+                    concat_ws(' ', topic, text) as words, 1 as part, ord, id from hub_meeting_note n
+              where not exists (select from hub_meeting_note c where c.corrects = n.id)
+             union all
+             select meeting_id, 'decision', null, text, concat_ws(' ', text, reason), 0, no, id from hub_decision d
+              where not exists (select from hub_decision c where c.corrects = d.id)) x
+       join hub_meeting m on m.id = x.meeting_id
+      where strpos(${fold("x.words")}, ${fold("$1::text")}) > 0
+      order by m.starts_at desc, m.no desc, x.part, x.ord, x.id
+      limit 30`,
+    [words],
+  );
+  return { found };
 }

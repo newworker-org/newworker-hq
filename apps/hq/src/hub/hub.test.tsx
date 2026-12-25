@@ -85,7 +85,7 @@ describe("the frame", () => {
 
   it("has no switch for a person with one side only", async () => {
     open(MEETINGS, "maker");
-    await row(/Başlangıç görüşmesi/);
+    await row(/^Aralık28/);
     expect(screen.queryByRole("navigation", { name: "Alan" })).toBeNull();
   });
 });
@@ -104,7 +104,7 @@ describe("the one window", () => {
     const { router, user } = open(MEETINGS);
     await user.click(await row(/^Aralık8/));
     await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
-    await screen.findByRole("heading", { name: /^Gündem/ });
+    await within(await window_()).findByRole("heading", { name: /^Gündem/ });
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(address(router)).toBe(`${MEETINGS}?ac=gorusme-9`);
     await user.click(screen.getByRole("button", { name: "Geri" }));
@@ -120,7 +120,7 @@ describe("the one window", () => {
     const opener = await row(/^Aralık8/);
     await user.click(opener);
     await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
-    await screen.findByRole("heading", { name: /^Gündem/ });
+    await within(await window_()).findByRole("heading", { name: /^Gündem/ });
     await user.keyboard("{Escape}");
     await gone();
     await waitFor(() => expect(address(router)).toBe(MEETINGS));
@@ -130,7 +130,7 @@ describe("the one window", () => {
   it("opened by an address: a step further and a press on the cross leave no window behind", async () => {
     const { router, user } = open(`${MEETINGS}?ac=gorusme-7`);
     await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
-    await screen.findByRole("heading", { name: /^Gündem/ });
+    await within(await window_()).findByRole("heading", { name: /^Gündem/ });
     await user.click(screen.getByRole("button", { name: "Kapat" }));
     await gone();
     await waitFor(() => expect(address(router)).toBe(MEETINGS));
@@ -162,7 +162,7 @@ describe("the one window", () => {
   it("keeps Tab inside", async () => {
     const { user } = open(`${MEETINGS}?ac=gorusme-9`);
     const win = await window_();
-    await screen.findByRole("heading", { name: /^Gündem/ });
+    await within(await window_()).findByRole("heading", { name: /^Gündem/ });
     for (let i = 0; i < 20; i++) {
       await user.tab();
       expect(win.contains(document.activeElement)).toBe(true);
@@ -202,6 +202,79 @@ describe("a meeting that was held", () => {
     const win = await window_();
     expect(await within(win).findByText("Görüşme notu hazırlanıyor.")).toBeTruthy();
     expect(within(win).queryByRole("heading", { name: /^Kararlar/ })).toBeNull();
+  });
+});
+
+describe("the page of the meetings", () => {
+  it("has the month of the next one, the next one with its agenda and people, and the past by what each was about", async () => {
+    open(MEETINGS);
+    const month = await screen.findByRole("region", { name: "Takvim" });
+    expect(within(month).getByRole("heading", { name: "Ocak 2027" })).toBeTruthy();
+    expect(
+      within(month)
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual([expect.stringContaining("5 Ocak"), expect.stringContaining("19 Ocak")]);
+    const next = screen.getByRole("region", { name: "Sonraki görüşme" });
+    expect(await within(next).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+    expect(within(next).getByText("Örnek Mert")).toBeTruthy();
+    const past = screen.getByRole("region", { name: "Geçmiş" });
+    const line = within(past).getByRole("link", { name: /^Aralık8/ });
+    expect(line.textContent).toContain("Telefon görünümü teslim edildi.");
+    expect(line.textContent).not.toContain("İki haftalık görüşme");
+  });
+
+  it("goes a month back, to the meetings held then", async () => {
+    const { user } = open(MEETINGS);
+    const month = await screen.findByRole("region", { name: "Takvim" });
+    await user.click(within(month).getByRole("button", { name: "Önceki ay" }));
+    expect(within(month).getByRole("heading", { name: "Aralık 2026" })).toBeTruthy();
+    expect(within(month).getByRole("link", { name: /^8 Aralık 10\.00/ })).toBeTruthy();
+  });
+
+  it("finds a word in the shared notes and leads to its meeting", async () => {
+    const { router, user } = open(MEETINGS);
+    const past = await screen.findByRole("region", { name: "Geçmiş" });
+    await user.type(within(past).getByLabelText("Notlarda ve kararlarda ara"), "telefon");
+    const found = await within(past).findAllByRole("link", { name: /Karar|Not|Özet/ });
+    await user.click(found[0] as HTMLElement);
+    expect(address(router)).toBe(`${MEETINGS}?ac=gorusme-7`);
+  });
+
+  it("says when a word is nowhere", async () => {
+    const { user } = open(MEETINGS);
+    await user.type(await screen.findByLabelText("Notlarda ve kararlarda ara"), "yokböyle");
+    expect(await screen.findByText("Sonuç bulunamadı.")).toBeTruthy();
+  });
+
+  it("with sixty meetings shows the latest twelve, and the rest at a press", async () => {
+    const { user } = open(MEETINGS, "sixty");
+    const past = await screen.findByRole("region", { name: "Geçmiş" });
+    expect(within(past).getAllByRole("listitem")).toHaveLength(12);
+    await user.click(within(past).getByRole("button", { name: "46 görüşme daha" }));
+    expect(within(past).getAllByRole("listitem")).toHaveLength(58);
+  });
+
+  it("without any meeting says so, and offers to ask for one", async () => {
+    open(MEETINGS, "none");
+    expect(await screen.findByText("Planlanmış görüşme yok.")).toBeTruthy();
+    expect(screen.getByText("Henüz görüşme yapılmadı.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Görüşme iste" })).toBeTruthy();
+    expect(screen.queryByLabelText("Notlarda ve kararlarda ara")).toBeNull();
+  });
+
+  it("on a phone gets the next one and the list before the calendar", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    open(MEETINGS);
+    const month = await screen.findByRole("region", { name: "Takvim" });
+    for (const name of ["Sonraki görüşme", "Geçmiş"]) {
+      const before = screen.getByRole("region", { name });
+      expect(before.compareDocumentPosition(month) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 });
 
