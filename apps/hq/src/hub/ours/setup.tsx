@@ -5,11 +5,20 @@
 //   useSetupWindow      windows of ours over a customer's hub, as useMeetingWindow
 
 import type { ReactNode } from "react";
+import { Button } from "../../ui/parts/Button.js";
 import type { HubWindow } from "../address.js";
 import type { PageKey } from "../Frame.js";
 import type { Inside } from "../Windows.js";
+import { ALL } from "./place.js";
+import { Templates } from "./setup/Templates.js";
+import { S } from "./setup/words.js";
 
-export const SETUP_DESKS: Partial<Record<string, () => ReactNode>> = {};
+export const SETUP_DESKS: Partial<Record<string, () => ReactNode>> = {
+  sablonlar: Templates,
+};
+
+/** The ways to them, for the page of all customers. */
+export const SetupLinks = () => <Button label={S.templates} href={`${ALL}/sablonlar`} />;
 
 export const SETUP_PAGES: Partial<Record<PageKey, () => ReactNode>> = {};
 

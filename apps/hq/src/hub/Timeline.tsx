@@ -173,7 +173,7 @@ export const sayStage = (stage: HubStageShort) =>
 
 const TONE = { good: "fill-(--nw-good-word)", late: "fill-(--nw-late-word)", "": "fill-paper" };
 /** The words under a lane. They start under their mark, or end where the line ends. */
-function Said({
+export function Said({
   at,
   width,
   tone,

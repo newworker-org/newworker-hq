@@ -1,0 +1,189 @@
+{
+  "templates": [
+    {
+      "product": "newmill",
+      "stages": [
+        {
+          "name": "Kapsam onayı",
+          "working_days": 4,
+          "deliveries": ["Dosya envanteri"],
+          "tests": [
+            {
+              "sentence": "Klasör sahipleri belli"
+            }
+          ]
+        },
+        {
+          "name": "Örnek klasör",
+          "working_days": 14,
+          "deliveries": ["Temizlenmiş örnek klasör"],
+          "tests": [
+            {
+              "sentence": "50 dosyadan en az 45’i doğru yerde",
+              "limit": 45
+            }
+          ]
+        },
+        {
+          "name": "Tüm arşiv",
+          "working_days": 29,
+          "deliveries": ["Temiz arşiv", "Eski sürümler listesi"],
+          "tests": [
+            {
+              "sentence": "Kayıp dosya yok"
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 34,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Ekip arşivi bir hafta kullandı"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "product": "newengine",
+      "stages": [
+        {
+          "name": "Kapsam ve kaynaklar",
+          "working_days": 2,
+          "deliveries": ["Kaynak listesi", "Yetki tablosu"],
+          "tests": [
+            {
+              "sentence": "Her kaynağın sahibi belli"
+            }
+          ]
+        },
+        {
+          "name": "İlk departman",
+          "working_days": 10,
+          "deliveries": ["İlk departmanın beyni", "100 soruluk sınav"],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80
+            }
+          ]
+        },
+        {
+          "name": "İkinci departman",
+          "working_days": 35,
+          "deliveries": ["İkinci departmanın beyni"],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 55,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Kaynaksız cevap yok"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "product": "newshift",
+      "stages": [
+        {
+          "name": "Hedef ve kaynaklar",
+          "working_days": 4,
+          "deliveries": ["Hedef sayfası"],
+          "tests": [
+            {
+              "sentence": "Hedefin sayısı ve tarihi belli"
+            }
+          ]
+        },
+        {
+          "name": "İlk sonuç",
+          "working_days": 10,
+          "deliveries": ["İlk çıktı"],
+          "tests": [
+            {
+              "sentence": "Kaynakların en az %95’i doğru",
+              "limit": 95
+            }
+          ]
+        },
+        {
+          "name": "Genişletme",
+          "working_days": 30,
+          "deliveries": ["Yeni kaynaklar"],
+          "tests": [
+            {
+              "sentence": "Sınav geçildi"
+            }
+          ]
+        },
+        {
+          "name": "Kesintisiz çalışma",
+          "working_days": 60,
+          "deliveries": ["Dört haftalık çalışma kaydı"],
+          "tests": [
+            {
+              "sentence": "Dört hafta kesinti yok"
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 75,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Hedefe ulaşıldı"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "product": "newfleet",
+      "stages": [
+        {
+          "name": "Örneklem",
+          "working_days": 3,
+          "deliveries": ["İlk 200 kayıt"],
+          "tests": [
+            {
+              "sentence": "200 kayıttan en az 190’ı doğru",
+              "limit": 190
+            }
+          ]
+        },
+        {
+          "name": "Tüm kayıtlar",
+          "working_days": 10,
+          "deliveries": ["Tam liste"],
+          "tests": [
+            {
+              "sentence": "Eksik kayıt yok"
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 13,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Rastgele 100 kayıt denetlendi"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -51,7 +51,10 @@ export function oursApp(path: string, queries: QueryClient, history?: RouterHist
   if (Page)
     return (
       <QueryClientProvider client={queries}>
-        <Page />
+        {/* The body does not scroll in HQ, and these pages have no frame that does. */}
+        <div className="h-full overflow-y-auto [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]">
+          <Page />
+        </div>
       </QueryClientProvider>
     );
   setPlace(oursPlace(word));

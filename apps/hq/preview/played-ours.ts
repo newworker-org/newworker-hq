@@ -12,6 +12,7 @@ import type {
   HubStage,
 } from "@hq/contracts";
 import { CUSTOMERS, play, type Who } from "./played.js";
+import { playSetup as setupOf } from "./played-setup.js";
 
 /** The short names the addresses of our side carry. */
 export const SHORT: Record<Who, string> = {
@@ -66,6 +67,8 @@ export function playOurs(who: Who, day: string, wait = 120) {
     };
   };
 
+  const playSetup = setupOf(day);
+
   /** `path` stands under /customers. */
   return async (path: string, body?: string): Promise<Response> => {
     if (path === "")
@@ -74,6 +77,8 @@ export function playOurs(who: Who, day: string, wait = 120) {
           ...{ short: SHORT[key], name: CUSTOMERS[key].name, mark: null, state: "active" },
         })),
       } satisfies HubOursCustomers);
+    const setup = playSetup(path, body);
+    if (setup) return setup;
     const [, short, rest = ""] = /^\/([a-z0-9-]+)\/hub(\/.*)$/.exec(path) ?? [];
     if (short !== SHORT[who] || body !== undefined) return json({ error: "not_found" }, 404);
     const people = await read<HubPeople>("/people");

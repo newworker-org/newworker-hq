@@ -1,0 +1,37 @@
+// The sentences of templates, a new customer, its people and settings. The rest of our side's stands in ../words.ts.
+
+export const S = {
+  // Templates
+  templates: "Şablonlar",
+  noTemplates: "Henüz şablon yok.",
+  days: "İş günü",
+  start: "Başlangıç",
+  dayN: (n: number) => `${n}. iş günü`,
+  size: (stages: number, days: number) => `${stages} aşama, ${days} iş günü`,
+  open: (product: string) => `${product} şablonunu aç`,
+  version: (n: number) => `Sürüm ${n}`,
+  first: "ilk sürüm",
+  usedBy: (n: number, count: number) => `${count} müşteri sürüm ${n} ile çalışıyor`,
+  unused: "Henüz bir planda kullanılmadı",
+  stage: "Aşama",
+  stageN: (n: number) => `${n}. aşama`,
+  deliveries: "Teslimler",
+  delivery: "Teslim",
+  tests: "Testler",
+  test: "Test",
+  limit: "Sınır",
+  addStage: "Aşama ekle",
+  addDelivery: "Teslim ekle",
+  addTest: "Test ekle",
+  takeOut: (what: string) => `${what}, çıkar`,
+  save: "Yeni sürüm olarak kaydet",
+  saved: "Kaydedildi",
+  undo: "Vazgeç",
+  behind: "Bu şablonun daha yeni bir sürümü var. Vazgeçerseniz o sürüm açılır.",
+  need: {
+    name: "Aşamanın adını yazın.",
+    days: "1 ile 750 arası",
+    limit: "Bir sayı yazın.",
+    sentence: "Testi yazın.",
+  },
+} as const;

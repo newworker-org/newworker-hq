@@ -34,6 +34,7 @@ import { FIXTURES, TEAM_FOLDER, yaml } from "../../services/access/test/customer
 import { REPO_ROOT } from "../lib/config.js";
 import { dropWhenFree, LOCAL_DATABASE_URL, withClient, withDatabaseName } from "../lib/db.js";
 import { loadHubSamples } from "../lib/hub-samples.js";
+import { seedHubTemplates } from "../lib/hub-templates.js";
 import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
@@ -281,6 +282,7 @@ async function demo() {
     });
     await migrate(owner);
     await seed(owner);
+    await seedHubTemplates(owner);
     await ensureLogins(owner, {});
     const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, {});
     const email = await fill(owner, access);

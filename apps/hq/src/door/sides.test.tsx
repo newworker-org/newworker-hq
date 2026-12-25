@@ -84,7 +84,7 @@ describe("a person with both sides", () => {
     expect(look()).toBe("light");
     await press(user, /^Panel/);
     await waitFor(() => expect(history.location.pathname).toBe(`${PANEL}/today`));
-    expect(look()).toBe("dark");
+    await waitFor(() => expect(look()).toBe("dark"));
     const places = await screen.findByRole("tablist", { name: W.places });
     expect(within(places).getAllByRole("tab")).toHaveLength(7);
     expect(within(await sides()).getByRole("link", { current: "page" }).textContent).toBe("Panel");

@@ -153,12 +153,14 @@ export const RESERVED_SHORT_NAMES: readonly string[] = [
   "newshift",
   "newworker",
   "ornek",
+  "sablonlar",
   "share",
   "staging",
   "status",
   "support",
   "test",
   "www",
+  "yeni",
 ];
 
 /** Who did something: a person of ours or theirs by id, an agent or a rule by its key. Never a name. */
