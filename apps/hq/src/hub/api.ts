@@ -3,6 +3,7 @@
 // service knows them from the sign-in.
 //
 //   GET  /api/c/hub/frame              who I am, my company, my sides
+//   GET  /api/c/hub/home               the main page: what waits, the plan, the next meeting, the hours, the news
 //   GET  /api/c/hub/plan               every product with its stages, and the tasks of both sides
 //   GET  /api/c/hub/meetings           the list
 //   GET  /api/c/hub/meetings/<no>      one meeting whole
@@ -19,6 +20,7 @@ import {
   type HubAct,
   type HubRefusal,
   hubFrame,
+  hubHome,
   hubMeeting,
   hubMeetings,
   hubPeople,
@@ -35,6 +37,10 @@ const KEY = "hub";
 export const frameQuery = queryOptions({
   queryKey: [KEY, "frame"],
   queryFn: ({ signal }) => ask(hubFrame, "/hub/frame", undefined, signal),
+});
+export const homeQuery = queryOptions({
+  queryKey: [KEY, "home"],
+  queryFn: ({ signal }) => ask(hubHome, "/hub/home", undefined, signal),
 });
 export const planQuery = queryOptions({
   queryKey: [KEY, "plan"],

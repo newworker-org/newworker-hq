@@ -6,7 +6,7 @@
 // inline styles.
 
 import type { HubProduct, HubStageShort } from "@hq/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { look as touch } from "../ui/parts/state.js";
 import { dayMonth, daysBetween, monthOf, yearOf } from "./dates.js";
 import { type MarkLook, MarkShape } from "./Mark.js";
@@ -14,6 +14,7 @@ import { ProductName } from "./ProductName.js";
 import { stageState } from "./StageTag.js";
 import { dayOf, isLate, lookOf, monthsIn, nextOf, spanOf, spread } from "./stages.js";
 import { useWinLink } from "./WinLink.js";
+import { useWidth } from "./width.js";
 import { useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
 
@@ -25,22 +26,16 @@ const PAD = 18;
 
 type Scale = { width: number; x: (day: string) => number; months: string[]; today: number };
 
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(900);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const read = () => setWidth((was) => (el.clientWidth > 0 ? el.clientWidth : was));
-    read();
-    const watch = new ResizeObserver(read);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
-
-export function Timeline({ products, today }: { products: HubProduct[]; today: string }) {
+export function Timeline({
+  products,
+  today,
+  title,
+}: {
+  products: HubProduct[];
+  today: string;
+  /** What stands over the names of the products, beside the months. */
+  title?: ReactNode;
+}) {
   const [ref, width] = useWidth();
   const { from, to } = spanOf(products, today);
   const days = Math.max(1, daysBetween(from, to));
@@ -48,6 +43,7 @@ export function Timeline({ products, today }: { products: HubProduct[]; today: s
   const scale: Scale = { width, x, months: monthsIn(from, to, width), today: x(today) };
   return (
     <div className="grid grid-cols-[180px_minmax(0,1fr)] wide:grid-cols-[232px_minmax(0,1fr)]">
+      {title && <div className="self-center">{title}</div>}
       <div ref={ref} className="col-start-2">
         <Months {...scale} />
       </div>
@@ -176,7 +172,7 @@ export const sayStage = (stage: HubStageShort) =>
   `${stage.name}, ${stage.asked_date ? W.instead(dayMonth(stage.date), dayMonth(stage.asked_date)) : dayMonth(dayOf(stage))}`;
 
 const TONE = { good: "fill-(--nw-good-word)", late: "fill-(--nw-late-word)", "": "fill-paper" };
-/** The words under a lane. They start under their mark, or end there where the line ends. */
+/** The words under a lane. They start under their mark, or end where the line ends. */
 function Said({
   at,
   width,
@@ -188,10 +184,10 @@ function Said({
   tone: keyof typeof TONE;
   children: string;
 }) {
-  const over = at - 12 + children.length * 7.4 > width;
+  const over = at - 12 + children.length * 6.2 > width;
   return (
     <text
-      x={over ? Math.min(at + 13, width) : Math.max(at - 13, 0)}
+      x={over ? width : Math.max(at - 13, 0)}
       y={HEIGHT - 11}
       textAnchor={over ? "end" : "start"}
       // An edge in the colour of the ground: the words stay readable over the line of a month.

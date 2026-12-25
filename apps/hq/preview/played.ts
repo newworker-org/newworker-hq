@@ -32,15 +32,15 @@ export const CUSTOMERS = {
   agency: {
     name: agency.frame.company.name,
     days: ["2026-12-24", "2027-01-05"],
-    first: "/is-birligi/plan",
+    first: "/is-birligi",
   },
   maker: {
     name: maker.frame.company.name,
     days: ["2026-12-24", "2026-12-28"],
-    first: "/is-birligi/plan",
+    first: "/is-birligi",
   },
-  many: { name: many.name, days: ["2026-12-24"], first: "/is-birligi/plan" },
-  none: { name: none.name, days: ["2026-12-24"], first: "/is-birligi/plan" },
+  many: { name: many.name, days: ["2026-12-24"], first: "/is-birligi" },
+  none: { name: none.name, days: ["2026-12-24"], first: "/is-birligi" },
 } as const;
 export type Who = keyof typeof CUSTOMERS;
 const SAMPLES = { agency, maker } as unknown as Record<"agency" | "maker", Customer>;
@@ -161,6 +161,9 @@ export function play(who: Who, day: string, wait = 120) {
       if (found[0].owner.id !== me.id) throw new Refused("not_yours");
       if (found[0].done_at) throw new Refused("already_done");
       for (const task of found) Object.assign(task, { done_at: now(), done_by: mine });
+    },
+    put_letter_away: () => {
+      data.home.letter = null;
     },
     ask_meeting: () => ({ no: Math.max(0, ...meetings().map((one) => one.no)) + 1 }),
   };

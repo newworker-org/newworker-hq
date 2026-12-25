@@ -1,6 +1,6 @@
 // The customer's side of newworker: İş birliğimiz and the Panel, under /c.
 //
-//   /c/is-birligi               Ana sayfa (round 2)
+//   /c/is-birligi               Ana sayfa
 //   /c/is-birligi/plan          Plan, or one product of it: ?urun=newshift
 //   /c/is-birligi/gorusmeler    Görüşmeler
 //   /c/is-birligi/sonuclar ... talepler, belgeler, kisiler (later rounds)
@@ -22,6 +22,7 @@ import { Button } from "../ui/parts/Button.js";
 import { PageEmpty } from "../ui/parts/PageState.js";
 import { searchOf } from "./address.js";
 import { HUB, HubFrame, PAGES, PANEL, usePageTitle } from "./Frame.js";
+import { Home } from "./Home.js";
 import { Meetings } from "./Meetings.js";
 import { BASE, useHubNav } from "./nav.js";
 import { Plan } from "./Plan.js";
@@ -54,6 +55,7 @@ function NoPage() {
 
 /** The pages that are there. The others say that they are being made. */
 const MADE: Partial<Record<string, () => ReactNode>> = {
+  [W.tabs.home]: Home,
   [W.tabs.plan]: Plan,
   [W.tabs.meetings]: Meetings,
 };

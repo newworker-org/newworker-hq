@@ -1,5 +1,9 @@
 // Every sentence of the hub. Natural, formal, short Turkish, "siz". No sentence explains a title.
 
+const COUNT = ["Sıfır", "Bir", "İki", "Üç", "Dört", "Beş", "Altı", "Yedi", "Sekiz", "Dokuz", "On"];
+/** A number at the start of a sentence: "İki", and from eleven on "11". */
+const inWords = (n: number) => COUNT[n] ?? String(n);
+
 export const W = {
   hub: "İş birliğimiz",
   side: { hub: "İş birliğimiz", panel: "Panel" },
@@ -21,6 +25,56 @@ export const W = {
   toHome: "Ana sayfaya dön",
   retry: "Tekrar dene",
   back: "Geri",
+
+  // The main page
+  waitYes: (n: number) => `${inWords(n)} konu onayınızı bekliyor`,
+  waitYou: (n: number) => `${inWords(n)} konu sizi bekliyor`,
+  nothingWaits: "Sizi bekleyen konu yok",
+  waitsList: "Sizi bekleyenler",
+  waitKind: {
+    date: "Yeni tarih",
+    approval: "Onayınız bekleniyor",
+    task: "Göreviniz",
+    answer: "Yanıtınız bekleniyor",
+  },
+  waitUntil: {
+    date: (day: string) => `Yeni tarih, son gün ${day}`,
+    approval: (day: string) => `Onay için son gün ${day}`,
+    task: (day: string) => `Görev, son gün ${day}`,
+    answer: (day: string) => `Yanıt için son gün ${day}`,
+  },
+  showRest: (n: number) => `${n} konu daha`,
+  moreOf: (n: number) => `${n} konu daha`,
+  together: (n: number) => (n === 1 ? "Birlikte ilk gün" : `Birlikte ${n}. gün`),
+  joinMeet: "Google Meet ile katıl",
+  letter: "Size not",
+  putAway: "Notu kaldır",
+  hoursGained: "saat kazanıldı",
+  week: "Hafta",
+  weekOf: (day: string) => `${day} haftası`,
+  hours: (n: number) => `${W.number(n)} saat`,
+  number: (n: number): string => n.toLocaleString("tr-TR", { maximumFractionDigits: 1 }),
+  sinceLast: "Son ziyaretinizden beri",
+  yesterday: "Dün",
+  news: {
+    stage_asked: "Onaya sunuldu",
+    stage_sent_back: "Düzeltme istendi",
+    stage_done: "Aşama tamamlandı",
+    stage_dropped: "Aşamadan vazgeçildi",
+    date_asked: "Yeni tarih önerildi",
+    date_accepted: "Yeni tarih kabul edildi",
+    date_declined: "Yeni tarih kabul edilmedi",
+    meeting_planned: "Görüşme planlandı",
+    meeting_moved: "Görüşmenin tarihi değişti",
+    meeting_cancelled: "Görüşme iptal edildi",
+    notes_shared: "Görüşme notu paylaşıldı",
+    request_sent: "Yeni talep",
+    request_answered: "Talep yanıtlandı",
+    request_done: "Talep tamamlandı",
+    task_done: "Görev tamamlandı",
+    document_added: "Belge eklendi",
+    file_added: "Dosya eklendi",
+  },
 
   // A meeting
   meeting: "Görüşme",
