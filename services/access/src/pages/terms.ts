@@ -47,7 +47,8 @@ function namesIn(url: URL): string[] {
   );
 }
 
-const NO_PAGE = /\.(jpe?g|png|webp|gif|svg|avif|ico|mp4|zip)$/i;
+/** A picture, a file, or a piece of news with its day in the address. */
+const NO_PAGE = /\.(jpe?g|png|webp|gif|svg|avif|ico|mp4|zip)$|\/20\d\d\/[01]?\d\//i;
 
 /** How much a link speaks of the site's terms: 1 the most, 3 the least, 0 not at all. 4 is the page on privacy, and 5
  * what stands in for it. */

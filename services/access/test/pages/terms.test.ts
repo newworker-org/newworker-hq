@@ -73,6 +73,7 @@ describe("a link that speaks of a site's terms", () => {
   });
   it.each([
     ["Çerez Politikası", "/a"],
+    ["Telif ödeyecekler", "/finans/2026/07/06/yasal-faiz"],
     ["İade Koşulları", "/iade-kosullari"],
     ["Kampanya Koşulları", "/a"],
     [
