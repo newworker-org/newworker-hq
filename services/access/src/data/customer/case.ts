@@ -803,8 +803,7 @@ export async function rescore(
   /** The stage of the work handed in. A check or an answer goes on in the stage of the score before it. */
   stage: "card" | "file" | null,
 ): Promise<After> {
-  const { caseId, version, today } = at;
-  const before = await stands(tx, caseId);
+  const before = await stands(tx, at.caseId);
   const from = stage ?? before.score?.stage ?? "card";
   const scored = score(await toScore(tx, at, mode));
   const scoreId = await saveScore(tx, at, scored, (before.score?.n ?? 0) + 1, from);

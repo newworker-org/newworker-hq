@@ -3,7 +3,8 @@
 
 import type { Shut } from "./doors.js";
 
-export type Link = { words: string; address: string };
+/** `words` is empty where the link has none: an icon. `row`: what stands beside a link whose own words say nothing. */
+export type Link = { words: string; row?: string; address: string };
 export type Seen = {
   title: string;
   /** The day the page gives for itself, and the day it says it was changed. As written there. */

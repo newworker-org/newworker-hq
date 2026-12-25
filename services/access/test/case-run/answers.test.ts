@@ -107,6 +107,23 @@ describe("what a page tells", () => {
       ...{ n: 3, chars: 1000, menu: 120, links: 120, knows: new Map(), absentNeeds: 600, ...more },
     });
 
+  it("says of a link without words that it has none, and what stands beside it", () => {
+    const links = [
+      { words: "", row: "Finansal rapor - 30 Eylül 2026", address: "https://ornek.example/m/1" },
+      { words: "İndir", row: "30.06.2026 İndir", address: "https://ornek.example/m/2" },
+      { words: "", address: "https://ornek.example/kampanya/yaz" },
+    ];
+    expect(say(look({ links })).text).toContain(
+      [
+        "Links in it:",
+        '- (no words of its own, beside it "Finansal rapor - 30 Eylül 2026"): /m/1',
+        '- İndir (beside it "30.06.2026 İndir"): /m/2',
+        "- (no words of its own): /kampanya/yaz",
+        "Menu and foot:",
+      ].join("\n"),
+    );
+  });
+
   it("keeps the page's words between two marks, and gives its links as it may open them", () => {
     const { text, knows } = say(look());
     expect(text).toBe(

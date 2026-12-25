@@ -60,7 +60,7 @@ What it can't do: a forbidding sentence in words that neither code nor the model
 
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
-| `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 120 links inside the page (those in its text first, and how many more there are), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
+| `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 120 links inside the page (those in its text first, and how many more there are; "A link without words" below), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
 | `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep. `picture`: some pages of a file show no words | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file we can't read, also a PDF that is broken or locked. `picture`: it is a PDF, and its pages may be pictures. `no_words`: there are none, or they stand in a picture | `empty` |
@@ -73,12 +73,14 @@ What stands behind a tab is read, because a visitor can open it. What a page hid
 
 **How much of a page is its own** (`own`): the letters without its menu and foot. A page with fewer than `absent_needs_chars` (`config/case-run.yaml`) may be quoted, and a claim that something is missing can't rest on it. A site that is closed for work opens like any other.
 
+**A link without words.** Many pages hang their files on an icon, and the name of the file stands beside it. Then the link is called what its label says (`aria-label`, then `title`), or the words of its picture. Where nothing in it says more than "indir" or "PDF", the agent is also given what stands beside it: its row in a table, or the closest box around it that has words. So a report is told as `(no words of its own, beside it "Faaliyet raporu - 2025"): /files/1a2b`. Words longer than 160 letters are no row, and the same words beside more than four links are a heading above them all: both are left out. A link that has nothing at all is told by its address alone, behind the others, if it stays on the site.
+
 ## A PDF
 
 A brand's press releases are often PDFs. One opens by the same rules as a page: its site, robots.txt, the pause and the terms. It may hold a site's terms, too. Code: `src/pages/pdf.ts` and `pdf-inside.mjs`, settings: `pdf` in `config/pages.yaml`.
 
 - **Its words come page by page.** A line that ends where the paper ends is put together with the next one. An agent sees "[page 2 of the file]" before the words of that page. A quote may run over to the next page, and code writes down on which page it begins: the source's address ends with `#page=2`, a browser opens the file there, and the page of the case says "sayfa 2".
-- **Its name is the one its link has.** The title inside a file is often left over from an older one ("30.06.2022", "PowerPoint Presentation"), so the words of the link that led to it count. Where they only say "indir" or "PDF", its own title stands.
+- **Its name is the one its link has.** The title inside a file is often left over from an older one ("30.06.2022", "PowerPoint Presentation"), so the words of the link that led to it count, and those beside it where the link is an icon. Where both only say "indir" or "PDF", or a day, its own title stands.
 - **It gives no day of its own.** The day in the file is the one it was made or changed on, so it says `changed`. A release from last year that was saved again is not news.
 - **It is read in part** when it has more than 200 pages, more than 600,000 characters, more than 20 MB, or takes longer than 10 seconds. Then it says `part`, `cut`, and the pages that came until then count.
 - **A page without words may be a picture,** something out of a scanner. A register prints its notices like that. So such a file says `picture`: `empty` when none of its pages shows words, `part` when some don't. A page that shows nothing but its own number counts as one without words.
