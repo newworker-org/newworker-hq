@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
-import pg from "pg";
+import type pg from "pg";
 import { buildApp } from "../../services/access/src/app.js";
 import { readCaseRunConfig } from "../../services/access/src/case-run/config.js";
 import { caseRunner } from "../../services/access/src/cli/case-runner.js";
@@ -94,17 +94,22 @@ async function databaseServer(): Promise<(() => Promise<unknown>) | null> {
   return fail("The database didn't start. It takes PostgreSQL 16 with pgvector, or Docker.");
 }
 
-/** Databases of demos that ended without a word (kill -9, a power cut). */
+/** Each demo's own database, with whether that demo still runs. */
+async function demoDatabases(client: pg.Client) {
+  const { rows } = await client.query<{ datname: string }>(
+    "select datname from pg_database where datname like 'hq\\_demo\\_%'",
+  );
+  return rows.flatMap(({ datname }) => {
+    const pid = Number(/^hq_demo_(\d+)$/.exec(datname)?.[1]);
+    return pid ? [{ datname, runs: isRunning(pid) }] : [];
+  });
+}
+
+/** Drops what demos left that ended without a word (kill -9, a power cut). */
 async function sweep() {
   await withClient(admin, async (client) => {
-    const { rows } = await client.query<{ datname: string }>(
-      "select datname from pg_database where datname like 'hq\\_demo\\_%'",
-    );
-    for (const { datname } of rows) {
-      const pid = Number(/^hq_demo_(\d+)$/.exec(datname)?.[1]);
-      if (!pid || isRunning(pid)) continue;
-      await dropWhenFree((text, values) => client.query(text, values), datname, 2000);
-    }
+    for (const { datname, runs } of await demoDatabases(client))
+      if (!runs) await dropWhenFree((text, values) => client.query(text, values), datname, 2000);
   });
 }
 function isRunning(pid: number): boolean {
@@ -275,15 +280,20 @@ async function demo() {
   }
 }
 
-/** Another program may have come to the server this started. Then it stays. */
+/** Stops the server this started, unless somebody else came to it meanwhile: a second demo, or anything connected. */
 async function stopUnlessUsed(stopServer: () => Promise<unknown>) {
-  const client = new pg.Client({ connectionString: admin });
-  await client.connect();
-  const { rows } = await client.query<{ n: number }>(
-    "select count(*)::int as n from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()",
-  );
-  await client.end();
-  if (rows[0]?.n) say("demo: somebody else is using the database server, so it stays up.");
+  const used = await withClient(admin, async (client) => {
+    // A second demo may sit without a connection between two looks for work. Its database shows it.
+    if ((await demoDatabases(client)).some((demo) => demo.runs)) return true;
+    const { rows } = await client.query<{ n: number }>(
+      "select count(*)::int as n from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()",
+    );
+    return (rows[0]?.n ?? 0) > 0;
+  });
+  if (used)
+    say(
+      "demo: somebody else is using the database server, so it stays up (scripts/db-local.sh stop).",
+    );
   else await stopServer();
 }
 
