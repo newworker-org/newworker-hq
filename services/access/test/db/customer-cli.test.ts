@@ -380,7 +380,9 @@ describe("the whole way of one case", () => {
     expect(await add([])).not.toMatch(/bankrupt/);
     const claim = handed.claims.find((c: { question: string }) => c.question === "trouble");
     Object.assign(claim, { event: "new_owner", happened_on: claim.read_at.slice(0, 10) });
-    const said = await add([{ rule: "bankrupt", answer: "yes", claims: [claim.key], why: "El değiştirdi" }]);
+    const said = await add([
+      { rule: "bankrupt", answer: "yes", claims: [claim.key], why: "El değiştirdi" },
+    ]);
     expect(said).toMatch(/65 proven, 100 possible, the line is 60: passed/);
     expect(said).toMatch(/^A warning stands \(bankrupt\): read it on the page/m);
     expect(said).not.toMatch(/state: closed/);
