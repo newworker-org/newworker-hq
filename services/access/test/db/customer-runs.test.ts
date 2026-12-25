@@ -7,15 +7,23 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readBack } from "../../../../scripts/lib/case-read.js";
 import { eraseCommand } from "../../../../scripts/lib/customer-erase.js";
-import type { CustomerFile } from "../../src/customer/forms.js";
+import {
+  type CustomerFile,
+  checksFile,
+  claimsFile,
+  readingFile,
+} from "../../src/customer/forms.js";
 import { customers } from "../../src/data/customer/index.js";
+import { keepPage } from "../../src/data/customer/pages.js";
 import { runMoney } from "../../src/data/customer/run-money.js";
+import { inCustomer } from "../../src/data/customer/tx.js";
 import { createData } from "../../src/data/index.js";
 import { MONTH_LOCK, totalSpend } from "../../src/data/money.js";
 import { work } from "../../src/data/tx.js";
 import { type Ask, createModel, type ModelDeps } from "../../src/model/index.js";
+import type { Look } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
-import { FIXTURES, version, yaml } from "../customer/sample.js";
+import { FIXTURES, json, version, yaml } from "../customer/sample.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, inHq, OWNER_URL, unique } from "./support.js";
@@ -70,8 +78,8 @@ async function newCustomer(monthUsd: number | null = 1000) {
   const file = version();
   file.profile.customer = c.short;
   await db.loadTeam({ productId, folder: "2026-12-25-1", version: file, who: by });
-  const newCase = async (name = `Örnek ${unique()}`) =>
-    (await db.openCase({ productId, mode: "list", name, address: null, who: by })).id;
+  const newCase = async (name = `Örnek ${unique()}`, address: string | null = null) =>
+    (await db.openCase({ productId, mode: "list", name, address, who: by })).id;
   /** Loads the customer again, with its products changed. */
   const load = (state: CustomerFile["state"], month_usd: number | null) =>
     db.load({ ...c, state, products: c.products.map((p) => ({ ...p, month_usd })) }, by);
@@ -80,8 +88,8 @@ async function newCustomer(monthUsd: number | null = 1000) {
 type Mine = Awaited<ReturnType<typeof newCustomer>>;
 
 /** An order, and the run a runner took on it. */
-async function running(mine: Mine, limitUsd = "100") {
-  const caseId = await mine.newCase();
+async function running(mine: Mine, limitUsd = "100", of?: string) {
+  const caseId = of ?? (await mine.newCase());
   const id = await db.orderRun({ caseId, goal: "file", setup: SETUP, limitUsd, who: mine.by });
   const run = await db.takeRun(60);
   if (run?.id !== id) throw new Error("another run was taken");
@@ -626,6 +634,173 @@ describe("a program that dies with a call on its way", () => {
     });
     expect(await steps(run)).toHaveLength(1);
     expect(await nameless()).toEqual({ spent: before.spent + 2, held: before.held });
+  });
+});
+
+const erasePerson = (mine: Mine, run: Run) =>
+  eraseCommand(
+    ["person", run.caseId, "p1", "--name", "Örnek Kişi", "--by", mine.by],
+    OWNER_URL,
+    () => {},
+  );
+/** Whoever looks again: the run's lease is over, and the next one takes it. */
+const takenAway = async (run: Run) => {
+  await owner("update case_run set lease_until = now() - interval '1 second' where id = $1", [
+    run.id,
+  ]);
+  return (await db.takeRun(60)) as Run;
+};
+
+describe("words that arrive late", () => {
+  const said = async (run: Run) =>
+    (
+      await owner(
+        "select kind, cost_usd::text as usd, message from case_step where run_id = $1 order by n",
+        [run.id],
+      )
+    ).map((s) => [s.kind, s.usd, s.message]);
+  const talk = (run: Run, during: () => Promise<unknown>) => {
+    fake.during = async () => {
+      fake.during = null;
+      await during();
+    };
+    return wrapper(run).ask(ask(run, { keep: (r) => r.content }));
+  };
+  const WORDS = reply(MODEL, {}).content;
+
+  it("an answer after a person was erased leaves its cost and no words", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    expect(await talk(run, () => erasePerson(mine, run))).toMatchObject({ ok: true });
+    expect(await said(run)).toEqual([["model", "2", null]]);
+    expect(await state(run)).toMatchObject({ state: "stopped", reason: "words_gone" });
+  });
+
+  it("nor does one of a run that had stopped before, without a word in it", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    await talk(run, async () => {
+      await db.stopRun(run.id, mine.by);
+      expect(await erasePerson(mine, run)).toBe(0);
+    });
+    expect(await said(run)).toEqual([["model", "2", null]]);
+    expect(await refused(db.goOnRun(run.id, mine.by))).toContain("no longer");
+  });
+
+  it("nor does one after the 14 days", async () => {
+    const run = await running(await newCustomer());
+    await wrapper(run).ask(ask(run, { keep: (r) => r.content }));
+    await talk(run, () => data.forgetPages(14, new Date(Date.now() + 15 * 86_400_000)));
+    expect(await said(run)).toEqual([
+      ["model", "2", null],
+      ["model", "2", null],
+    ]);
+  });
+
+  it("an answer to a runner that was given up stands in nobody's talk", async () => {
+    const run = await running(await newCustomer());
+    await talk(run, () => takenAway(run));
+    expect(await said(run)).toEqual([
+      ["note", "3", null],
+      ["model", "0", null],
+    ]);
+  });
+
+  it("an answer after somebody stopped the run is kept: it is paid, and the run may go on", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    await talk(run, () => db.stopRun(run.id, mine.by));
+    expect(await said(run)).toEqual([["model", "2", WORDS]]);
+  });
+
+  const look = (address: string): Look => ({
+    ...{ address, at: new Date().toISOString(), final: address, status: 200, opened: "content" },
+    ...{ title: "Örnek Kişi", date: "2026-11-03", text: "Örnek Kişi atandı." },
+    ...{ menu: [], channels: [], films: [], changed: null },
+  });
+  const pages = (run: Run) =>
+    owner(
+      "select address, final_address, title, text, beside is not null as beside, opened, run_id from case_page where case_id = $1 order by at",
+      [run.caseId],
+    );
+
+  it("a page is kept with its words while its runner has the run. After that only the site is", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    const keep = (path: string) =>
+      db.keepPage({
+        ...{ caseId: run.caseId, who: BY.who, look: look(`https://ornek.example/${path}`), run },
+      });
+    await keep("ilk");
+    await takenAway(run);
+    await keep("ornek-kisi");
+    const all = { opened: "content", run_id: run.id };
+    expect(await pages(run)).toEqual([
+      {
+        ...{ address: "https://ornek.example/ilk", final_address: "https://ornek.example/ilk" },
+        ...{ title: "Örnek Kişi", text: "Örnek Kişi atandı.", beside: true, ...all },
+      },
+      {
+        ...{ address: "https://ornek.example/", final_address: null },
+        ...{ title: null, text: null, beside: false, ...all },
+      },
+    ]);
+  });
+
+  it("an erase waits for a page that is being written, and takes its words too", async () => {
+    const mine = await newCustomer();
+    const run = await running(mine);
+    let erased: Promise<number> = Promise.resolve(1);
+    await inCustomer(pool, run.customerId, BY.who, async (tx) => {
+      await tx.query("select 1 from case_run where id = $1 for update", [run.id]);
+      erased = erasePerson(mine, run);
+      const waiting =
+        "select count(*)::int as n from pg_locks where not granted and locktype in ('transactionid', 'tuple')";
+      await expect.poll(async () => (await one(waiting)).n, { timeout: 5000 }).toBe(1);
+      const address = "https://ornek.example/ornek-kisi";
+      await keepPage(tx, { caseId: run.caseId, who: BY.who, look: look(address), run });
+    });
+    expect(await erased).toBe(0);
+    const [page, ...more] = await pages(run);
+    expect([page?.text, page?.beside, more]).toEqual([null, false, []]);
+    expect(JSON.stringify(page)).not.toMatch(/Kişi|kisi/);
+  });
+
+  it("a file is taken only from the runner that has the run, and for its own case", async () => {
+    const mine = await newCustomer();
+    const caseId = await mine.newCase("Örnek Ambalaj", "https://ornek-ambalaj.example");
+    const run = await running(mine, "100", caseId);
+    const sha = () => randomUUID().replaceAll("-", "").repeat(2);
+    const claims = claimsFile.parse(json("claims.json"));
+    const checks = checksFile.parse(json("checks.json"));
+    const reading = readingFile.parse(json("reading.json"));
+    const other = await running(mine);
+    expect(
+      await refused(db.addClaims({ caseId, file: claims, sha256: sha(), run: other })),
+    ).toContain("another case");
+    await db.addClaims({ caseId, file: claims, sha256: sha(), run });
+    await db.addChecks({ caseId, file: checks, sha256: sha(), run });
+    expect(
+      await owner(
+        `select 'claim' as what, count(*)::int as n, count(run_id)::int as of from case_claim where case_id = $1
+         union all select 'check', count(*)::int, count(run_id)::int from case_claim_check where case_id = $1
+         union all select 'score', count(*)::int, count(run_id)::int from case_score where case_id = $1
+         union all select 'handed_in', count(*)::int, count(run_id)::int from customer_log where case_id = $1 and act = 'handed_in'`,
+        [caseId],
+      ),
+    ).toEqual([
+      { what: "claim", n: claims.claims.length, of: claims.claims.length },
+      { what: "check", n: checks.checks.length, of: checks.checks.length },
+      { what: "score", n: 2, of: 2 },
+      { what: "handed_in", n: 2, of: 2 },
+    ]);
+    await takenAway(run);
+    for (const late of [
+      () => db.addClaims({ caseId, file: claims, sha256: sha(), run }),
+      () => db.addChecks({ caseId, file: checks, sha256: sha(), run }),
+      () => db.addReading({ caseId, file: reading, sha256: sha(), run }),
+    ])
+      expect(await refused(late())).toContain("another runner has it. Nothing was written");
   });
 });
 

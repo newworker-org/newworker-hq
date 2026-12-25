@@ -178,21 +178,20 @@ describe("a page that was read for a case", () => {
       films: [{ words: "Yeni film", address: "https://ornek.example/f.mp4" }],
       changed: "2026-11-04",
     };
-    const runId = randomUUID();
     const look = page("https://ornek.example/haber", beside);
-    const id = await db.keepPage({ caseId, who: RESEARCHER, look, listId, runId });
+    const id = await db.keepPage({ caseId, who: RESEARCHER, look, listId });
     expect(await kept(id)).toEqual({
       ...{ address: "https://ornek.example/haber", opened: "content", why: null, status: 200 },
       ...{ final_address: "https://ornek.example/haber", title: "Örnek sayfa" },
       ...{ page_day: "2026-11-03", text: WORDS, beside, sha256: await sha256(WORDS) },
-      ...{ list_id: listId, run_id: runId, who: RESEARCHER },
+      ...{ list_id: listId, run_id: null, who: RESEARCHER },
     });
     const lines = await owner(
       "select act, result, run_id, who, l::text as whole from customer_log l where object = 'page' and object_id = $1",
       [id],
     );
     expect(lines).toEqual([
-      expect.objectContaining({ act: "added", result: "content", run_id: runId, who: RESEARCHER }),
+      expect.objectContaining({ act: "added", result: "content", who: RESEARCHER }),
     ]);
     expect(String(lines[0]?.whole)).not.toMatch(/http|haber/);
   });

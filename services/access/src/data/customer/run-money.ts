@@ -89,10 +89,17 @@ export function runMoney(pool: DbPool, run: RunHeld, by: RunCaller): ModelData {
     };
   }
 
-  /** The wrapper's step as a step of the run, and its hold taken back. Written once for each call. */
+  /**
+   * The wrapper's step as a step of the run, and its hold taken back. Written once for each call. What was said goes in
+   * only while the run still has its words (they went for a person who was erased, or after some days), and only for the
+   * runner that has it: in the next one's talk this answer never came. A run somebody stopped keeps it, for it may go on.
+   */
   async function write(tx: CustomerTx, step: NewStep, hold?: Hold): Promise<WrittenStep> {
-    const rows = await tx.query("select 1 from case_run where id = $1 for update", [run.id]);
-    if (rows.length === 0) throw new Error(`there is no run ${run.id}`);
+    const [r] = await tx.query<{ words: boolean }>(
+      "select has_words and tries = $2 as words from case_run where id = $1 for update",
+      [run.id, run.tries],
+    );
+    if (!r) throw new Error(`there is no run ${run.id}`);
     const callId = step.callId ?? null;
     const there = await stepOf(tx, callId);
     if (there) return there;
@@ -112,7 +119,7 @@ export function runMoney(pool: DbPool, run: RunHeld, by: RunCaller): ModelData {
       error: late
         ? `Its cost of $${step.costUsd} was counted already, at its highest, when its program was given up${step.error ? `. ${step.error}` : ""}`
         : step.error,
-      ...{ message: step.message, callId },
+      ...{ message: r.words ? step.message : null, callId },
     });
     return { n, seq: n, brain_id: null };
   }
