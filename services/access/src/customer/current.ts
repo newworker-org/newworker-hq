@@ -22,7 +22,7 @@ export const isPerson = (who: string) => who.startsWith("theirs:") || who.starts
 const saysNothing = (c: Claim) =>
   c.mark === "unknown" || (isPerson(c.who) && c.value === "unknown");
 /** What a person said needs no second look. */
-const holds = (c: Claim) => isPerson(c.who) || c.verdict === "holds";
+const holds = (c: Pick<Claim, "who" | "verdict">) => isPerson(c.who) || c.verdict === "holds";
 
 /** "handedIn" holds the moments files were handed in, oldest first, written as the claims' own moments are. */
 export function placesOf(
@@ -63,17 +63,27 @@ export function placesOf(
 }
 
 /**
- * The claims whose ground is gone: something they rest on fell in its check, was erased, or lost its place to a later
- * claim. Followed all the way down, so a line on a guess goes with the page under that guess.
+ * What an agent read on a page carries nothing until the checker saw there that it holds. A guess, what nobody found and a
+ * person's word have no page to open.
+ */
+export const isSeen = (c: Pick<Claim, "mark" | "who" | "verdict">) =>
+  c.mark !== "sourced" || holds(c);
+
+/**
+ * The claims without ground: something they rest on fell in its check, was not seen to hold, was erased, or lost its place
+ * to a later claim. Followed all the way down, so a line on a guess goes with the page under that guess.
  */
 export function lostGround(
-  claims: readonly { id: string; verdict: string | null; erased: boolean }[],
+  claims: readonly (Pick<Claim, "id" | "mark" | "who" | "verdict"> & { erased: boolean })[],
   ties: readonly Tie[],
   places: ReadonlyMap<string, Place>,
 ): Set<string> {
   const stands = new Set(
     claims
-      .filter((c) => !c.erased && c.verdict !== "does_not_hold" && places.get(c.id) === "stands")
+      .filter(
+        (c) =>
+          !c.erased && c.verdict !== "does_not_hold" && isSeen(c) && places.get(c.id) === "stands",
+      )
       .map((c) => c.id),
   );
   const lost = new Set<string>();
