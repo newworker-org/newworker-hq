@@ -33,6 +33,8 @@ const written = z.strictObject({
   /** Its runs and their steps, without what was said. A file from before migration 0101 has none. */
   runs: z.array(row).optional(),
   steps: z.array(row).optional(),
+  /** The gates that asked a person. A file from before migration 0115 has none. */
+  gates: z.array(row).optional(),
   states: z.array(row).min(1),
   log: z.array(row).min(1),
 });
@@ -49,6 +51,7 @@ const PARTS = [
   ["pages", "case_page"],
   ["runs", "case_run"],
   ["steps", "case_step"],
+  ["gates", "work_gate"],
   ["states", "case_state"],
 ] as const;
 
@@ -89,7 +92,7 @@ function saidBefore(w: z.infer<typeof written>): z.infer<typeof row>[] {
 async function everyCaseFits(client: pg.Client, productId: string, caseId: string) {
   const { rows } = await client.query<{ no: number; mine: boolean; what: string; n: number }>(
     `select c.no, c.id = $2 as mine, u.what || ' "' || u.key || '"' as what, v.n
-       from (select n, file -> 'team' as team from team_version where product_id = $1 order by at desc, n desc limit 1) v,
+       from (select n, file -> 'team' as team from team_version where product_id = $1 and not for_run order by at desc, n desc limit 1) v,
             customer_case c join case_state s on s.case_id = c.id and s.until is null,
             lateral (values ('state', s.state, v.team -> 'states'), ('mode', c.mode, v.team -> 'modes')) u (what, key, known)
       where c.product_id = $1 and not jsonb_path_exists(u.known, '$[*] ? (@.key == $key)', jsonb_build_object('key', u.key))
@@ -156,13 +159,28 @@ export async function readBack(url: string, text: string, who: string) {
         [w.product],
       );
       const added = w.versions.filter((v) => !loaded.rows.some((l) => l.id === v.id));
+      const own = added.filter((v) => v.for_run !== true);
       const ns = numbers(
-        added.map((v) => v.n),
+        own.map((v) => v.n),
         loaded.rows.map((l) => l.n),
       );
-      const versions = added.map((v, i) => ({ ...v, n: ns[i] }));
+      const placed = new Map(loaded.rows.map((l) => [l.id, l.n]));
+      for (const [i, v] of own.entries()) placed.set(v.id, ns[i] ?? v.n);
+      // A run's own version carries the number of the one it was made from. A file of before 0115 says nothing of it.
+      const versions = added.map((v) => ({
+        ...v,
+        n: placed.get(v.for_run === true ? String(v.made_from) : v.id) ?? v.n,
+        for_run: v.for_run ?? false,
+      }));
       await put("team_version", versions);
       await put("customer_case", [{ ...w.case, no }]);
+      // A run keeps its number while that is free here. Otherwise the database gives it the next one.
+      const runs = await client.query<{ no: number }>(
+        "select no from case_run where customer_id = $1",
+        [w.customer],
+      );
+      const clash = runs.rows.some((r) => w.runs?.some((own) => own.no === r.no));
+      if (clash) w.runs = w.runs?.map((own) => ({ ...own, no: null }));
       for (const [part, table] of PARTS) await put(table, w[part] ?? []);
       await everyCaseFits(client, w.product, w.case.id);
       // Without "seq": the database gives each line its place, in the order of the file.

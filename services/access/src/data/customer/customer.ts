@@ -184,7 +184,7 @@ export function loadTeam(pool: DbPool, customerId: string, v: NewVersion) {
     if (mine.length === 0)
       refuse("profile.yaml names another customer than the one of this product");
     const before = await tx.query<{ id: string; n: number; team: string; sha256: string }>(
-      "select id::text, n, team, sha256 from team_version where product_id = $1 order by n desc",
+      "select id::text, n, team, sha256 from team_version where product_id = $1 and not for_run order by n desc",
       [v.productId],
     );
     if (before[0] && before[0].team !== team.team)
@@ -221,11 +221,11 @@ async function fitsTheCases(tx: CustomerTx, { productId, version: { team } }: Ne
 
 /**
  * The newest version of a product's team: the one loaded last, here or where a case that was read back came from. Its
- * number is only its place in this database. New work always uses it.
+ * number is only its place in this database. New work always uses it. A version made for one run is never it.
  */
 export async function newestVersion(tx: CustomerTx, productId: string) {
   const rows = await tx.query<{ id: string; n: number; folder: string; file: VersionFile }>(
-    "select id::text, n, folder, file from team_version where product_id = $1 order by at desc, n desc limit 1",
+    "select id::text, n, folder, file from team_version where product_id = $1 and not for_run order by at desc, n desc limit 1",
     [productId],
   );
   return rows[0] ?? refuse("This product has no team yet: load one with pnpm team:load");

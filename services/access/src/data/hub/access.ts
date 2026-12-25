@@ -148,10 +148,14 @@ export async function useHubInvitation(
 
 async function useHere(tx: Tx, customerId: string, invitationId: string, email: string) {
   const inv = (
-    await tx.query<{ their_person: string; hub: boolean; panel: boolean }>(
-      "select their_person::text, hub, panel from hub_invitation where id = $1",
-      [invitationId],
-    )
+    await tx.query<{
+      their_person: string;
+      hub: boolean;
+      panel: boolean;
+      work_role: string | null;
+    }>("select their_person::text, hub, panel, work_role from hub_invitation where id = $1", [
+      invitationId,
+    ])
   )[0];
   if (!inv) return null;
   await tx.query(
@@ -171,9 +175,9 @@ async function useHere(tx: Tx, customerId: string, invitationId: string, email: 
   try {
     const access = (
       await tx.query<{ id: string }>(
-        `insert into customer_access (customer_id, person_id, their_person, hub, panel) values ($1, $2, $3, $4, $5)
+        `insert into customer_access (customer_id, person_id, their_person, hub, panel, work_role) values ($1, $2, $3, $4, $5, $6)
          returning id::text`,
-        [customerId, person.id, inv.their_person, inv.hub, inv.panel],
+        [customerId, person.id, inv.their_person, inv.hub, inv.panel, inv.work_role],
       )
     )[0];
     await tx.query(
@@ -199,6 +203,7 @@ async function useHere(tx: Tx, customerId: string, invitationId: string, email: 
     customer_id: customerId,
     hub: inv.hub,
     panel: inv.panel,
+    work: inv.work_role,
   });
   return "used";
 }

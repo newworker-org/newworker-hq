@@ -42,6 +42,7 @@ const SAMPLES: Record<string, Samples> = {
   xid8: { good: ["1"], bad: ["x", "1.5", true] }, // a transaction id (0068), as text like int8
   numeric: { good: ["1.50"], bad: ["x", true] }, // the driver returns numeric as text
   float4: { good: [0.5], bad: ["0.5", "x"] },
+  bytea: { good: [new Uint8Array([137])], bad: ["x", 42] }, // the driver returns a Buffer
   bool: { good: [true], bad: ["true", 1] },
   timestamptz: {
     good: [new Date(2026, 10, 26, 10, 0, 0)],

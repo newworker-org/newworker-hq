@@ -12,10 +12,12 @@
 
 import { CUSTOMER_EXPECTED_CHECKS } from "./customer.js";
 import { HUB_EXPECTED_CHECKS } from "./hub-tables.js";
+import { WORK_EXPECTED_CHECKS } from "./workspace-tables.js";
 
 export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ...CUSTOMER_EXPECTED_CHECKS,
   ...HUB_EXPECTED_CHECKS,
+  ...WORK_EXPECTED_CHECKS,
   claim: [
     // mirrored by claim.short: text.max(48)
     "CHECK ((char_length(short) <= 48))",

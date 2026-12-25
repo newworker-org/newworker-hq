@@ -925,13 +925,35 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
+## The workspace (migration 0115)
+
+The workspace is where a customer runs its agent teams. Its calls are in [workspace.md](workspace.md), what a screen reads is in `packages/contracts/src/workspace.ts`, its tables are in `workspace-tables.ts`. It reads the cases, runs, scores and log above, and adds what a person does with them.
+
+| Table | One row is | Change allowed |
+|---|---|---|
+| `company_logo` | a picture of a case's company, or with no case the customer's own. PNG or WebP, at most 200 kB. The newest counts | never. A new logo is a new row |
+| `team_draft` | the draft of a team's settings, one for each product | `patch`. Empty: no draft is open. The database counts `rev`, also over a dropped one, so whoever saves on an old one is told |
+| `work_gate` | a gate at which a run stopped to ask a person: the question, at most six facts, the answer. One open for each run | `state`, `answer` and `reason`, once |
+| `work_memory` | what the teams know and follow: a rule, an assumption, a preference or something learned. No product: every team reads it | `kind`, `text`, `state`, `product_id`, `why` |
+| `work_memory_change` | what a memory said from then on, whole, and who said so. The database writes it | never |
+| `work_setup` | a step of the first set-up that is done. Which steps there are is the program's | never |
+
+- **The door.** `customer_access.work_role` says that a sign-in may open the workspace, and as what: `manager`, `decider` or `viewer`. `work_door()` answers the company, the person and the role of the named session, and no row for whoever `customer_door()` has none for. The work itself then runs as `hq_app` inside that one customer, with `theirs:<person>` as the one who writes. `hq_hub` has no right on any of these tables and may not ask this door.
+- **A manager's two acts on people** run with the manager's own session named, as the owner of the tables: `work_invite(name, email, role, token_sha256)` and `work_role_change(their_person, role)`. An invitation opens the workspace only; the hub and the panel stay a founder's to open. Nobody changes their own role, so a workspace always keeps the manager who pressed. A new role ends the old access, so that person signs in again. A refusal is `42501`, or the name of the rule: `hub_invitation_open`, `hub_invitation_one_company`, `hub_invitation_not_customer`, `work_role_own`.
+- **A version made from another** says so in `made_from`, with `patch` (what changed) and `note` (why). One made for a single start has `for_run`: it carries the number of the version it was made from, and it is never the one in use. Whoever asks for the newest version leaves those out.
+- **Every run has a number** in its customer (`case_run.no`). The database counts, as for the hub. A run that waits at a gate is `stopped` with the reason `gate` and has an open row in `work_gate`; a yes puts it back to `waiting`.
+- **Which runs were given a memory** stands in the run's own `setup`, as `memory`: the ids of the rows.
+- **The log.** Five more objects: `gate`, `memory`, `team_draft`, `logo`, `setup`. The line of an access names the role: `hub_work_manager`.
+- **An erase** of a person takes the name out of a gate's question, facts and reason, and out of the memories about that company and about none. A whole memory may lose its words (`erased_at`) and keeps its row. An erase of the customer deletes all six.
+- Probes p843 to p848.
+
 ## The hub (migrations 0108 to 0113)
 
 The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
 
 | Table | One row is | A customer | Change allowed |
 |---|---|---|---|
-| `customer_access` | which sign-in (`person`) is which of their people, and which sides it opens: `hub`, `panel` | no | only its end |
+| `customer_access` | which sign-in (`person`) is which of their people, and which sides it opens: `hub`, `panel`, and the workspace with a role (`work_role`, 0115) | no | only its end |
 | `hub_invitation` | an invitation by e-mail to one of their people, 7 days, used once | no | used or taken back, once |
 | `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people of ours who hold or held a duty for it, were asked to a meeting, own a request or a task it reads, signed its letter or open one of its systems | yes |
 | `hub_settings` | the times to a first answer, the working day, the mark, the day it opened | reads | yes |

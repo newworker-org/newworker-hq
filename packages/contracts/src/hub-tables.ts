@@ -24,6 +24,7 @@ import {
   HUB_SHELVES,
   HUB_STAGE_STATES,
 } from "./hub.js";
+import { workRole } from "./workspace.js";
 
 /** What a draft may change. Meetings, files, documents, people, requests and tasks are seen at once. */
 export const HUB_DRAFT_OBJECTS = [
@@ -62,6 +63,8 @@ export const customerAccess = z.object({
   their_person: uuid,
   hub: bool,
   panel: bool,
+  /** 0115: what they may do in the workspace. Null: it is not open to them. */
+  work_role: workRole.nullable(),
   since: timestamp,
   until: timestamp.nullable(),
   ...stamped,
@@ -75,6 +78,7 @@ export const hubInvitation = z.object({
   email: text.nullable(),
   hub: bool,
   panel: bool,
+  work_role: workRole.nullable(),
   token_sha256: text,
   session_id: uuid,
   expires_at: timestamp,
@@ -558,7 +562,10 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((off_from ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))",
     "CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 60)))",
   ],
-  customer_access: ["CHECK ((hub OR panel))", "CHECK ((until >= since))"],
+  customer_access: [
+    "CHECK ((hub OR panel OR (work_role IS NOT NULL)))",
+    "CHECK ((until >= since))",
+  ],
   hub_approval: [
     "CHECK ((((answer IS NULL) = (answered_at IS NULL)) AND ((answer IS NULL) = (answered_by IS NULL)) AND ((answer IS NULL) OR (taken_back_at IS NULL))))",
     "CHECK (((char_length(note) >= 1) AND (char_length(note) <= 1000)))",
@@ -612,7 +619,7 @@ export const HUB_EXPECTED_CHECKS = {
   hub_invitation: [
     "CHECK (((expires_at > at) AND (expires_at <= (at + '30 days'::interval))))",
     "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
-    "CHECK ((hub OR panel))",
+    "CHECK ((hub OR panel OR (work_role IS NOT NULL)))",
     "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((((used_at IS NULL) = (access_id IS NULL)) AND ((used_at IS NULL) OR (revoked_at IS NULL))))",
   ],

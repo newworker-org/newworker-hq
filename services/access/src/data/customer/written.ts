@@ -15,15 +15,18 @@ export const WRITTEN = "case/1";
 export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> {
   await tx.query("set local time zone 'UTC'");
   const rows = await tx.query<{ written: unknown }>(
-    `select json_build_object(
+    `with recursive used as (
+       select v.id, v.made_from from customer_case c, team_version v where c.id = $1 and v.id in
+         (select c.version_id union select version_id from case_claim where case_id = c.id
+          union select version_id from case_score where case_id = c.id union select version_id from case_state where case_id = c.id
+          union select version_id from case_run where case_id = c.id
+          union select version_id from customer_log where case_id = c.id)
+       union select v.id, v.made_from from used u join team_version v on v.id = u.made_from)
+     select json_build_object(
               'format', $2::text,
               'customer', c.customer_id,
               'product', c.product_id,
-              'versions', (select json_agg(v order by v.at, v.id) from team_version v where v.id in
-                             (select c.version_id union select version_id from case_claim where case_id = c.id
-                              union select version_id from case_score where case_id = c.id union select version_id from case_state where case_id = c.id
-                              union select version_id from case_run where case_id = c.id
-                              union select version_id from customer_log where case_id = c.id)),
+              'versions', (select json_agg(v order by v.at, v.id) from team_version v where v.id in (select id from used)),
               'case', to_json(c),
               'claims', (select coalesce(json_agg(x order by x.no), '[]') from case_claim x where x.case_id = c.id),
               'ties', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_claim_tie x where x.case_id = c.id),
@@ -40,6 +43,7 @@ export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> 
                                                          'ended_at', coalesce((select max(y.at) from case_step y where y.run_id = x.id), x.at)) else '{}' end order by x.at, x.id), '[]')
                          from case_run x where x.case_id = c.id),
               'steps', (select coalesce(json_agg(to_jsonb(y) - 'message' order by x.at, x.id, y.n), '[]') from case_run x join case_step y on y.run_id = x.id where x.case_id = c.id),
+              'gates', (select coalesce(json_agg(x order by x.at, x.id), '[]') from work_gate x where x.case_id = c.id),
               'states', (select json_agg(x order by x.at) from case_state x where x.case_id = c.id),
               'log', (select json_agg(to_jsonb(l) - 'seq' order by l.at, l.seq) from customer_log l where l.case_id = c.id)) as written
        from customer_case c where c.id = $1`,

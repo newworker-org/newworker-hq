@@ -141,6 +141,7 @@ import {
   WORKER_BEAT_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
+import { workTables } from "./workspace-tables.js";
 
 // ---------- column types ----------
 // A sensitivity level: 1 public, 2 internal, 3 personal data, 4 secret. The database checks the range.
@@ -2235,6 +2236,7 @@ export const tables = {
   alarm,
   ...customerTables,
   ...hubTables,
+  ...workTables,
 } as const;
 
 export type TableName = keyof typeof tables;
