@@ -2,10 +2,10 @@
 // address, and the three windows.
 
 import { type AnyRouter, createMemoryHistory } from "@tanstack/react-router";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { play, type Who } from "../../preview/played.js";
+import { line, play, playedPut, type Who } from "../../preview/played.js";
 import { setApiRoot } from "../api/client.js";
 import { makeQueryClient } from "../api/queries.js";
 import { windows } from "../ui/parts/Window.js";
@@ -13,6 +13,7 @@ import { forgetPlaces } from "./Frame.js";
 import { HubApp, makeHubRouter } from "./HubApp.js";
 import * as ics from "./ics.js";
 import { forgetTyped } from "./kept.js";
+import { outbox } from "./sending.js";
 
 const MEETINGS = "/c/is-birligi/gorusmeler";
 type Sent = { path: string; body: unknown };
@@ -27,6 +28,7 @@ function open(at: string, who: Who = "agency", day = "2026-12-24") {
     if (body) sent.push({ path, body: JSON.parse(body) });
     return server(path.replace("/api/c/hub", ""), body);
   });
+  vi.stubGlobal("XMLHttpRequest", playedPut(server, 0));
   const router = makeHubRouter(createMemoryHistory({ initialEntries: [at] }));
   render(<HubApp router={router} queries={makeQueryClient()} />);
   return { router: router as AnyRouter, sent, user: userEvent.setup() };
@@ -45,6 +47,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => windows.reset());
   forgetTyped();
+  outbox.clear();
+  line.down = false;
   forgetPlaces();
   setApiRoot("/api");
   document.documentElement.removeAttribute("data-look");
@@ -254,7 +258,7 @@ describe("the main page", () => {
       await screen.findByRole("heading", { level: 1, name: "Üç konu sizi bekliyor" }),
     ).toBeTruthy();
     expect(screen.getByText("Birlikte 102. gün")).toBeTruthy();
-    const waits = screen.getByRole("region", { name: "Sizi bekleyenler" });
+    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
     expect(within(waits).getAllByRole("link")).toHaveLength(3);
     expect(within(waits).queryByRole("button")).toBeNull();
     await user.click(within(waits).getByRole("link", { name: /^Yeni sektörler.*8 Ocak.*14 Ocak/ }));
@@ -269,7 +273,7 @@ describe("the main page", () => {
     expect(within(waits).getAllByRole("link")).toHaveLength(2);
   });
 
-  it("opens the next meeting, a stage of the plan and a page behind a row", async () => {
+  it("opens the next meeting, a stage of the plan and a request that waits", async () => {
     const { router, user } = open(HOME);
     const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
     expect(await within(meeting).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
@@ -285,7 +289,16 @@ describe("the main page", () => {
     await user.keyboard("{Escape}");
     await gone();
     await user.click(screen.getByRole("link", { name: /^Yeni çalışanımız raporu/ }));
-    expect(address(router)).toBe(`${HOME}/talepler`);
+    expect(address(router)).toBe(`${HOME}?ac=talep-5`);
+    const asked = within(await window_());
+    expect(await asked.findByText("Hangi e-posta adresiyle girecek?")).toBeTruthy();
+    expect(asked.getByText("Yanıtınız bekleniyor")).toBeTruthy();
+    expect(asked.queryByRole("textbox")).toBeNull();
+    // It was answered once, so no hour is promised any more.
+    expect(asked.queryByText("En geç yanıt")).toBeNull();
+    act(() => router.history.back());
+    await gone();
+    expect(address(router)).toBe(HOME);
   });
 
   it("reads the hours of a week with the arrow keys, and has them all in a table", async () => {
@@ -305,11 +318,34 @@ describe("the main page", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(16);
   });
 
-  it("tells the news without a link where no page is yet", async () => {
+  it("keeps the week a finger tapped, and lets go of the one under a mouse", async () => {
+    open(HOME);
+    const week = await screen.findByRole("slider", { name: "Hafta" });
+    const now = () => week.getAttribute("aria-valuenow");
+    const last = now();
+    for (const kind of ["touch", "mouse"]) {
+      const at = { pointerType: kind, clientX: 1 };
+      fireEvent.pointerDown(week, at);
+      expect(now()).toBe("0");
+      fireEvent.pointerLeave(week, at);
+      expect(now()).toBe(kind === "touch" ? "0" : last);
+    }
+  });
+
+  it("shows the next meeting together with its agenda, never the card first", async () => {
+    open(HOME);
+    const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
+    expect(within(meeting).getByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+  });
+
+  it("leads from the news to what can be opened, and gives no link where no page is yet", async () => {
     open(HOME);
     const news = await screen.findByRole("region", { name: "Son ziyaretinizden beri" });
-    expect(within(news).getByText("Rapor kendi sunum şablonumuzla gelsin")).toBeTruthy();
-    expect(within(news).queryByRole("link")).toBeNull();
+    expect(within(news).getByText("Üç aylık sonuç sayfası")).toBeTruthy();
+    const links = within(news).getAllByRole("link");
+    expect(links.map((one) => one.getAttribute("href"))).toEqual([
+      expect.stringMatching(/ac=talep-4$/),
+    ]);
   });
 
   it("has the door of the meeting on its day only", async () => {
@@ -324,7 +360,7 @@ describe("the main page", () => {
       await screen.findByRole("heading", { level: 1, name: "Sizi bekleyen konu yok" }),
     ).toBeTruthy();
     expect(screen.getByText("Birlikte ilk gün")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Plan" })).toBeTruthy();
     for (const name of ["Sizi bekleyenler", "Son ziyaretinizden beri", "saat kazanıldı"])
       expect(screen.queryByRole("region", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "Google Meet ile katıl" })).toBeNull();
@@ -577,5 +613,167 @@ describe("asking for a meeting", () => {
     expect(screen.getByRole("button", { name: /^Örnek Selin/ }).getAttribute("aria-pressed")).toBe(
       "false",
     );
+  });
+});
+
+describe("a request", () => {
+  const HOME = "/c/is-birligi";
+  it("opens from a link to be read, and says plainly when there is none", async () => {
+    const { user } = open(`${HOME}?ac=talep-4`);
+    const shown = within(await window_());
+    expect(await shown.findByText(/^Mümkün\. Bir sonraki görüşmenin/)).toBeTruthy();
+    expect(shown.getByText("Üzerinde çalışılıyor")).toBeTruthy();
+    expect(shown.getByText("Talep 4")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await gone();
+  });
+
+  it("has no request behind a number nobody gave", async () => {
+    open(`${HOME}?ac=talep-99`);
+    expect(await screen.findByText("Bu kayıt bulunamadı.")).toBeTruthy();
+  });
+
+  it("is sent with its kind, title, words and product, and says when we answer", async () => {
+    const { router, user, sent } = open(HOME);
+    await user.click(await screen.findByRole("button", { name: "Talep oluştur" }));
+    expect(address(router)).toBe(`${HOME}?ac=talep-yeni`);
+    await user.click(await screen.findByRole("button", { name: "Sorun" }));
+    await user.type(screen.getByLabelText("Başlık"), "Rapor açılmıyor");
+    await user.type(screen.getByLabelText("Açıklama"), "Sabahtan beri boş geliyor.");
+    await user.click(within(await window_()).getByRole("button", { name: "newshift" }));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Talebiniz iletildi");
+    // A problem: within the hour. The played clock stands at noon.
+    expect(await screen.findByText("Bugün, 13.00")).toBeTruthy();
+    expect(sent.map((one) => one.body)).toEqual([
+      {
+        kind: "problem",
+        title: "Rapor açılmıyor",
+        text: "Sabahtan beri boş geliyor.",
+        product_id: expect.any(String),
+      },
+    ]);
+    act(() => router.history.back());
+    await gone();
+    await user.click(screen.getByRole("button", { name: "Talep oluştur" }));
+    expect(((await screen.findByLabelText("Başlık")) as HTMLInputElement).value).toBe("");
+  });
+
+  it("opens from a link, is not sent without a title, and keeps its words when closed", async () => {
+    const { router, user, sent } = open(`${HOME}?ac=talep-yeni`);
+    await user.type(await screen.findByLabelText("Açıklama"), "Yarım kaldı");
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Şikâyet" }));
+    await user.keyboard("{Escape}");
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(HOME));
+    await user.click(screen.getByRole("button", { name: "Talep oluştur" }));
+    expect(((await screen.findByLabelText("Açıklama")) as HTMLTextAreaElement).value).toBe(
+      "Yarım kaldı",
+    );
+    expect(screen.getByRole("button", { name: "Şikâyet" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+});
+
+describe("files", () => {
+  const HOME = "/c/is-birligi";
+  const paper = (name: string, words = "içerik") => new File([words], name, { type: "text/plain" });
+  const choose = "Dosya seçin veya buraya bırakın";
+
+  it("go one after another to the meeting they belong to, and say when we answer", async () => {
+    const { router, user, sent } = open(HOME);
+    await user.click(await screen.findByRole("button", { name: "Dosya gönder" }));
+    expect(address(router)).toBe(`${HOME}?ac=dosya-yeni`);
+    await user.upload(await screen.findByLabelText(choose), [paper("a.txt"), paper("b.txt")]);
+    expect(await screen.findByText("2 dosya, 1 KB")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Görüşme, 5 Ocak" }));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("2 dosyanız iletildi");
+    expect(await screen.findByText("En geç yanıt")).toBeTruthy();
+    expect(sent.map((one) => one.body)).toEqual(
+      ["a.txt", "b.txt"].map((name) => ({
+        ...{ name, type: "text/plain", bytes: 7 },
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        to: { kind: "meeting", id: expect.any(String) },
+      })),
+    );
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("link", { name: "İki haftalık görüşme" }));
+    expect(await within(await window_()).findByText("a.txt")).toBeTruthy();
+  });
+
+  it("that broke off stay with a word on why, and go on the second try", async () => {
+    line.down = true;
+    const { user, sent } = open(`${HOME}?ac=dosya-yeni`);
+    await user.upload(await screen.findByLabelText(choose), paper("a.txt"));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Şu an olmadı/);
+    await user.keyboard("{Escape}");
+    await gone();
+    // The page says it too, and the file is still there.
+    await user.click(screen.getByRole("button", { name: "1 dosya gönderilemedi" }));
+    line.down = false;
+    await user.click(await screen.findByRole("button", { name: "Tekrar dene" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Dosyanız iletildi");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("that cannot go are told at once, and are taken out", async () => {
+    const { user, sent } = open(`${HOME}?ac=dosya-yeni`);
+    const large = paper("buyuk.zip");
+    Object.defineProperty(large, "size", { value: 100_000_001 });
+    await user.upload(await screen.findByLabelText(choose), [large, paper("bos.txt", "")]);
+    expect(screen.getByText("Bu dosya 100 MB sınırını aşıyor.")).toBeTruthy();
+    expect(screen.getByText("Bu dosya boş.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "bos.txt, çıkar" }));
+    expect(screen.queryByText("bos.txt")).toBeNull();
+  });
+
+  it("that cannot go do not hold up the end of the others", async () => {
+    const { user, sent } = open(`${HOME}?ac=dosya-yeni`);
+    await user.upload(await screen.findByLabelText(choose), [
+      paper("a.txt"),
+      paper("b.txt"),
+      paper("bos.txt", ""),
+    ]);
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("2 dosyanız iletildi");
+    expect(await screen.findByText("En geç yanıt")).toBeTruthy();
+    const refused = within(screen.getByRole("region", { name: "1 dosya gönderilemedi" }));
+    expect(refused.getByText("bos.txt")).toBeTruthy();
+    expect(refused.getByText("Bu dosya boş.")).toBeTruthy();
+    expect(sent).toHaveLength(2);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("button", { name: "Dosya gönder" }));
+    expect(await screen.findByText("Dosya seçilmedi")).toBeTruthy();
+  });
+
+  it("that ended while the window was closed are told when it opens", async () => {
+    const { user } = open(HOME);
+    await screen.findByRole("button", { name: "Dosya gönder" });
+    await act(async () => {
+      outbox.add([paper("a.txt"), paper("bos.txt", "")]);
+      await outbox.send(undefined, () => {});
+    });
+    await user.click(await screen.findByRole("button", { name: "1 dosya gönderilemedi" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Dosyanız iletildi");
+    expect(screen.getByText("Bu dosya boş.")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(screen.getByRole("button", { name: "Dosya gönder" })).toBeTruthy();
+  });
+
+  it("are taken when they are dropped", async () => {
+    open(`${HOME}?ac=dosya-yeni`);
+    const zone = (await screen.findByLabelText(choose)).closest("label") as Element;
+    fireEvent.drop(zone, { dataTransfer: { files: [paper("a.txt")] } });
+    expect(await screen.findByText("a.txt")).toBeTruthy();
   });
 });

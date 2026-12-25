@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { MouseEvent, ReactNode } from "react";
 import { look, press } from "../ui/parts/state.js";
 import { type HubWindow, writeWindow } from "./address.js";
-import { meetingQuery, stageQuery } from "./api.js";
+import { meetingQuery, requestQuery, stageQuery } from "./api.js";
 import { useHere, useHrefs, useHubNav } from "./nav.js";
 
 /** What makes a link of it, for a part that draws its own (the marks of the plan are SVG). */
@@ -19,6 +19,8 @@ export function useWinLink(to: HubWindow) {
       void queries.prefetchQuery({ ...meetingQuery(to.no), staleTime: 30_000 });
     if (to.kind === "stage")
       void queries.prefetchQuery({ ...stageQuery(to.no), staleTime: 30_000 });
+    if (to.kind === "request")
+      void queries.prefetchQuery({ ...requestQuery(to.no), staleTime: 30_000 });
   };
   return {
     href: `${href(path)}?${urun ? `urun=${urun}&` : ""}ac=${writeWindow(to)}`,

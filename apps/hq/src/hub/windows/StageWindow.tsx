@@ -17,6 +17,7 @@ import { useHrefs, useHubNav } from "../nav.js";
 import { Named } from "../People.js";
 import { ProductName } from "../ProductName.js";
 import { StageTag } from "../StageTag.js";
+import { sizeOf } from "../size.js";
 import { isClosed, isLate } from "../stages.js";
 import { WinLink } from "../WinLink.js";
 import { W } from "../words.js";
@@ -131,11 +132,6 @@ function Ready({ share }: { share: number }) {
 
 // ---------- what is handed over ----------
 
-const bytes = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toLocaleString("tr", { maximumFractionDigits: 1 })} MB`
-    : `${Math.max(1, Math.round(n / 1000))} KB`;
-
 function Deliveries({ stage }: { stage: HubStage }) {
   if (stage.deliveries.length === 0) return <Quiet>{W.noDeliveries}</Quiet>;
   return (
@@ -160,7 +156,7 @@ function Delivery({ one }: { one: HubStage["deliveries"][number] }) {
         : null;
   const line =
     one.line ??
-    (one.file ? bytes(one.file.bytes) : one.page ? W.onPanel : W.deliveryState[one.state]);
+    (one.file ? sizeOf(one.file.bytes) : one.page ? W.onPanel : W.deliveryState[one.state]);
   const inner = (
     <>
       <FileText

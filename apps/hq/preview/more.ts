@@ -220,6 +220,8 @@ export const none = {
     data.meetings = { meetings: [] };
     data.meeting = {};
     data.stage = {};
+    data.requests.requests = [];
+    data.request = {};
     return data;
   },
 };

@@ -3,7 +3,7 @@
 // the page gets a table.
 
 import type { HubHome } from "@hq/contracts";
-import { useState } from "react";
+import { type PointerEvent, useState } from "react";
 import { look } from "../ui/parts/state.js";
 import { dayMonth, monthOf } from "./dates.js";
 import { type HoursLine, hoursByProduct } from "./glance.js";
@@ -114,6 +114,10 @@ function Bars({
     ...{ ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1 },
     ...{ Home: 0, End: last },
   };
+  const under = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    onPick(Math.min(last, Math.max(0, Math.floor((event.clientX - box.left) / step))));
+  };
   // A month is named under its first week, where the name before it leaves room.
   let free = 0;
   return (
@@ -126,18 +130,17 @@ function Bars({
       aria-valuemax={last}
       aria-valuenow={at}
       aria-valuetext={said}
-      className={`self-start ${look.focus}`}
+      className={`touch-pan-y self-start ${look.focus}`}
       onKeyDown={(event) => {
         const to = keys[event.key];
         if (to === undefined) return;
         event.preventDefault();
         onPick(Math.min(last, Math.max(0, to)));
       }}
-      onPointerMove={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        onPick(Math.min(last, Math.max(0, Math.floor((event.clientX - box.left) / step))));
-      }}
-      onPointerLeave={() => onPick(null)}
+      onPointerDown={under}
+      onPointerMove={under}
+      // A finger leaves right after its tap: the week it picked stays.
+      onPointerLeave={(event) => event.pointerType === "mouse" && onPick(null)}
       onBlur={() => onPick(null)}
     >
       <svg width={width} height={HIGH + FOOT} aria-hidden="true" className="block">

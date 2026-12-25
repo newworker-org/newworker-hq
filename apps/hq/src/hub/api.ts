@@ -9,7 +9,10 @@
 //   GET  /api/c/hub/meetings/<no>      one meeting whole
 //   GET  /api/c/hub/stages/<no>        one stage whole
 //   GET  /api/c/hub/people             the people of both sides
+//   GET  /api/c/hub/requests           the list, and how soon we answer
+//   GET  /api/c/hub/requests/<no>      one request whole
 //   GET  /api/c/hub/files/<no>         a file, always as a download
+//   PUT  /api/c/hub/files/<id>         the bytes of a file that add_file has told of
 //   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body and its answer
 //
 // A refusal is { error: "<word>" } with the words of HUB_COMMON_REFUSALS and HUB_ACTS.
@@ -19,15 +22,24 @@ import {
   HUB_COMMON_REFUSALS,
   type HubAct,
   type HubRefusal,
+  hubFileSent,
   hubFrame,
   hubHome,
   hubMeeting,
   hubMeetings,
   hubPeople,
   hubPlan,
+  hubRequest,
+  hubRequests,
   hubStage,
 } from "@hq/contracts";
-import { type QueryKey, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { z } from "zod";
 import { ApiFailure, ask } from "../api/client.js";
@@ -64,6 +76,19 @@ export const peopleQuery = queryOptions({
   queryKey: [KEY, "people"],
   queryFn: ({ signal }) => ask(hubPeople, "/hub/people", undefined, signal),
 });
+export const requestsQuery = queryOptions({
+  queryKey: [KEY, "requests"],
+  queryFn: ({ signal }) => ask(hubRequests, "/hub/requests", undefined, signal),
+});
+export const requestQuery = (no: number) =>
+  queryOptions({
+    queryKey: [KEY, "request", no],
+    queryFn: ({ signal }) => ask(hubRequest, `/hub/requests/${no}`, undefined, signal),
+  });
+
+/** Everything of the hub is read again. */
+export const readAgain = (queries: QueryClient) =>
+  queries.invalidateQueries({ queryKey: [KEY] as QueryKey });
 
 /** Where a file is opened from: the browser saves it, the page stays. */
 export const fileHref = (no: number) => `/api/c/hub/files/${no}`;
@@ -74,16 +99,15 @@ type ActAnswer<A extends HubAct> = z.output<(typeof HUB_ACTS)[A]["answer"]>;
 /** Sends one act. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
 export function useAct<A extends HubAct>(act: A) {
   const queries = useQueryClient();
-  const readAgain = () => queries.invalidateQueries({ queryKey: [KEY] as QueryKey });
   const mutation = useMutation({
     mutationFn: (body: ActBody<A>) =>
       ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, `/hub/acts/${act}`, {
         method: "POST",
         body: HUB_ACTS[act].body.parse(body),
       }),
-    onSuccess: readAgain,
+    onSuccess: () => readAgain(queries),
     onError: (error) => {
-      if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain();
+      if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
     },
   });
   const { mutate, status, submittedAt } = mutation;
@@ -117,13 +141,48 @@ export function codeOf(error: unknown): HubCode {
   return KNOWN.has(word) ? (word as HubCode) : "no_answer";
 }
 
-export function sayFailure(error: unknown): string {
-  const code = codeOf(error);
+export const sayFailure = (error: unknown) => sayCode(codeOf(error));
+export function sayCode(code: HubCode): string {
   if (BEHIND.has(code)) return W.changed;
   if (code === "not_found") return W.gone;
   if (code === "not_yours") return W.notYours;
   if (code === "not_signed_in") return W.signedOut;
   if (code === "not_open") return W.notOpen;
   if (code === "offline") return W.offline;
+  if (code === "too_large") return W.tooLarge;
+  if (code === "type_not_taken") return W.typeNotTaken;
   return W.failed;
 }
+
+/** A large file on a slow line takes long. A line that has stopped is not waited for beyond this. */
+const FILE_LIMIT_MS = 30 * 60_000;
+/** The bytes of a file. fetch cannot say how far they are, so this one call is an XMLHttpRequest. */
+export const putFile = (id: string, file: Blob, onPart: (part: number) => void) =>
+  new Promise<number>((resolve, reject) => {
+    const call = new XMLHttpRequest();
+    const lost = () =>
+      reject(new ApiFailure(navigator.onLine === false ? "offline" : "no_answer", null));
+    call.open("PUT", `/api/c/hub/files/${id}`);
+    call.timeout = FILE_LIMIT_MS;
+    call.upload.onprogress = (event) => {
+      if (event.lengthComputable) onPart(event.loaded / event.total);
+    };
+    call.onerror = lost;
+    call.onabort = lost;
+    call.ontimeout = lost;
+    call.onload = () => {
+      let said: unknown;
+      try {
+        said = JSON.parse(call.responseText);
+      } catch {
+        said = undefined;
+      }
+      const sent = hubFileSent.safeParse(said);
+      if (call.status >= 200 && call.status < 300 && sent.success) return resolve(sent.data.no);
+      if (call.status === 401) return reject(new ApiFailure("not_signed_in", 401));
+      const { error } = (said ?? {}) as { error?: unknown };
+      const word = typeof error === "string" ? { error } : undefined;
+      reject(new ApiFailure("no_answer", call.status, undefined, word));
+    };
+    call.send(file);
+  });

@@ -5,13 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Win, type WinSize, windows } from "../ui/parts/Window.js";
 import type { HubWindow } from "./address.js";
-import { meetingQuery, peopleQuery, planQuery, stageQuery } from "./api.js";
+import { meetingQuery, peopleQuery, planQuery, requestQuery, stageQuery } from "./api.js";
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
+import { atEnd, outbox, useSending } from "./sending.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
+import { FileBody, FileFoot } from "./windows/FileWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
+import { RequestBody, RequestFoot } from "./windows/RequestWindow.js";
+import { SentRequestBody } from "./windows/SentRequest.js";
 import { type StageAnswer, StageBody, StageFoot, stageStep } from "./windows/StageWindow.js";
 import { W } from "./words.js";
 
@@ -39,18 +43,28 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
     ...stageQuery(win?.kind === "stage" ? win.no : 0),
     enabled: win?.kind === "stage",
   }).data;
+  const asked = useQuery({
+    ...requestQuery(win?.kind === "request" ? win.no : 0),
+    enabled: win?.kind === "request",
+  }).data;
   // What comes after a stage stands in the plan.
   const plan = useQuery({ ...planQuery, enabled: win?.kind === "stage" }).data;
   const asks = win?.kind === "ask" || (win?.kind === "meeting" && win.step === "next");
   const people = useQuery({ ...peopleQuery, enabled: asks }).data;
   const [saying, say] = useState(false);
   const [sent, onSent] = useState<string[] | null>(null);
+  const [request, onRequest] = useState<number | null>(null);
+  const files = useSending();
   const [answered, onAnswered] = useState<StageAnswer | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another inside starts anew.
   useEffect(() => {
     say(false);
     onSent(null);
+    onRequest(null);
     onAnswered(null);
+    if (win?.kind !== "file") return;
+    outbox.open();
+    return outbox.leave;
   }, [ac]);
 
   if (!win) return null;
@@ -83,6 +97,40 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
         ? { actions: <DateFoot no={win.no} saying={saying} say={say} /> }
         : undefined,
     };
+  if (win.kind === "request")
+    return {
+      now: asked ? "read" : "reading",
+      title: asked?.title ?? W.request,
+      sub: undefined,
+      size: SMALL,
+      focus: "window",
+      body: <SentRequestBody key={ac} no={win.no} />,
+      foot: undefined,
+    };
+  if (win.kind === "newRequest") {
+    const requesting = { sent: request, onSent: onRequest };
+    return {
+      now: request === null ? "form" : "sent",
+      title: W.newRequest,
+      sub: undefined,
+      size: request === null ? MEDIUM : SMALL,
+      focus: "field",
+      body: <RequestBody key={ac} {...requesting} />,
+      foot: request === null ? { actions: <RequestFoot {...requesting} /> } : undefined,
+    };
+  }
+  if (win.kind === "file") {
+    const ended = atEnd(files);
+    return {
+      now: ended ? "sent" : "form",
+      title: W.sendFile,
+      sub: undefined,
+      size: ended ? SMALL : MEDIUM,
+      focus: "field",
+      body: <FileBody key={ac} />,
+      foot: ended ? undefined : { actions: <FileFoot /> },
+    };
+  }
   if (win.kind === "ask" || win.step === "next") {
     const asking = { after: win.kind === "ask" ? null : win.no, sent, onSent };
     return {

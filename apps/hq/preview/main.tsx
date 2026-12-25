@@ -10,8 +10,9 @@ import { forgetPlaces } from "../src/hub/Frame.js";
 import { HubApp, makeHubRouter } from "../src/hub/HubApp.js";
 import { forgetTyped } from "../src/hub/kept.js";
 import { BASE } from "../src/hub/nav.js";
+import { outbox } from "../src/hub/sending.js";
 import { windows } from "../src/ui/parts/Window.js";
-import { CUSTOMERS, play, standIn, type Who } from "./played.js";
+import { CUSTOMERS, line, play, standIn, type Who } from "./played.js";
 import "../src/index.css";
 import "./strip.css";
 
@@ -38,6 +39,7 @@ function start({ who, day }: Scene, at?: string) {
   forgetPlaces();
   if (at) {
     forgetTyped();
+    outbox.clear();
     history.replaceState(null, "", `#${BASE}${at}`);
   }
   try {
@@ -96,6 +98,15 @@ function Strip() {
           </label>
         ))}
       </fieldset>
+      <label>
+        <input
+          type="checkbox"
+          onChange={(event) => {
+            line.down = event.target.checked;
+          }}
+        />
+        Connection down
+      </label>
       <output data-strip-said="" />
       <button type="button" onClick={() => go(scene)}>
         Start over

@@ -544,8 +544,8 @@ export const hubHome = z.object({
 export type HubHome = z.infer<typeof hubHome>;
 
 // ---------- what a customer can do ----------
-/** The largest file that is taken. */
-export const HUB_FILE_MAX_BYTES = 100 * 1024 * 1024;
+/** The largest file that is taken: 100 MB as the screen says it, and as much as Cloudflare lets through. */
+export const HUB_FILE_MAX_BYTES = 100_000_000;
 const files = z.array(id).max(10).optional();
 
 /** Yes or no to a new day. A no takes a note, so that we know what to offer next. */
