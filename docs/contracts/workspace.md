@@ -59,6 +59,8 @@ An approval's `id` says which row it stands for, and its option keys are fixed:
 
 A `limit` stands only while the run is the newest of its case and the case is open.
 
+**The list of cases.** `sort` is `waiting` (when left out: what asks a person first, then what is at work, what rests, what is closed), `score`, `looked`, `name` or `no`. `outcome=none` finds the cases without a score. `q` finds a name without its marks too ("dis" finds "Diş"). A facet counts what the other filters leave.
+
 **Refusals.** `not_signed_in` 401. `not_open`, `not_yours` 403. `not_found` 404. `bad_request` 400. `already_answered`, `changed_since` 409. `not_possible`, `over_limit` 422. `too_many` 429.
 
 **The door says it too.** `POST /api/c/sign-in` and `GET /api/c/session` carry `work: true` for a person whose access opens the workspace, beside `hub: true` for the hub.

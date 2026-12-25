@@ -5,6 +5,7 @@ import { READING } from "../../customer/reading.js";
 import { STAGE } from "../../customer/work/gates.js";
 import { type StageRef, stageNames, stageOf } from "../../customer/work/line.js";
 import { reasonAlone, WORDS } from "../../customer/work/words.js";
+import { fold, latin } from "../../work/fold.js";
 import { FACE } from "./faces.js";
 import { type ClaimRow, evidenceIn, type Face, type PageRow } from "./facts.js";
 import { namesOf } from "./names.js";
@@ -26,6 +27,8 @@ type Light = {
   opened: string;
   looked: string | null;
   at_work: boolean;
+  /** Something in it waits for a person: a decision, an answer, a gate or a run at its limit. */
+  asks: boolean;
   part: string | null;
   proven: number | null;
   possible: number | null;
@@ -39,7 +42,12 @@ export async function placedCases(tx: WorkTx, team: Team): Promise<Placed[]> {
   const rows = await rowsOf<Light>(
     tx,
     `select c.id, c.no, c.name, array_to_string(c.other_names, ' ') as other, c.fields ->> 'sector' as sector, c.address, s.state, s.kind,
-            s.asks_for, s.owner, c.at as opened, r.looked, r.at_work, o.part, z.proven, z.possible, z.line, z.outcome
+            s.asks_for, s.owner, c.at as opened, r.looked, r.at_work, o.part, z.proven, z.possible, z.line, z.outcome,
+            s.kind <> 'closed' and (
+              (s.kind = 'waiting' and s.waits_for = 'customer')
+              or exists (select from work_gate g where g.case_id = c.id and g.state = 'open')
+              or exists (select from case_run x where x.case_id = c.id and x.state = 'stopped' and x.reason = 'money'
+                          and not exists (select from case_run y where y.case_id = c.id and y.at > x.at))) as asks
        from customer_case c
        join case_state s on s.case_id = c.id and s.until is null
        left join lateral (select max(coalesce(x.ended_at, x.started_at)) as looked, coalesce(bool_or(x.state = 'running'), false) as at_work
@@ -69,14 +77,18 @@ export type Asked = {
   page: number;
 };
 export const PAGE = 50;
+/** The word of the filter for a case that has no score yet. */
+export const NO_OUTCOME = "none";
 
-const low = (text: string) => text.toLocaleLowerCase("tr");
+/** As somebody types a name: small letters, and "dis macunu" finds "Diş Macunu". */
+const low = (text: string) => latin(fold(text));
 /** What waits for a person comes first, then what is at work, then what rests, then what is closed. */
-const RANK: Record<string, number> = { waiting: 0, working: 1, new: 2, resting: 3, closed: 4 };
+const RANK: Record<string, number> = { waiting: 1, working: 2, new: 3, resting: 4, closed: 5 };
+const rank = (c: Placed) => (c.asks ? 0 : (RANK[c.stage.kind] ?? 9));
 const byName = (a: Placed, b: Placed) => a.name.localeCompare(b.name, "tr") || a.no - b.no;
 const byScore = (a: Placed, b: Placed) => (b.proven ?? -1) - (a.proven ?? -1) || byName(a, b);
 const ORDER: Record<Sort, (a: Placed, b: Placed) => number> = {
-  waiting: (a, b) => (RANK[a.stage.kind] ?? 9) - (RANK[b.stage.kind] ?? 9) || byScore(a, b),
+  waiting: (a, b) => rank(a) - rank(b) || byScore(a, b),
   score: byScore,
   looked: (a, b) => (b.looked ?? "").localeCompare(a.looked ?? "") || byName(a, b),
   name: byName,
@@ -89,7 +101,7 @@ export async function casesOf(tx: WorkTx, team: Team, asked: Asked) {
   const found = all.filter((c) => !words || low(`${c.name} ${c.other}`).includes(words));
   const by = {
     stage: (c: Placed) => c.stage.key,
-    outcome: (c: Placed) => c.outcome ?? "none",
+    outcome: (c: Placed) => c.outcome ?? NO_OUTCOME,
     sector: (c: Placed) => c.sector ?? "",
   };
   type Facet = keyof typeof by;
@@ -166,6 +178,7 @@ async function dressed(tx: WorkTx, team: Team, cases: readonly Placed[]) {
       {
         ...b.face,
         ...{
+          asks: c.asks,
           stage: c.stage,
           outcome: c.outcome,
           line: b.line && reasonAlone(b.line),

@@ -39,7 +39,7 @@ import { settingsOf } from "../customer/work/settings.js";
 import type { Data } from "../data/index.js";
 import { answered, waiting } from "../data/work/approvals.js";
 import { caseClaims, casePlaces, caseQuestions, caseScore, wholeCase } from "../data/work/case.js";
-import { casesOf, SORTS } from "../data/work/cases.js";
+import { casesOf, NO_OUTCOME, SORTS } from "../data/work/cases.js";
 import { picture } from "../data/work/faces.js";
 import { caseRow, factsOf } from "../data/work/facts.js";
 import { frameOf, homeOf, teamPage } from "../data/work/home.js";
@@ -91,7 +91,7 @@ const word = z
 
 const casesAsked = z.object({
   ...{ q: word, stage: word, sector: word, page },
-  outcome: z.enum(WORK_OUTCOMES).optional(),
+  outcome: z.enum([...WORK_OUTCOMES, NO_OUTCOME]).optional(),
   sort: z.enum(SORTS).default("waiting"),
 });
 const runsAsked = z.object({ state: z.enum(WORK_RUN_STATES).optional(), page });

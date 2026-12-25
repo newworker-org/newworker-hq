@@ -6,6 +6,16 @@ import type { WorkEvent } from "@hq/contracts";
 import { gatesOf } from "../../customer/work/gates.js";
 import { PATHS } from "../../customer/work/paths.js";
 import { LOG, ROLE_NAMES, SETUP_STEPS, WORDS, whyRun } from "../../customer/work/words.js";
+import {
+  CAPITALS,
+  fold,
+  foldSql,
+  LATIN_FROM,
+  LATIN_TO,
+  latin,
+  latinSql,
+  SMALLS,
+} from "../../work/fold.js";
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
 import { namesOf, type Who } from "./names.js";
@@ -64,7 +74,7 @@ const LINES = `select l.id, l.seq, l.at, l.who, l.object, l.act, l.object_id, l.
   left join case_state s on s.id = l.object_id and l.object = 'state'
  where l.object in ('run', 'gate', 'state', 'case', 'version', 'team_draft', 'memory', 'access', 'invitation', 'setup')
    and ($1::uuid is null or l.case_id = $1)
-   and ($2::text is null or c.name ilike '%' || $2 || '%')
+   and ($2::text is null or ${latinSql(foldSql("c.name", 8, 9), 10, 11)} like '%' || $2 || '%')
    and case l.object
          when 'case' then l.act = 'added'
          when 'run' then l.act = 'added' or split_part(l.result, '/', 1) in ('done', 'failed') or (l.result like 'stopped/%' and l.result not like 'stopped/gate%')
@@ -107,8 +117,13 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
                                (select h.name from hub_invitation i join customer_person h on h.id = i.their_person where i.id = p.object_id)) as person
                  from page p) x) as rows`,
     [
-      ...[asked.caseId ?? null, asked.q ? like(asked.q) : null, asked.who ?? null],
+      ...[
+        asked.caseId ?? null,
+        asked.q ? like(latin(fold(asked.q.trim()))) : null,
+        asked.who ?? null,
+      ],
       ...[asked.kind ?? null, product, size, (asked.page - 1) * size],
+      ...[CAPITALS, SMALLS, LATIN_FROM, LATIN_TO],
     ],
   );
   /** What the program that carries a run writes is the team's own doing, for whoever reads the log. */

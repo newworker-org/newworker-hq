@@ -160,6 +160,8 @@ const evidence = z.object({
 });
 
 export const workCaseRow = workFace.extend({
+  /** Something in it waits for a person: a decision, an answer, a gate or a run at its limit. These stand first. */
+  asks: z.boolean().optional(),
   stage: stageRef,
   outcome: z.enum(WORK_OUTCOMES).nullable(),
   score: z.object({ value: z.number(), possible: z.number(), line: z.number() }).nullable(),
