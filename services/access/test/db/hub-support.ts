@@ -73,8 +73,8 @@ export async function hubHarness(parts: Partial<Platform> = {}) {
       ]),
     );
 
-  /** A customer of its own, in the hub's eyes: a company, its people with an address, one of us and one product. */
-  async function customer(name: string, count = 1) {
+  /** A customer of its own, in the hub's eyes: a company, its people with an address, one of us and its products. */
+  async function customer(name: string, count = 1, productCount = 1) {
     const short = unique();
     const people: HubPersonMade[] = Array.from({ length: count }, (_, i) => ({
       id: randomUUID(),
@@ -106,17 +106,15 @@ export async function hubHarness(parts: Partial<Platform> = {}) {
         duties: [
           { side: "ours", topic: "daily", person: founder.id, deputy: null, from: "2026-09-14" },
         ],
-        products: [
-          {
-            id: productId,
-            product: "newshift",
-            line: "Örnek hat",
-            state: "active",
-            since: "2026-09-14",
-            until: null,
-            month_usd: null,
-          },
-        ],
+        products: Array.from({ length: productCount }, (_, i) => ({
+          id: i === 0 ? productId : randomUUID(),
+          product: "newshift",
+          line: `Örnek hat ${i + 1}`,
+          state: "active" as const,
+          since: "2026-09-14",
+          until: null,
+          month_usd: null,
+        })),
       },
       `ours:${founder.id}`,
     );
