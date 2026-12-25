@@ -26,32 +26,40 @@ export function standing(s: After): string[] {
       `state: ${s.state}, result ${s.result}${s.stopRule ? `, by the rule ${s.stopRule}` : ""}${s.stopClaim ? ` on claim ${s.stopClaim}` : ""}`,
     );
   else lines.push(`state: ${s.state}, next step by ${s.nextOn}, for ${s.owner}`);
+  // A case that is closed or set aside asks nobody anything. What is open is still said.
+  const asks = s.kind !== "closed" && s.kind !== "resting";
   const z = s.score;
   if (z) {
     lines.push(
-      `score ${z.n} (${z.stage}): ${z.proven} proven, ${z.possible} possible, the line is ${z.line}: ${z.outcome}${z.asks ? `, asks about ${z.asks}` : ""}${z.test ? ". A test answer stands behind it" : ""}`,
+      `score ${z.n} (${z.stage}): ${z.proven} proven, ${z.possible} possible, the line is ${z.line}: ${z.outcome}${z.asks && asks ? `, asks about ${z.asks}` : ""}${z.test ? ". A test answer stands behind it" : ""}`,
       `${z.checked} of ${z.claims} claims behind the points are checked`,
     );
   }
-  if (z?.unsure && s.kind !== "closed")
+  if (z?.unsure && asks)
     lines.push(
       `${z.unsure} didn't know about the stop rule "${z.asks}", so the case stays here. Somebody else says yes or no: pnpm case:answer ${s.id} --about ${z.asks} --answer <yes|no> --text <words>`,
     );
   if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
   if (s.stays === "in_hand")
     lines.push("A person has this case in hand, so the score did not move it");
-  const open = (halves: boolean) =>
+  type Open = NonNullable<typeof z>["openSignals"][number];
+  const isHalf = (u: Open) => u.said === "half" && u.heldBack === null;
+  const list = (which: (u: Open) => boolean) =>
     (z?.openSignals ?? [])
-      .filter((u) => (u.said === "half" && u.heldBack === null) === halves)
+      .filter(which)
       .map(
         (u) =>
           `${u.signal} (${u.open} points open${u.heldBack ? `, the answer was ${u.said}, held back: ${u.heldBack}` : ""})`,
       )
       .join(", ");
-  if (open(false)) lines.push(`Unknown: ${open(false)}`);
-  if (open(true)) lines.push(`Only the customer knows the rest: ${open(true)}`);
+  const unknown = list((u) => !isHalf(u));
+  if (unknown) lines.push(`Unknown: ${unknown}`);
+  const inVain = list((u) => isHalf(u) && u.askedInVain);
+  if (inVain) lines.push(`Half proven, and nobody who was asked knew the rest: ${inVain}`);
+  const rest = list((u) => isHalf(u) && !u.askedInVain);
+  if (rest) lines.push(`${asks ? "Only the customer knows the rest" : "Half proven"}: ${rest}`);
   for (const r of z?.unknownRules ?? [])
-    if (r.lookUp)
+    if (r.lookUp && asks)
       lines.push(
         `A person looks up the stop rule "${r.rule}" before the first message: the page of the case says where`,
       );

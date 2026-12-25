@@ -87,6 +87,8 @@ export type Stands = {
       open: number;
       said: Said["said"];
       heldBack: HeldBack | null;
+      /** A person was asked already, and it is still open: they didn't know. */
+      askedInVain: boolean;
     }[];
   } | null;
 };
@@ -106,7 +108,8 @@ export async function stands(tx: CustomerTx, caseId: string): Promise<Stands> {
                                       'unknownRules', (select coalesce(json_agg(json_build_object('rule', a.key, 'said', a.said, 'heldBack', a.held_back, 'lookUp', coalesce((select r ? 'look_up' from team_version v, jsonb_array_elements(v.file -> 'team' -> 'stop_rules') r where v.id = z.version_id and r ->> 'key' = a.key), false)) order by a.key), '[]')
                                                          from case_score_answer a where a.score_id = z.id and a.kind = 'rule' and a.answer = 'unknown'
                                                            and a.key is distinct from z.asks),
-                                      'openSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible - a.proven, 'said', a.said, 'heldBack', a.held_back) order by a.possible - a.proven desc, a.key), '[]')
+                                      'openSignals', (select coalesce(json_agg(json_build_object('signal', a.key, 'open', a.possible - a.proven, 'said', a.said, 'heldBack', a.held_back,
+                                                                                                      'askedInVain', exists (select from case_claim x where x.case_id = c.id and x.question = a.key and x.who not like 'agent:%')) order by a.possible - a.proven desc, a.key), '[]')
                                                            from case_score_answer a where a.score_id = z.id and a.kind = 'signal' and a.possible > a.proven))
                from case_score z,
                     lateral (select count(distinct x.id)::int as claims, count(distinct k.claim_id)::int as checked

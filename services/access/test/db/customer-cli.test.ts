@@ -271,6 +271,13 @@ describe("the whole way of one case", () => {
       /A person looks up the stop rule "bankrupt" before the first message: the page of the case says where/,
     );
     expect(said).not.toMatch(/Nobody could answer|ornek-ilan/);
+
+    // The person didn't know either. Nobody is sent to them a second time.
+    const about = ["--about", "steady", "--by", by];
+    await good("case:answer", other, "--answer", "unknown", "--text", "Bilmiyorum.", ...about);
+    const after = await good("case:show", other);
+    expect(after).toMatch(/nobody who was asked knew the rest: steady \(20 points open\)$/m);
+    expect(after).not.toMatch(/Only the customer knows/);
   });
 
   it("a proven stop rule stays after somebody didn't know, and says who else can answer", async () => {

@@ -76,6 +76,7 @@ An answer counts only while a claim behind it stands. Otherwise it counts as unk
 - **Every answer is kept as it was handed in** (`case_answer`), and at each score code decides which one counts. It is the newest, but an answer that fell in its check gives way to the one before it, and a proven "yes" to a stop rule stays until an agent's "no" holds in its check.
 - **A person's yes or no is never replaced by an agent. "I don't know" is neither.** It closes nobody's fact and opens nothing. An agent's proof counts whether it came before or after. "I don't know" means only that this person is not asked this again.
 - An active stop rule nobody could answer holds nothing up. `case:show` and the page of the case name it, because whoever decides has to know.
+- `case:show` sends nobody to a person who said already that they don't know, and a case that is closed or set aside asks nobody anything there either. What is open is still said.
 - A "none" needs a claim too. "We found nothing" is a sourced claim with `absent`, and only when every page looked at opened with content. Otherwise it is unknown.
 - `searched` holds what was typed into a search, word for word: up to 20 lines, on any claim, beside `looked_at`. The page of a case shows them under the claim ("Aranan sözler"), so somebody else can search again. The score does not read them.
 - What a person said is proof and does not get old.
