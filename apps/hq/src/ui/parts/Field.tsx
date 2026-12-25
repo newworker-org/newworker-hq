@@ -46,6 +46,10 @@ export type FieldProps = {
   hideLabel?: boolean;
   /** A glyph at the start, inside the box (a search box's magnifier). */
   icon?: Parameters<typeof Icon>[0]["name"];
+  /** Esc is not the field's: what was typed stays, and the window around it closes (the customer's pages keep it). */
+  keepOnEsc?: boolean;
+  /** At most this many letters. */
+  max?: number;
   force?: State | "typing";
   className?: string;
 };
@@ -67,6 +71,8 @@ export function Field({
   error: givenError,
   hideLabel = false,
   icon,
+  keepOnEsc = false,
+  max,
   force,
   className = "",
 }: FieldProps) {
@@ -90,6 +96,7 @@ export function Field({
 
   const keys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
+      if (keepOnEsc) return;
       // Esc clears what was typed since the focus came; Esc again leaves the field.
       // Esc clears; the window or flow around it must not close on the same key.
       if (value !== atFocus.current) {
@@ -120,6 +127,7 @@ export function Field({
     "aria-invalid": error ? true : undefined,
     "aria-busy": busy || undefined,
     readOnly: busy,
+    maxLength: max,
     onFocus: () => {
       atFocus.current = value;
     },

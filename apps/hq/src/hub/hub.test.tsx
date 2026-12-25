@@ -1,0 +1,303 @@
+// The hub as a person presses it, over the preview's played server (preview/played.ts): the frame, the one window and its
+// address, and the three windows.
+
+import { type AnyRouter, createMemoryHistory } from "@tanstack/react-router";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { play, type Who } from "../../preview/played.js";
+import { setApiRoot } from "../api/client.js";
+import { makeQueryClient } from "../api/queries.js";
+import { windows } from "../ui/parts/Window.js";
+import { forgetPlaces } from "./Frame.js";
+import { HubApp, makeHubRouter } from "./HubApp.js";
+import * as ics from "./ics.js";
+import { forgetTyped } from "./kept.js";
+
+const MEETINGS = "/c/is-birligi/gorusmeler";
+type Sent = { path: string; body: unknown };
+
+/** Opens the hub at an address. `sent`: what was written to the service. */
+function open(at: string, who: Who = "agency", day = "2026-12-24") {
+  setApiRoot("/api/c");
+  const server = play(who, day, 0);
+  const sent: Sent[] = [];
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    if (body) sent.push({ path, body: JSON.parse(body) });
+    return server(path.replace("/api/c/hub", ""), body);
+  });
+  const router = makeHubRouter(createMemoryHistory({ initialEntries: [at] }));
+  render(<HubApp router={router} queries={makeQueryClient()} />);
+  return { router: router as AnyRouter, sent, user: userEvent.setup() };
+}
+const address = (router: AnyRouter) => {
+  const { pathname, search } = router.state.location;
+  return `/c${pathname}${(search as { ac?: string }).ac ? `?ac=${(search as { ac?: string }).ac}` : ""}`;
+};
+const window_ = () => screen.findByRole("dialog");
+const row = (name: RegExp) => screen.findByRole("link", { name });
+const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+afterEach(() => {
+  act(() => windows.reset());
+  forgetTyped();
+  forgetPlaces();
+  setApiRoot("/api");
+  document.documentElement.removeAttribute("data-look");
+});
+
+describe("the frame", () => {
+  it("has the seven pages, the switch with what waits on the other side, and the hub's light look", async () => {
+    open("/c/is-birligi");
+    const pages = await screen.findByRole("tablist", { name: "Sayfalar" });
+    expect(
+      within(pages)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Ana sayfa", "Plan", "Görüşmeler", "Sonuçlar", "Talepler", "Belgeler", "Kişiler"]);
+    const sides = screen.getByRole("navigation", { name: "Alan" });
+    expect(within(sides).getByRole("link", { name: "İş birliğimiz" })).toBeTruthy();
+    expect(
+      within(sides).getByRole("link", { name: /^Panel\s*2\s*konu sizi bekliyor$/ }),
+    ).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-look")).toBe("light");
+  });
+
+  it("goes to the Panel in its dark look, and back to the page it left", async () => {
+    const { router, user } = open(MEETINGS);
+    await row(/^Aralık22/);
+    await user.click(screen.getByRole("link", { name: /^Panel/ }));
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-look")).toBe("dark");
+    await user.click(screen.getByRole("link", { name: /^İş birliğimiz/ }));
+    await row(/^Aralık22/);
+    expect(address(router)).toBe(MEETINGS);
+  });
+
+  it("has no switch for a person with one side only", async () => {
+    open(MEETINGS, "maker");
+    await row(/Başlangıç görüşmesi/);
+    expect(screen.queryByRole("navigation", { name: "Alan" })).toBeNull();
+  });
+});
+
+describe("the one window", () => {
+  it("opens from a link, and is in the address", async () => {
+    const { router, user } = open(MEETINGS);
+    await user.click(await row(/^Aralık8/));
+    expect(within(await window_()).getByRole("heading", { level: 2 }).textContent).toBe(
+      "İki haftalık görüşme",
+    );
+    expect(address(router)).toBe(`${MEETINGS}?ac=gorusme-7`);
+  });
+
+  it("replaces its inside with the next step, goes one step back, and then closes", async () => {
+    const { router, user } = open(MEETINGS);
+    await user.click(await row(/^Aralık8/));
+    await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
+    await screen.findByRole("heading", { name: /^Gündem/ });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(address(router)).toBe(`${MEETINGS}?ac=gorusme-9`);
+    await user.click(screen.getByRole("button", { name: "Geri" }));
+    await screen.findByRole("heading", { name: /^Kararlar/ });
+    expect(screen.queryByRole("button", { name: "Geri" })).toBeNull();
+    act(() => router.history.back());
+    await gone();
+    expect(address(router)).toBe(MEETINGS);
+  });
+
+  it("closes with Esc from the second step at once, and gives the focus back", async () => {
+    const { router, user } = open(MEETINGS);
+    const opener = await row(/^Aralık8/);
+    await user.click(opener);
+    await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
+    await screen.findByRole("heading", { name: /^Gündem/ });
+    await user.keyboard("{Escape}");
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(MEETINGS));
+    expect(document.activeElement?.getAttribute("href")).toBe(opener.getAttribute("href"));
+  });
+
+  it("opened by an address: a step further and a press on the cross leave no window behind", async () => {
+    const { router, user } = open(`${MEETINGS}?ac=gorusme-7`);
+    await user.click(await screen.findByRole("button", { name: "5 Ocak gündemine ekle" }));
+    await screen.findByRole("heading", { name: /^Gündem/ });
+    await user.click(screen.getByRole("button", { name: "Kapat" }));
+    await gone();
+    await waitFor(() => expect(address(router)).toBe(MEETINGS));
+  });
+
+  it("keeps Tab inside", async () => {
+    const { user } = open(`${MEETINGS}?ac=gorusme-9`);
+    const win = await window_();
+    await screen.findByRole("heading", { name: /^Gündem/ });
+    for (let i = 0; i < 20; i++) {
+      await user.tab();
+      expect(win.contains(document.activeElement)).toBe(true);
+    }
+  });
+
+  it("says that a meeting is not there, without a button that cannot help", async () => {
+    open(`${MEETINGS}?ac=gorusme-999`);
+    expect(await within(await window_()).findByText("Bu kayıt bulunamadı.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+  });
+});
+
+describe("a meeting that was held", () => {
+  it("shows what was planned, talked about, decided and given to whom, and who joined, without minutes", async () => {
+    open(`${MEETINGS}?ac=gorusme-7`);
+    const win = await window_();
+    await within(win).findByRole("heading", { name: /^Planlanan/ });
+    for (const name of [/^Konuşulan/, /^Kararlar/, /^Görevler/])
+      expect(within(win).getByRole("heading", { name })).toBeTruthy();
+    expect(within(win).getByRole("link", { name: "5 Ocak görüşmesine taşındı" })).toBeTruthy();
+    expect(within(win).getByText("28 Aralık")).toBeTruthy();
+    const joined = within(win).getByRole("list", { name: "Katılanlar" });
+    expect(within(joined).getAllByRole("listitem")).toHaveLength(4);
+    expect(win.textContent).not.toMatch(/\d+ dk/);
+  });
+
+  it("leads from a decision to the date it touched", async () => {
+    const { router, user } = open(`${MEETINGS}?ac=gorusme-5`);
+    await user.click(await screen.findByRole("link", { name: /13 Kasım.*20 Kasım.*Kabul edildi/ }));
+    expect(await screen.findByText("Yeni tarih kabul edildi")).toBeTruthy();
+    expect(address(router)).toMatch(/\?ac=asama-\d+\.tarih$/);
+  });
+
+  it("says only that the note is being written before it is shared", async () => {
+    open(`${MEETINGS}?ac=gorusme-8`);
+    const win = await window_();
+    expect(await within(win).findByText("Görüşme notu hazırlanıyor.")).toBeTruthy();
+    expect(within(win).queryByRole("heading", { name: /^Kararlar/ })).toBeNull();
+  });
+});
+
+describe("a meeting to come", () => {
+  it("takes a point for its agenda, and keeps a half written one when it is closed", async () => {
+    const { user, sent } = open(MEETINGS);
+    await user.click(await row(/^Ocak5/));
+    await user.type(await screen.findByLabelText("Konu ekle"), "Yeni bütçe");
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(await row(/^Ocak5/));
+    const field = (await screen.findByLabelText("Konu ekle")) as HTMLInputElement;
+    expect(field.value).toBe("Yeni bütçe");
+    await user.type(field, "{Enter}");
+    expect(await within(await window_()).findByText("Yeni bütçe")).toBeTruthy();
+    expect(field.value).toBe("");
+    expect(sent).toEqual([
+      {
+        path: "/api/c/hub/acts/add_point",
+        body: { meeting_id: expect.any(String), text: "Yeni bütçe" },
+      },
+    ]);
+  });
+
+  it("shows what is still open from before, and does not say a point twice", async () => {
+    open(`${MEETINGS}?ac=gorusme-9`);
+    const win = await window_();
+    expect(await within(win).findByText("Kozmetik için sekiz kaynak")).toBeTruthy();
+    expect(within(win).getAllByText("Rapor için sunum şablonu")).toHaveLength(1);
+    expect(within(win).getByText("22 Aralık görüşmesinin notu hazırlanıyor")).toBeTruthy();
+  });
+
+  it("offers its room on the day itself", async () => {
+    open(`${MEETINGS}?ac=gorusme-9`, "agency", "2027-01-05");
+    const join = await screen.findByRole("link", { name: "Görüşmeye katıl" });
+    expect(join.getAttribute("href")).toMatch(/^https:/);
+  });
+
+  it("goes into the calendar", async () => {
+    const give = vi.spyOn(ics, "giveCalendarFile").mockImplementation(() => {});
+    const { user } = open(`${MEETINGS}?ac=gorusme-9`);
+    await user.click(await screen.findByRole("button", { name: "Takvime ekle" }));
+    expect(give).toHaveBeenCalledWith(
+      expect.objectContaining({ start: "2027-01-05T10:00:00+03:00", minutes: 45 }),
+      "gorusme-9",
+    );
+  });
+});
+
+describe("a new date", () => {
+  const DATE = `${MEETINGS}?ac=asama-8.tarih`;
+  it("is accepted, and then goes into the calendar with the new day", async () => {
+    const give = vi.spyOn(ics, "giveCalendarFile").mockImplementation(() => {});
+    const { user, sent } = open(DATE);
+    await user.click(await screen.findByRole("button", { name: "Kabul et" }));
+    expect(await screen.findByText("Yeni tarih kabul edildi")).toBeTruthy();
+    expect(screen.queryByText("Önerilen")).toBeNull();
+    expect(sent.map((one) => one.body)).toEqual([
+      { date_id: expect.any(String), answer: "accepted" },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Takvime ekle" }));
+    expect(give).toHaveBeenCalledWith(expect.objectContaining({ day: "2027-01-14" }), "asama-8");
+  });
+
+  it("is refused with one line why, and not without it", async () => {
+    const { user, sent } = open(DATE);
+    await user.click(await screen.findByRole("button", { name: "Uygun değil" }));
+    const field = await screen.findByLabelText("Neden uygun değil?");
+    expect(document.activeElement).toBe(field);
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+    await user.type(field, "Tanıtım 10 Ocak’ta");
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(await screen.findByText("Tarih 8 Ocak olarak kalıyor.")).toBeTruthy();
+    expect(sent.map((one) => one.body)).toEqual([
+      { date_id: expect.any(String), answer: "declined", note: "Tanıtım 10 Ocak’ta" },
+    ]);
+  });
+
+  it("answered by somebody else meanwhile: says so and shows what holds now", async () => {
+    const { user, sent } = open(DATE);
+    await screen.findByRole("button", { name: "Kabul et" });
+    const { date_id } = await fetch("/api/c/hub/stages/8")
+      .then((reply) => reply.json())
+      .then((stage) => ({ date_id: stage.dates.at(-1).id }));
+    await fetch("/api/c/hub/acts/answer_date", {
+      method: "POST",
+      body: JSON.stringify({ date_id, answer: "accepted" }),
+    });
+    await user.click(screen.getByRole("button", { name: "Kabul et" }));
+    expect(sent).toHaveLength(2);
+    expect(await screen.findByText("Yeni tarih kabul edildi")).toBeTruthy();
+  });
+});
+
+describe("asking for a meeting", () => {
+  it("sends the topic, the hours and the people, and says so", async () => {
+    const { user, sent } = open(MEETINGS);
+    await user.click(await screen.findByRole("button", { name: "Görüşme iste" }));
+    await user.type(await screen.findByLabelText("Konu"), "Yeni rapor");
+    await user.click(await screen.findByRole("button", { name: "29 Aralık 2026, Salı, 10.00" }));
+    await user.click(await screen.findByRole("button", { name: /^Örnek Mert/ }));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(await screen.findByText("Görüşme isteğiniz iletildi")).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      path: "/api/c/hub/acts/ask_meeting",
+      body: { title: "Yeni rapor", times: ["2026-12-29T10:00:00+03:00"] },
+    });
+    expect((sent[0] as { body: { people: string[] } }).body.people).toHaveLength(2);
+  });
+
+  it("is not sent without an hour", async () => {
+    const { user, sent } = open(`${MEETINGS}?ac=gorusme-yeni`);
+    await user.type(await screen.findByLabelText("Konu"), "Yeni rapor");
+    await user.click(await screen.findByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([]);
+  });
+
+  it("as the next step starts from the meeting: its title, and who was there", async () => {
+    open(`${MEETINGS}?ac=gorusme-7.sonraki`);
+    const topic = (await screen.findByLabelText("Konu")) as HTMLInputElement;
+    await waitFor(() => expect(topic.value).toBe("İki haftalık görüşme"));
+    const kerem = await screen.findByRole("button", { name: /^Örnek Kerem/ });
+    expect(kerem.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Örnek Selin/ }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+});

@@ -146,6 +146,7 @@ Parts of it, when you want one:
 |---|---|
 | `pnpm dev:access` | The access service: http://localhost:8787/api/health |
 | `pnpm dev:hq` | The HQ page: http://localhost:5173 (it sends `/api` to the access service) |
+| `pnpm hub:preview` | The customer's hub over a played server with invented customers, as static files in `apps/hq/dist-preview/` |
 | `pnpm dev:record` | The record service: http://localhost:8788/health |
 | `pnpm record:run` | The record runner: takes the tasks of the workers `parser` and `fetcher`, and reads each kept file into text and passages. Ctrl-C stops it and gives its task back |
 | `docker build -f infra/record/Dockerfile -t hq-record .` | The record runner's container image, as production runs it (docs/deploy.md, "The file reader"). Settings go in with `docker run -e`, never into the image |

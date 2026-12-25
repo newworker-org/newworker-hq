@@ -1,0 +1,250 @@
+/* İş birliğimiz: the look of the customer hub (design/hub.md). The parts of ui/parts/ are used as they are: here
+   the --nw-* tokens take other values under one attribute, data-look, and nothing is drawn twice.
+     <html data-look="light">    the hub
+     <html data-look="dark">     the Panel
+     <header data-look="dark">   the bar both sides share, whichever of the two is under it (hub/Bar.tsx)
+   Only the hub's pages load this file. The HQ never carries the attribute, so nothing changes there.
+   Written twice (":root[data-look]", "[data-look][data-look]"): the values win over index.css, whichever file comes first. */
+
+@font-face {
+  font-family: "TASA Orbiter";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("@fontsource-variable/tasa-orbiter/files/tasa-orbiter-latin-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: "TASA Orbiter";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("@fontsource-variable/tasa-orbiter/files/tasa-orbiter-latin-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+
+/* ---------- the colours ---------- */
+
+:root[data-look="light"],
+[data-look="light"] {
+  color-scheme: light;
+  --nw-night: #f5f4f0;
+  --nw-paper: #171611;
+  --nw-yellow: #fbd509;
+  --nw-grey-1: #fefefc;
+  --nw-grey-2: #e9e8e3;
+  --nw-grey-3: #bfbeb8;
+  --nw-grey-4: #918f88;
+  --nw-grey-5: #65635c;
+  --nw-grey-6: #44423c;
+  --nw-grey-7: #2d2b26;
+  --nw-risk: #cc2827;
+  --nw-data-1: #0961bb;
+  --nw-data-2: #a05000;
+  --nw-data-3: #7743b2;
+  --nw-data-4: #171611;
+  --nw-data-5: #187c49;
+  --nw-data-6: #af2843;
+  --nw-doc-1: #77601b;
+  --nw-doc-2: #395f8f;
+  --nw-doc-3: #476933;
+  --nw-doc-4: #216a6a;
+  /* A soft ground and the words on it, for what a colour says: it waits, it is good, it is late, it is a meeting. */
+  --nw-wait-soft: #fbf1c0;
+  --nw-wait-word: #5b4404;
+  --nw-good-soft: #d6f6e0;
+  --nw-good-word: #095c34;
+  --nw-late-soft: #ffe7e4;
+  --nw-late-word: #a81d1d;
+  --nw-meet-soft: #deedff;
+  --nw-meet-word: #0a529d;
+  /* The veil behind a window: the window layer draws it at 74% (ui/parts/Window.tsx). */
+  --nw-veil: var(--nw-grey-4);
+  --nw-on-yellow: var(--nw-paper);
+}
+
+:root[data-look="dark"],
+[data-look="dark"] {
+  color-scheme: dark;
+  --nw-wait-soft: #2e2605;
+  --nw-wait-word: #f8de73;
+  --nw-good-soft: #12301e;
+  --nw-good-word: #83e7a8;
+  --nw-late-soft: #451915;
+  --nw-late-word: #ff9c90;
+  --nw-meet-soft: #132946;
+  --nw-meet-word: #97c1f7;
+  --nw-veil: var(--nw-night);
+  --nw-on-yellow: var(--nw-night);
+}
+
+/* The five products: the mark's own colour, the word's, and a soft ground (hub/ProductName.tsx). */
+[data-look="light"] [data-product="newmill"] {
+  --p: #ec7c0e;
+  --p-word: #a05000;
+  --p-soft: #fceddd;
+}
+[data-look="light"] [data-product="newengine"] {
+  --p: #269e5f;
+  --p-word: #187c49;
+  --p-soft: #e6f4ed;
+}
+[data-look="light"] [data-product="newshift"] {
+  --p: #9462d3;
+  --p-word: #7743b2;
+  --p-soft: #f0e9f9;
+}
+[data-look="light"] [data-product="newfleet"] {
+  --p: #2a80e2;
+  --p-word: #0961bb;
+  --p-soft: #e1edfb;
+}
+[data-look="light"] [data-product="newkeep"] {
+  --p: #0097ab;
+  --p-word: #007083;
+  --p-soft: #dbf0f3;
+}
+
+/* A name of the theme (--color-paper) is worked out where it is written, at the root. Written again here, it follows
+   the look of the part of the page it is used in. */
+:root[data-look],
+[data-look][data-look] {
+  --color-night: var(--nw-night);
+  --color-paper: var(--nw-paper);
+  --color-yellow: var(--nw-yellow);
+  --color-grey-1: var(--nw-grey-1);
+  --color-grey-2: var(--nw-grey-2);
+  --color-grey-3: var(--nw-grey-3);
+  --color-grey-4: var(--nw-grey-4);
+  --color-grey-5: var(--nw-grey-5);
+  --color-grey-6: var(--nw-grey-6);
+  --color-grey-7: var(--nw-grey-7);
+  --color-risk: var(--nw-risk);
+  --color-data-1: var(--nw-data-1);
+  --color-data-2: var(--nw-data-2);
+  --color-data-3: var(--nw-data-3);
+  --color-data-4: var(--nw-data-4);
+  --color-data-5: var(--nw-data-5);
+  --color-data-6: var(--nw-data-6);
+  --color-ground: var(--nw-ground);
+  --color-ground-raised: var(--nw-ground-raised);
+  --color-ground-hover: var(--nw-ground-hover);
+  --color-doc-1: var(--nw-doc-1);
+  --color-doc-2: var(--nw-doc-2);
+  --color-doc-3: var(--nw-doc-3);
+  --color-doc-4: var(--nw-doc-4);
+  --nw-sans: "TASA Orbiter", "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--nw-sans);
+  --font-weight-medium: 640;
+  --text-lbl: 14px;
+  --text-num: 13px;
+  --text-name: 15px;
+  --text-body: 15px;
+  --text-lead: 17px;
+}
+
+/* ---------- the parts, a size larger: a customer reads this once a week, not all day ---------- */
+
+[data-look] body {
+  font: 480 var(--text-name) / 1.45 var(--font-sans);
+  letter-spacing: -0.005em;
+}
+[data-look] .lbl-plain {
+  font-weight: 600;
+}
+[data-look] :focus-visible:not([data-window], h1, input, textarea) {
+  outline: 2px solid var(--color-paper);
+}
+[data-look] :is(h1, h2, h3) {
+  letter-spacing: -0.014em;
+}
+[data-look] h1 {
+  font-weight: 680;
+  letter-spacing: -0.034em;
+}
+[data-look] [data-part="button"] {
+  min-block-size: 36px;
+  padding-inline: 14px;
+}
+[data-look] [data-part="button"][data-kind="icon"] {
+  min-inline-size: 36px;
+  padding-inline: 0;
+}
+/* The one main button of a view is yellow here: it is what the page asks of the person. */
+[data-look] [data-part="button"][data-kind="main"] {
+  background: var(--nw-yellow);
+  border-color: var(--nw-yellow);
+  color: var(--nw-on-yellow);
+}
+[data-look] [data-part="button"][data-kind="main"]:hover {
+  border-color: var(--nw-on-yellow);
+}
+/* Not yet: something is still missing. */
+[data-look] [data-part="button"][data-kind="main"][aria-disabled] {
+  background: var(--color-grey-2);
+  border-color: var(--color-grey-2);
+  color: var(--color-grey-5);
+}
+[data-look="light"] [data-part="button"][data-kind="quiet"]:not([aria-disabled]) {
+  background: var(--color-grey-1);
+  color: var(--color-paper);
+}
+[data-look="light"] [data-part="button"][data-kind="quiet"]:not([aria-disabled]):hover {
+  border-color: var(--color-paper);
+}
+[data-look="light"] [data-part="field"] > div {
+  min-block-size: 40px;
+  border-color: var(--color-grey-4);
+}
+[data-look="light"] [data-part="field"] > div:hover {
+  border-color: var(--color-paper);
+}
+[data-look="light"] [data-part="field"] > label {
+  color: var(--color-paper);
+  font-weight: 620;
+}
+/* The head and the foot of a window start where its words start. */
+[data-look] [data-win-head] {
+  padding-inline-start: 24px;
+}
+[data-look] [data-win-foot] {
+  padding-inline: 24px;
+}
+/* The hub's windows draw their foot whole (windows/MeetingWindow.tsx, Foot): the empty place beside it goes. */
+[data-look] [data-win-foot] > div:empty {
+  display: none;
+}
+[data-look] [data-win-dim] {
+  background: var(--nw-veil);
+}
+
+@media (max-width: 759px) {
+  [data-look] [data-win-head] {
+    padding-inline-start: 16px;
+  }
+  [data-look] [data-win-foot] {
+    padding-inline: 16px;
+  }
+  /* 16 px: under it a phone zooms the page when a field takes the focus. */
+  [data-look] :is(input, textarea) {
+    font-size: 16px;
+  }
+  [data-look] [data-part="button"] {
+    min-block-size: 42px;
+  }
+  [data-look] [data-part="button"][data-kind="icon"] {
+    min-inline-size: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-look] * {
+    animation: none;
+    transition: none;
+  }
+}

@@ -13,7 +13,9 @@
 @source inline("grow-{1..100}");
 
 /* The brand tokens, edition 1.0 (27 Nov 2026). The list in design/README.md is the same, and a test
-   compares them. Nothing else is a colour in this app. */
+   compares them. Nothing else is a colour in this app.
+   [data-look="dark"]: the same look asked for by name, inside a page that is light (hub/hub.css). */
+[data-look="dark"],
 :root {
   --nw-night: #131312;
   --nw-paper: #f2f2ee;

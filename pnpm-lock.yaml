@@ -77,6 +77,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@fontsource-variable/tasa-orbiter':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/archivo':
         specifier: ^5.3.0
         version: 5.3.0
@@ -608,6 +611,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/tasa-orbiter@5.3.1':
+    resolution: {integrity: sha512-xYHVZl1k0PadqKYmrlg9etw6/T2qBsslVSD3E5+0P3gzALwEARCBwudCw4xpBZEejjVZf6Rh5Lpa5GV+DDiI3A==}
 
   '@fontsource/archivo@5.3.0':
     resolution: {integrity: sha512-5DIMgPVJRi62OqdOVoogCFxP73EkNM/E0YVTSDIQlDEJfDbxqZduwM/YoNZwC9Sx1CDgpKinqf8ckRY1QNIecw==}
@@ -2419,6 +2425,8 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/tasa-orbiter@5.3.1': {}
 
   '@fontsource/archivo@5.3.0': {}
 

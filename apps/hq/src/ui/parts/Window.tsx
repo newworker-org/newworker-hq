@@ -27,6 +27,7 @@ import { Menu as Base } from "@base-ui/react/menu";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { useRouterState } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   ArrowLeftToLine,
   ChevronDown,
   ExternalLink,
@@ -90,6 +91,20 @@ export type Win = {
   running?: boolean;
   /** Where "Sola al" shrinks to (the job's tile on the left strip). None: a plain close. */
   foldTo?: () => Element | null;
+  /** odak: the inside was reached from another one: an arrow at the head's start goes back to it. */
+  back?: { label: string; run: () => void };
+  /**
+   * odak: names what the window holds now. When it changes, the inside was replaced: the window is placed again at its
+   * new size and the focus goes into the new inside.
+   */
+  step?: string;
+  /** Where the focus lands when it opens. "window": on the window itself, for a thing to read first. */
+  focus?: "field" | "window";
+  /**
+   * odak: "all" lets it stand over the bars too, not only over the page, and under 760 px wide it fills the whole layer
+   * (the customer's pages, hub/).
+   */
+  over?: "all";
   /** odak: the walk through several items (the decision window's "2 / 10", Önceki, Sonraki), at the head's right. */
   walk?: ReactNode;
   tabs?: WinTab[];
@@ -129,6 +144,8 @@ const FOLD_MS = 420;
 /** The smallest a serbest window may be made. */
 export const MIN_W = 360;
 export const MIN_H = 320;
+/** Under this width a window with over: "all" takes the whole layer. */
+export const PHONE_W = 760;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 export const modeOf = (win: Win): WinMode => win.mode ?? "serbest";
@@ -404,7 +421,10 @@ function layout(
   win: Win,
   ctx: { layer: HTMLElement; stage: boolean; store: Windows; keepY?: number | null },
 ): Box {
-  const { app, page, room } = frameOf(ctx.layer, ctx.stage);
+  const { app, page: main, room } = frameOf(ctx.layer, ctx.stage);
+  const all = win.over === "all" && modeOf(win) === "odak";
+  const page = all ? room : main;
+  const middle = all ? room : app;
   const list = ctx.store.get();
   if (win.folded) {
     const folded = list
@@ -429,6 +449,10 @@ function layout(
     return box;
   }
   const serbest = modeOf(win) === "serbest";
+  if (all && room.w < PHONE_W) {
+    setBox(el, room);
+    return room;
+  }
   let { w, h } = wanted(win, page);
   const kept = serbest ? ctx.store.place(win.id) : undefined;
   if (kept) {
@@ -443,7 +467,7 @@ function layout(
   put(el, "w", `${Math.round(w)}px`);
   if (h === "auto") {
     put(el, "h", "auto");
-    put(el, "max-h", `${Math.max(240, page.h - 96)}px`);
+    put(el, "max-h", `${Math.max(240, page.h - (all ? 48 : 96))}px`);
     put(el, "min-h", "240px");
   } else {
     put(el, "h", `${Math.round(h)}px`);
@@ -455,8 +479,8 @@ function layout(
   let y: number;
   if (!serbest) {
     // Centred on the app, kept inside the page box.
-    x = clamp(app.x + (app.w - w) / 2, page.x + 24, page.x + page.w - 24 - w);
-    y = ctx.keepY ?? app.y + (app.h - tall) / 2;
+    x = clamp(middle.x + (middle.w - w) / 2, page.x + 24, page.x + page.w - 24 - w);
+    y = ctx.keepY ?? middle.y + (middle.h - tall) / 2;
     y = clamp(y, page.y + 24, page.y + page.h - 24 - tall);
   } else if (kept) {
     x = clamp(kept.x, 0, room.w - w);
@@ -503,6 +527,13 @@ function setBox(el: HTMLElement, box: Box, h?: string) {
   put(el, "h", h ?? `${Math.round(box.h)}px`);
   put(el, "max-h", "none");
   put(el, "min-h", "0px");
+}
+
+/** Where the focus goes in a window that opened, or whose inside was replaced. */
+function land(el: HTMLElement, win: Win) {
+  const field =
+    win.focus === "window" ? null : el.querySelector<HTMLElement>(`[data-win-body] :is(${FIELD})`);
+  (field ?? el).focus({ preventScroll: true });
 }
 
 /** The transform origin that makes a window grow out of (or go back to) its control. */
@@ -643,6 +674,17 @@ function Head({
   const folded = !!win.folded;
   const content = (
     <>
+      {!folded && win.back && (
+        <span className="-ml-2 flex flex-none">
+          <Button
+            kind="icon"
+            size="M"
+            glyph={ArrowLeft}
+            label={win.back.label}
+            onPress={win.back.run}
+          />
+        </span>
+      )}
       {win.icon && <span className="text-paper">{glyph(win.icon)}</span>}
       <h2 id={`win-title-${win.id}`} className="min-w-0 shrink truncate text-lead font-medium">
         {win.title}
@@ -766,7 +808,7 @@ export function WindowFrame({
   const odak = modeOf(win) === "odak";
   const keepY = useRef<number | null>(null);
   const first = useRef(true);
-  const was = useRef({ folded: !!win.folded, max: !!win.max, grown: "" });
+  const was = useRef({ folded: !!win.folded, max: !!win.max, grown: "", step: win.step });
   /** Ends a drag in progress (listeners off), also when the frame goes away in the middle of it. */
   const endDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => endDrag.current?.(), []);
@@ -776,6 +818,9 @@ export function WindowFrame({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !layer || win.closing || win.folding) return;
+    const stepped = !first.current && was.current.step !== win.step;
+    // Another inside, another size: it stands in the middle again.
+    if (stepped) keepY.current = null;
     const before = first.current ? null : el.getBoundingClientRect();
     const x0 = el.offsetLeft;
     const w0 = el.offsetWidth;
@@ -793,16 +838,19 @@ export function WindowFrame({
         ],
         tokenMs(el, "--nw-panel", 320),
       );
-      const field = el.querySelector<HTMLElement>(`[data-win-body] :is(${FIELD})`);
-      (field ?? el).focus({ preventScroll: true });
+      land(el, win);
       return;
     }
+    // Only its answer came (step), and somebody is writing in it already: the hand stays where it is.
+    const writing = el.querySelector(`[data-win-body] :is(${FIELD}):focus`);
+    if (stepped && !writing) land(el, win);
     const changed = was.current.folded !== !!win.folded || was.current.max !== !!win.max;
     const grew = was.current.grown !== (el.getAttribute("data-grown") ?? "");
     was.current = {
       folded: !!win.folded,
       max: !!win.max,
       grown: el.getAttribute("data-grown") ?? "",
+      step: win.step,
     };
     if (grew && !changed) {
       // Grown or given back: left edge and width move together, in 320 like the paper that asked.
@@ -838,7 +886,23 @@ export function WindowFrame({
     win.closing,
     win.folding,
     win.grow?.by,
+    win.step,
+    win.size?.w,
   ]);
+
+  // As tall as its content, and the content grew (an answer came, a line was added): kept inside the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: watched again when the inside or its size changes.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !layer || !odak || win.size?.h !== "auto" || typeof ResizeObserver === "undefined")
+      return;
+    const watch = new ResizeObserver(() => {
+      if (!el.hasAttribute("data-closing"))
+        layout(el, win, { layer, stage, store, keepY: keepY.current });
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [layer, odak, win.size?.h, win.size?.w, win.step]);
 
   // Going: back toward its control in 180, or into its job tile in 320.
   useEffect(() => {

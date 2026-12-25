@@ -72,6 +72,80 @@ const aliases = new Map(
   ]),
 );
 
+/** The customer's hub (hub/hub.css): the same names with light values, and its own few colours, as design/hub.md lists them. */
+const hubCss = read("hub", "hub.css");
+const hubLook = readFileSync(join(src, "..", "..", "..", "design", "hub.md"), "utf8");
+const hubAllowed = new Set([...colours(hubLook), ...allowed]);
+/** The values one rule of hub.css sets, by name: "night" is "#f5f4f0" under data-look="light". */
+const valuesOf = (rule: string, name = /--(?:nw-)?([\w-]+):\s*(#[0-9a-f]{6})\s*;/g) => {
+  const at = hubCss.indexOf(`${rule} {`);
+  if (at < 0) throw new Error(`hub.css has no rule ${rule}`);
+  return new Map(
+    Array.from(hubCss.slice(at, hubCss.indexOf("}", at)).matchAll(name), (found) => [
+      found[1] as string,
+      found[2] as string,
+    ]),
+  );
+};
+
+/** The contrast of two colours, 1 to 21, as WCAG 2.2 counts it. */
+function contrast(one: string, other: string): number {
+  const light = (hex: string) => {
+    const [r = 0, g = 0, b = 0] = (hex.slice(1).match(/../g) ?? [])
+      .map((pair) => Number.parseInt(pair, 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [high = 0, low = 0] = [light(one), light(other)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
+}
+
+describe("the hub's look", () => {
+  const light = valuesOf('[data-look="light"]');
+  const dark = valuesOf('[data-look="dark"]');
+  const value = (values: Map<string, string>, name: string) => {
+    const found = values.get(name);
+    if (!found) throw new Error(`no ${name}`);
+    return found;
+  };
+
+  it("gives every colour of the look a light value, and lists each one in design/hub.md", () => {
+    for (const name of tokens.keys()) expect(light.has(name), name).toBe(true);
+    expect([...new Set(colours(hubCss))].sort()).toEqual([...new Set(colours(hubLook))].sort());
+  });
+
+  it("writes every name of the theme again, so it follows the look", () => {
+    const names = (css: string) =>
+      [...css.matchAll(/--color-([\w-]+):\s*var\(--nw-\1\);/g)].map((found) => found[1]).sort();
+    expect(names(hubCss)).toEqual(names(read("index.css")));
+  });
+
+  it("keeps words at 4.5 to 1 on every ground they stand on", () => {
+    const pairs: [string, string][] = [];
+    for (const word of ["paper", "grey-7", "grey-6", "grey-5", "risk"])
+      for (const ground of ["night", "grey-1"])
+        pairs.push([value(light, word), value(light, ground)]);
+    // A pressed or closed control's ground.
+    for (const word of ["paper", "grey-6", "grey-5"])
+      pairs.push([value(light, word), value(light, "grey-2")]);
+    pairs.push([value(light, "paper"), value(light, "yellow")]);
+    for (const values of [light, dark])
+      for (const kind of ["wait", "good", "late", "meet"])
+        pairs.push([value(values, `${kind}-word`), value(values, `${kind}-soft`)]);
+    for (const product of ["newmill", "newengine", "newshift", "newfleet", "newkeep"]) {
+      const own = valuesOf(`[data-look="light"] [data-product="${product}"]`);
+      for (const ground of ["night", "grey-1"])
+        pairs.push([value(own, "p-word"), value(light, ground)]);
+      pairs.push([value(own, "p-word"), value(own, "p-soft")]);
+    }
+    expect(
+      pairs
+        .filter(([word, ground]) => contrast(word, ground) < 4.5)
+        .map(([word, ground]) => `${word} on ${ground}: ${contrast(word, ground).toFixed(2)}`),
+    ).toEqual([]);
+  });
+});
+
 describe("the tokens", () => {
   const page = read("..", "..", "..", "design", "README.md");
   const section = page.slice(page.indexOf("## Tokens"), page.indexOf("## Logo"));
@@ -136,6 +210,8 @@ describe("the tokens", () => {
 
 describe("the built CSS", () => {
   let css = "";
+  /** The hub's own file: loaded on the customer's addresses only, with its own list of colours. */
+  let hub = "";
   let rules: { name: string; value: string }[] = [];
 
   beforeAll(async () => {
@@ -147,10 +223,11 @@ describe("the built CSS", () => {
     const files = (Array.isArray(made) ? made : [made]).flatMap((one) =>
       "output" in one ? one.output : [],
     );
-    css = files
-      .flatMap((file) =>
-        file.type === "asset" && file.fileName.endsWith(".css") ? [file.source] : [],
-      )
+    const sheets = files.flatMap((file) =>
+      file.type === "asset" && file.fileName.endsWith(".css") ? [String(file.source)] : [],
+    );
+    hub = sheets.filter((sheet) => sheet.includes("--nw-wait-soft:")).join("\n");
+    css = sheets
       .join("\n")
       // A condition is a question to the browser. Nothing in it is drawn.
       .replace(/@(supports|media|container)[^{]*\{/g, "@$1{");
@@ -243,21 +320,34 @@ describe("the built CSS", () => {
       const value = rule.value.replace(/--[\w-]+/g, "").replace(/"[^"]*"|'[^']*'/g, "");
       const names = value.toLowerCase().split(/[^a-z-]+/);
       return (
-        colours(value).some((found) => !allowed.has(found) && !clear(found)) ||
+        colours(value).some((found) => !hubAllowed.has(found) && !clear(found)) ||
         names.some((name) => NAMED.has(name))
       );
     });
     expect(wrong.filter((line) => line !== reset)).toEqual([]);
     // Anywhere else in the file too: a selector, an at-rule.
-    expect(colours(css).filter((found) => !allowed.has(found) && !clear(found))).toEqual([]);
+    expect(colours(css).filter((found) => !hubAllowed.has(found) && !clear(found))).toEqual([]);
+    // The hub's colours stand in the hub's own file and in no other.
+    expect(hub).toContain("--nw-wait-soft:");
+    const ours = css.replaceAll(hub.replace(/@(supports|media|container)[^{]*\{/g, "@$1{"), "");
+    expect(ours.length).toBeLessThan(css.length);
+    expect(colours(ours).filter((found) => !allowed.has(found) && !clear(found))).toEqual([]);
     expect(css).toContain("::placeholder{color:var(--color-grey-5)}");
   });
 
   it("ships only woff2 files of Latin and Latin Extended", () => {
     const fonts = Array.from(css.matchAll(/url\(([^)]+)\)/g), (found) => found[1] as string);
-    expect(fonts.length).toBe(8);
-    expect(fonts.filter((file) => !/archivo|chivo-mono/.test(file))).toEqual([]);
-    expect(fonts.filter((file) => !/-latin(-ext)?-\d00-normal-[\w-]+\.woff2$/.test(file))).toEqual(
+    // The hub's own face, one variable file for each of the two (design/hub.md).
+    const theirs = fonts.filter((file) => /tasa-orbiter/.test(file));
+    expect(theirs.length).toBe(2);
+    expect(theirs.filter((file) => !hub.includes(file))).toEqual([]);
+    expect(theirs.filter((file) => !/-latin(-ext)?-wght-normal-[\w-]+\.woff2$/.test(file))).toEqual(
+      [],
+    );
+    const ours = fonts.filter((file) => !theirs.includes(file));
+    expect(ours.length).toBe(8);
+    expect(ours.filter((file) => !/archivo|chivo-mono/.test(file))).toEqual([]);
+    expect(ours.filter((file) => !/-latin(-ext)?-\d00-normal-[\w-]+\.woff2$/.test(file))).toEqual(
       [],
     );
   });
@@ -445,6 +535,8 @@ describe("the source", () => {
       "frame/Bar.tsx",
       "frame/PayTab.tsx",
       "frame/YolTab.tsx",
+      "hub/Bar.tsx",
+      "hub/People.tsx",
       "ui/parts/BrainButton.tsx",
       "ui/parts/Composer.tsx",
       "ui/parts/HqMenu.tsx",
@@ -478,6 +570,10 @@ describe("the source", () => {
       'frame/PayTab.tsx: const tone = over ? "text-grey-5" : last ? "font-medium text-yellow" : "font-medium";',
       // Yol (F1.b, A3): the current phase's square when every ask is met and the move can be made (needs you).
       'frame/YolTab.tsx: {here && <i className={`block size-2.5 ${all ? "bg-yellow" : "bg-paper"}`} />}',
+      // The customer's hub (design/hub.md): the number of what waits on the other side (needs you), and the square of a
+      // person of ours, which is the hub's own use of yellow.
+      'hub/Bar.tsx: className="num grid h-4.5 min-w-4.5 place-items-center bg-yellow px-1 font-medium text-(--nw-on-yellow)"',
+      'hub/People.tsx: ? "bg-yellow text-(--nw-on-yellow)"',
       // The Map's Durum (B2): the swatch and the dots of a fact whose question waits for the person, "Size soruluyor" (needs you).
       "map/look.ts:138",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).
@@ -584,8 +680,10 @@ describe("the source", () => {
     ).toEqual([]);
   });
 
-  it("names no colour outside index.css", () => {
-    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+  it("names no colour outside index.css, and hub.css for the customer's hub", () => {
+    const shipped = files.filter(
+      (file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$|[/\\]hub[/\\]hub\.css$/.test(file),
+    );
     expect(linesWith(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(/i, shipped)).toEqual([]);
   });
 });

@@ -1,0 +1,58 @@
+/* The strip over the preview. It is not a part of the app and does not look like one. */
+body {
+  display: flex;
+  flex-direction: column;
+}
+#strip {
+  color-scheme: light;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 6px 14px;
+  background: #ffffff;
+  color: #333333;
+  border-bottom: 1px dashed #999999;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+}
+#strip fieldset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#strip legend {
+  float: left;
+  padding: 0;
+  margin-right: 10px;
+  color: #666666;
+}
+#strip label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+#strip input {
+  font-size: 13px;
+  accent-color: #333333;
+}
+#strip button {
+  margin-left: auto;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* The app fills the rest, and its fixed parts stay in it. */
+#stage {
+  flex: 1;
+  min-height: 0;
+  contain: layout;
+}
+#root {
+  height: 100%;
+}
