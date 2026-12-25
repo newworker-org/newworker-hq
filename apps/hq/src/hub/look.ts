@@ -8,9 +8,11 @@ export type Look = "light" | "dark";
  */
 export const BAR_LOOK: Look = "dark";
 
-/** The look of the page under the bar (hub.css): the hub is light, the Panel is dark. Menus and tips take it too. */
-export function useLook(look: Look) {
+/** The look of the page under the bar (hub.css): the hub is light, the Panel is dark. Menus and tips take it too. Null: the HQ's own. */
+export function useLook(look: Look | null) {
   useLayoutEffect(() => {
-    document.documentElement.setAttribute("data-look", look);
+    const root = document.documentElement;
+    if (look) root.setAttribute("data-look", look);
+    return () => root.removeAttribute("data-look");
   }, [look]);
 }

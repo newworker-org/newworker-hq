@@ -177,6 +177,7 @@ export function sayCode(code: HubCode): string {
   if (code === "not_signed_in") return W.signedOut;
   if (code === "not_open" || code === "not_allowed") return W.notOpen;
   if (code === "offline") return W.offline;
+  if (code === "too_many") return W.tooMany;
   if (code === "too_large") return W.tooLarge;
   if (code === "type_not_taken") return W.typeNotTaken;
   return W.failed;
