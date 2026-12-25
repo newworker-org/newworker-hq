@@ -924,7 +924,7 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
-## The hub (migrations 0108, 0109)
+## The hub (migrations 0108 to 0111)
 
 The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
 
@@ -932,15 +932,30 @@ The hub is the page where a customer and we work together, above all products. I
 |---|---|---|---|
 | `customer_access` | which sign-in (`person`) is which of their people, and which sides it opens: `hub`, `panel` | no | only its end |
 | `hub_invitation` | an invitation by e-mail to one of their people, 7 days, used once | no | used or taken back, once |
-| `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people who hold or held a duty for it | yes |
+| `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people of ours who hold or held a duty for it, were asked to a meeting, own a request or a task it reads, signed its letter or open one of its systems | yes |
 | `hub_settings` | the times to a first answer, the working day, the mark, the day it opened | reads | yes |
 | `hub_count` | the last `no` given out for each kind of thing | no | the database counts |
-| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own | only `shown` |
+| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own | `shown`, and its place once: a stage, a meeting or a request |
 | `hub_stage` | a stage of a product's plan | reads | yes, until it is closed |
 | `hub_stage_date` | a day a stage had or was asked for | reads, answers | only its answer |
 | `hub_approval` | one question for approval, and the answer | reads, answers | only its answer |
 | `hub_delivery`, `hub_test` | what a stage hands over; a sentence that must hold | reads | yes. Removed ones stay here and are hidden |
 | `hub_test_result` | one try of a test | reads | never |
+| `hub_meeting` | a meeting: title, start, planned minutes, place, link, state, real start and end, the start before the last move, the state of its notes, whether a transcript is allowed | reads | yes. One that was held or cancelled neither moves nor comes back |
+| `hub_meeting_person` | somebody asked to a meeting, theirs or ours: coming, and came, did not or not known. No times | reads | `coming`, `joined`, removed |
+| `hub_meeting_point` | a point to talk about: open, talked, or moved to another meeting | reads, adds to a planned meeting | yes. A customer's point keeps its words and stays |
+| `hub_meeting_note` | what was said about a topic. Without a topic: the summary | reads once shared | until it is shared |
+| `hub_decision` | a decision, with its reason and the stage and date question it touches. A meeting or none | reads once shared, or at once without a meeting | its state. The words until they can be read |
+| `hub_task` | a task with one owner, theirs or ours | reads as a decision, ticks its own | owner, day, done. The words until they can be read |
+| `hub_request` | a question, a problem or a complaint, or a wish for a meeting | reads, sends | state and our owner |
+| `hub_request_line` | one message in a request | reads, writes | never |
+| `hub_document` | a paper with its state, end and at most three short lines | reads | its state. File and end until it is signed |
+| `hub_guide` | a guide or a frequent question. No customer in it | reads (`hub_guide_now`) | never. A change is a new version `n` of the same `no`, `off` takes it away |
+| `hub_measure` | what we measure, its goal, and how it turns into hours | reads | yes. With a value it keeps name, unit, direction and rhythm |
+| `hub_measure_value` | a value and its day | reads (`hub_measure_reading`: without the corrected ones) | never. A correction is a new row for the same day |
+| `hub_system_access` | who of us, or which product, may open a system of theirs | reads | its end once, last used, what stops |
+| `hub_letter` | the first day's note and who signed it. One stands | reads | only taken away |
+| `hub_visit` | when a person was last here, and the end of the visit before | reads its own, puts the letter away | `hub_seen()` writes it |
 | `hub_template` | what the plan of a product starts from. No customer in it | no | never. A change is a new version |
 | `hub_draft` | a change we have not published | no | until it is published or dropped |
 | `hub_private_note` | a note among us | no | never. A correction is a new note |
@@ -948,13 +963,17 @@ The hub is the page where a customer and we work together, above all products. I
 `customer_person` also says how a person can be reached (0108). An erase empties that too.
 
 - **The company comes from the sign-in.** A request of a customer's person works as `hq_hub` and names one thing, its session (`hq.session`). The database looks up the open row in `customer_access` and shows that company's rows. An address, a word of the program or a customer named beside it change nothing. No rows for a session that ended, ran out or is unknown, a person switched off, erased or no longer active, an access that ended, and one without the side `hub`. `customer_door()` answers which company, which person and which sides; our own role may ask it too.
-- **What is ours is out of reach by right, not by rule.** `hq_hub` has no right at all on the last three tables, on `customer_access`, the invitations, the cases, the scores and the log, and none on `customer_product.month_usd`. It deletes nothing. It changes `state` and `note` of a date, `answer` and `note` of an approval, and adds a file.
+- **What is ours is out of reach by right, not by rule.** `hq_hub` has no right at all on the last three tables, on `customer_access`, the invitations, the cases, the scores and the log, and none on `customer_product.month_usd`. It deletes nothing. It changes `state` and `note` of a date, `answer` and `note` of an approval and `done_at` of its own task, puts its own file to a request and the letter away, and adds a file, a point, a request and a line.
 - **An agreed day moves only with the customer's yes.** `first` is written once with the stage. A new day is `asked`, one at a time, with its reason. The stage's approver, or the person or deputy of the duty `direction`, answers it once, from their own sign-in; a no says why. We can take a question back, never answer it. The view `hub_stage_day` gives the first, the agreed and the asked day of each stage. A product starts at `customer_product.since` and ends at the agreed day of its last stage: worked out, stored nowhere.
 - **A stage is done when the customer approved it.** Asking puts it to `asked`, a yes to `done`, a no with what to correct back to `working`. We may drop a stage, with a reason. A closed stage stays as it is, and what was still asked about it is taken back with it.
 - **A try of a test is never changed**, so a test that failed once can always be read. A test that was tried keeps its words and its limit: remove it and write a new one.
 - **Who and when.** With a session named the database writes `theirs:<person>`, whatever the program says. Without one, `hq.customer_who` as for the cases, and it may not be a person of theirs. Each change writes its line into `customer_log`, with the state it came to and no words.
-- **Draft and published.** The rows above are what both sides see. A stage, a date, an approval, a delivery or a test that we change and have not published waits in `hub_draft`: `change` holds the new values, `was` the values those columns had. Publishing is one transaction of the program: it writes every waiting draft or none, and one whose row says something else than `was` becomes `clashed` and writes nothing. A file uploaded for a draft has `shown` false until a published row points at it.
+- **Draft and published.** The rows above are what both sides see. A stage, a date, an approval, a delivery, a test, a measure or its value, an access to a system or the letter that we change and have not published waits in `hub_draft`: `change` holds the new values, `was` the values those columns had. Publishing is one transaction of the program: it writes every waiting draft or none, and one whose row says something else than `was` becomes `clashed` and writes nothing. A file uploaded for a draft has `shown` false until a published row points at it.
+- **What was talked is shared once, and then stays.** Notes, and the decisions and tasks of the meeting, are ours while `note_state` is `none` or `draft`. A customer sees that word and nothing of the text. Setting it to `shared` shows all of them in one press, with who and when, and it never goes back. From then on they keep their words, and a wrong one gets a new row with `corrects`: a note or a decision once each. A task may still be ticked, given to somebody else, moved to another day or taken away.
+- **A request.** The database writes who it is from, `sent`, and `answer_due`: the minutes of `hub_settings` for its kind, counted in the working day, Monday to Friday, in the customer's time zone. It does not know holidays. Our first line writes `first_answer_at` and makes a sent one `read`. A line of theirs takes one that waits for them or is done back to `working`. A request without `hub_settings` is refused.
+- **The main page is one query for each part.** `hub_waits` gives what waits for the person who asks: a new day, an approval, an open task, a request that waits for an answer. The next meeting is one row of `hub_meeting`, the hours are `hub_measure` joined with `hub_measure_reading`, the news are `hub_news`.
+- **The news.** `hub_news` gives what happened, to what, when and who did it. It reads the log's lines through `hub_news_lines()`, which lets only a fixed list of them out, and keeps those whose row the reader can see, so nothing of an unshared meeting shows. `hub_seen()` is called when the hub opens: it writes the visit and answers since when the news are new. Half an hour without a call ends a visit. Empty: the first visit.
 - **Signing in.** The codes and sessions of 0063 stay. A code stands for one door: an invitation or a membership of a Brain, or an invitation to the hub or an access. `sign_in_code_try` says which. An invitation to the hub is a founder's own press and goes to the address of its person. The program that uses it up writes the `customer_access` row and then marks the invitation. When an access ends, every session of that sign-in ends in the same statement, so a change of what somebody may open signs them out once.
 - **A new table of the hub** gets the seal, the erase right, its log line and its list of columns that may change from one call, `hub_table(...)`. Then it needs its rules for `hq_hub`, if a customer sees it, its line in `scripts/lib/customer-erase.ts`, and its probes.
-- Probes p803 to p822.
+- Probes p803 to p832.
 
