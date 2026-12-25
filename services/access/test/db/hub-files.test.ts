@@ -11,7 +11,7 @@ import { inCustomer } from "../../src/data/customer/tx.js";
 import { folderStore, hubPool } from "../../src/platform/node.js";
 import type { FileStore } from "../../src/platform/types.js";
 import { hubHarness } from "./hub-support.js";
-import { asOwner } from "./support.js";
+import { asOwner, cookieFrom } from "./support.js";
 
 const ORIGIN = "http://hq.example";
 type Body = Uint8Array | ReadableStream | null;
@@ -352,6 +352,12 @@ describe("what is not taken", () => {
       said(429, "too_many"),
       said(429, "too_many"),
     ]);
+    // Signing in once more doesn't help: what a person announced counts, whichever sign-in it was.
+    await h.forgetCodes(c.first.email);
+    const again = await h.signIn(c.first.email, await h.codeFor(c.first.email));
+    expect(await act(cookieFrom(again.setCookie) as string, "add_file", about(bytes))).toEqual(
+      said(429, "too_many"),
+    );
     await announce(two, bytes);
     // Announced more than an hour ago: they count no more.
     await asOwner(

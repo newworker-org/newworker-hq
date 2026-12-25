@@ -5,6 +5,8 @@
 import {
   type HUB_ACTS,
   HUB_FILES_AN_HOUR,
+  HUB_LINES_AN_HOUR,
+  HUB_POINTS_AN_HOUR,
   HUB_REQUESTS_AN_HOUR,
   type HubAct,
   type HubRefusal,
@@ -89,13 +91,7 @@ async function announce(tx: Tx, b: Body<"add_file">): Promise<{ ok: true; id: st
   await mustSee(tx, "hub_meeting", at("meeting"));
   await mustSee(tx, "hub_request", at("request"));
   await oneByOne(tx, "hub_upload");
-  // An announcement goes when its file is made, so both are counted. This sign-in sees its own announcements only.
-  await notTooMany(
-    tx,
-    `select (select count(*) from hub_upload u where u.at > now() - interval '1 hour')
-          + (select count(*) from hub_file f where f.who = 'theirs:' || hub_person() and f.at > now() - interval '1 hour') as n`,
-    HUB_FILES_AN_HOUR,
-  );
+  await notTooMany(tx, "select hub_files_lately() as n", HUB_FILES_AN_HOUR);
   const [row] = await tx.query<{ id: string }>(
     `insert into hub_upload (customer_id, name, type, bytes, sha256, stage_id, meeting_id, request_id)
      values (hub_customer(), $1, $2, $3, $4, $5, $6, $7) returning id`,
@@ -203,6 +199,11 @@ async function point(tx: Tx, b: Body<"add_point">): Promise<{ ok: true }> {
     values,
   );
   if (before.length === 0) {
+    await notTooMany(
+      tx,
+      "select count(*) as n from hub_meeting_point q where q.who = 'theirs:' || hub_person() and q.at > now() - interval '1 hour'",
+      HUB_POINTS_AN_HOUR,
+    );
     // The database refuses a meeting that is over (hub_meeting_over).
     await tx.query(
       "insert into hub_meeting_point (customer_id, meeting_id, text, file_id) values (hub_customer(), $1, $2, $3)",
@@ -229,6 +230,11 @@ async function writeLine(tx: Tx, b: Body<"write_line">): Promise<{ ok: true }> {
     values,
   );
   if (before.length === 0) {
+    await notTooMany(
+      tx,
+      "select count(*) as n from hub_request_line l where l.who = 'theirs:' || hub_person() and l.at > now() - interval '1 hour'",
+      HUB_LINES_AN_HOUR,
+    );
     await tx.query(
       "insert into hub_request_line (customer_id, request_id, text, file_id) values (hub_customer(), $1, $2, $3)",
       values,

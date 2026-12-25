@@ -3,6 +3,7 @@
 
 import { customerPlaceReply, hubFrame, hubInviteReply, invitationReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inCustomer } from "../../src/data/customer/tx.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { type HubPersonMade, hubHarness } from "./hub-support.js";
 import { addPerson, asOwner, cookieFrom, harness, unique } from "./support.js";
@@ -313,6 +314,39 @@ describe("our side's three calls", () => {
       [c.id],
     );
     expect(audit.map((a) => a.action).sort()).toEqual(["hub.end_access", "hub.invite", "hub.join"]);
+  });
+});
+
+describe("a last day", () => {
+  it("ends at midnight where the customer is, for every read and act at once", async () => {
+    const c = await h.customer("Örnek Son Gün");
+    const cookie = await h.walkIn(c.short, c.first);
+    // In Kiritimati it is always a later day than twelve hours west of Greenwich, at any hour this runs.
+    const ours = (sql: string, values: unknown[]) =>
+      inCustomer(h.pool, c.id, `ours:${h.founder.id}`, (tx) => tx.query(sql, values));
+    const move = (zone: string) =>
+      ours("update customer set time_zone = $2 where id = $1", [c.id, zone]);
+    await ours(
+      "update customer_person set active_until = customer_day('Etc/GMT+12') where id = $1",
+      [c.first.id],
+    );
+    const every = async () => {
+      const replies = await Promise.all([
+        ...["frame", "home", "plan", "people", "meetings"].map((path) =>
+          h.call(`/api/c/hub/${path}`, { cookie }),
+        ),
+        h.call("/api/c/hub/acts/send_request", {
+          method: "POST",
+          body: { kind: "ask", title: "Örnek son" },
+          cookie,
+        }),
+      ]);
+      return [...new Set(replies.map((r) => r.status))];
+    };
+    await move("Etc/GMT+12");
+    expect(await every()).toEqual([200]);
+    await move("Pacific/Kiritimati");
+    expect(await every()).toEqual([403]);
   });
 });
 

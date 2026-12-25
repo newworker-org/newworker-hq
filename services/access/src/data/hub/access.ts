@@ -18,8 +18,9 @@ const INVITE_RULES: Readonly<Record<string, HubInviteRefusal>> = {
   hub_invitation_one_company: "signs_in_already",
 };
 
-const HERE_TODAY = `erased_at is null and active_from <= current_date
-                    and coalesce(active_until >= current_date, true)`;
+/** Of a person of the customer "c": a day begins and ends where the customer is. */
+const HERE_TODAY = `erased_at is null and active_from <= customer_day(c.time_zone)
+                    and coalesce(active_until >= customer_day(c.time_zone), true)`;
 
 /** An invitation to one of a customer's people. The first one also gives the customer its hub settings. */
 export async function inviteToHub(

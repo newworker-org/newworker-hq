@@ -1,4 +1,4 @@
-// The tables of the customer's hub (migrations 0108 to 0112; docs/contracts/data.md, "The hub"). What a screen reads is in
+// The tables of the customer's hub (migrations 0108 to 0113; docs/contracts/data.md, "The hub"). What a screen reads is in
 // hub.ts. As in customer.ts, one place for the schemas, the lists and the checks: tables.ts, values.ts and checks.ts take
 // them from here, so the drift test holds them to the database.
 
@@ -483,7 +483,16 @@ export const hubVisitRow = z.object({
   letter_away_at: timestamp.nullable(),
 });
 
+/** A day on which nobody works, by the customer's time zone. `off_from` is the hour it begins, null for a whole day. */
+export const dayOffRow = z.object({
+  time_zone: line(60),
+  day: dateOnly,
+  name: line(200),
+  off_from: text.nullable(),
+});
+
 export const hubTables = {
+  day_off: dayOffRow,
   our_card: ourCard,
   customer_access: customerAccess,
   hub_invitation: hubInvitation,
@@ -543,6 +552,12 @@ export const HUB_CHECKED_VALUES = {
 
 // ---------- the checks, word for word as PostgreSQL 16 prints them ----------
 export const HUB_EXPECTED_CHECKS = {
+  day_off: [
+    "CHECK (isfinite(day))",
+    "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))",
+    "CHECK ((off_from ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))",
+    "CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 60)))",
+  ],
   customer_access: ["CHECK ((hub OR panel))", "CHECK ((until >= since))"],
   hub_approval: [
     "CHECK ((((answer IS NULL) = (answered_at IS NULL)) AND ((answer IS NULL) = (answered_by IS NULL)) AND ((answer IS NULL) OR (taken_back_at IS NULL))))",
@@ -583,6 +598,7 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((num_nonnulls(stage_id, meeting_id, request_id) <= 1))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK (((storage_key ~ '^[a-z0-9/_.-]+$'::text) AND (char_length(storage_key) <= 300) AND starts_with(storage_key, ((customer_id)::text || '/'::text))))",
+    "CHECK ((storage_key !~ '(^|/)\\.{0,2}(/|$)'::text))",
     "CHECK (((type ~ '^[a-z0-9.+-]+/[a-z0-9.+-]+$'::text) AND (char_length(type) <= 100)))",
   ],
   hub_guide: [
