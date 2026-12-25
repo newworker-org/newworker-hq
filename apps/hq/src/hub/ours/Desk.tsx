@@ -10,6 +10,7 @@ import { CompanyMark } from "../People.js";
 import { Quiet, Reading } from "../windows/bits.js";
 import { customersQuery } from "./api.js";
 import { ALL } from "./place.js";
+import { SetupLinks } from "./setup.js";
 import { O } from "./words.js";
 
 export function Desk() {
@@ -18,7 +19,10 @@ export function Desk() {
   const query = useQuery(customersQuery);
   return (
     <main className="mx-auto grid w-full max-w-240 content-start gap-6 px-4.5 py-6 max-rail:p-4">
-      <H1 className="text-title outline-none">{O.all}</H1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <H1 className="text-title outline-none">{O.all}</H1>
+        <SetupLinks />
+      </div>
       {!query.data ? (
         <Reading query={query} blocks={["h-60 w-full"]} />
       ) : query.data.customers.length === 0 ? (

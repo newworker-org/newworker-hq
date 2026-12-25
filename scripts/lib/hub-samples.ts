@@ -171,9 +171,6 @@ const guidesFile = z.strictObject({
     }),
   ),
 });
-const templatesFile = z.strictObject({
-  templates: z.array(z.strictObject({ product: text, stages: z.array(z.json()) })),
-});
 
 const read = <T>(schema: z.ZodType<T>, name: string): T =>
   schema.parse(JSON.parse(readFileSync(join(FOLDER, `${name}.json`), "utf8")));
@@ -228,11 +225,10 @@ export interface HubSamplesDone {
   alreadyThere: string[];
 }
 
-/** Loads our invented people, the guides, the templates and both customers into the database of its owner. */
+/** Loads our invented people, the guides and both customers into the database of its owner. */
 export async function loadHubSamples(url: string, now = new Date()): Promise<HubSamplesDone> {
   const ours = read(oursFile, "ours");
   const { guides } = read(guidesFile, "guides");
-  const { templates } = read(templatesFile, "templates");
   const files = HUB_SAMPLES.map((name) => upToNow(read(customerFile, name), now));
   return withClient(url, async (client) => {
     await client.query("begin");
@@ -275,15 +271,6 @@ export async function loadHubSamples(url: string, now = new Date()): Promise<Hub
         guides.map((g, i) => ({
           ...{ id: idOf(`guide/${g.key}`), no: i + 1, n: 1, off: false, shelf: g.shelf },
           ...{ product: g.product, title: g.title, lines: g.lines, text: g.text, ...by },
-        })),
-        again,
-      );
-      await add(
-        client,
-        "hub_template",
-        templates.map((t) => ({
-          ...{ id: idOf(`template/${t.product}`), product: t.product, n: 1, ...by },
-          file: { stages: t.stages },
         })),
         again,
       );

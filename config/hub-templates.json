@@ -92,6 +92,98 @@
           ]
         }
       ]
+    },
+    {
+      "product": "newshift",
+      "stages": [
+        {
+          "name": "Hedef ve kaynaklar",
+          "working_days": 4,
+          "deliveries": ["Hedef sayfası"],
+          "tests": [
+            {
+              "sentence": "Hedefin sayısı ve tarihi belli"
+            }
+          ]
+        },
+        {
+          "name": "İlk sonuç",
+          "working_days": 10,
+          "deliveries": ["İlk çıktı"],
+          "tests": [
+            {
+              "sentence": "Kaynakların en az %95’i doğru",
+              "limit": 95
+            }
+          ]
+        },
+        {
+          "name": "Genişletme",
+          "working_days": 30,
+          "deliveries": ["Yeni kaynaklar"],
+          "tests": [
+            {
+              "sentence": "Sınav geçildi"
+            }
+          ]
+        },
+        {
+          "name": "Kesintisiz çalışma",
+          "working_days": 60,
+          "deliveries": ["Dört haftalık çalışma kaydı"],
+          "tests": [
+            {
+              "sentence": "Dört hafta kesinti yok"
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 75,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Hedefe ulaşıldı"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "product": "newfleet",
+      "stages": [
+        {
+          "name": "Örneklem",
+          "working_days": 3,
+          "deliveries": ["İlk 200 kayıt"],
+          "tests": [
+            {
+              "sentence": "200 kayıttan en az 190’ı doğru",
+              "limit": 190
+            }
+          ]
+        },
+        {
+          "name": "Tüm kayıtlar",
+          "working_days": 10,
+          "deliveries": ["Tam liste"],
+          "tests": [
+            {
+              "sentence": "Eksik kayıt yok"
+            }
+          ]
+        },
+        {
+          "name": "Kabul",
+          "working_days": 13,
+          "deliveries": ["Kabul tutanağı"],
+          "tests": [
+            {
+              "sentence": "Rastgele 100 kayıt denetlendi"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -959,7 +959,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `hub_letter` | the first day's note and who signed it. One stands | reads | only taken away |
 | `hub_visit` | when a person was last here, and the end of the visit before | reads its own, puts the letter away | `hub_seen()` writes it |
 | `day_off` | a day on which nobody works, by time zone: the whole day, or from the hour in `off_from`. No customer in it | reads | never. A wrong one is taken away and written again |
-| `hub_template` | what the plan of a product starts from. No customer in it | no | never. A change is a new version |
+| `hub_template` | what the plan of a product starts from. No customer in it. `pnpm db:seed` gives a product without one its first version, from `config/hub-templates.json`. Which version a plan was laid from is a `customer_log` line: `added`, `product`, its id, `template/<n>` | no | never. A change is a new version |
 | `hub_draft` | a change we have not published | no | until it is published or dropped |
 | `hub_private_note` | a note among us | no | never. A correction is a new note |
 

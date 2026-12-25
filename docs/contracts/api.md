@@ -777,6 +777,7 @@ One of us opens a customer in HQ and has the customer's own pages, with what onl
 - **`marks`** is what the customer does not get: `drafts` (changes that are not published, each with its stage), `hidden` (a meeting whose notes are not shared, a file that is not shown) and `notes` (ours, private). On the main page also `waits`: what waits for one of us.
 - **On our main page** `waits` is what waits for anybody of the customer, `news` the last seven days, and opening it is no visit.
 - **`add_note`** writes a private note about a person, a stage, a meeting or a request, or about the customer as a whole. A note keeps its words: a mistake is corrected by a new one (`corrects`).
+- **Beside all customers**, a founder or an engineer has the templates. `GET /api/customers/templates` answers `200 hubTemplates`: the newest version of each product and which customers run on which. `POST` of `hubTemplateBody` answers `200 hubTemplateReply`, or `409 changed` when somebody saved another version meanwhile. A save is a new version, a plan that started keeps what it has.
 - Meetings and the set-up of a customer add their acts in `hub-ours-meetings.ts` and `hub-ours-setup.ts` of the contract, and their calls in the files of the same names in `services/access/src/routes/`.
 
 ## A customer's cases (24 Dec 2026)
