@@ -1,7 +1,7 @@
 // The six blocks of v1, and the least data each one needs. A block under its minimum is left out,
 // never padded with words.
 
-import type { Block } from "../types.js";
+import type { ReportBlock } from "../types.js";
 import { Areas } from "./Areas.js";
 import { Links } from "./Links.js";
 import { Quote } from "./Quote.js";
@@ -9,7 +9,7 @@ import { Ranked } from "./Ranked.js";
 import { Share } from "./Share.js";
 import { Timeline } from "./Timeline.js";
 
-export function blockFits(block: Block): boolean {
+export function blockFits(block: ReportBlock): boolean {
   switch (block.kind) {
     case "timeline":
       return block.data.events.length >= 3;
@@ -28,7 +28,7 @@ export function blockFits(block: Block): boolean {
   }
 }
 
-export function BlockView({ block }: { block: Block }) {
+export function BlockView({ block }: { block: ReportBlock }) {
   switch (block.kind) {
     case "timeline":
       return <Timeline title={block.title} data={block.data} />;

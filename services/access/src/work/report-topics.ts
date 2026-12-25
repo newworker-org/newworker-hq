@@ -1,30 +1,23 @@
 // config/report-topics/*.yaml, read and checked (reports build, task R1). One file a topic: its question, style,
-// scope, blocks in order, figures, who sees it and when it is written. Node code. No runtime use yet: nothing
-// imports this file but its test. An unknown key, an unknown block kind, a minimum below the sheet's least, a file
-// whose key differs from its name, a topic for ours only marked shareable, more blocks than the scope's cap, and two
+// scope, blocks in order, figures, who sees it and when it is written. Node code. Its callers hand a topic to data/report-gather.ts (R3).
+// An unknown key, an unknown block kind, a minimum below the sheet's least, a file whose key differs from its name, a topic for ours only marked shareable, more blocks than the scope's cap, and two
 // topics with one key are all refused.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REPORT_BLOCK_MIN } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const REPORT_TOPICS_DIR = join(REPO_ROOT, "config", "report-topics");
 
-// mirrors packages/contracts REPORT_BLOCK_MIN once contract R0 merges
-const BLOCK_MIN = {
-  figures: 0,
-  timeline: 3,
-  share: 2,
-  ranked: 3,
-  links: 3,
-  quote: 1,
-  areas: 0,
-} as const;
+// The sheet's blocks have their least in packages/contracts (REPORT_BLOCK_MIN). A topic file also names `figures`, the
+// sheet's figures row, which is no block and has no least.
+const BLOCK_MIN = { figures: 0, ...REPORT_BLOCK_MIN } as const;
 
 // A Profil sheet shrinks with its scope (proposal, "Three report styles"). Batch has no cap.
-const SCOPE_CAP = { brain: 6, area: 4, group: 3, thing: 2 } as const;
+export const SCOPE_CAP = { brain: 6, area: 4, group: 3, thing: 2 } as const;
 
 const blockKinds = Object.keys(BLOCK_MIN) as [
   keyof typeof BLOCK_MIN,
