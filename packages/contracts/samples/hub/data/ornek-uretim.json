@@ -1,0 +1,512 @@
+{
+  "today": "2026-12-24",
+  "customer": {
+    "short": "ornek-uretim",
+    "name": "Örnek Üretim",
+    "state": "preparing",
+    "language": "tr",
+    "time_zone": "Europe/Istanbul",
+    "first_day": "2026-12-24",
+    "mark": "M0 24V9L8 3V9L16 3V9L24 3V24Z"
+  },
+  "settings": {
+    "opened_on": "2026-12-24",
+    "answer_minutes": {
+      "ask": 540,
+      "problem": 60,
+      "complaint": 270
+    },
+    "day_from": "09:00",
+    "day_until": "18:00"
+  },
+  "people": {
+    "orhan": {
+      "name": "Örnek Orhan",
+      "address_as": "Orhan Bey",
+      "title": "Yönetim kurulu başkanı",
+      "about": "Onaylar ve sözleşme",
+      "email": "orhan@ornek-uretim.example",
+      "phone": "0224 000 00 31",
+      "from": null,
+      "until": null,
+      "prefers": "phone"
+    },
+    "ebru": {
+      "name": "Örnek Ebru",
+      "address_as": "Ebru Hanım",
+      "title": "Kalite müdürü",
+      "about": "Günlük iş ve talimatlar",
+      "email": "ebru@ornek-uretim.example",
+      "phone": "0224 000 00 32",
+      "from": "08:00",
+      "until": "17:00",
+      "prefers": "phone"
+    },
+    "levent": {
+      "name": "Örnek Levent",
+      "address_as": "Levent Bey",
+      "title": "Bilgi işlem müdürü",
+      "about": "Sunucu ve erişimler",
+      "email": "levent@ornek-uretim.example",
+      "phone": null,
+      "from": null,
+      "until": null,
+      "prefers": null
+    }
+  },
+  "access": [
+    {
+      "person": "orhan",
+      "hub": true,
+      "panel": false
+    }
+  ],
+  "duties": [
+    {
+      "side": "theirs",
+      "topic": "direction",
+      "person": "orhan",
+      "deputy": null
+    },
+    {
+      "side": "theirs",
+      "topic": "daily",
+      "person": "ebru",
+      "deputy": null
+    },
+    {
+      "side": "theirs",
+      "topic": "access",
+      "person": "levent",
+      "deputy": null
+    },
+    {
+      "side": "ours",
+      "topic": "direction",
+      "person": "ada",
+      "deputy": "mert"
+    },
+    {
+      "side": "ours",
+      "topic": "daily",
+      "person": "mert",
+      "deputy": "can"
+    },
+    {
+      "side": "ours",
+      "topic": "access",
+      "person": "can",
+      "deputy": "mert"
+    },
+    {
+      "side": "ours",
+      "topic": "contract",
+      "person": "ada",
+      "deputy": null
+    }
+  ],
+  "letter": {
+    "text": "Fabrikada aynı talimatın üç ayrı sürümünü gördük. İşe o klasörden başlıyoruz.",
+    "signed_by": "ada",
+    "at": "2026-12-24T08:30:00+03:00"
+  },
+  "products": [
+    {
+      "key": "talimat",
+      "product": "newmill",
+      "line": "Kalite talimatları",
+      "state": "preparing",
+      "since": "2026-12-28",
+      "stages": [
+        {
+          "key": "newmill-1",
+          "name": "Kapsam onayı",
+          "approver": "orhan",
+          "first": "2027-01-01",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Dosya envanteri",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Klasör sahipleri belli",
+              "limit": null,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newmill-2",
+          "name": "Örnek klasör",
+          "approver": "ebru",
+          "first": "2027-01-15",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Temizlenmiş örnek klasör",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "50 dosyadan en az 45’i doğru yerde",
+              "limit": 45,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newmill-3",
+          "name": "Tüm arşiv",
+          "approver": "ebru",
+          "first": "2027-02-05",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Temiz arşiv",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Eski sürümler listesi",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Kayıp dosya yok",
+              "limit": null,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newmill-4",
+          "name": "Kabul",
+          "approver": "orhan",
+          "first": "2027-02-12",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kabul tutanağı",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Ekip arşivi bir hafta kullandı",
+              "limit": null,
+              "results": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "kalite",
+      "product": "newengine",
+      "line": "Kalite bölümünün beyni",
+      "state": "preparing",
+      "since": "2027-02-15",
+      "stages": [
+        {
+          "key": "newengine-1",
+          "name": "Kapsam ve kaynaklar",
+          "approver": "orhan",
+          "first": "2027-02-19",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kaynak listesi",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "Yetki tablosu",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Her kaynağın sahibi belli",
+              "limit": null,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newengine-2",
+          "name": "İlk bölüm",
+          "approver": "ebru",
+          "first": "2027-03-05",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "İlk bölümün beyni",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            },
+            {
+              "name": "100 soruluk sınav",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newengine-3",
+          "name": "İkinci bölüm",
+          "approver": "ebru",
+          "first": "2027-04-09",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "İkinci bölümün beyni",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "100 sorudan en az 80 doğru",
+              "limit": 80,
+              "results": []
+            }
+          ]
+        },
+        {
+          "key": "newengine-4",
+          "name": "Kabul",
+          "approver": "orhan",
+          "first": "2027-05-07",
+          "state": "planned",
+          "ready": 0,
+          "closed_on": null,
+
+          "dates": [],
+          "approvals": [],
+          "deliveries": [
+            {
+              "name": "Kabul tutanağı",
+              "state": "planned",
+              "line": null,
+              "file": null,
+              "link": null,
+              "page": null
+            }
+          ],
+          "tests": [
+            {
+              "sentence": "Kaynaksız cevap yok",
+              "limit": null,
+              "results": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "meetings": [
+    {
+      "key": "g1",
+      "title": "Başlangıç görüşmesi",
+      "product": null,
+      "starts_at": "2026-12-28T14:00:00+03:00",
+      "minutes": 60,
+      "place": "onsite",
+      "link": null,
+      "state": "planned",
+      "moved_from": null,
+      "started_at": null,
+      "ended_at": null,
+      "transcript": false,
+      "notes": {
+        "state": "none",
+        "at": null,
+        "by": null
+      },
+      "coming": {
+        "orhan": null,
+        "ebru": null,
+        "levent": null,
+        "ada": "yes",
+        "mert": "yes",
+        "can": "yes"
+      },
+      "joined": [],
+      "summary": null,
+      "points": [
+        {
+          "text": "Çalışma planı",
+          "by": "mert",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "text": "Fabrikadaki sunucu",
+          "by": "can",
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "decisions": [],
+      "tasks": [],
+      "files": []
+    }
+  ],
+  "requests": [],
+  "measures": [
+    {
+      "key": "talimat",
+      "name": "Doğru talimat sürümünü bulma",
+      "unit": "dk",
+      "goal": 3,
+      "direction": "down",
+      "every": "month",
+      "product": "talimat",
+      "source": "Kalite bölümünde 20 arama",
+      "times_a_week": 40,
+      "minutes_each": 1,
+      "from": "2026-12-21",
+      "values": [25]
+    }
+  ],
+  "system_access": [],
+  "documents": [
+    {
+      "key": "gizlilik",
+      "shelf": "legal",
+      "title": "Gizlilik sözleşmesi",
+      "state": "signed",
+      "date": "2026-11-30",
+      "ends_on": null,
+      "lines": ["İki tarafı da bağlar.", "İş bittikten sonra üç yıl geçerlidir."],
+      "file": {
+        "name": "Gizlilik sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 215040
+      },
+      "at": "2026-12-24T08:20:00+03:00"
+    },
+    {
+      "key": "hizmet",
+      "shelf": "legal",
+      "title": "Hizmet sözleşmesi",
+      "state": "signed",
+      "date": "2026-12-18",
+      "ends_on": "2027-12-17",
+      "lines": ["Süre bir yıl.", "İki ürün kapsamda: talimat arşivi ve kalite bölümünün beyni."],
+      "file": {
+        "name": "Hizmet sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 481280
+      },
+      "at": "2026-12-24T08:21:00+03:00"
+    },
+    {
+      "key": "veri",
+      "shelf": "legal",
+      "title": "Kişisel veri işleme sözleşmesi",
+      "state": "to_sign",
+      "date": "2026-12-18",
+      "ends_on": null,
+      "lines": ["Veri fabrikanın sunucusundan çıkmaz.", "Her erişim kaydedilir."],
+      "file": {
+        "name": "Kişisel veri işleme sözleşmesi.pdf",
+        "type": "application/pdf",
+        "bytes": 266240
+      },
+      "at": "2026-12-24T08:22:00+03:00"
+    }
+  ],
+  "files": [],
+  "private_note": {
+    "by": "ada",
+    "at": "2026-12-24T08:00:00+03:00",
+    "text": "Sunucu fabrikada. Uzaktan erişim yalnızca bilgi işlem açınca."
+  },
+  "drafts": [],
+  "visits": {}
+}

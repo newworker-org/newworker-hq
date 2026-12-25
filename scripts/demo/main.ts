@@ -32,6 +32,7 @@ import { readThingsConfig } from "../../services/access/src/work/things-config.j
 import { FIXTURES, TEAM_FOLDER, yaml } from "../../services/access/test/customer/sample.js";
 import { REPO_ROOT } from "../lib/config.js";
 import { dropWhenFree, LOCAL_DATABASE_URL, withClient, withDatabaseName } from "../lib/db.js";
+import { loadHubSamples } from "../lib/hub-samples.js";
 import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
@@ -237,6 +238,8 @@ async function demo() {
     await ensureLogins(owner, {});
     const { ACCESS_DATABASE_URL: access } = loginUrls(owner, {});
     const email = await fill(owner, access);
+    // The hub's two customers too. No page shows them yet.
+    await loadHubSamples(owner);
     const [server, endPool] = await web(access, email, files);
     const { port } = server.address() as { port: number };
     close = async () => {
