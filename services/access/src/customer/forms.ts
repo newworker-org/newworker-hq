@@ -166,6 +166,11 @@ const signal = z.strictObject({
   customer_question: line().optional(),
   /** Questions whose answers are names: they stand under the customer's question, so it is clear whom it means. */
   names_from: z.array(key).min(1).optional(),
+  /**
+   * The signal it falls with. Its points hold only while the other question isn't answered with "none": an event is worth a
+   * call while no film for it is out. Both have to speak of the same event (same-event.ts).
+   */
+  falls_with: key.optional(),
   full: mark.extend({ points: z.number().int().min(1) }),
   half: mark
     .extend({
@@ -650,6 +655,18 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
     if (s.half?.agent_only && !s.customer_question)
       say(`signal ${s.key}: agent_only belongs to a signal with a customer_question`);
     for (const q of s.names_from ?? []) known(`signal ${s.key}`, q, team.questions, "question");
+    if (s.falls_with === undefined) continue;
+    const other = signals.find((x) => x.key === s.falls_with);
+    if (s.falls_with === s.key) say(`signal ${s.key}: it can't fall with itself`);
+    else if (!other) say(`signal ${s.key}: there is no signal "${s.falls_with}"`);
+    else {
+      if (other.falls_with) say(`signal ${s.key}: "${other.key}" falls with another itself`);
+      if (!team.questions.some((q) => [s.key, other.key].every((k) => q.feeds.includes(k))))
+        say(
+          `signal ${s.key}: no question feeds it and "${other.key}", so they never name the same event`,
+        );
+    }
+    if (!s.events) say(`signal ${s.key}: falls_with belongs to a signal with events`);
   }
 
   // stop rules

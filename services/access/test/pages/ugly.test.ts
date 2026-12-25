@@ -19,7 +19,9 @@ import { bomb, fileOf, nested, round } from "./sample-pdf.js";
 
 const PAGE = 5_242_880;
 const ROBOTS = 524_288;
-const TEXT = 200_000;
+const { maxChars: TEXT, pdf: FILE } = readPagesConfig();
+/** The words of a file may be longer than those of a page. */
+const WORDS = FILE.charsMost;
 const SECOND = 1000;
 /** A whole page of this size is long work for its parser alone, and a busy machine takes three times as long as an idle one.
  * What grows faster than the page takes minutes here. */
@@ -120,17 +122,17 @@ describe("a text without one full stop", () => {
 
 describe("the numbers in a file", () => {
   it.each<[string, () => string]>([
-    ["digits and nothing else", () => full("1", TEXT)],
-    ["digits in groups", () => full("123 ", TEXT)],
-    ["stars", () => full("*", TEXT)],
-    ["stars in groups", () => full("1** ", TEXT)],
-    ["numbers that are covered in part", () => each((i) => `${i % 90}*******${i % 90} `, TEXT)],
-    ["the word for such a number", () => full("kimlik no ", TEXT)],
-    ["the word, and spaces", () => full(" ", TEXT, "T.C. Kimlik No")],
-    ["whole numbers side by side", () => full("10000000146", TEXT)],
-    ["telephones side by side", () => full("05321234567", TEXT)],
-    ["an address that never ends", () => full("a.", TEXT, "ornek@")],
-    ["signs of an address", () => full("@", TEXT)],
+    ["digits and nothing else", () => full("1", WORDS)],
+    ["digits in groups", () => full("123 ", WORDS)],
+    ["stars", () => full("*", WORDS)],
+    ["stars in groups", () => full("1** ", WORDS)],
+    ["numbers that are covered in part", () => each((i) => `${i % 90}*******${i % 90} `, WORDS)],
+    ["the word for such a number", () => full("kimlik no ", WORDS)],
+    ["the word, and spaces", () => full(" ", WORDS, "T.C. Kimlik No")],
+    ["whole numbers side by side", () => full("10000000146", WORDS)],
+    ["telephones side by side", () => full("05321234567", WORDS)],
+    ["an address that never ends", () => full("a.", WORDS, "ornek@")],
+    ["signs of an address", () => full("@", WORDS)],
   ])("%s", (_, text) => {
     const words = text();
     ends(() => withoutNumbers(words));
@@ -140,10 +142,10 @@ describe("the numbers in a file", () => {
 
 describe("the text of a file", () => {
   it.each([SHEET, `a${SHEET}`, ` ${SHEET}`, "a "])("%j", (unit) => {
-    const text = full(unit, TEXT);
+    const text = full(unit, WORDS);
     ends(() => numbered(text));
     ends(() => sheetOf(text, "Örnek cümle burada durmaz."));
-    ends(() => sheetOf(text, `${full(unit, TEXT / 2)}x`));
+    ends(() => sheetOf(text, `${full(unit, WORDS / 2)}x`));
   });
 });
 
@@ -154,8 +156,8 @@ describe("a PDF", () => {
   const lines = (n: number, words: string) =>
     text(each((i) => `1 0 0 1 50 ${i % 2 ? 100 : 700} Tm (${words}) Tj `, n * 30));
   /** What our own code makes of a page has no part that grows faster than the page. */
-  it("of 100,000 short lines is read in its time", async () => {
-    const seen = await pdfReader(pdf)(fileOf([lines(100_000, "aaaa")]));
+  it("of 120,000 short lines is read in its time", async () => {
+    const seen = await pdfReader(pdf)(fileOf([lines(120_000, "aaaa")]));
     expect("fault" in seen ? seen : seen.pages.map((p) => p.length)).toEqual([pdf.charsMost]);
   }, 30_000);
 

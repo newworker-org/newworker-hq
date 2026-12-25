@@ -51,6 +51,7 @@ export const SCORE_HELD_BACK = [
   "too_old",
   "replaced",
   "not_yet",
+  "fell_with",
 ] as const;
 /** What a claim says of a page it looked at. "part": seen, but not whole. */
 export const PAGE_OPENED = ["content", "part", "refused", "empty"] as const;

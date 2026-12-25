@@ -16,6 +16,7 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .reason>.claim>summary{font-size:20px;line-height:1.4}
 .answer h2{font-size:32px;line-height:1.2}
 .big{font-size:18px;margin-block-start:4px}
+.found~.big{margin-block-start:16px}
 .label{color:var(--nw-grey-5);font-size:14px}
 .now{margin-block-start:16px}
 .says>.claim>summary{font-size:18px}
@@ -100,6 +101,14 @@ dd{margin-block-end:10px}
 }
 @media print{html{background:none;color:var(--nw-night)}}
 `;
+
+/** The tokens out of HQ's style, as they go into a file. What we noted beside them is ours, and the file goes to a customer. */
+export function tokensOf(css: string): string {
+  const bare = css.replace(/[ \t]*\/\*[\s\S]*?\*\/(?:[ \t]*\n)?/g, "");
+  const tokens = /:root \{[^}]*\}/.exec(bare)?.[0];
+  if (!tokens) throw new Error("The style has no :root with the tokens");
+  return tokens;
+}
 
 /** The plain forms of the pages HQ itself shows. A copy has none. */
 export const FORMS = `

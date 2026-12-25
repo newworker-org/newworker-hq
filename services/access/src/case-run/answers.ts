@@ -177,9 +177,10 @@ function how(look: Look): string {
 export type PageFrame = {
   /** Its number in this talk. */
   n: number;
-  /** How much text of it is told at once, and how many links of its menu. */
+  /** How much text of it is told at once, and how many links of its menu and inside it. */
   chars: number;
   menu: number;
+  links: number;
   /** Addresses the agent has already: they are not told again. */
   knows: ReadonlyMap<string, string>;
   /** A page with fewer letters of its own shows nothing missing. */
@@ -196,32 +197,38 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
   const here = new URL(look.final).origin;
   const had = new Set([...frame.knows.values(), ...itself].map(same));
   /** The links nobody told it yet. On the same site the address begins with "/". */
-  const linksOf = (links: readonly Link[], most: number) =>
-    links
-      .filter((l) => {
-        const key = same(l.address);
-        return key !== null && !had.has(key) && had.add(key);
-      })
-      .slice(0, most)
-      .map((l) => {
-        const short = l.address.startsWith(`${here}/`) ? l.address.slice(here.length) : l.address;
-        // "/iletisim" of another site was told before: this one is told in full, so each stands for one page.
-        const shown = frame.knows.has(short) ? l.address : short;
-        knows[shown] = l.address;
-        return `- ${l.words.slice(0, 100)}: ${shown}`;
-      });
+  const linksOf = (links: readonly Link[], most: number) => {
+    const fresh = links.filter((l) => {
+      const key = same(l.address);
+      return key !== null && !had.has(key) && had.add(key);
+    });
+    const lines = fresh.slice(0, most).map((l) => {
+      const short = l.address.startsWith(`${here}/`) ? l.address.slice(here.length) : l.address;
+      // "/iletisim" of another site was told before: this one is told in full, so each stands for one page.
+      const shown = frame.knows.has(short) ? l.address : short;
+      knows[shown] = l.address;
+      return `- ${l.words.slice(0, 100)}: ${shown}`;
+    });
+    return { lines, left: fresh.length - lines.length };
+  };
   const list = (name: string, lines: string[]) => (lines.length > 0 ? [name, ...lines] : []);
 
   const { text, of } = partOf(numbered(look.text), frame.chars, 1) ?? { text: "", of: 1 };
   const seen: Seen = look;
+  const inside = linksOf(seen.links, frame.links);
+  const left = inside.left + (seen.linksLeft ?? 0);
   const said = seen.pictures.said.map((s) => `"${s}"`).join("; ");
   const page = [
     `Title: ${seen.title}`,
     `Its own day: ${seen.date ?? "none"}`,
     ...(seen.changed ? [`Changed: ${seen.changed}`] : []),
     ...["", text.trimEnd(), ""],
-    ...list("Links in it:", linksOf(seen.links, Number.POSITIVE_INFINITY)),
-    ...list("Menu and foot:", linksOf(seen.menu, frame.menu)),
+    ...list("Links in it:", inside.lines),
+    // What it isn't told it can't know: a report it looks for may be among them.
+    ...(left > 0
+      ? [`(${left} more ${left === 1 ? "link in it is" : "links in it are"} not told here)`]
+      : []),
+    ...list("Menu and foot:", linksOf(seen.menu, frame.menu).lines),
     ...(seen.channels.length > 0 ? [`Channels it names: ${seen.channels.join(" ")}`] : []),
     ...list(
       "Films on it:",

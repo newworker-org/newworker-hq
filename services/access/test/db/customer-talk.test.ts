@@ -231,6 +231,38 @@ describe("a talk", () => {
     },
   );
 
+  it("calls a file what the link to it said, and not what the file says of itself", async () => {
+    const { run, caseId } = await ordered();
+    const at = (name: string) => `${SITE}/rapor/${name}.pdf`;
+    const file = (name: string) =>
+      page(at(name), { title: "30.06.2022", text: "Reklam gideri arttı.", file: true });
+    const links = [
+      { words: "Eylül 2026 raporu", address: at("a") },
+      { words: "İndir", address: at("b") },
+    ];
+    w.web[`${SITE}/`] = page(`${SITE}/`, { title: "Örnek", text: "Raporlar", links });
+    for (const name of ["a", "b"]) w.web[at(name)] = file(name);
+    w.plays(
+      OPEN_HOME,
+      does("open", { address: at("a") }),
+      does("open", { address: at("b") }),
+      "cut",
+      "cut",
+    );
+    await converse(running(), talking(run));
+    const kept = await owner("select title from case_page where case_id = $1 order by at, id", [
+      caseId,
+    ]);
+    expect(kept.map((p) => p.title).toSorted()).toEqual([
+      "30.06.2022",
+      "Eylül 2026 raporu",
+      "Örnek",
+    ]);
+    const said = (await stepsOf(run)).filter((s) => s.kind === "page").map((s) => s.message);
+    expect(said[1]).toMatchObject({ page: { title: "Eylül 2026 raporu" } });
+    expect((said[1] as { text: string }).text).toContain("Title: Eylül 2026 raporu");
+  });
+
   it("whose program has no time left breaks off its call, counts it, and asks again later", async () => {
     const { run, caseId } = await ordered();
     const cut = new AbortController();

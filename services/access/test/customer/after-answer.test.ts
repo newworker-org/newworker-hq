@@ -34,4 +34,9 @@ describe("what one answer makes of the points", () => {
     const after = afterAnswer({ gives: 0, has: 5, could: 10 }, [], { ...now, possible: 90 });
     expect(after).toMatchObject({ outcome: "under_line", canReach: true });
   });
+
+  it("a no that takes another answer along costs the points of both", () => {
+    const after = afterAnswer({ gives: 0, has: 5, could: 10, takes: 12 }, [4, 4], now);
+    expect(after).toMatchObject({ points: 42, outcome: "under_line" });
+  });
 });

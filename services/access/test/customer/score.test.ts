@@ -637,3 +637,112 @@ describe("a stop rule that code answers from the customer's list", () => {
     expect(owner({ mark: "guess" })).toMatchObject({ outcome: "one_answer", asks: KEY });
   });
 });
+
+describe("an answer that falls with another", () => {
+  // The change brings its 25 points only while the supplier's price is still open, and somebody of theirs knows that.
+  const falls = () => {
+    const v = version();
+    for (const s of v.team.score.flatMap((p) => p.signals))
+      if (s.key === "recent_change") s.falls_with = "our_share";
+    return v;
+  };
+  const rise = (id: string, more: Partial<ClaimFact> = {}) =>
+    claim(id, { question: "changed", event: "price_rise", happenedOn: "2026-12-01", ...more });
+  const theirs = (value: Said["said"]) =>
+    claim("told", { question: "our_share", who: "theirs:a-person", value });
+  const after = (
+    about: string[],
+    value: Said["said"],
+    claims: ClaimFact[],
+    ...later: Said[]
+  ): ReturnType<typeof run> =>
+    run(
+      [
+        signal("recent_change", "full", ["a"]),
+        signal("our_share", "unknown", about),
+        signal("our_share", value, ["told"]),
+        ...later,
+      ],
+      [rise("a"), theirs(value), ...claims],
+      { version: falls() },
+    );
+  const change = (s: ReturnType<typeof run>) => {
+    const { answer, heldBack, proven, possible } = lineOf(s, "recent_change");
+    return { answer, heldBack, proven, possible };
+  };
+  const STANDS = { answer: "full", heldBack: null, proven: 25, possible: 25 };
+  const FELL = { answer: "unknown", heldBack: "fell_with", proven: 0, possible: 25 };
+
+  it("a person's none takes it along, when both speak of the same event", () => {
+    const s = after(["a"], "none", []);
+    expect(change(s)).toEqual(FELL);
+    expect(lineOf(s, "recent_change")).toMatchObject({ said: "full", claims: ["a"] });
+    expect(lineOf(s, "our_share")).toMatchObject({ answer: "none", proven: 0, possible: 0 });
+  });
+
+  it("any other answer of theirs leaves it", () => {
+    expect(change(after(["a"], "full", []))).toEqual(STANDS);
+    expect(change(after(["a"], "unknown", []))).toEqual(STANDS);
+  });
+
+  it("a none about another event leaves it", () => {
+    const other = rise("b", { event: "new_owner", happenedOn: "2026-12-10" });
+    expect(change(after(["b"], "none", [other]))).toEqual(STANDS);
+    // The same kind of event on another day is another one, and an answer that names no event speaks of none.
+    expect(change(after(["b"], "none", [rise("b", { happenedOn: "2026-12-10" })]))).toEqual(STANDS);
+    expect(change(after(["b"], "none", [claim("b")]))).toEqual(STANDS);
+    expect(change(after([], "none", []))).toEqual(STANDS);
+  });
+
+  it("the same event from another page, or with its day put right, is the same", () => {
+    expect(change(after(["b"], "none", [rise("b")]))).toEqual(FELL);
+    const wrongDay = rise("b", { happenedOn: "2026-11-28", place: "gone" });
+    const right = run(
+      [
+        signal("our_share", "unknown", ["b"]),
+        signal("our_share", "none", ["told"]),
+        signal("recent_change", "full", ["a"]),
+      ],
+      [wrongDay, theirs("none"), rise("a", { corrects: ["b"] })],
+      { version: falls() },
+    );
+    expect(change(right)).toEqual(FELL);
+  });
+
+  it("an agent answers again with another event, and that one counts. Code picks none itself", () => {
+    const owner = rise("b", { event: "new_owner", happenedOn: "2026-12-10" });
+    expect(change(after(["a"], "none", [owner]))).toEqual(FELL);
+    expect(change(after(["a"], "none", [owner], signal("recent_change", "half", ["b"])))).toEqual({
+      ...{ answer: "half", heldBack: null, proven: 10, possible: 10 },
+    });
+    // With the same event again nothing changes, and what an agent later says about the other question takes nothing back.
+    expect(change(after(["a"], "none", [], signal("recent_change", "full", ["a"])))).toEqual(FELL);
+    expect(change(after(["a"], "none", [owner], signal("our_share", "unknown", ["b"])))).toEqual(
+      FELL,
+    );
+  });
+
+  it("an agent's none takes it along too, while its page holds", () => {
+    const shown = (verdict: ClaimFact["verdict"]) =>
+      run(
+        [signal("recent_change", "full", ["a"]), signal("our_share", "none", ["a", "b"])],
+        [rise("a"), claim("b", { verdict })],
+        { version: falls() },
+      );
+    expect(change(shown("holds"))).toEqual(FELL);
+    expect(change(shown("does_not_hold"))).toEqual(STANDS);
+  });
+
+  it("a none to it stays a none", () => {
+    const s = run(
+      [
+        signal("recent_change", "none", ["a"]),
+        signal("our_share", "unknown", ["a"]),
+        signal("our_share", "none", ["told"]),
+      ],
+      [rise("a"), theirs("none")],
+      { version: falls() },
+    );
+    expect(change(s)).toEqual({ answer: "none", heldBack: null, proven: 0, possible: 0 });
+  });
+});

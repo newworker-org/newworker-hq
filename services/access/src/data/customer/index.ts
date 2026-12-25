@@ -12,6 +12,7 @@ import {
   firstOn,
   keepPage,
   linesOf,
+  linkWords,
   type ReadPage,
   shutFor,
   sitesToRead,
@@ -219,6 +220,9 @@ export function customers(pool: DbPool, clock: Clock) {
         await runs.writeCaseStep(tx, run.id, step);
         return true;
       }),
+    /** What a page this run read calls the file at this address. */
+    linkWords: (run: runs.RunHeld, address: string) =>
+      inRun(run, RUNNER, (tx) => linkWords(tx, run.id, address)),
     pageWords: (run: runs.RunHeld, pageId: string) =>
       inRun(run, RUNNER, (tx) => wordsOf(tx, pageId)),
     /**

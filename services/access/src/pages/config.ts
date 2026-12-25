@@ -27,6 +27,7 @@ const shape = z
       memory_mb: z.number().int().min(200).max(2000),
       max_bytes: z.number().int().min(100_000),
       pages_most: z.number().int().min(1).max(2000),
+      max_chars: z.number().int().min(1000),
     }),
     words_days: z.number().int().min(1).max(90),
   })
@@ -52,7 +53,7 @@ const shape = z
     },
     pdf: {
       ...{ ms: c.pdf.ms, memoryMb: c.pdf.memory_mb, maxBytes: c.pdf.max_bytes },
-      ...{ pagesMost: c.pdf.pages_most, charsMost: c.max_chars },
+      ...{ pagesMost: c.pdf.pages_most, charsMost: c.pdf.max_chars },
     },
   }));
 export type PagesConfig = z.output<typeof shape>;

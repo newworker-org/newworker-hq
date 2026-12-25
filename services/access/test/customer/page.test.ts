@@ -420,6 +420,17 @@ describe("the score", () => {
     expect(none).not.toMatch(/\b0 \/ (60|40)/);
   });
 
+  it("the open points beside the parts add up to those the answer speaks of", () => {
+    const html = page(halfOpen(60));
+    const text = closed(html);
+    // 45 proven, 100 possible: 20 without an answer and 20 that hang on the customer in one part, 15 in the other.
+    inOrder(text, "45 puan aldı", "100’e çıkabilir");
+    inOrder(text, "Güvenli mi", "bir sorunun cevabı yok, 20 puan", "cevabınızla 20 puan daha");
+    const beside = [...html.matchAll(/(?:cevabı yok,|cevabınızla) (\d+) puan/g)];
+    const open = beside.reduce((n, m) => n + Number(m[1]), 0);
+    expect(open).toBe(100 - 45);
+  });
+
   it("a missing fact is unknown, never zero", () => {
     inOrder(
       seen(),
@@ -451,16 +462,72 @@ describe("the score", () => {
     const html = page(broke);
     inOrder(
       closed(html),
-      ...["Önce tek cevap", "Sizden bir cevap bekliyoruz", "İflas etmiş: bu doğru mu?"],
-      ...["Karar yayımlanmış.", "Konkordato ya da iflas kaydı bulunmadı."],
-      "Evet derseniz dosya kapanır, hayır derseniz sürer.",
+      ...["Önce tek cevap", "Sizden bir cevap bekliyoruz"],
+      ...["İflas etmiş.", "Karar yayımlanmış.", "Konkordato ya da iflas kaydı bulunmadı."],
+      "Bu, Örnek Ambalaj ile çalışmanıza engel mi?",
+      ...["“Evet, engel”", "dosya kapanır", "“Hayır, değil”", "dosya sürer"],
     );
     expect(closed(html)).not.toContain("bilmediğini");
     const after = closed(page({ ...broke, told: doesNotKnow("bankrupt") }));
     inOrder(
       after,
-      ...["Önce tek cevap", "İflas etmiş: bu doğru mu?", "Karar yayımlanmış."],
-      "Örnek Yönetici bilmediğini söyledi (25.12.2026). Bilen başka biri evet ya da hayır diyene kadar dosya burada bekler.",
+      ...["Önce tek cevap", "Karar yayımlanmış.", "engel mi?"],
+      "Örnek Yönetici bilmediğini söyledi (25.12.2026). Bilen başka biri yanıtlayana kadar dosya burada bekler.",
+    );
+  });
+
+  /** The rule waits for a person, and so do the questions about the points. */
+  const ruleAndMore = (why: string, line: number): Change => ({
+    mode: "one",
+    claims: (f) => {
+      f.stops = [{ rule: "bankrupt", answer: "yes", claims: ["c"], why }];
+    },
+    version: (v) => (v.team.limits.line = line),
+  });
+
+  it("the agent's yes to a rule doesn't stand under a question that a yes answers", () => {
+    const text = closed(page(ruleAndMore("Evet: karar yayımlanmış.", 60)));
+    inOrder(text, "İflas etmiş.", "Karar yayımlanmış.", "engel mi?");
+    expect(text).not.toContain("Evet:");
+  });
+
+  it("beside the rule stand the questions that could still carry the points over the line", () => {
+    const text = closed(page(ruleAndMore("Karar yayımlanmış.", 75)));
+    inOrder(
+      text,
+      ...["Önce iki soruyu yanıtlayın", "Sizden 2 cevap bekliyoruz"],
+      ...["engel mi?", "“Hayır, değil”", "dosya sürer"],
+      "Engel değilse",
+      ...["Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?", "tek başına yeter"],
+      "Bu tedarikçi 100 üzerinden 65 puan aldı. Şimdilik aramayın.",
+      "Kurallarınızda yukarıdaki soru dışında bir engel yok.",
+    );
+    inOrder(
+      opened(page(ruleAndMore("Karar yayımlanmış.", 75)), "Bu tedarikçiden alımınız", "first"),
+      ...["“Dörtte birden fazla”", "80 puan", "75’e ulaşır."],
+      ...["“Daha az”", "65 puan", "75’e yetmez."],
+    );
+    // Over the line already, or out of reach: then only the rule decides.
+    for (const line of [60, 95])
+      expect(closed(page(ruleAndMore("Karar yayımlanmış.", line)))).toContain("Önce tek cevap\n");
+  });
+
+  it("where one more answer isn't enough beside the rule, it says how many it takes", () => {
+    const two = ruleAndMore("Karar yayımlanmış.", 95);
+    const html = page({
+      ...two,
+      version: (v) => {
+        v.team.limits.line = 95;
+        for (const s of v.team.score.flatMap((p) => p.signals))
+          if (s.key === "backup_plant") s.customer_question = "İkinci tesisini gördünüz mü?";
+      },
+    });
+    inOrder(
+      closed(html),
+      ...["Önce üç soruyu yanıtlayın", "Sizden 3 cevap bekliyoruz", "engel mi?"],
+      "Engel değilse",
+      "95’e ulaşmak için bu 2 sorunun da iyi çıkması gerekir.",
+      ...["İkinci tesisini gördünüz mü?", "dörtte birinden fazla mı?"],
     );
   });
 
@@ -481,11 +548,19 @@ describe("the score", () => {
         page({
           mode: "one",
           claims: (f) => (f.stops = [{ rule: "bankrupt", answer: "yes", claims: ["c"], why }]),
-          version: (v) => (v.profile.clients = clients.map((name) => ({ name }))),
+          version: (v) =>
+            (v.profile.clients = clients.map((name) => ({
+              ...{ name, sells: "Süt ve peynir", address: "https://sut.example/" },
+            }))),
         }),
       );
-    expect(asks(["Örnek Süt", "Örnek Sütlaç"])).toContain("İflas etmiş: Örnek Süt. Bu doğru mu?");
-    expect(asks(["Örnek Sü"])).toContain("İflas etmiş: bu doğru mu?");
+    const text = asks(["Örnek Süt", "Örnek Sütlaç"]);
+    expect(text).toContain("İflas etmiş: Örnek Süt.");
+    // What we say of the client has a source too: the client's own site.
+    inOrder(text, why, "Müşteriniz", "Örnek Süt: Süt ve peynir,", "sut.example", "engel mi?");
+    expect(text).not.toContain("Sütlaç:");
+    expect(asks(["Örnek Sü"])).toContain("İflas etmiş.");
+    expect(asks(["Örnek Sü"])).not.toContain("Müşteriniz");
   });
 
   it("one answer missing: the question to the customer, and what each answer would make of it", () => {
@@ -586,7 +661,7 @@ describe("the score", () => {
     const html = page(halfOpen(60));
     const text = closed(html);
     expect(text).toContain(
-      "Bu tedarikçi 100 üzerinden 45 puan aldı. 60’a ulaşırsa arama için gerekenler aşağıda hazır. 3 sorunun cevabı kesin değil: puan 25’e inebilir, 100’e çıkabilir.",
+      "Bu tedarikçi 100 üzerinden 45 puan aldı. Şimdilik aramayın. 60’a ulaşırsa arama için gerekenler aşağıda hazır. 3 sorunun cevabı kesin değil: puan 25’e inebilir, 100’e çıkabilir.",
     );
     // What a call needs stands right below, so nothing above it advises against one.
     expect(text).not.toContain("önermiyoruz");
@@ -685,6 +760,60 @@ describe("the score", () => {
     expect(closed(page(halfOpen(60)))).toContain(`${FIRST}“İki yılda`);
   });
 
+  describe("points that fall with another answer", () => {
+    /** The price rise counts only while they buy little from this supplier. Both answers speak of the same rise. */
+    const falls = (more: Partial<NonNullable<Change>> = {}, about = "b"): Change => ({
+      ...halfOpen(75),
+      claims: (f) => {
+        halfOpen(75)?.claims?.(f);
+        const [, rise] = f.claims;
+        if (rise) f.claims.push({ ...rise, key: "x", event: "new_owner", text: "Şirket satıldı." });
+        for (const s of f.signals) if (s.signal === "our_share") s.claims.push(about);
+      },
+      checks: (f) => f.checks.push({ claim: 6, verdict: "holds", saw: "Haber bunu söylüyor." }),
+      version: (v) => {
+        halfOpen(75)?.version?.(v);
+        for (const s of v.team.score.flatMap((p) => p.signals))
+          if (s.key === "recent_change") s.falls_with = "our_share";
+      },
+      ...more,
+    });
+    const SHARE = "Alımımızın büyük parçası bu tedarikçiden mi?";
+
+    it("are counted into the lowest number, and into the answer that takes them", () => {
+      const html = page(falls());
+      // 45 points. A no to both questions leaves neither the 20 of the one nor the 25 of the rise.
+      expect(closed(html)).toContain("puan 0’a inebilir, 100’e çıkabilir.");
+      inOrder(
+        opened(html, "Bu tedarikçiden alımınız", "first"),
+        ...["“Dörtte birden fazla”", "60 puan"],
+        ...["“Daha az”", "20 puan"],
+        "“Taze ve tarihli bir değişiklik var mı?” sorusunun 25 puanı da düşer. 75’e yetmez.",
+      );
+      expect(words(html)).toContain(
+        `Cevabınıza bağlı: “${SHARE}” sorusuna hayır derseniz bu 25 puan da düşer.`,
+      );
+    });
+
+    it("stay when the other answer speaks of another event", () => {
+      const html = page(falls({}, "x"));
+      expect(closed(html)).toContain("puan 25’e inebilir, 100’e çıkabilir.");
+      expect(words(html)).not.toContain("da düşer.");
+    });
+
+    it("are gone after a no, with the reason, and what stood there still stands", () => {
+      const told = { key: "our_share", answer: "none", text: "Çok az alıyoruz." } as const;
+      const html = page(falls({ told }));
+      expect(closed(html)).toContain("Bu tedarikçi 100 üzerinden 20 puan aldı.");
+      inOrder(
+        words(html),
+        ...["Taze ve tarihli bir değişiklik var mı?", "bilinmiyor"],
+        `Cevap “tam” idi ama sayılmadı: “${SHARE}” sorusunun cevabı hayır.`,
+        "Kavanoz fiyatlarına yüzde 12 zam yaptı.",
+      );
+    });
+  });
+
   it("says who is asked and until when, and then no step says the same again", () => {
     const step = "Müşteri bir soruyu yanıtlar";
     const waits = (owner: string, next_step = step): Change => ({
@@ -734,6 +863,21 @@ describe("the score", () => {
 });
 
 describe("a claim", () => {
+  it("what the checker wrote for us stays with us", () => {
+    const saw = (words: string) =>
+      seen({ checks: (f) => f.checks.map((c) => Object.assign(c, { saw: words })) });
+    const TAG = "Kişi etiketi eksik.";
+    const MORE = "Kişi hakkında fazla bilgi.";
+    for (const before of [TAG, MORE, `${TAG} ${MORE}`]) {
+      const text = saw(`${before} Oran ve tarih aynı.`);
+      expect(text).toContain("Doğruladı. Oran ve tarih aynı.");
+      expect(text).not.toMatch(/Kişi (etiketi|hakkında)/);
+    }
+    expect(saw(TAG)).not.toMatch(/Kişi (etiketi|hakkında)/);
+    // The same words inside a sentence belong to it.
+    expect(saw("Haberde de Kişi etiketi eksik.")).toContain("Haberde de Kişi etiketi eksik.");
+  });
+
   it("a mark after a sentence stands in brackets for whoever hears or copies the page", () => {
     const guess = page().replace(/<[^>]*>/g, "");
     expect(guess).toMatch(/genel müdür yürütüyor olabilir\.\s\(tahmin\)/);
@@ -1012,7 +1156,7 @@ describe("a fact that was corrected", () => {
 describe("a rule that code answered from the customer's list", () => {
   it("not on it: it waits with the other answered rules, with the list and its day", () => {
     expect(closed(page())).toContain(
-      "Aramanıza engel bir şey bulmadık. “Çok küçük” kuralı sizden bir sayı bekliyor. Söylerseniz ona da bakarız.",
+      "Kurallarınıza takılan bir şey yok. “Çok küçük” kuralı sizden bir sayı bekliyor. Söylerseniz ona da bakarız.",
     );
     expect(seen()).toContain("Aranmayacaklar listenize bakıldı (25.12.2026): 1 ad var, bu ad yok.");
   });
@@ -1023,9 +1167,9 @@ describe("a rule that code answered from the customer's list", () => {
       text,
       "Önce tek cevap",
       "Sizden bir cevap bekliyoruz",
-      "Çalışılmayacaklar listesinde: bu doğru mu?",
-      "“Örnek Teneke” buna benziyor.",
-      "Evet derseniz dosya kapanır, hayır derseniz sürer.",
+      ...["Çalışılmayacaklar listesinde.", "“Örnek Teneke” buna benziyor."],
+      "Bu, Örnek Teneke Sanayi A.Ş. ile çalışmanıza engel mi?",
+      ...["“Evet, engel”", "dosya kapanır", "“Hayır, değil”", "dosya sürer"],
     );
     expect(text).not.toContain("cevap bulunamadı");
   });
@@ -1074,7 +1218,7 @@ describe("a case that is closed or set aside asks nobody anything", () => {
       for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
     },
   };
-  const ASKS = /bekliyoruz|derseniz|bu doğru mu|Cevabınıza göre|adresinde arayın|Önce tek cevap/;
+  const ASKS = /bekliyoruz|dosya kapanır|engel mi|Cevabınıza göre|adresinde arayın|Önce tek cevap/;
   const none = { next_step: null, next_on: null, owner: null };
   const closedNow = { state: "closed", kind: "closed", result: "dropped", ...none } as const;
   const aside = { state: "later", kind: "resting", next_step: "Yeniden bakılır" } as const;
@@ -1452,9 +1596,9 @@ describe("a rule that only warns", () => {
   it("without an official list, not knowing stays quiet: it waits with the other rules", () => {
     const html = page(recalled({ answer: "unknown", why: "Haberlerde bulamadık." }));
     expect(closed(html)).not.toMatch(/Ürünü toplatıldı|Karar verirken bilin/);
-    expect(closed(html)).toContain("Aramanıza engel bir şey bulmadık.");
+    expect(closed(html)).toContain("Kurallarınıza takılan bir şey yok.");
     inOrder(
-      opened(html, "Aramanıza engel"),
+      opened(html, "Kurallarınıza takılan"),
       "Ürünü toplatıldı",
       "bilinmiyor",
       "Haberlerde bulamadık.",

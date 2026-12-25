@@ -12,6 +12,7 @@ answer_tokens_cut: 16000
 
 page_chars: 12000         # how much of a page an agent sees at once. The next part is one more "open", and no lookup
 menu_elsewhere: 10        # the links of a site's menu it is told, where the site isn't the brand's own. There it is told all
+links_elsewhere: 40       # the links inside a page it is told there, those in the text first. On the brand's own site it is told all
 turns_over_lookups: 30    # an agent that asks more often than its lookups and this many times more goes round in circles
 
 # A page with fewer letters of its own than this, without its menu and foot, may be quoted and never shows that something

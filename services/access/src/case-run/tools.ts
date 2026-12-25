@@ -10,6 +10,8 @@ import { findIdentifiers } from "../model/finders.js";
 import type { Answer, Model } from "../model/index.js";
 import type { ModelTool } from "../model/provider.js";
 import { doorOf, type Lines } from "../pages/doors.js";
+import { fileTitle } from "../pages/file-name.js";
+import { withoutNumbers } from "../pages/numbers.js";
 import type { PageReader } from "../pages/reader.js";
 import { numbered } from "../pages/sheets.js";
 import { failureOf } from "../work/fail.js";
@@ -234,11 +236,17 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     }
     const ms = Math.round(performance.now() - began);
     if (n.cut.aborted) return "left";
+    // A file's own title is often the one of the file it was made from.
+    if ("title" in look && look.file) {
+      const words = await db.linkWords(run, look.address);
+      look = { ...look, title: withoutNumbers(fileTitle(words, look.title)) };
+    }
     const number = talk.pages.size + 1;
     const { text, knows } = pageAnswer(look, {
       ...{ n: number, chars: config.pageChars, knows: talk.knows },
       absentNeeds: config.absentNeedsChars,
       menu: ownSite(to) ? Number.POSITIVE_INFINITY : config.menuElsewhere,
+      links: ownSite(to) ? Number.POSITIVE_INFINITY : config.linksElsewhere,
     });
     // A page we stayed out of cost nobody anything.
     const used = look.opened === "shut" ? 0 : 1;

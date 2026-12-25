@@ -136,7 +136,7 @@ describe("the page reader", () => {
 
   it("names the links inside a page, those in its text first, each once and no more than so many", async () => {
     const list = Array.from(
-      { length: 60 },
+      { length: 160 },
       (_, i) => `<li><a href="/haber/${i}">Haber ${i}</a></li>`,
     );
     sites = {
@@ -161,7 +161,9 @@ describe("the page reader", () => {
       { words: "Haber 0", address: "http://ornek-dergi.example/haber/0" },
       { words: "Haber 1", address: "http://ornek-dergi.example/haber/1" },
     ]);
-    expect(links).toHaveLength(40);
+    expect(links).toHaveLength(120);
+    // Three before them, so 43 of the 160 are left out, and it says so.
+    expect(look).toMatchObject({ linksLeft: 43 });
   });
 
   it("counts the large pictures that say nothing, and gives the words of those that do", async () => {
@@ -652,6 +654,7 @@ describe("the page reader", () => {
         const look = await start().open(AT, doors());
         expect(look).toMatchObject({
           ...{ opened: "content", title: "Bülten Temmuz.pdf", date: null, links: [], menu: [] },
+          file: true,
           text: `${FIRST}\f${SECOND}`,
         });
       }
@@ -689,6 +692,19 @@ describe("the page reader", () => {
       expect(look).toMatchObject({ opened: "part", why: "cut" });
       const words = "text" in look ? look.text.split("\f") : [];
       expect([words.length, words.at(-1)]).toEqual([200, "Sayfa 200 burada durur."]);
+    });
+
+    it("may be longer than a page: a report has its numbers near its end", async () => {
+      const pages = Array.from({ length: 90 }, (_, i) => [`Sayfa ${i + 1}.`, ...wrapped(LONG)]);
+      sites = { [at]: pdf(wordsFile(pages)) };
+      const least = { maxChars: 1_000 };
+      const look = await start(least).open(AT, doors());
+      expect(look).toMatchObject({ opened: "content" });
+      expect("text" in look && look.text).toContain("Sayfa 90.");
+      const cut = { ...least, pdf: { ...CONFIG.pdf, charsMost: 5_000 } };
+      const part = await start(cut).open(AT, doors());
+      expect(part).toMatchObject({ opened: "part", why: "cut" });
+      expect("text" in part && part.text.length).toBeLessThanOrEqual(5_000);
     });
 
     it("may be larger than a page, and is not taken without end", async () => {

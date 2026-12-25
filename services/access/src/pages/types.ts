@@ -20,6 +20,10 @@ export type Seen = {
   unseen: string[];
   /** The links inside the page, outside its menu, those in its text first. To any site. */
   links: Link[];
+  /** How many more links it has inside: they are left out here. */
+  linksLeft?: number;
+  /** It is a file, and no page. */
+  file?: true;
   /** How many letters of its text are the page itself, and not its menu or foot. */
   own: number;
   /** Its large pictures: how many say nothing, and the words the others carry. What a picture shows is not read. Of a file:
