@@ -112,7 +112,7 @@ const webOf = (): Web => ({
 const jobOf = (run: TakenRun, address = SITE): ClaimsJob => ({
   ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock, case: address },
   ...{ by: { agent: "researcher", model: MODEL }, absentNeeds: config.absentNeedsChars },
-  ...{ before: new Map(), has: new Set(), said: new Set() },
+  ...{ before: new Map(), has: new Set(), said: new Set(), people: [], company: [] },
   words: async (p) => (await db.pageWords(run, p.id)) ?? [],
 });
 const talking = (run: TakenRun, more: Partial<Talking> = {}): Talking => ({

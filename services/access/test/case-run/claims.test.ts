@@ -33,6 +33,7 @@ function talk(pages = PAGES, more: Partial<ClaimsJob> = {}) {
     ...{ version: version(), stage: "card", depth: "quick", mode: "list", clock },
     ...{ case: "https://ornek-ambalaj.example", by: { agent: "researcher", model: "ornek-model" } },
     ...{ before: new Map(), has: new Set(), said: new Set(), absentNeeds: 600 },
+    ...{ people: [], company: ["Örnek Ambalaj"] },
     words: async (p) => WORDS[p.id] ?? [],
     ...more,
   });
@@ -185,6 +186,39 @@ describe("a piece of a researcher's work", () => {
 });
 
 describe("the whole of it", () => {
+  const NAME = "Örnek Kişioğlu";
+  const HEAD = {
+    ...{ key: "c", question: "buyer", mark: "sourced", about_person: "p1", page: 5, value: NAME },
+    ...{ text: `Satışı ${NAME} yürütüyor.`, quote: "Satış müdürü oldu" },
+  };
+  const SAYS = [...PAGES, page(5, { title: `${NAME} göreve başladı` })];
+  const words = async (p: PageSeen) =>
+    p.id === "id-5" ? ["Satış müdürü oldu", "Yeni tesis açıldı"] : (WORDS[p.id] ?? []);
+  const NEWS = {
+    ...{ key: "n", question: "owner", mark: "sourced", page: 5 },
+    ...{ text: "Yeni bir tesis açtı.", quote: "Yeni tesis açıldı" },
+  };
+  const labels = ({ file }: { file?: unknown }) =>
+    Object.fromEntries(claimsFile.parse(file).claims.map((c) => [c.key, c.about_person ?? null]));
+
+  it("gives a claim with a person's name their label, whichever of the two came first", async () => {
+    const t = talk(SAYS, { words });
+    expect((await t.hand({ claims: [NEWS, RISE] })).said.refused).toBeUndefined();
+    const answer = await t.hand({ claims: [HEAD, TROUBLE], ...ANSWERS, done: true });
+    expect(labels(answer)).toEqual({ n: "p1", b: null, c: "p1", d: null });
+    expect(claimsFaults(claimsFile.parse(answer.file), version(), new Set())).toEqual([]);
+  });
+
+  it("knows the people the case named before, and never takes the brand's own name for one", async () => {
+    const people = [{ label: "p4", name: NAME }];
+    const all = { claims: [NEWS, RISE, BUYER, TROUBLE], ...ANSWERS, done: true };
+    expect(labels(await talk(SAYS, { words, people }).hand(all))).toMatchObject({ n: "p4" });
+    const company = [NAME];
+    expect(labels(await talk(SAYS, { words, people, company }).hand(all))).toMatchObject({
+      n: null,
+    });
+  });
+
   const all = { claims: [OWNER, RISE, BUYER, TROUBLE], ...ANSWERS };
 
   it("becomes a claims/1 file that holds", async () => {

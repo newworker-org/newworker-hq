@@ -77,7 +77,7 @@ afterEach(() => {
 describe("the page reader", () => {
   it("reads a page: its words, its title, its day, its menu, its channels and its films", async () => {
     sites = {
-      "www.ornek-marka.example/tr": page(
+      "www.ornek-marka.example/tr/sabun": page(
         `<header><a href="/hikaye">Hikâyemiz</a><a href="https://baska.example/">Başka</a></header>
          <main><h1>Sabun</h1><p>${LONG}</p><p hidden>Görünmez</p><ul><li>Defne</li><li>Zeytin &amp; gül</li></ul></main>
          <section><h2>Ustamız anlatıyor</h2><video poster="/p.jpg"><source src="/film.webm"></video></section>
@@ -88,10 +88,10 @@ describe("the page reader", () => {
          <script type="application/ld+json">{"dateModified": "2026-12-03"}</script>`,
       ),
     };
-    const look = await start().open("http://www.ornek-marka.example/tr#ust", doors());
+    const look = await start().open("http://www.ornek-marka.example/tr/sabun#ust", doors());
     expect(look).toEqual({
-      ...{ opened: "content", address: "http://www.ornek-marka.example/tr", status: 200 },
-      ...{ final: "http://www.ornek-marka.example/tr", title: "Örnek sayfa" },
+      ...{ opened: "content", address: "http://www.ornek-marka.example/tr/sabun", status: 200 },
+      ...{ final: "http://www.ornek-marka.example/tr/sabun", title: "Örnek sayfa" },
       ...{ date: "2026-12-02T09:00:00+03:00", changed: "2026-12-03", at: expect.any(String) },
       text: `Hikâyemiz Başka\nSabun\n${LONG}\nDefne\nZeytin & gül\nUstamız anlatıyor\nİletişim Kanalımız`,
       menu: [
@@ -108,8 +108,28 @@ describe("the page reader", () => {
       own: `Sabun${LONG}DefneZeytin & gül`.length,
     });
     // One page, and nothing that stands on it.
-    expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt", "www.ornek-marka.example/tr"]);
+    expect(askedAt()).toEqual([
+      "www.ornek-marka.example/robots.txt",
+      "www.ornek-marka.example/tr/sabun",
+    ]);
     expect(asked.every((a) => a.agent === CONFIG.userAgent)).toBe(true);
+  });
+
+  it("takes no day from a home page: it says when the shop was set up, not when these words were written", async () => {
+    const dated = page(
+      `<main><p>${LONG}</p></main>`,
+      `<meta property="article:published_time" content="2023-06-15">
+       <script type="application/ld+json">{"dateModified": "2023-06-16"}</script>`,
+    );
+    sites = { "ornek-marka.example*": dated };
+    const days = async (path: string) => {
+      const look = await start().open(`http://ornek-marka.example${path}`, doors());
+      return look.opened === "content" && [look.date, look.changed];
+    };
+    for (const home of ["/", "/tr", "/en-us/", "/index.html", "/tr/index.php?utm_source=x"])
+      expect(await days(home), home).toEqual([null, null]);
+    for (const other of ["/haber", "/tr/hikaye", "/?p=123"])
+      expect(await days(other), other).toEqual(["2023-06-15", "2023-06-16"]);
   });
 
   it("names the links inside a page, those in its text first, each once and no more than so many", async () => {

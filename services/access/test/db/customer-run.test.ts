@@ -203,6 +203,8 @@ describe("a whole run", () => {
     expect(await state(id)).toEqual({ state: "done", reason: null, detail: null });
     expect(await caseState(caseId)).toBe("to_decide");
     expect(await claims(caseId)).toEqual([...FOUND, ...LINES]);
+    // Its page gets the list, so it knows which sites one of us wrote down.
+    expect((await db.toLookAt(caseId)).sites).toEqual(siteList().sources.map((s) => s.host));
     expect(await orders(id)).toEqual([
       ["quick", 1, MODELS.gather],
       ["gather", 1, MODELS.gather],

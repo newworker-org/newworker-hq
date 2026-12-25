@@ -28,6 +28,7 @@ import {
 } from "@hq/contracts";
 import { z } from "zod";
 import { doorOf, SEARCH_SITES_MOST, type SiteLine } from "../pages/doors.js";
+import { type Known, unlabelled } from "./labels.js";
 import { READING } from "./reading.js";
 
 const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
@@ -731,13 +732,14 @@ export function siteFaults(file: ClaimsFile, sites: readonly SiteLine[]): string
 
 /**
  * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
- * for already, "before" the number of each claim that is in it, with its question.
+ * for already, "before" the number of each claim that is in it, with its question. "known" are the people it named so far.
  */
 export function claimsFaults(
   file: ClaimsFile,
   { team }: VersionFile,
   answered: ReadonlySet<string>,
   before: ReadonlyMap<number, string> = new Map(),
+  known: Known = { people: [], company: [] },
 ): string[] {
   const faults = workFaults(file.work);
   const say = (text: string) => faults.push(text);
@@ -785,6 +787,11 @@ export function claimsFaults(
       if (isUnder(host, team.closed_hosts)) say(`${at}: ${host} is closed to us`);
     }
   }
+  const company = [file.case, ...known.company];
+  for (const [key, label] of unlabelled(file.claims, team, { ...known, company }))
+    say(
+      `claim ${key}: a person's name stands in it, so it needs their label: about_person "${label}"`,
+    );
   for (const t of file.ties) {
     for (const k of [t.from, t.to])
       if (typeof k === "string" && !claims.has(k)) say(`ties: there is no claim "${k}"`);

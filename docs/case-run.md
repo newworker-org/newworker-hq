@@ -100,6 +100,7 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 - An agent names a page **by its number**. The address, the title, the page's day, when it was read and whether it opened are written by code from what the reader kept.
 - **A quote is looked up at once,** letter by letter, in everything we kept of that page: its text, its title, and the words and addresses of its links, channels and films. Spaces, and the kinds of quotation marks and dashes, don't count.
 - What is refused comes back with its reason. **A claim that is refused twice is left out.** When its question has no other claim it becomes `unknown`, and the run says so.
+- **A person's label is written by code** where the agent left it out: a claim that holds the whole name of a person the case or this run has labelled gets that label, also when it came first. In a file handed in by command it is refused instead.
 - The same key again takes the place of the first. What was taken stands in the step, so nothing stands twice when the run goes on.
 - With `"done": true` the pieces become one `claims/1` file, which goes through the same rules as one that was handed in by command. What is still open is said once. The second `done` makes it `unknown`.
 - **Until then the claims are kept in the run, not in the case.** A run that stops for money keeps them and goes on with a higher limit.

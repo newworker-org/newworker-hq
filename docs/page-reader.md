@@ -24,7 +24,7 @@ After a refusal it never tries another name or another way in. Between two reque
 
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
-| `content` | The page was read: its text, its title, the day it gives for itself, the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
+| `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
 | `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |

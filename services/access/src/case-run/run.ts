@@ -3,6 +3,7 @@
 // does the whole run or ten do a piece each.
 
 import { isPerson } from "../customer/current.js";
+import { peopleIn } from "../customer/labels.js";
 import type { RunCase, RunPart, StepSaid, TakenRun } from "../data/customer/index.js";
 import type { PageReader } from "../pages/reader.js";
 import type { Clock } from "../platform/types.js";
@@ -165,6 +166,11 @@ async function talkOf(
           },
         }
       : {}),
+    people: peopleIn(
+      c.claims.map((k) => ({ ...k, about_person: k.aboutPerson })),
+      team,
+    ),
+    company: [c.name, ...c.otherNames],
     words: async (p) => (await db.pageWords(run, p.id)) ?? [],
     absentNeeds,
   });

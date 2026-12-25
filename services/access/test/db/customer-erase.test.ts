@@ -54,7 +54,12 @@ async function newCustomer(change: (c: CustomerFile) => void = () => {}) {
   const file = version();
   file.profile.customer = c.short;
   // Here a new head of buying is a recent change too, so a claim that names a person may stand behind points.
-  for (const q of file.team.questions) if (q.key === "buyer") q.feeds.push("recent_change");
+  // And nothing says that the question is about people, so a name without its label is taken, as in the cases of before.
+  for (const q of file.team.questions)
+    if (q.key === "buyer") {
+      q.feeds.push("recent_change");
+      delete q.about;
+    }
   await db.loadTeam({ productId, folder: "2026-12-25-1", version: file, who: by });
   return { customer: c, by, productId };
 }

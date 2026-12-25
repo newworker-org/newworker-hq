@@ -462,6 +462,28 @@ describe("a researcher's hand-in", () => {
     expect(await count("customer_log where case_id = $1 and object = 'work'", caseId)).toBe(0);
   });
 
+  it("a name the case knows needs its label in the next file too, and the brand's own name doesn't", async () => {
+    const { caseId } = await withCase();
+    const quoted = claims().claims[0];
+    const say = (text: string) => (f: ClaimsFile) =>
+      Object.assign(f.claims[0] ?? {}, { ...quoted, text });
+    const named = claims((f) =>
+      Object.assign(f.claims[4] ?? {}, {
+        ...quoted,
+        key: "e",
+        question: "buyer",
+        value: "Örnek Kişioğlu",
+      }),
+    );
+    await db.addClaims({ caseId, file: named, sha256: sha() });
+    const again = (text: string) =>
+      db.addClaims({ caseId, file: claims(say(text)), sha256: sha() });
+    expect(await refusal(again("Örnek Kişioğlu tesisi büyüttü."))).toBe(
+      'claim a: a person\'s name stands in it, so it needs their label: about_person "p1"',
+    );
+    await again("Örnek Ambalaj tesisi büyüttü.");
+  });
+
   it("a finished file is taken only while the case is worked on", async () => {
     const { caseId } = await withCase();
     const file = claims((f) => (f.stage = "file"));

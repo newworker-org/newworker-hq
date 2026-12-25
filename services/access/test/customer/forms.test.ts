@@ -448,6 +448,84 @@ describe("a researcher's file", () => {
     expect(check(changed(good, change)).join("\n")).toMatch(fault);
   });
 
+  describe("a person's name without their label", () => {
+    const NAME = "Örnek Kişioğlu";
+    /** The buyer is found, with the label p1, and claim a says something else. */
+    const found = (change: (a: Loose) => void, name = NAME) =>
+      changed(good, (v) => {
+        const [a, , , , e] = v.claims;
+        Object.assign(e, {
+          mark: "sourced",
+          value: name,
+          basis: null,
+          text: `Satışı ${name} yürütüyor.`,
+        });
+        Object.assign(e, { quote: `Satış müdürü ${name}`, source: { ...a.source } });
+        change(a);
+      });
+    const fault =
+      'claim a: a person\'s name stands in it, so it needs their label: about_person "p1"';
+
+    it.each<[string, (a: Loose) => void]>([
+      ["in its text", (a) => (a.text = `Örnek Holding'in başkanı ${NAME}'nun ağabeyi.`)],
+      ["in its value", (a) => (a.value = NAME)],
+      ["in its quote", (a) => (a.quote = "ÖRNEK KİŞİOĞLU: Holding çatısı altındayız.")],
+      ["in the title of its page", (a) => (a.source.title = `${NAME} ile söyleşi`)],
+      [
+        "in the address of its page",
+        (a) => (a.source.address = "https://ornek-dergi.example/ornek-kisioglu-ile-soylesi"),
+      ],
+    ])("is refused %s", (_, change) => {
+      expect(check(found(change))).toEqual([fault]);
+      const labelled = found((a) => {
+        change(a);
+        a.about_person = "p1";
+      });
+      expect(check(labelled)).toEqual([]);
+    });
+
+    it("is refused in a guess's basis too", () => {
+      const file = found((a) => {
+        Object.assign(a, { mark: "guess", quote: null, source: null, basis: `${NAME} öyle dedi.` });
+      });
+      expect(check(file)).toEqual([fault]);
+    });
+
+    it("counts only whole, not where the agent looked, and not when it is the brand's own name", () => {
+      // Many a surname is a brand too.
+      expect(check(found((a) => (a.text = "Kişioğlu Holding'e ait.")))).toEqual([]);
+      const looked = [{ address: "https://ornek-dergi.example/ornek-kisioglu", opened: "content" }];
+      expect(check(found((a) => (a.looked_at = looked)))).toEqual([]);
+      const brand = (address: string) =>
+        changed(
+          found((a) => (a.text = `${NAME} cam kavanoz üretiyor.`)),
+          (v) => (v.case = address),
+        );
+      expect(check(brand("https://ornekkisioglu.example"))).toEqual([]);
+      expect(check(brand("Örnek Kişioğlu Tasarım"))).toEqual([]);
+    });
+
+    it("counts only from an answer to a question about people", () => {
+      const file = found((a) => {
+        Object.assign(a, { about_person: "p1", value: "Örnek Ajans" });
+      });
+      const more = changed(file, (v) => (v.claims[1].text = "Örnek Ajans kampanyayı yaptı."));
+      expect(check(more)).toEqual([]);
+    });
+
+    it("is known from the claims the case has already", () => {
+      const file = claimsFile.parse(
+        changed(good, (v) => (v.claims[0].text = `Örnek Holding'in başkanı ${NAME}.`)),
+      );
+      const known = (company: string[]) =>
+        claimsFaults(file, version(), new Set(), new Map(), {
+          ...{ people: [{ label: "p2", name: NAME }], company },
+        });
+      expect(known([])).toEqual([fault.replace("p1", "p2")]);
+      expect(known(["Örnek Kişioğlu"])).toEqual([]);
+    });
+  });
+
   it("a must question answered earlier need not be handed in again", () => {
     const less = changed(good, (v) => {
       v.claims = v.claims.filter((c: Loose) => c.question !== "changed");
