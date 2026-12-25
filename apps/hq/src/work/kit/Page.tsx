@@ -43,7 +43,9 @@ export function Page({
         </div>
         {tabs && <PageTabs {...tabs} />}
       </header>
-      <div className={`grid gap-6 px-8 pt-6 pb-16 max-rail:px-4 max-rail:pt-4 ${WIDE[wide]}`}>
+      <div
+        className={`grid grid-cols-1 gap-6 px-8 pt-6 pb-16 max-rail:px-4 max-rail:pt-4 ${WIDE[wide]}`}
+      >
         {children}
       </div>
     </>
