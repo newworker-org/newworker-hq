@@ -15,6 +15,7 @@ import { looksOf } from "./looks.js";
 import { CSS, FORMS } from "./page-look.js";
 import { isReading, READING, whyNot } from "./reading.js";
 import { type HeldBack, onlyWarns, openQuestions } from "./score.js";
+import { isHome } from "./site.js";
 
 // ---------- the written case, as far as the page reads it ----------
 const text = z.string();
@@ -247,6 +248,8 @@ export type Look = {
   fonts: string;
   /** Shown by HQ itself, at the case's own address. Left out: a file somebody keeps, which says so. */
   live?: boolean;
+  /** The sites on our list. Left out: only those of the team's file are known. */
+  sites?: readonly string[];
   /** The team's runs on this case, and the form that starts one. Before the first score they stand at the top. */
   runs?: (c: { id: string; team: Team; isClosed: boolean }) => Html | null;
 };
@@ -326,11 +329,14 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     places,
   );
 
+  /** A home page's code says when the site was set up. That is no day of the words on it. */
+  const pageDay = (c: Claim) => (isHome(URL.parse(c.source_address ?? "")) ? null : c.source_date);
   /** Who sits where changes. What an old page says about it reads like today's, so its year stands beside it. */
   const oldYear = (c: Claim) => {
     const read = Date.parse(c.read_at ?? c.at);
-    const isOld = c.source_date !== null && Date.parse(c.source_date) < read - YEAR_MS;
-    return questions.get(c.question)?.about === "person" && isOld && c.source_date?.slice(0, 4);
+    const from = pageDay(c);
+    const isOld = from !== null && Date.parse(from) < read - YEAR_MS;
+    return questions.get(c.question)?.about === "person" && isOld && from.slice(0, 4);
   };
   const marksOf = (c: Claim): Part[] => [
     oldYear(c) && tag(`${oldYear(c)} tarihli sayfa`, "warn"),
@@ -402,7 +408,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
         c.source_address !== null &&
           row("Kaynak", [
             link(c.source_address, c.source_title),
-            html`<p>${c.source_date ? `Sayfanın tarihi ${day(c.source_date)}` : "Sayfada tarih yok"}${c.read_at && `, okunduğu gün ${dayOf(c.read_at)}`}</p>`,
+            html`<p>${pageDay(c) ? `Sayfanın tarihi ${day(pageDay(c) ?? "")}` : "Sayfada tarih yok"}${c.read_at && `, okunduğu gün ${dayOf(c.read_at)}`}</p>`,
           ]),
         c.quote !== null && row("Alıntı", html`<q>${c.quote}</q>`),
         c.happened_on !== null &&
@@ -991,6 +997,12 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
   };
 
   // ---- under the line: what could change it, and what a call would need all the same ----
+  /** Sites one of us wrote down, in the team's file or on the list. A page we read can put no name among them. */
+  const ourSites = [
+    ...(look.sites ?? []),
+    ...team.closed_hosts,
+    ...team.stop_rules.flatMap((r) => URL.parse(r.look_up ?? "")?.host ?? []),
+  ];
   const looks = isOpen
     ? looksOf(
         signals,
@@ -998,17 +1010,17 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
           .filter((a) => a.kind === "signal")
           .map((a) => ({ ...a, claims: behind(a).map((c) => c.id) })),
         w.claims,
-        [w.case.name],
+        { names: [w.case.name], home: w.case.address, sites: ourSites },
       ).slice(0, 3)
     : [];
   const most = (score?.proven ?? 0) + looks.reduce((n, l) => n + l.points, 0);
   const isEnough = most >= (score?.line ?? 0);
-  const aLook = ({ signals, claim: c, address, points }: (typeof looks)[number]) => {
+  const aLook = ({ signals, claim: c, address, place, points }: (typeof looks)[number]) => {
     // Without a question for a person, what nobody could find says itself what to look at, and where.
     const says = c?.mark === "unknown" && signals.some((s) => !s.customer_question) && c.text;
     const asks = signals.flatMap((s) => s.customer_question ?? (says ? [] : s.ask));
     const [first, ...rest] = [...asks, ...(says ? [says] : [])];
-    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${rest.map((t) => html`<p>${t}</p>`)}${address && html`<p>Bakılacak yer: ${link(address)}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
+    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${rest.map((t) => html`<p>${t}</p>`)}${(address || place) && html`<p>Bakılacak yer: ${address ? link(address) : place}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
   };
   const couldChange =
     looks.length > 0 &&

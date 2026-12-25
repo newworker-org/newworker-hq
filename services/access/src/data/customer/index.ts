@@ -124,6 +124,8 @@ export function customers(pool: DbPool, clock: Clock) {
       inCase(caseId, null, async (tx) => ({
         names: await names(tx, caseId),
         runs: await runsOf(tx, caseId),
+        /** The sites on our list, whatever their terms say of programs: a person may open each. */
+        sites: (await linesOf(tx, caseId)).sites.map((s) => s.host),
         text: await writeOut(tx, caseId),
       })),
     /** The whole case as the text of one file. */

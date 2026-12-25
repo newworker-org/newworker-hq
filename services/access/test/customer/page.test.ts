@@ -7,8 +7,11 @@ import { inOrder, words } from "../support/html-words.js";
 import { customer, sampleCase, write } from "./sample-case.js";
 
 type Change = Parameters<typeof sampleCase>[0];
-const page = (change?: Change) =>
-  casePage(sampleCase(change), customer(), { tokens: ":root{--nw-night:#131312}", fonts: "" });
+const page = (change?: Change, sites?: string[]) =>
+  casePage(sampleCase(change), customer(), {
+    ...{ tokens: ":root{--nw-night:#131312}", fonts: "" },
+    ...(sites && { sites }),
+  });
 
 const seen = (change?: Change) => words(page(change));
 /** What stands on the page before anything is opened: every <details> is only its summary, the innermost first. */
@@ -1220,6 +1223,25 @@ describe("under the line", () => {
     expect(both.split("dörtte birinden")[0]).not.toContain("Neden bilmiyoruz");
   });
 
+  it("a site only the sentence names stands as plain words, until one of us has written it down", () => {
+    const names: Change = {
+      claims: (f) => {
+        tooLittle.claims?.(f);
+        const c = f.claims[2];
+        if (c) c.text = "Kaydı açamadık. Bir kişi yabanci.example’de aramalı.";
+      },
+    };
+    const place = /Bakılacak yer: <a [^>]*href="https:\/\/yabanci\.example\/?"/;
+    const html = page(names);
+    inOrder(closed(html), "Kaydı açamadık", "Bakılacak yer: yabanci.example");
+    expect(html).not.toContain('href="https://yabanci.example');
+    expect(page(names, ["ornek.example", "yabanci.example"])).toMatch(place);
+    const inTheFile: NonNullable<NonNullable<Change>["version"]> = (v) => {
+      v.team.closed_hosts = ["yabanci.example"];
+    };
+    expect(page({ ...names, version: inTheFile })).toMatch(place);
+  });
+
   it("a page the checker couldn't open is a look at that page, with the question it answers", () => {
     const html = page({
       claims: tooLittle.claims,
@@ -1493,6 +1515,20 @@ describe("whom to call", () => {
     inOrder(from("2022-02-14"), "Örnek Kişi satış müdürü oldu.", "2022 tarihli sayfa", "Sıradaki");
     for (const text of [from("2026-01-10"), from(null), from("2022-02-14", "owner")])
       expect(text).not.toContain("tarihli sayfa");
+  });
+
+  it("gives a home page no day, whatever its code said", () => {
+    const from = (source_address: string) =>
+      words(
+        page({
+          written: (w) =>
+            Object.assign(w.claims[0] ?? {}, { source_address, source_date: "2023-06-15" }),
+        }),
+      );
+    expect(from("https://ornek-ambalaj.example/hakkimizda")).toContain(
+      "Sayfanın tarihi 15.06.2023",
+    );
+    expect(from("https://ornek-ambalaj.example/")).not.toContain("Sayfanın tarihi 15.06.2023");
   });
 
   /** What a real case holds: four ways, two people, and an advice that names one of each. */

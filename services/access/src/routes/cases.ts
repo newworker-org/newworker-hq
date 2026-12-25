@@ -238,10 +238,10 @@ export function casePages(platform: Platform, signedIn: MiddlewareHandler<Signed
   pages.get(
     "/:id",
     byId(async (id) => {
-      const { text, names, runs } = await db.toLookAt(id);
+      const { text, names, runs, sites } = await db.toLookAt(id);
       const tokens = await hqStyle(platform.assets);
       return casePage(writtenCase.parse(JSON.parse(text)), names, {
-        ...{ tokens, fonts: "", live: true },
+        ...{ tokens, fonts: "", live: true, sites },
         runs: (c) => runsOnCase({ ...c, runs, timeZone: names.time_zone }, here),
       });
     }),

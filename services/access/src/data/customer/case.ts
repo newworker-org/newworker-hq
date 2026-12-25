@@ -27,6 +27,7 @@ import {
   type VersionFile,
   workFaults,
 } from "../../customer/forms.js";
+import { peopleIn } from "../../customer/labels.js";
 import { type Brand, compareBrands } from "../../customer/listed.js";
 import {
   answerFromList,
@@ -611,11 +612,22 @@ export async function addClaims(
     [caseId, named],
   );
   const before = new Map(there.map((c) => [c.no, c.id]));
+  // A run has labelled its claims itself (case-run/claims.ts), so what it brings never comes back for that.
+  const labelled = runId
+    ? []
+    : await tx.query<{ question: string; value: string; about_person: string }>(
+        "select question, value, about_person from case_claim where case_id = $1 and about_person is not null and value is not null order by no",
+        [caseId],
+      );
   const faults = claimsFaults(
     file,
     version.file,
     new Set(answered.map((a) => a.question)),
     new Map(there.map((c) => [c.no, c.question])),
+    {
+      people: peopleIn(labelled, version.file.team),
+      company: (await brandOf(tx, caseId)).names,
+    },
   );
   faults.push(...siteFaults(file, (await newestSites(tx))?.file.sources ?? []));
   for (const { to, kind } of file.ties)

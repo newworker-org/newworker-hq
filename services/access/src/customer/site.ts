@@ -73,6 +73,13 @@ export function siteOf(address: string | null | undefined, by: SameBy = "site"):
   return { key: host, own, name: (own.split(".")[0] ?? "").replaceAll("-", "") };
 }
 
+/** The first page of a site, in any of its languages. Any other word in the address may name a page: "/?p=123". */
+const HOME = /^\/([a-z]{2}([-_][a-z]{2})?\/?)?((index|default|home)\.\w{2,5})?$/i;
+export const isHome = (url: URL | null): boolean =>
+  url !== null &&
+  HOME.test(url.pathname) &&
+  [...url.searchParams.keys()].every((k) => CAMPAIGN.test(k));
+
 /** One site, two that may be the same brand's, or null. By page: one page, a page and the whole site it lies on, or null. */
 export function compareSites(
   a: Site | null,

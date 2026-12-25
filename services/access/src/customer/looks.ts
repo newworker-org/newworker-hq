@@ -29,31 +29,52 @@ export type Look<C> = {
   /** What we say about it: what nobody could find, or the page the checker couldn't open. */
   claim: C | null;
   address: string | null;
+  /** A site the claim names and none of us knows. It stands as plain words: a page may have put it there. */
+  place: string | null;
   points: number;
+};
+/** What is known of the brand, and of the sites one of us wrote down. */
+export type Known = {
+  /** The brand's own names. */
+  names: readonly string[];
+  /** Its web address. */
+  home: string | null;
+  sites: readonly string[];
 };
 
 /** A site's name in running text: "ornek.example’de". A capital after the dot is the next sentence. */
 const SITE = /(?<![\p{L}\w@.-])(?:[\w-]+\.)+[a-z]{2,}(?![\p{L}\w-]|\.\w)/gu;
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+const hostOf = (address: string | null) => bare(URL.parse(address ?? "")?.host ?? "");
 
 /**
  * The page a person should open: the one the checker couldn't, or the one the claim's words send them to. Which other page
  * stayed shut for us says nothing about where the answer stands. A brand may be called like its site ("Ornek.example").
+ *
+ * Nobody checks what an "unknown" says, and a page we read may have put a name into it. So it is a link only where we have
+ * been, on the brand's own site, or on a site one of us wrote down, and otherwise a "place" in plain words.
  */
-function addressOf(c: Fact, wasShut: boolean, names: readonly string[]): string | null {
-  if (c.mark !== "unknown") return wasShut ? c.source_address : null;
-  const site = c.text?.match(SITE)?.find((s) => !names.includes(s));
-  if (site === undefined) return null;
-  const page = c.looked_at?.find((l) => bare(URL.parse(l.address)?.host ?? "") === bare(site));
-  return page?.address ?? `https://${site.toLowerCase()}`;
+function whereOf(c: Fact, wasShut: boolean, known: Known): Pick<Look<Fact>, "address" | "place"> {
+  const link = (address: string | null) => ({ address, place: null });
+  if (c.mark !== "unknown") return link(wasShut ? c.source_address : null);
+  const site = c.text?.match(SITE)?.find((s) => !known.names.includes(s));
+  if (site === undefined) return link(null);
+  const host = bare(site);
+  const page = c.looked_at?.find((l) => hostOf(l.address) === host);
+  if (page) return link(page.address);
+  const home = hostOf(known.home);
+  const isOwn = home !== "" && (host === home || host.endsWith(`.${home}`));
+  return isOwn || known.sites.some((s) => bare(s) === host)
+    ? link(`https://${site.toLowerCase()}`)
+    : { address: null, place: site };
 }
 
-/** The most points first. What no look can change today is left out. "names" are the brand's own. */
+/** The most points first. What no look can change today is left out. */
 export function looksOf<C extends Fact>(
   signals: readonly Signal[],
   lines: readonly Line[],
   claims: readonly C[],
-  names: readonly string[],
+  known: Known,
 ): Look<C>[] {
   const looks = new Map<string, Look<C>>();
   for (const signal of signals) {
@@ -69,11 +90,14 @@ export function looksOf<C extends Fact>(
           )
         : [];
     const claim = behind.find((c) => c.mark === "unknown") ?? behind[0] ?? null;
-    const address = claim && addressOf(claim, line.held_back === "cannot_open", names);
+    const { address, place } = claim
+      ? whereOf(claim, line.held_back === "cannot_open", known)
+      : { address: null, place: null };
+    const isSomewhere = address !== null || place !== null;
     const wasAsked = claims.some((c) => c.question === signal.key && isPerson(c.who));
-    if (address === null && (wasAsked || !signal.customer_question)) continue;
+    if (!isSomewhere && (wasAsked || !signal.customer_question)) continue;
     const key = claim ? `claim ${claim.id}` : `signal ${signal.key}`;
-    const look = looks.get(key) ?? { signals: [], claim, address, points: 0 };
+    const look = looks.get(key) ?? { signals: [], claim, address, place, points: 0 };
     looks.set(key, {
       ...look,
       signals: [...look.signals, signal],

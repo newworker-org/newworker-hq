@@ -16,6 +16,7 @@ import {
   isAsked,
   type VersionFile,
 } from "../customer/forms.js";
+import { type Known as Named, unlabelled } from "../customer/labels.js";
 import type { Look } from "../pages/types.js";
 import type { LeftOut, PageSeen } from "./talk.js";
 import {
@@ -33,6 +34,7 @@ import {
 } from "./work.js";
 
 export type ClaimsJob = Author &
+  Named &
   Pick<ClaimsFile, "stage" | "depth"> & {
     version: VersionFile;
     mode: string;
@@ -122,6 +124,15 @@ export function claimsWork(job: ClaimsJob): Work {
   const fed = new Set(asked.flatMap((q) => q.feeds));
   const everyQuestion = new Set(team.questions.map((q) => q.key));
 
+  /** Each claim with a person's name in it under their label, also one that came before the name was known. */
+  function labelled(claims: Claim[]): Claim[] {
+    const labels = unlabelled(claims, team, { ...job, company: [job.case, ...job.company] });
+    return claims.map((c) => {
+      const label = labels.get(c.key);
+      return label === undefined ? c : { ...c, about_person: label };
+    });
+  }
+
   /** All that was taken so far, each thing once, as it was said last. */
   function drafted(took: readonly unknown[]): Piece {
     const claims = new Map<string, Claim>();
@@ -135,7 +146,7 @@ export function claimsWork(job: ClaimsJob): Work {
       for (const s of p.stops ?? []) stops.set(s.rule, s);
     }
     return {
-      ...{ claims: [...claims.values()], ties: [...ties.values()] },
+      ...{ claims: labelled([...claims.values()]), ties: [...ties.values()] },
       ...{ signals: [...signals.values()], stops: [...stops.values()] },
     };
   }

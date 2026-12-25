@@ -2,6 +2,7 @@
 // Pure: no network. The words are data.
 
 import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
+import { isHome } from "../customer/site.js";
 import { bareHost } from "./doors.js";
 import type { Link, Seen } from "./types.js";
 
@@ -275,16 +276,18 @@ export function lookAt(html: string, at: URL): Page {
   const inOrder = [true, false].flatMap((inText) =>
     inside.flatMap(([to, l]): [string, string][] => (l.inText === inText ? [[to, l.words]] : [])),
   );
+  const date =
+    metas.get("article:published_time") ??
+    metas.get("datePublished") ??
+    inData("datePublished") ??
+    metas.get("date") ??
+    null;
+  const changed = metas.get("article:modified_time") ?? inData("dateModified");
   return {
     ...seen,
-    date:
-      metas.get("article:published_time") ??
-      metas.get("datePublished") ??
-      inData("datePublished") ??
-      metas.get("date") ??
-      null,
+    // A home page's code says when the site was set up, or when anybody last touched it. That is no day of its words.
+    ...(isHome(at) ? {} : { date, changed }),
     own: hasMain ? own.inMain : own.inMain + own.around,
-    changed: metas.get("article:modified_time") ?? inData("dateModified"),
     text: text
       .split("\n")
       .map(one)
