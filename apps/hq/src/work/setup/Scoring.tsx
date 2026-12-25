@@ -7,7 +7,7 @@ import { Button } from "../../ui/parts/Button.js";
 import { Fold } from "../../ui/parts/Fold.js";
 import { Bar, Word } from "../kit/Say.js";
 import { Folds } from "./Lists.js";
-import { FULL, pointsOf, type Signal, shared, signalsOf } from "./patch.js";
+import { FULL, leastOf, pointsOf, type Signal, shared, signalsOf } from "./patch.js";
 import { useSetup } from "./Setup.js";
 
 export function Scoring() {
@@ -90,7 +90,7 @@ function SignalRow({ signal }: { signal: Signal }) {
           label={signal.ask}
           value={signal.points}
           was={signalsOf(base).find((one) => one.key === signal.key)?.points}
-          low={0}
+          low={leastOf(signal)}
           high={FULL}
           unit="puan"
           closed={!edit}

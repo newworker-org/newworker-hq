@@ -63,10 +63,11 @@ const on = <T extends { key: string; on: boolean }>(list: T[], by?: Record<strin
 
 function rated(signal: Signal, points: number | undefined): Signal {
   if (points === undefined || points === signal.points) return signal;
+  // A half keeps its share, and stays between nothing and the whole, as the service counts it.
   const half =
     signal.half === null || signal.points === 0
       ? signal.half
-      : Math.round((signal.half * points) / signal.points);
+      : Math.max(1, Math.min(points - 1, Math.round((signal.half * points) / signal.points)));
   const at = { full: points, half: half ?? 0, none: 0 } as Record<string, number>;
   return {
     ...signal,
@@ -75,6 +76,9 @@ function rated(signal: Signal, points: number | undefined): Signal {
     levels: signal.levels.map((level) => ({ ...level, points: at[level.key] ?? level.points })),
   };
 }
+
+/** The fewest points a signal can have: one, and two where there is a half. */
+export const leastOf = (signal: Signal) => (signal.half === null ? 1 : 2);
 
 /** The settings with the changes laid over them. */
 export function applied(base: WorkSettings, patch: WorkPatch): WorkSettings {
@@ -87,7 +91,7 @@ export function applied(base: WorkSettings, patch: WorkPatch): WorkSettings {
       ...on(base.questions, patch.questions),
       ...(patch.ownQuestions ?? []).map(
         (q): Question => ({
-          ...{ key: q.key, ask: q.ask, part: { key: "own", name: "" }, depth: "quick" as const },
+          ...{ key: q.key, ask: q.ask, part: { key: "own", name: "" }, depth: "standard" as const },
           ...{ must: false, on: true, own: true, freshDays: null, sources: [], feeds: [] },
           needs: null,
         }),
@@ -235,7 +239,7 @@ export function shared(base: WorkSettings, patch: WorkPatch): Record<string, num
     out[key] = (out[key] ?? 0) + 1;
     rest -= 1;
   }
-  return out;
+  return others.every((s) => (out[s.key] ?? 0) >= leastOf(s)) ? out : null;
 }
 
 /** What must be put right before anything can be saved, tried or started, and where. */

@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { ProductMark } from "../../hub/ProductName.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Fold } from "../../ui/parts/Fold.js";
-import { caseQuery, refusalOf, settingsQuery, teamQuery } from "../api.js";
+import { caseQuery, settingsQuery, teamQuery } from "../api.js";
 import { useWay } from "../crumbs.js";
 import { at, useGo, useSearch } from "../go.js";
 import { Ask, Waits } from "../kit/Ask.js";
@@ -16,9 +16,8 @@ import { Page } from "../kit/Page.js";
 import { Nothing } from "../kit/Panel.js";
 import { useFrame } from "../Shell.js";
 import { useTeamKey, useTeamName } from "../team/TeamFrame.js";
-import { failure } from "../words.js";
-import { usePlan, useStart } from "./calls.js";
-import { firstOf, PlanBody, planLine, Renewing } from "./Plan.js";
+import { sentenceOf, usePlan, useStart } from "./calls.js";
+import { Before, PlanBody, planLine, Renewing } from "./Plan.js";
 import { applied, changesIn, problemOf, without } from "./patch.js";
 import { type Aim, aimed, isOut, Scope } from "./Scope.js";
 import { SetupRoom } from "./Setup.js";
@@ -125,7 +124,7 @@ function Order({
       label="Başlat"
       closed={!mayStart}
       loading={start.isPending}
-      error={start.error ? failure(refusalOf(start.error)) : undefined}
+      error={start.error ? sentenceOf(start.error) : undefined}
       onPress={send}
       className="bar:w-full"
     />
@@ -147,7 +146,18 @@ function Order({
     <p className="text-grey-5">{words.case} seçilince plan burada görünür.</p>
   ) : (
     <Ask of={plan} rows={8}>
-      {(data) => <PlanBody plan={data} empty={empty} words={words} />}
+      {(data) => (
+        <PlanBody
+          plan={data}
+          empty={empty}
+          words={words}
+          gates={now.gates}
+          onGate={() => {
+            setSheet(false);
+            setOpen("kapilar");
+          }}
+        />
+      )}
     </Ask>
   );
   return (
@@ -169,7 +179,14 @@ function Order({
             open={open === "kapsam"}
             onOpen={(next) => setOpen(next ? "kapsam" : null)}
           >
-            <Scope settings={base} aim={aim} onAim={setAim} found={found} words={words} />
+            <Scope
+              settings={base}
+              aim={aim}
+              onAim={setAim}
+              found={found}
+              words={words}
+              team={team.key}
+            />
           </Fold>
           {sectionsOf(base, true).map((section) => {
             const changed = changesIn(patch, section.key) > 0;
@@ -213,9 +230,7 @@ function Order({
           </div>
           <footer className="grid flex-none gap-2 border-t border-grey-2 p-4">
             {button}
-            {plan.data && !problem && (
-              <p className="lbl-plain whitespace-normal text-grey-5">{firstOf(plan.data)}</p>
-            )}
+            {plan.data && !problem && <Before plan={plan.data} />}
           </footer>
         </aside>
       </div>
@@ -227,7 +242,10 @@ function Order({
         {button}
       </div>
       <Box open={sheet} onClose={() => setSheet(false)} title="Çalışma planı">
-        {inside}
+        <div className="grid grid-cols-1 gap-4">
+          {inside}
+          {plan.data && !problem && <Before plan={plan.data} />}
+        </div>
       </Box>
     </SetupRoom>
   );

@@ -7,15 +7,14 @@ import { BareButton } from "../../ui/parts/Bare.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
 import { toasts } from "../../ui/parts/Toast.js";
-import { refusalOf } from "../api.js";
 import { at, L } from "../go.js";
 import { Failed, Waits } from "../kit/Ask.js";
 import { Box } from "../kit/Box.js";
 import { Named } from "../kit/Face.js";
 import { Word } from "../kit/Say.js";
 import { count, when } from "../say.js";
-import { failure, W } from "../words.js";
-import { type useDraft, usePublish, useTry } from "./calls.js";
+import { W } from "../words.js";
+import { sentenceOf, type useDraft, usePublish, useTry } from "./calls.js";
 import type { SectionKey } from "./patch.js";
 import { Changes } from "./Versions.js";
 
@@ -41,9 +40,10 @@ export function DraftLine({
   const close = () => setBox(null);
   const still = draft.state !== "saved" || problem !== null || !saved;
   if (!mine && draft.state === "saved")
-    return draft.refused ? <Refused word={draft.refused} /> : null;
+    return draft.refused ? <Refused line={draft.refused} /> : null;
   return (
     <>
+      {draft.refused && <Refused line={draft.refused} />}
       <div
         role="status"
         className="flex min-h-13 flex-wrap items-center gap-x-4 gap-y-2 border border-grey-3 bg-grey-1 px-4 py-2"
@@ -119,11 +119,9 @@ export function DraftLine({
   );
 }
 
-const Refused = ({ word }: { word: string }) => (
+const Refused = ({ line }: { line: string }) => (
   <p role="alert" className="border border-grey-3 bg-grey-1 px-4 py-3 text-grey-7">
-    {word === "changed_since"
-      ? "Siz bakarken biri bu ayarları değiştirdi. Son değişikliğiniz kaydedilmedi, şimdi onun taslağı duruyor."
-      : failure(word)}
+    {line}
   </p>
 );
 
@@ -137,10 +135,7 @@ function State({
   problem: { section: SectionKey; line: string } | null;
 }) {
   if (problem) return <Word tone="bad">{problem.line} Düzelince kaydedilir.</Word>;
-  if (draft.state === "failed" && draft.refused)
-    return <Word tone="bad">{failure(draft.refused)}</Word>;
-  if (draft.refused === "changed_since")
-    return "Siz bakarken biri taslağı değiştirdi. Son değişikliğiniz kaydedilmedi.";
+  if (draft.state === "failed") return "Kaydedilemedi.";
   if (draft.state !== "saved" || !config.draft) return "Kaydediliyor";
   return `${config.draft.by}, ${when(config.draft.at)}. Yayımlanana kadar hiçbir çalışmayı etkilemez.`;
 }
@@ -265,7 +260,7 @@ function Publishing({
             label="Yayımla"
             closed={!ready}
             loading={publish.isPending}
-            error={publish.error ? failure(refusalOf(publish.error)) : undefined}
+            error={publish.error ? sentenceOf(publish.error) : undefined}
             onPress={send}
           />
         </>

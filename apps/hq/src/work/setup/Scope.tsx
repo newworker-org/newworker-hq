@@ -4,6 +4,7 @@
 import type { WorkPlan, WorkSettings } from "@hq/contracts";
 import { Choice } from "../../ui/parts/Choice.js";
 import { Field } from "../../ui/parts/Field.js";
+import { at, L } from "../go.js";
 import { Named } from "../kit/Face.js";
 import { type Tone, Word } from "../kit/Say.js";
 import { LineItem, Lines } from "./Lists.js";
@@ -19,14 +20,13 @@ export const aimed = (aim: Aim, takes: "one" | "many" | "none" | undefined) => {
 
 const STATE: Record<WorkPlan["cases"][number]["state"], { word: string; tone: Tone }> = {
   ready: { word: "Yeni", tone: "plain" },
-  known: { word: "Listede", tone: "plain" },
-  no_address: { word: "Sitesi yok", tone: "plain" },
+  known: { word: "Başlanamaz", tone: "bad" },
+  no_address: { word: "Sitesi eksik", tone: "bad" },
   never: { word: "Çalışmıyorsunuz", tone: "bad" },
   client: { word: "Müşteriniz", tone: "bad" },
 };
 /** It is left out of the run. */
-export const isOut = (one: WorkPlan["cases"][number]) =>
-  one.state === "never" || one.state === "client";
+export const isOut = (one: WorkPlan["cases"][number]) => one.state !== "ready";
 
 export function Scope({
   settings,
@@ -34,12 +34,14 @@ export function Scope({
   onAim,
   found,
   words,
+  team,
 }: {
   settings: WorkSettings;
   aim: Aim;
   onAim: (aim: Aim) => void;
   found: WorkPlan["cases"];
   words: { case: string; cases: string };
+  team: string;
 }) {
   const mode = settings.modes.find((one) => one.key === aim.mode);
   const write = (key: keyof Aim) => (value: string) => onAim({ ...aim, [key]: value });
@@ -81,14 +83,22 @@ export function Scope({
           <Lines>
             {found.map((one) => (
               <LineItem key={one.name}>
-                <div className="flex min-h-12 items-center gap-4 py-2">
-                  <span className="min-w-0 flex-1">
-                    <Named
-                      face={one.about ?? { no: 0, name: one.name, logo: null, sector: null }}
-                      under={one.line ?? one.address}
-                    />
-                  </span>
-                  <Word tone={STATE[one.state].tone}>{STATE[one.state].word}</Word>
+                <div className="grid gap-1 py-2.5">
+                  <div className="flex items-center gap-4">
+                    <span className="min-w-0 flex-1">
+                      {one.about ? (
+                        <L to={at.case(team, one.about.no)} className="block">
+                          <Named face={one.about} />
+                        </L>
+                      ) : (
+                        <Named face={{ no: 0, name: one.name, logo: null, sector: null }} />
+                      )}
+                    </span>
+                    <Word tone={STATE[one.state].tone}>
+                      {one.state === "ready" && one.about ? "Dosyası var" : STATE[one.state].word}
+                    </Word>
+                  </div>
+                  {one.line && <p className="pl-9 text-grey-5">{one.line}</p>}
                 </div>
               </LineItem>
             ))}

@@ -5,12 +5,10 @@ import type { WorkConfig } from "@hq/contracts";
 import { useState } from "react";
 import { Button } from "../../ui/parts/Button.js";
 import { Fold } from "../../ui/parts/Fold.js";
-import { refusalOf } from "../api.js";
 import { Box } from "../kit/Box.js";
 import { Word } from "../kit/Say.js";
 import { count, date } from "../say.js";
-import { failure } from "../words.js";
-import { useRestore } from "./calls.js";
+import { sentenceOf, useRestore } from "./calls.js";
 import { Folds } from "./Lists.js";
 import { useSetup } from "./Setup.js";
 
@@ -113,7 +111,7 @@ export function Versions({
                 <Button
                   label="Taslak olarak geri getir"
                   loading={restore.isPending && restore.variables === version.n}
-                  error={restore.error ? failure(refusalOf(restore.error)) : undefined}
+                  error={restore.error ? sentenceOf(restore.error) : undefined}
                   onPress={() => (config.draft ? setAsks(version.n) : back(version.n))}
                 />
               </div>

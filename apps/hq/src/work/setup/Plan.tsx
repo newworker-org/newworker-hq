@@ -3,20 +3,47 @@
 
 import type { WorkPlan } from "@hq/contracts";
 import type { ReactNode } from "react";
+import { BareButton } from "../../ui/parts/Bare.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Logo } from "../kit/Face.js";
 import { Word } from "../kit/Say.js";
 import { lasted, usd } from "../say.js";
+import { measureOf } from "./Gates.js";
+import type { Gate } from "./patch.js";
 import { isOut } from "./Scope.js";
 
 const range = (low: number, high: number, say: (n: number) => string) =>
   say(low) === say(high) ? say(high) : `${say(low)} ile ${say(high)}`;
+/** A team without finished runs knows neither: then the limit is all there is to say. */
 export const costOf = ({ costUsd: { low, high } }: WorkPlan) =>
-  range(low, high, usd).replace(" $ ile", " ile");
+  low === 0 && high > 0 ? `en çok ${usd(high)}` : range(low, high, usd).replace(" $ ile", " ile");
 export const timeOf = ({ minutes: { low, high } }: WorkPlan) =>
-  high < 60
-    ? range(low, high, (n) => `${n} dk`).replace(" dk ile", " ile")
-    : range(low, high, (n) => lasted(n * 60_000));
+  high === 0
+    ? "Henüz bilinmiyor"
+    : high < 60
+      ? range(low, high, (n) => `${n} dk`).replace(" dk ile", " ile")
+      : range(low, high, (n) => lasted(n * 60_000));
+
+type Step = WorkPlan["stages"][number];
+/** The gates of the plan under the stage they stand behind. The settings say which line of the plan is a gate. */
+export function stepsOf(stages: Step[], gates: Gate[]) {
+  const steps: { stage: Step; gates: Gate[] }[] = [];
+  for (const line of stages) {
+    const last = steps.at(-1);
+    const gate = gates.find((one) => one.name === line.name && one.after === last?.stage.name);
+    if (last && gate && !last.gates.includes(gate)) last.gates.push(gate);
+    else steps.push({ stage: line, gates: [] });
+  }
+  return steps;
+}
+const asksOf = (gate: Gate) =>
+  gate.locked
+    ? null
+    : gate.onPass === "ask"
+      ? "Geçince size sorar"
+      : gate.onFail === "ask"
+        ? "Kalırsa size sorar"
+        : null;
 
 const FACES = 3;
 
@@ -24,21 +51,29 @@ export function PlanBody({
   plan,
   empty,
   words,
+  gates,
+  onGate,
 }: {
   plan: WorkPlan;
   /** Nobody is chosen yet: what one start costs cannot be said. */
   empty: boolean;
   words: { case: string; cases: string };
+  /** As this start has them. */
+  gates: Gate[];
+  /** Shows where the gates are set. */
+  onGate: () => void;
 }) {
   const going = plan.cases.filter((one) => !isOut(one));
   const later = `${words.case} seçilince`;
   return (
     <div className="grid gap-4">
-      {plan.notes.map((note) => (
-        <p key={note.text}>
-          <Word tone={note.kind === "stops" && !empty ? "bad" : "plain"}>{note.text}</Word>
-        </p>
-      ))}
+      {plan.notes
+        .filter((note) => note.kind === "stops")
+        .map((note) => (
+          <p key={note.text}>
+            <Word tone={empty ? "plain" : "bad"}>{note.text}</Word>
+          </p>
+        ))}
       {going.length > 0 && (
         <ul className="grid gap-2">
           {going.slice(0, FACES).map((one) => (
@@ -60,20 +95,31 @@ export function PlanBody({
         <Fact name="Çalışma sınırı">{usd(plan.limitUsd)}</Fact>
       </Facts>
       <ol aria-label="Aşamalar" className="-mx-4 border-y border-grey-2">
-        {plan.stages.map((stage) => (
-          <li key={stage.name} className="border-b border-grey-2 px-4 py-1.5 last:border-b-0">
-            <span className="flex items-baseline justify-between gap-3">
-              <span className="flex-none text-paper">{stage.name}</span>
-              {/* Where it stops for a person takes a line of its own. */}
-              {stage.asks ? (
-                <span className="flex-none text-paper">Size sorar</span>
-              ) : (
-                <span className="truncate text-grey-5" title={stage.line}>
-                  {stage.line}
-                </span>
-              )}
+        {stepsOf(plan.stages, gates).map(({ stage, gates: behind }) => (
+          <li
+            key={stage.name}
+            className="flex items-baseline gap-4 border-b border-grey-2 px-4 py-1.5 last:border-b-0"
+          >
+            <span className="flex-1 text-paper" title={stage.line}>
+              {stage.name}
             </span>
-            {stage.asks && <span className="block text-grey-5">{stage.line}</span>}
+            <span className="grid justify-items-end text-right">
+              {behind.map((gate) => (
+                <BareButton
+                  key={gate.key}
+                  label={`${gate.name} kapısını aç`}
+                  onPress={onGate}
+                  className="grid justify-items-end text-grey-5 hov:text-paper"
+                >
+                  <span>
+                    {gate.name}
+                    {gate.checks.some((check) => check.min !== null) && ` ${measureOf(gate)}`}
+                  </span>
+                  {asksOf(gate) && <span className="text-paper">{asksOf(gate)}</span>}
+                </BareButton>
+              ))}
+              {stage.asks && <span className="text-paper">Size sorar</span>}
+            </span>
           </li>
         ))}
       </ol>
@@ -107,11 +153,17 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   </>
 );
 
-/** What the start does first, in one line. */
-export const firstOf = (plan: WorkPlan) => {
+/** What one should know before the start: what the service says of it, or else what the first stage does. */
+export function Before({ plan }: { plan: WorkPlan }) {
+  const said = plan.notes.filter((note) => note.kind === "warns").map((note) => note.text);
   const first = plan.stages[0];
-  return first ? `İlk aşama: ${first.name}. ${first.line}` : "";
-};
+  const lines = said.length > 0 || !first ? said : [`İlk aşama: ${first.name}. ${first.line}`];
+  return lines.map((line) => (
+    <p key={line} className="lbl-plain whitespace-normal text-grey-5">
+      {line}
+    </p>
+  ));
+}
 
 /** At the foot of the page there is room for one line only. */
 export const planLine = (plan: WorkPlan, empty: boolean, words: { case: string }) =>

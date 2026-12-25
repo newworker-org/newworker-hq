@@ -10,6 +10,7 @@ import { setApiRoot } from "../../api/client.js";
 import { makeQueryClient } from "../../api/queries.js";
 import { toasts } from "../../ui/parts/Toast.js";
 import { makeWorkRouter, WorkApp } from "../WorkApp.js";
+import { costOf, stepsOf, timeOf } from "./Plan.js";
 import { config, frame, plan, settings, team } from "./sample.js";
 
 type Sent = { method: string; path: string; body: { patch: WorkPatch; rev: number | null } };
@@ -18,7 +19,7 @@ function open(
   at: string,
   {
     role = "manager" as "manager" | "viewer",
-    refuse = {} as Record<string, { status: number; error: string }>,
+    refuse = {} as Record<string, { status: number; error: string; line?: string }>,
     draft = null as WorkConfig["draft"],
   } = {},
 ) {
@@ -33,7 +34,7 @@ function open(
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
     if (method !== "GET") sent.push({ method, path, body });
     const no = refuse[path];
-    if (no && method !== "GET") return reply({ error: no.error }, no.status);
+    if (no && method !== "GET") return reply({ error: no.error, line: no.line }, no.status);
     if (path === "frame") return reply(frame(role));
     if (path === "teams/ornek-ekip") return reply(team);
     if (path === "settings") return reply(settings);
@@ -170,6 +171,28 @@ describe("a start", () => {
   });
 });
 
+describe("the plan of a start", () => {
+  it("hangs each gate under its stage, also where both have one name", () => {
+    const line = (name: string) => ({ name, line: "", asks: false });
+    const steps = stepsOf(
+      ["Aday", "Kimlik", "Okuma", "Yeterlik", "Puan", "Puan", "Karar"].map(line),
+      settings.gates.map((gate) => (gate.key === "not" ? { ...gate, name: "Puan" } : gate)),
+    );
+    expect(steps.map((step) => [step.stage.name, step.gates.map((gate) => gate.key)])).toEqual([
+      ["Aday", ["kimlik"]],
+      ["Okuma", ["yeterlik"]],
+      ["Puan", ["not"]],
+      ["Karar", []],
+    ]);
+  });
+
+  it("says from and to, and says so when a team has no finished runs to count from", () => {
+    expect([timeOf(plan), costOf(plan)]).toEqual(["20 ile 45 dk", "1,50 ile 3 $"]);
+    const none = { ...plan, minutes: { low: 0, high: 0 }, costUsd: { low: 0, high: 6 } };
+    expect([timeOf(none), costOf(none)]).toEqual(["Henüz bilinmiyor", "en çok 6 $"]);
+  });
+});
+
 describe("the configuration", () => {
   it("opens the section of the address; a locked gate can be read and not changed", async () => {
     const { user } = open("yapilandirma/kapilar");
@@ -231,6 +254,20 @@ describe("the configuration", () => {
     await user.click(screen.getByRole("button", { name: "Varsayılana dön" }));
     await waitFor(() => expect(sent.at(-1)?.method).toBe("DELETE"));
     await waitFor(() => expect(screen.queryByText(/^Taslak/)).toBeNull());
+  });
+
+  it("takes back what the service refuses, with its sentence", async () => {
+    const line = "“Dosya” kapatılamaz.";
+    const { user } = open("yapilandirma/ciktilar", {
+      refuse: { "config/draft": { status: 422, error: "not_possible", line } },
+    });
+    await user.click(await screen.findByRole("checkbox", { name: "Dosya" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${line} Son değişiklik geri alındı.`,
+    );
+    expect((screen.getByRole("checkbox", { name: "Dosya" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
   });
 
   it("shows the other draft when somebody else saved first", async () => {

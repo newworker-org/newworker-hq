@@ -12,11 +12,16 @@ import {
 } from "@hq/contracts";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ask } from "../../api/client.js";
+import { ApiFailure, ask } from "../../api/client.js";
 import { read, refusalOf, useSend } from "../api.js";
+import { failure } from "../words.js";
 import { applied, problemOf, tidy } from "./patch.js";
 
 export const configQuery = (team: string) => read(workConfig, `teams/${team}/config`);
+
+/** Why the service said no: its own sentence where it sent one. */
+export const sentenceOf = (error: unknown) =>
+  failure(refusalOf(error), error instanceof ApiFailure ? error.said?.line : undefined);
 
 /** Says the last value given once it has stood still. */
 export function useRested<T>(value: T, ms: number): T {
@@ -86,6 +91,7 @@ export function useDraft(team: string, config: WorkConfig) {
   const saved = config.draft;
   const [patch, setPatch] = useState<WorkPatch>(saved?.patch ?? {});
   const [state, setState] = useState<Saving>("saved");
+  /** The last thing the service would not take, in a sentence. */
   const [refused, setRefused] = useState<string | null>(null);
   const now = useRef({ patch, sent: JSON.stringify(patch), rev: saved?.rev ?? null, busy: false });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -135,9 +141,22 @@ export function useDraft(team: string, config: WorkConfig) {
       else setState("saved");
     } catch (error) {
       mine.busy = false;
-      setRefused(refusalOf(error));
+      const word = refusalOf(error);
+      if (word === "not_possible") {
+        // What cannot be is taken back: on the screen stands only what the service holds.
+        mine.patch = JSON.parse(mine.sent);
+        setPatch(mine.patch);
+        setRefused(`${sentenceOf(error)} Son değişiklik geri alındı.`);
+        setState("saved");
+        return;
+      }
+      setRefused(
+        word === "changed_since"
+          ? "Siz bakarken biri bu ayarları değiştirdi. Son değişikliğiniz kaydedilmedi, şimdi onun taslağı duruyor."
+          : sentenceOf(error),
+      );
       setState("failed");
-      if (refusalOf(error) !== "changed_since") return;
+      if (word !== "changed_since") return;
       const theirs = await ask(workConfig, `/work/teams/${team}/config`).catch(() => null);
       if (!theirs) return;
       queries.setQueryData(key, theirs);
