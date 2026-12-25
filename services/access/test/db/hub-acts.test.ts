@@ -183,7 +183,12 @@ describe("an approval", () => {
   it("is sent back with what to correct only, and the stage goes on", async () => {
     const s = await a.stage();
     const back = { approval_id: s.approval, answer: "sent_back" };
-    expect(await act(a.one, "answer_approval", back)).toEqual(said(400, "bad_request"));
+    // No reason, one of spaces, and one of letters nobody sees.
+    for (const more of [{}, { note: " \t\n" }, { note: "\u200b\u00a0\u2060\u00ad" }]) {
+      expect(await act(a.one, "answer_approval", { ...back, ...more })).toEqual(
+        said(400, "bad_request"),
+      );
+    }
     expect(await act(a.one, "answer_approval", { ...back, note: "Üçüncü sayfa eksik." })).toEqual(
       OK,
     );
@@ -344,6 +349,7 @@ describe("who may not act", () => {
     answer_date: { date_id: c.first.date, answer: "accepted" },
     answer_approval: { approval_id: c.first.approval, answer: "approved" },
     tick_task: { task_id: c.first.id },
+    write_line: { request_id: c.first.id, text: "Örnek yasak" },
     put_letter_away: {},
     send_request: { kind: "ask", title: "Örnek yasak" },
     ask_meeting: { title: "Örnek yasak" },
@@ -404,7 +410,7 @@ describe("who may not act", () => {
     }
     const long = { kind: "ask", title: "Örnek uzun", text: "x".repeat(70_000) };
     expect(await act(a.one, "send_request", long)).toEqual(said(400, "bad_request"));
-    for (const name of ["no_such_act", "constructor", "__proto__", "write_line"]) {
+    for (const name of ["no_such_act", "constructor", "__proto__"]) {
       expect([name, await act(a.one, name, {})]).toEqual([name, said(404, "not_found")]);
     }
   });

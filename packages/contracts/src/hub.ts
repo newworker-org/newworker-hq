@@ -59,7 +59,13 @@ const day = z.iso.date();
 const moment = z.iso.datetime({ offset: true });
 const no = z.number().int().min(1);
 const count = z.number().int().min(0);
-const line = (max: number) => z.string().min(1).max(max);
+/** What a person writes. Spaces and letters nobody sees are no text. */
+const line = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u);
 /** "09:00", in the customer's time zone. */
 const clock = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 
@@ -548,6 +554,9 @@ export type HubHome = z.infer<typeof hubHome>;
 /** The largest file that is taken: 100 MB as the screen says it, and as much as Cloudflare lets through. */
 export const HUB_FILE_MAX_BYTES = 100_000_000;
 const files = z.array(id).max(10).optional();
+/** What one person can send in an hour: requests (a wish for a meeting is one), and files announced. More is "too_many". */
+export const HUB_REQUESTS_AN_HOUR = 30;
+export const HUB_FILES_AN_HOUR = 60;
 
 /** Yes or no to a new day. A no takes a note, so that we know what to offer next. */
 export const hubAnswerDateBody = z
@@ -644,13 +653,17 @@ export const HUB_ACTS = {
   add_point: { body: hubAddPointBody, refusals: ["meeting_over"], answer: ok },
   add_file: {
     body: hubAddFileBody,
-    refusals: ["too_large", "type_not_taken", "meeting_over"],
+    refusals: ["too_large", "type_not_taken", "meeting_over", "too_many"],
     answer: okId,
   },
   tick_task: { body: hubTickTaskBody, refusals: ["not_yours", "already_done"], answer: ok },
-  send_request: { body: hubSendRequestBody, refusals: [], answer: okNo },
+  send_request: { body: hubSendRequestBody, refusals: ["too_many"], answer: okNo },
   write_line: { body: hubWriteLineBody, refusals: [], answer: ok },
-  ask_meeting: { body: hubAskMeetingBody, refusals: ["meeting_over"], answer: okNo },
+  ask_meeting: {
+    body: hubAskMeetingBody,
+    refusals: ["meeting_over", "too_many"],
+    answer: okNo,
+  },
   put_letter_away: { body: hubPutLetterAwayBody, refusals: [], answer: ok },
 } as const;
 export type HubAct = keyof typeof HUB_ACTS;
