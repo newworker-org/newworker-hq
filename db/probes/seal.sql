@@ -6900,7 +6900,7 @@ select pg_temp.same('p830 the news are the asking company''s, about rows its sig
     $q$nosession>select count(*) from hub_news$q$, $q$a3>select count(*) from hub_news$q$, $q$unknown>select count(*) from hub_news_lines()$q$, $q$ours>select count(*) from hub_news$q$, $q$ours>select hub_seen()$q$, $q$a3>select hub_seen()$q$,
     $q$a1>select count(*) from hub_visit$q$, $q$a1>select hub_seen() < now() - interval '1 hour'$q$, $q$a1>select hub_seen() < now() - interval '1 hour'$q$,
     $q$a1>update hub_visit set letter_away_at = '2020-01-01'$q$, $q$a1>select letter_away_at > now() - interval '1 day' from hub_visit$q$, $q$a2>select letter_away_at is null from hub_visit$q$, $q$ours>update hub_visit set seen_at = now()$q$]),
-  'date_asked,document_added,file_added,meeting_planned,notes_shared,request_answered,request_sent,stage_asked 0 0 0 0 42501 42501 42501 1 true true 1 true true 42501');
+  'date_asked,document_added,meeting_planned,notes_shared,request_answered,request_sent,stage_asked 0 0 0 0 42501 42501 42501 1 true true 1 true true 42501');
 select pg_temp.same('p831 the log has a line for each of these changes with who and what became of it, and no word of what was written',
   pg_temp.hub(array[
     $q$ours>update hub_meeting set starts_at = starts_at + interval '1 day' where id = #m.a3#$q$, $q$ours>update hub_meeting set state = 'cancelled' where id = #m.a3#$q$, $q$a2>update hub_task set done_at = now() where id = #t.a3#$q$, $q$a2>insert into hub_request_line (customer_id, request_id, text) values (#A#, #r.a1#, 'gizli söz')$q$,

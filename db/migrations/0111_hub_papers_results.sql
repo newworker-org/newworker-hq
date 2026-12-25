@@ -293,22 +293,23 @@ create view hub_news with (security_invoker = true) as
       union all select 'request_line', n.id, 'request', r.no, r.title, r.product_id from hub_request_line n join hub_request r on r.id = n.request_id
       union all select 'task', t.id, 'task', t.no, t.text, null from hub_task t
       union all select 'document', p.id, 'document', p.no, p.title, p.product_id from hub_document p
-      -- a file that came with a paper or a line is that paper's or that line's news
+      -- a file that belongs to a paper, a delivery, a point or a request is no news of its own
       union all select 'file', f.id, 'file', f.no, f.name, null from hub_file f
-        where not exists (select from hub_document p where p.file_id = f.id) and not exists (select from hub_request_line n where n.file_id = f.id)
+        where f.request_id is null and not exists (select from hub_document p where p.file_id = f.id) and not exists (select from hub_delivery d where d.file_id = f.id)
+          and not exists (select from hub_meeting_point q where q.file_id = f.id) and not exists (select from hub_request_line n where n.file_id = f.id)
     ) x on x.object = l.object and x.id = l.object_id;
 revoke all on hub_news from public;
 grant select on hub_news to hq_hub;
 
 -- What waits for the person who asks: a new day to say yes or no to, a stage to approve, an open task, a request that waits
--- for their answer. `since` is when it began to wait.
+-- for their answer. `since` is when it began to wait. An approval is due on the agreed day of its stage.
 create view hub_waits with (security_invoker = true) as
   select 'date' as kind, 'stage' as thing, s.id, s.no, s.name, s.product_id, d.at as since, null::date as due, y.agreed as from_day, d.day as to_day, d.reason
     from hub_stage_date d join hub_stage s on s.id = d.stage_id join hub_stage_day y on y.stage_id = s.id
    where d.state = 'asked' and hub_may_answer(s.id)
   union all
-  select 'approval', 'stage', s.id, s.no, s.name, s.product_id, a.at, null, null, null, null
-    from hub_approval a join hub_stage s on s.id = a.stage_id
+  select 'approval', 'stage', s.id, s.no, s.name, s.product_id, a.at, y.agreed, null, null, null
+    from hub_approval a join hub_stage s on s.id = a.stage_id join hub_stage_day y on y.stage_id = s.id
    where a.answer is null and a.taken_back_at is null and hub_may_answer(s.id)
   union all
   select 'task', 'task', t.id, t.no, t.text, null, t.at, t.due, null, null, null
