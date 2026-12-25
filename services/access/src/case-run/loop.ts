@@ -127,7 +127,9 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
   async function step(steps: readonly StepSaid[]): Promise<Next | "done"> {
     const mine = steps.filter((s) => s.talk === no);
     const talk = readTalk(mine);
-    if (!mine.some((s) => s.kind === "order" && s.part === part)) {
+    // A gate may send this part back once: then what was ordered before its note is done, and a new order is due.
+    const back = steps.findLast((s) => (s.message as Said | null)?.again === part)?.n ?? 0;
+    if (!mine.some((s) => s.kind === "order" && s.part === part && s.n > back)) {
       const next = t.about && terms ? await terms(t.about) : "on";
       if (next !== "on") return next;
       const { system, text, knows, about } = t.order();

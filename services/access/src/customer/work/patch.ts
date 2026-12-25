@@ -28,7 +28,7 @@ export function patched(file: VersionFile, patch: WorkPatch): VersionFile {
   const follows = (min: number | undefined) => (min === team.limits.line ? line : min);
   const gates =
     team.gates || patch.gates
-      ? gatesOf(team).map((g) => {
+      ? (team.gates ?? gatesOf(team)).map((g) => {
           const to = patch.gates?.[g.key];
           return {
             ...{ ...g, on_pass: to?.onPass ?? g.on_pass, on_fail: to?.onFail ?? g.on_fail },

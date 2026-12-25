@@ -26,6 +26,7 @@ export const OWN_DATABASE = [
   "test/db/hub-ours-reads.test.ts",
   "test/db/hub-ours-drafts.test.ts",
   // The demo's agency, which stands on the same two customers, and takes its runs from the one queue there is.
+  "test/db/work-acts.test.ts",
   "test/db/work-reads.test.ts",
   // F5.1: the upload rates sum every Brain's files of the last 30 days.
   "test/db/upload-rates.test.ts",
