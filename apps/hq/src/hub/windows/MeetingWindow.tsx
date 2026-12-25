@@ -350,7 +350,7 @@ function Agenda({ meeting: m }: { meeting: HubMeeting }) {
   const send = () => {
     const words = text.trim();
     if (words === "" || add.isPending) return;
-    add.mutate({ meeting_id: m.id, text: words }, { onSuccess: () => setText("") });
+    add.mutate({ meeting_id: m.id, text: words }, { taken: () => setText("") });
   };
   return (
     <>

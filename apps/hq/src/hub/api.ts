@@ -109,16 +109,29 @@ export const fileHref = (no: number) => `/api/c/hub/files/${no}`;
 export type ActBody<A extends HubAct> = z.input<(typeof HUB_ACTS)[A]["body"]>;
 type ActAnswer<A extends HubAct> = z.output<(typeof HUB_ACTS)[A]["answer"]>;
 
+/**
+ * What a part does once its act is taken: at once, or when the pages have been read again. Both run even if the part has
+ * gone meanwhile, because the new state took its button away.
+ */
+type Then<A extends HubAct> = {
+  taken?: (answer: ActAnswer<A>) => void;
+  read?: () => void;
+};
+
 /** Sends one act. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
 export function useAct<A extends HubAct>(act: A) {
   const queries = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (body: ActBody<A>) =>
+    mutationFn: ({ body }: { body: ActBody<A>; then: Then<A> }) =>
       ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, `/hub/acts/${act}`, {
         method: "POST",
         body: HUB_ACTS[act].body.parse(body),
       }),
-    onSuccess: () => readAgain(queries),
+    onSuccess: async (answer, { then }) => {
+      then.taken?.(answer);
+      await readAgain(queries);
+      then.read?.();
+    },
     onError: (error) => {
       if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
     },
@@ -130,10 +143,10 @@ export function useAct<A extends HubAct>(act: A) {
     going.current = status === "pending";
   }, [status, submittedAt]);
   /** Pressed twice, it is sent once: the second press comes before the button can say that it works. */
-  const once: typeof mutate = (...args) => {
+  const once = (body: ActBody<A>, then: Then<A> = {}) => {
     if (going.current) return;
     going.current = true;
-    mutate(...args);
+    mutate({ body, then });
   };
   return { ...mutation, mutate: once };
 }
