@@ -160,7 +160,7 @@ describe("a new customer", () => {
       expect(reply.status, `${path}: ${reply.text}`).toBe(200);
       return reply.json;
     };
-    expect(hubFrame.parse(await theirs("frame")).customer.name).toBe(form.name);
+    expect(hubFrame.parse(await theirs("frame")).company.name).toBe(form.name);
     expect(hubHome.parse(await theirs("home")).letter?.text).toBe(form.note);
     expect(hubPlan.parse(await theirs("plan")).products).toHaveLength(3);
     for (const page of ["people", "meetings", "stages/1"]) await theirs(page);

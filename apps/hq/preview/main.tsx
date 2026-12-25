@@ -158,6 +158,7 @@ const say = (words: string) => {
 
 // The door's pages are not in the preview: the strip says it, and the day begins anew.
 outside.go = (to) => {
+  if (to.startsWith(ALL)) return toOurs(to);
   const now = kept();
   start(now, firstOf(now));
   say(`Signed out, goes to ${to}`);
@@ -185,6 +186,12 @@ start(
 );
 
 // A link of our side to all customers, or to another one, is a whole load on HQ. Here it is a new start.
+function toOurs(to: string) {
+  const short = to.slice(ALL.length + 1).split("/")[0];
+  const who = (Object.keys(SHORT) as Who[]).find((one) => SHORT[one] === short) ?? kept().who;
+  history.replaceState(null, "", `#${to}`);
+  show({ who, day: CUSTOMERS[who].days[0], ours: true });
+}
 document.addEventListener(
   "click",
   (event) => {
@@ -192,10 +199,7 @@ document.addEventListener(
     const to = link?.getAttribute("href");
     if (!to) return;
     event.preventDefault();
-    const short = to.slice(ALL.length + 1).split("/")[0];
-    const who = (Object.keys(SHORT) as Who[]).find((one) => SHORT[one] === short) ?? kept().who;
-    history.replaceState(null, "", `#${to}`);
-    show({ who, day: CUSTOMERS[who].days[0], ours: true });
+    toOurs(to);
   },
   true,
 );

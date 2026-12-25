@@ -12,15 +12,26 @@ import { ErrorLine, LoadLine, WaitLine } from "./Busy.js";
 import { MenuRow } from "./Menu.js";
 import { LONG_WAIT_MS, look, type State, stateAttrs, useAfter } from "./state.js";
 
-export type FieldKind = "one" | "many" | "picker" | "sor";
+/** "day": a date, as 2026-12-25. The browser brings its own calendar. */
+export type FieldKind = "one" | "many" | "picker" | "sor" | "day";
 
 const BOX: Record<FieldKind, string> = {
   one: "h-8",
   picker: "h-8",
+  day: "h-8",
   sor: "h-12 text-head",
   // 3 lines (72) to 10 lines (240), then it scrolls inside.
   many: "min-h-[72px] max-h-[240px] py-1.5 leading-6 field-sizing-content resize-none",
 };
+
+/** "28 Aralık 2026, Pzt", or null for what is no day. */
+function inWords(day: string): string | null {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(at)) return null;
+  const say = (how: Intl.DateTimeFormatOptions) =>
+    new Date(at).toLocaleDateString("tr", { ...how, timeZone: "UTC" });
+  return `${say({ dateStyle: "long" })}, ${say({ weekday: "short" })}`;
+}
 
 export type FieldProps = {
   kind?: FieldKind;
@@ -120,6 +131,8 @@ export function Field({
     }
   };
 
+  // The browser writes a date the way its own language does. At rest ours says it in words.
+  const words = kind === "day" ? inWords(value) : null;
   const common = {
     id,
     value,
@@ -164,7 +177,20 @@ export function Field({
         {kind === "many" ? (
           <textarea {...common} onChange={(e) => set(e.target.value)} />
         ) : (
-          <input {...common} type="text" onChange={(e) => set(e.target.value)} />
+          <input
+            {...common}
+            type={kind === "day" ? "date" : "text"}
+            className={`${common.className} ${words ? "not-focus:text-transparent" : ""}`}
+            onChange={(e) => set(e.target.value)}
+          />
+        )}
+        {words && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-3 flex items-center [input:focus+&]:hidden"
+          >
+            {words}
+          </span>
         )}
         {kind === "picker" && (
           <Menu.Root open={open} onOpenChange={setOpen}>

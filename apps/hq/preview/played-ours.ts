@@ -12,14 +12,16 @@ import type {
   HubStage,
 } from "@hq/contracts";
 import { CUSTOMERS, play, type Who } from "./played.js";
-import { playSetup as setupOf } from "./played-setup.js";
+import { madeCustomer, playSetup } from "./played-setup.js";
 
 /** The short names the addresses of our side carry. */
 export const SHORT: Record<Who, string> = {
   agency: "ornek-ajans",
   maker: "ornek-uretim",
   many: "ornek-kalabalik",
-  none: "ornek-yeni",
+  get none() {
+    return madeCustomer()?.short ?? "ornek-yeni";
+  },
   sixty: "ornek-altmis",
 };
 const json = (body: unknown, status = 200) =>
@@ -67,18 +69,16 @@ export function playOurs(who: Who, day: string, wait = 120) {
     };
   };
 
-  const playSetup = setupOf(day);
-
   /** `path` stands under /customers. */
   return async (path: string, body?: string): Promise<Response> => {
+    const setup = playSetup(path, body, day, Object.values(SHORT));
+    if (setup) return setup;
     if (path === "")
       return json({
         customers: (Object.keys(CUSTOMERS) as Who[]).map((key) => ({
           ...{ short: SHORT[key], name: CUSTOMERS[key].name, mark: null, state: "active" },
         })),
       } satisfies HubOursCustomers);
-    const setup = playSetup(path, body);
-    if (setup) return setup;
     const [, short, rest = ""] = /^\/([a-z0-9-]+)\/hub(\/.*)$/.exec(path) ?? [];
     if (short !== SHORT[who] || body !== undefined) return json({ error: "not_found" }, 404);
     const people = await read<HubPeople>("/people");
