@@ -7,6 +7,7 @@
 //
 // Their Brain and role come from their session (GET /api/c/session), which the service reads from their membership.
 
+import type { MemberRole } from "@hq/contracts";
 import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   Navigate,
@@ -16,7 +17,7 @@ import {
   useNavigate,
   useParams,
 } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { brainQuery, doorQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { RailButton } from "../ask/Rail.js";
 import { AskProvider } from "../ask/store.js";
@@ -36,7 +37,7 @@ import { colourOf } from "../ui/parts/Swatch.js";
 import { Tabs } from "../ui/parts/Tabs.js";
 import { WindowLayer } from "../ui/parts/Window.js";
 import { Unready } from "../ui/states.js";
-import { DoorError, type Place, signOut, where } from "./api.js";
+import { DoorError, firstScreen, signOut, where } from "./api.js";
 import { SignIn } from "./DoorPage.js";
 import type { makeCustomerRouter } from "./routes.js";
 import { W } from "./words.js";
@@ -47,7 +48,7 @@ const leave = (to: string) => window.location.assign(to);
 /** The door's base: the frame's addresses are written without it, the browser's with it. */
 const BASE = "/c";
 
-type Here = { slug: string; name: string; role: Place["role"] };
+type Here = { slug: string; name: string; role: MemberRole };
 const PlaceContext = createContext<Here | null>(null);
 
 /** Their Brain and role, as their session says. Only inside the frame. */
@@ -71,6 +72,18 @@ export function CustomerApp({
   );
 }
 
+const LOADING = (
+  <div className="p-gutter">
+    <PageLoading blocks={["h-8 w-[320px]", "h-[160px] w-[720px]"]} />
+  </div>
+);
+
+/** A person without a Brain has nothing here: whatever address of the frame they opened, they go on to the hub. */
+function Onward({ to }: { to: string }) {
+  useEffect(() => window.location.replace(to), [to]);
+  return LOADING;
+}
+
 /** The root of every address under /c that is not a door page: their session, then the frame. */
 export function CustomerFrame() {
   const session = useQuery({ queryKey: ["door", "session"], queryFn: where, retry: false });
@@ -91,13 +104,8 @@ export function CustomerFrame() {
       />
     );
   }
-  if (!session.data) {
-    return (
-      <div className="p-gutter">
-        <PageLoading blocks={["h-8 w-[320px]", "h-[160px] w-[720px]"]} />
-      </div>
-    );
-  }
+  if (!session.data) return LOADING;
+  if (session.data.brain === null) return <Onward to={firstScreen(session.data)} />;
   const here: Here = {
     slug: session.data.brain.slug,
     name: session.data.brain.name,

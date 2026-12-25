@@ -59,6 +59,24 @@ describe("the invitation's link", () => {
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
   });
 
+  it("a person without a Brain goes on to the hub, never to an empty frame: after the code, and from /c by hand", async () => {
+    const place = { brain: null, role: null, hub: true };
+    serve({
+      "POST /api/c/code": { status: 200, body: { ok: true } },
+      "POST /api/c/sign-in": { status: 200, body: place },
+      "GET /api/c/session": { status: 200, body: place },
+    });
+    const go = vi.fn();
+    render(<DoorPage path="/c/giris" go={go} />);
+    await typeAndSend(W.email, "ornek-ayse@ornek.example", W.sendCode);
+    await screen.findByText(W.codeSent("ornek-ayse@ornek.example"));
+    await typeAndSend(W.code, "042913", W.enter);
+    await waitFor(() => expect(go.mock.calls).toEqual([["/c/is-birligi"]]));
+    const byHand = vi.fn();
+    render(<DoorPage path="/c" go={byHand} />);
+    await waitFor(() => expect(byHand.mock.calls).toEqual([["/c/is-birligi"]]));
+  });
+
   it("an expired invitation says so, and asks for nothing", async () => {
     serve({
       [`GET /api/c/invitations/${TOKEN}`]: { status: 200, body: { state: "closed", brain: null } },

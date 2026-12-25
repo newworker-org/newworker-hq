@@ -285,6 +285,8 @@ export function workerPlatform(options: {
    * (wrangler.jsonc). Only a request through a share link uses it. Left out: no guestDb.
    */
   guestHyperdrive?: HyperdriveBinding;
+  /** HYPERDRIVE_HUB: signs in as hq_customer, caching off. Only the customer's hub uses it. Left out: no hubDb. */
+  hubHyperdrive?: HyperdriveBinding;
   assets: AssetsBinding;
   files: R2BucketBinding;
   /** COPIES: the bucket of a Brain's copies (plan 3, task U2.1). Left out: no copy store. */
@@ -310,6 +312,9 @@ export function workerPlatform(options: {
     settings: options.settings,
     db: options.pool ?? hyperdrivePool(options.hyperdrive.connectionString, log),
     ...(guestDb ? { guestDb } : {}),
+    ...(options.hubHyperdrive
+      ? { hubDb: hyperdrivePool(options.hubHyperdrive.connectionString, log) }
+      : {}),
     clock: workerClock,
     crypto: webCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,

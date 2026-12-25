@@ -4,15 +4,16 @@
 import {
   type BrainPeopleReply,
   brainPeopleReply,
+  type CustomerPlace,
   codeAskReply,
   customerInviteReply,
-  customerSignInReply,
+  customerPlaceReply,
   customerSignOutReply,
   invitationReply,
 } from "@hq/contracts";
 import type { z } from "zod";
 
-export type Place = z.infer<typeof customerSignInReply>;
+export type Place = CustomerPlace;
 export type Invitation = z.infer<typeof invitationReply>;
 
 export type Refusal =
@@ -104,9 +105,13 @@ export const askCode = async (email: string, invitation: string | null): Promise
 };
 
 export const signIn = async (email: string, code: string): Promise<Place> =>
-  shaped(customerSignInReply, await post("/sign-in", { email, code }));
+  shaped(customerPlaceReply, await post("/sign-in", { email, code }));
 
-export const where = async (): Promise<Place> => shaped(customerSignInReply, await ask("/session"));
+export const where = async (): Promise<Place> => shaped(customerPlaceReply, await ask("/session"));
+
+/** The first screen: their Brain's Bugün, or the hub for a person without a Brain. */
+export const firstScreen = (place: Place): string =>
+  place.brain === null ? "/c/is-birligi" : "/c/bugun";
 
 export const signOut = async (): Promise<void> => {
   shaped(customerSignOutReply, await post("/sign-out", {}));

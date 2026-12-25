@@ -99,6 +99,11 @@ export function guestPool(url: string, log: (line: string) => void): DbPool & pg
   return nodePool(url, log, GUEST_POOL);
 }
 
+/** The hub's pool (hq_customer), apart from ours: whatever customers do, our own HQ keeps its connections. */
+export function hubPool(url: string, log: (line: string) => void): DbPool & pg.Pool {
+  return nodePool(url, log, { max: 6, connectionTimeoutMillis: 5_000 });
+}
+
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -344,6 +349,8 @@ export function nodePlatform(options: {
   databaseUrl: string;
   /** GUEST_DATABASE_URL, the hq_guest login. Left out: the share link's two calls answer 500 and say why. */
   guestDatabaseUrl?: string;
+  /** HUB_DATABASE_URL, the hq_customer login. Left out: the customer's hub answers 500 and says why. */
+  hubDatabaseUrl?: string;
   pageFolder: string;
   /** The folder store (STORAGE_DIR). */
   storageFolder: string;
@@ -356,12 +363,13 @@ export function nodePlatform(options: {
   /** config/teams.yaml's stuck_minutes, read by the caller (readStuckMinutes in ../teams-file.ts). */
   stuckMinutes?: number;
   log?: (line: string) => void;
-}): Platform & { db: pg.Pool; guestDb?: pg.Pool } {
+}): Platform & { db: pg.Pool; guestDb?: pg.Pool; hubDb?: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
   return {
     settings: options.settings,
     db: nodePool(options.databaseUrl, log),
     ...(options.guestDatabaseUrl ? { guestDb: guestPool(options.guestDatabaseUrl, log) } : {}),
+    ...(options.hubDatabaseUrl ? { hubDb: hubPool(options.hubDatabaseUrl, log) } : {}),
     clock: nodeClock,
     crypto: nodeCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,

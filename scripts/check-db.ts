@@ -794,7 +794,7 @@ try {
     await before0015.drop();
   }
 
-  // 7. the three logins. Each signs in, holds nothing by itself, steps into its own role and
+  // 7. the four logins. Each signs in, holds nothing by itself, steps into its own role and
   // cannot step into any other: not by SET ROLE, not by set_config, not as the owner.
   const made = await ensureLogins(scratch.url);
   assert.deepEqual(
@@ -805,7 +805,7 @@ try {
   const owner = decodeURIComponent(new URL(scratch.url).username);
   const everyRole = ["hq_app", "hq_ingest", "hq_share", "hq_maint", "hq_hub", owner];
   for (const login of LOGINS) {
-    await withClient(addresses[login.urlEnv], async (c) => {
+    await withClient(addresses[login.urlEnv] ?? "", async (c) => {
       const refused = async (sql: string, values: unknown[] = []) => {
         await c.query("begin");
         try {
@@ -854,7 +854,7 @@ try {
     });
   }
   ok(
-    "the three logins hold nothing by themselves, step into their own role, " +
+    "the four logins hold nothing by themselves, step into their own role, " +
       "and cannot become any other role, the owner or the erase role",
   );
 

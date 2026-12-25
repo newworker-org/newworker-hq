@@ -1,8 +1,9 @@
-// The three accounts the services sign in to the database with. "pnpm db:logins" makes them.
+// The four accounts the services sign in to the database with. "pnpm db:logins" makes them.
 //
-//   hq_access  the access service        a member of hq_app only
-//   hq_guest   share-link requests       a member of hq_share only
-//   hq_record  the record service        a member of hq_ingest only
+//   hq_access    the access service           a member of hq_app only
+//   hq_guest     share-link requests          a member of hq_share only
+//   hq_record    the record service           a member of hq_ingest only
+//   hq_customer  a customer's person in the hub  a member of hq_hub only
 //
 // Each holds no rights of its own. A transaction steps into the one group with SET LOCAL ROLE.
 // No login is a member of hq_maint or of the owner, so a share-link request cannot leave
@@ -32,9 +33,25 @@ export const LOGINS = [
     passwordEnv: "HQ_RECORD_DB_PASSWORD",
     urlEnv: "RECORD_DATABASE_URL",
   },
+  {
+    login: "hq_customer",
+    group: "hq_hub",
+    passwordEnv: "HQ_HUB_DB_PASSWORD",
+    urlEnv: "HUB_DATABASE_URL",
+  },
 ] as const;
+/**
+ * The one account a copy may lack. Away from this machine it is made only when its password is given: a copy that has
+ * none runs as before, and its hub is closed.
+ */
+const MAY_LACK = "HQ_HUB_DB_PASSWORD";
+const lacks = (ownerUrl: string, login: Login, env: NodeJS.ProcessEnv) =>
+  login.passwordEnv === MAY_LACK && !env[MAY_LACK] && !isLocalDatabase(ownerUrl);
 
 export type Login = (typeof LOGINS)[number];
+type Urls = Record<Exclude<Login["urlEnv"], "HUB_DATABASE_URL">, string> & {
+  HUB_DATABASE_URL?: string;
+};
 export type LoginResult = { login: string; group: string; did: string[]; defaultPassword: boolean };
 
 /**
@@ -55,7 +72,7 @@ export function isLocalDatabase(url: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.startsWith("/");
 }
 
-/** The same server and database, signed in as one of the three logins. */
+/** The same server and database, signed in as one of the logins. */
 export function loginUrl(ownerUrl: string, login: string, password: string): string {
   const u = new URL(ownerUrl);
   u.username = login;
@@ -251,7 +268,7 @@ async function closeTemporaryTables(client: pg.Client): Promise<boolean> {
 }
 
 /**
- * Makes the three logins, or brings them in line. Safe to run again, and safe when two
+ * Makes the logins, or brings them in line. Safe to run again, and safe when two
  * databases on one server run it at the same moment. Signs in as the owner (DATABASE_URL).
  * "say" gets one line for anything else it had to put right.
  */
@@ -263,6 +280,12 @@ export async function ensureLogins(
   return withClient(ownerUrl, async (client) => {
     const results: LoginResult[] = [];
     for (const login of LOGINS) {
+      if (lacks(ownerUrl, login, env)) {
+        say(
+          `${login.login} not made: ${login.passwordEnv} is not set, so the customer's hub stays closed`,
+        );
+        continue;
+      }
       results.push(await again(() => ensureOne(client, ownerUrl, login, env)));
     }
     if (await closeTemporaryTables(client)) {
@@ -272,13 +295,11 @@ export async function ensureLogins(
   });
 }
 
-/** The three addresses for one database, keyed by their environment variable. */
-export function loginUrls(
-  ownerUrl: string,
-  env: NodeJS.ProcessEnv = process.env,
-): Record<Login["urlEnv"], string> {
+/** The addresses for one database, keyed by their environment variable. Without the hub's when that account is not made. */
+export function loginUrls(ownerUrl: string, env: NodeJS.ProcessEnv = process.env): Urls {
   const urls = {} as Record<Login["urlEnv"], string>;
   for (const login of LOGINS) {
+    if (lacks(ownerUrl, login, env)) continue;
     urls[login.urlEnv] = loginUrl(
       ownerUrl,
       login.login,

@@ -1,0 +1,60 @@
+// The door of the hub: the only SQL a customer's request in the hub runs (docs/contracts/data.md, "The hub").
+//
+//   - It signs in as hq_customer (HUB_DATABASE_URL), a pool of its own, never as hq_access.
+//   - A piece of work is one transaction that steps into hq_hub for this transaction only and names ONE thing: the
+//     sign-in session. Which company that is, the database reads from the person's open access. No function in this
+//     folder takes a customer's id, so no route can hand one in.
+//   - What is ours (a draft, a cost, a case, the log) stays out of reach: hq_hub has no right on it.
+
+import type { DbPool } from "../../platform/types.js";
+import type { Tx } from "../tx.js";
+
+/** This sign-in has no right to the hub (any more). Nothing was read or written. */
+export class NotOpen extends Error {
+  readonly code = "not_open";
+  constructor() {
+    super("The hub is not open to this sign-in.");
+  }
+}
+
+/** Runs "run" in one transaction for the customer's person of this session. Commits when it returns, else rolls back. */
+export async function hubWork<T>(
+  pool: DbPool,
+  sessionId: string,
+  run: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query("begin isolation level read committed");
+    await client.query("set local role hq_hub");
+    // No JIT: compiling a query that runs for milliseconds costs seconds. And no statement of a customer's request
+    // holds the database for long, nor waits long for a row another one holds.
+    await client.query(
+      `select set_config('hq.session', $1, true), set_config('jit', 'off', true),
+              set_config('statement_timeout', '5s', true), set_config('lock_timeout', '3s', true)`,
+      [sessionId],
+    );
+    const tx: Tx = {
+      query: async <R>(sql: string, values?: unknown[]) =>
+        (await client.query<R>(sql, values)).rows,
+    };
+    const open = await tx.query("select 1 from public.customer_door() d where d.hub");
+    if (open.length === 0) throw new NotOpen();
+    const result = await run(tx);
+    const done = await client.query("commit");
+    if (done.command !== "COMMIT") {
+      throw new Error(`The transaction was not committed: the database answered ${done.command}.`);
+    }
+    return result;
+  } catch (cause) {
+    try {
+      await client.query("rollback");
+    } catch {
+      broken = true; // the connection is in an unknown state: close it rather than reuse it
+    }
+    throw cause;
+  } finally {
+    client.release(broken);
+  }
+}

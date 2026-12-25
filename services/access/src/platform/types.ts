@@ -176,6 +176,11 @@ export interface Platform {
    * uses (src/data/guest.ts). Missing: the two guest calls answer 500 server_error and log "no guest pool".
    */
   guestDb?: DbPool;
+  /**
+   * The pool that signs in as hq_customer (HUB_DATABASE_URL): the only pool a customer's request in the hub uses
+   * (src/data/hub/tx.ts). Missing: every call of the hub answers 500 server_error and logs "no hub pool".
+   */
+  hubDb?: DbPool;
   clock: Clock;
   crypto: Crypto;
   /** Null when Cloudflare Access is not configured. */

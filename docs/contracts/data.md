@@ -731,7 +731,7 @@ There are five sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_hub` (0108) | a request of a customer's person in the hub | read the hub's published rows of the one company its sign-in belongs to, and do the few things "The hub" below lists. It has no account yet: the program that serves the hub brings it |
+| `hq_hub` (0108) | a request of a customer's person in the hub | read the hub's published rows of the one company its sign-in belongs to, and do the few things "The hub" below lists. |
 | `hq_maint` | erasing knowledge rows and whole Brains, by a named job | read and delete rows of the knowledge tables (the sealed list above), and since 0041 a Brain's tasks, Queue items, share links and their opens, and a Brain to be deleted. It adds only its `erased` line in `danger_act` and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
@@ -741,10 +741,11 @@ A service signs in with an account of its own, made by `pnpm db:logins`. Each ac
 | `hq_access` | the access service | `hq_app` | `ACCESS_DATABASE_URL` |
 | `hq_guest` | requests through a share link | `hq_share` | `GUEST_DATABASE_URL` |
 | `hq_record` | the record service | `hq_ingest` | `RECORD_DATABASE_URL` |
+| `hq_customer` | a request of a customer's person in the hub | `hq_hub` | `HUB_DATABASE_URL` |
 
 - A share-link request uses `hq_guest` from its first statement to its last. That account cannot become `hq_app`, `hq_maint` or the owner, so nothing a request sends can lift the cap. `pnpm check` signs in as each account and tries.
 - No service ever signs in as `hq_maint` or as the owner. The owner's address, `DATABASE_URL`, is for migrations, the seed and tests only.
-- Passwords come from `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD`. When the database is on the same machine, a missing password becomes the account's own name. Anywhere else `pnpm db:logins` stops when one is missing. "The same machine" is decided from the host the database driver really connects to (`localhost`, `127.0.0.1`, `::1` or a socket folder), not from how the address looks.
+- Passwords come from `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD`, `HQ_RECORD_DB_PASSWORD` and `HQ_HUB_DB_PASSWORD`. When the database is on the same machine, a missing password becomes the account's own name. Anywhere else `pnpm db:logins` stops when one is missing. Only `HQ_HUB_DB_PASSWORD` may be: then `hq_customer` is not made and the hub stays closed. "The same machine" is decided from the host the database driver really connects to (`localhost`, `127.0.0.1`, `::1` or a socket folder), not from how the address looks.
 - No account but the owner can make temporary tables, and every function in the database looks for its tables by their full name. Without both, a temporary table could stand in for a real one.
 
 For the developer, the exact words. One piece of work is one transaction, and it starts like this:

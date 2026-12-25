@@ -1,7 +1,7 @@
 // pnpm with-db <command...>
 // Runs a command against a fresh database: created, migrated, seeded, then dropped.
 // The command gets it in DATABASE_URL (the owner: migrations, seed, test set-up) and in
-// ACCESS_DATABASE_URL, GUEST_DATABASE_URL and RECORD_DATABASE_URL (the three logins the
+// ACCESS_DATABASE_URL, GUEST_DATABASE_URL, RECORD_DATABASE_URL and HUB_DATABASE_URL (the four logins the
 // services sign in with). Use it for tests that write, so that two workers on the same
 // machine never share rows.
 //   pnpm with-db pnpm --filter @hq/access test

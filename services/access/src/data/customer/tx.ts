@@ -55,6 +55,27 @@ export function asWriter<T>(pool: DbPool, who: string, run: (tx: Tx) => Promise<
   });
 }
 
+/**
+ * The same inside a piece of work that is already running: names the customer and the writer for "run" and lets both go
+ * after it. For a sign-in, which learns only on its way which customer it is about.
+ */
+export async function insideCustomer<T>(
+  tx: Tx,
+  customerId: string,
+  who: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const name = (customer: string, writer: string) =>
+    tx.query(
+      "select set_config('hq.customer', $1, true), set_config('hq.customer_who', $2, true)",
+      [customer, writer],
+    );
+  await name(customerId, who);
+  const result = await run();
+  await name("", "");
+  return result;
+}
+
 /** The customer of a short name, also of one it no longer uses. Short names are readable before a customer is named. */
 export async function idOfShort(pool: DbPool, short: string): Promise<string | null> {
   const rows = await work(pool, (tx) =>
@@ -67,11 +88,12 @@ export async function idOfShort(pool: DbPool, short: string): Promise<string | n
 }
 
 /** Every customer's id, the oldest first. */
-export async function everyCustomer(pool: DbPool): Promise<string[]> {
-  const rows = await work(pool, (tx) =>
-    tx.query<{ id: string }>(
-      "select customer_id::text as id from customer_short_name where until is null order by since",
-    ),
+export const everyCustomer = (pool: DbPool): Promise<string[]> => work(pool, customerIds);
+
+/** The same inside a piece of work that is already running. */
+export async function customerIds(tx: Tx): Promise<string[]> {
+  const rows = await tx.query<{ id: string }>(
+    "select customer_id::text as id from customer_short_name where until is null order by since",
   );
   return rows.map((r) => r.id);
 }
