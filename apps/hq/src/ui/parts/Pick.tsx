@@ -10,6 +10,7 @@ export function Pick({
   label,
   closed = false,
   tab,
+  row = false,
   className = "",
   children,
 }: {
@@ -21,6 +22,8 @@ export function Pick({
   closed?: boolean;
   /** In a grid moved with the arrow keys only one cell is in the tab order. */
   tab?: 0 | -1;
+  /** The head of a row, without a box: the bar at its left edge says which row is open. */
+  row?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -34,10 +37,14 @@ export function Pick({
       tabIndex={tab}
       onPointerDown={press.onPointerDown}
       onClick={onPress}
-      className={`flex min-w-0 cursor-pointer items-center border select-none disabled:cursor-default disabled:border-transparent disabled:bg-night disabled:text-grey-4 ${
-        on
-          ? "border-paper bg-(--nw-wait-soft,var(--color-grey-2)) text-paper"
-          : "border-grey-3 bg-grey-1 text-paper hov:border-paper prs:bg-grey-2"
+      className={`min-w-0 cursor-pointer select-none disabled:cursor-default disabled:border-transparent disabled:bg-night disabled:text-grey-4 ${
+        row
+          ? `border-l-3 ${on ? "border-paper" : "border-transparent hov:border-grey-3 prs:border-grey-4"}`
+          : `flex items-center border ${
+              on
+                ? "border-paper bg-(--nw-wait-soft,var(--color-grey-2)) text-paper"
+                : "border-grey-3 bg-grey-1 text-paper hov:border-paper prs:bg-grey-2"
+            }`
       } ${look.motion} ${look.focus} ${className}`}
     >
       {children}
