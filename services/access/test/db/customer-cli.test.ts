@@ -348,6 +348,45 @@ describe("the whole way of one case", () => {
     expect(said.length).toBeGreaterThan(8);
     expect(said.join("\n")).not.toMatch(/Örnek|ornek-ambalaj|https?:|Türkiye|@/);
   });
+
+  it("a rule that only warns lets the case go on, and says so to whoever decides", async () => {
+    const folder = join(dir, "team", "2026-12-25-3");
+    cpSync(team, folder, { recursive: true });
+    const file = join(folder, "team.yaml");
+    const warns = (text: string) =>
+      text
+        .replace(
+          "modes: {one: ask, list: stop",
+          "events: [new_owner]\n    modes: {one: warn, list: warn",
+        )
+        .replace("under_line: ", "too_little_known: Az biliyoruz\n    under_line: ");
+    writeFileSync(file, warns(readFileSync(file, "utf8")));
+    await good("team:load", folder, "--product", ids.product, "--by", by);
+    const opened = await good(
+      ...["case:open", "--product", ids.product, "--mode", "list", "--by", by],
+      ...["--name", "Örnek Porselen", "--address", "https://ornek-porselen.example"],
+    );
+    const other = /[0-9a-f-]{36}/.exec(opened)?.[0] ?? "";
+    const handed = JSON.parse(readFileSync(join(FIXTURES, "claims.json"), "utf8"));
+    handed.case = "https://ornek-porselen.example";
+    const work = join(dir, "warns.json");
+    const add = (stops: unknown[]) => {
+      handed.stops = stops;
+      handed.work.ended_at = new Date(Date.parse(handed.work.ended_at) + 1000).toISOString();
+      writeFileSync(work, JSON.stringify(handed));
+      return good("case:add", other, work);
+    };
+    // Nobody could answer it: that holds nothing up, so nobody is told.
+    expect(await add([])).not.toMatch(/bankrupt/);
+    const claim = handed.claims.find((c: { question: string }) => c.question === "trouble");
+    Object.assign(claim, { event: "new_owner", happened_on: claim.read_at.slice(0, 10) });
+    const said = await add([
+      { rule: "bankrupt", answer: "yes", claims: [claim.key], why: "El değiştirdi" },
+    ]);
+    expect(said).toMatch(/65 proven, 100 possible, the line is 60: passed/);
+    expect(said).toMatch(/^A warning stands \(bankrupt\): read it on the page/m);
+    expect(said).not.toMatch(/state: closed/);
+  });
 });
 
 describe("what is typed wrong", () => {

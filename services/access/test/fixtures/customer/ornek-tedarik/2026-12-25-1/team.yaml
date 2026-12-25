@@ -135,7 +135,7 @@ score:                       # the parts add up to 100. The signals of a part ad
         full: {points: 15, when: Dörtte birden fazla, example: Örnek Ambalaj}
         none: {when: Daha az, example: Örnek Cam}
 
-stop_rules:                  # "ask": it says so and a person decides. "stop": the case closes. No mode: not used there
+stop_rules:                  # "ask": it says so and a person decides. "stop": the case closes. "warn": it only says so. No mode: not used there
   - key: bankrupt
     name: İflas etmiş
     active: true

@@ -39,6 +39,10 @@ export function standing(s: After): string[] {
     lines.push(
       `${z.unsure} didn't know about the stop rule "${z.asks}", so the case stays here. Somebody else says yes or no: pnpm case:answer ${s.id} --about ${z.asks} --answer <yes|no> --text <words>`,
     );
+  for (const rule of z?.warnings ?? [])
+    lines.push(
+      `A warning stands (${rule}): read it on the page of the case before the first message`,
+    );
   if (s.stays === "unchecked") lines.push("The case waits for the checker before it goes on");
   if (s.stays === "in_hand")
     lines.push("A person has this case in hand, so the score did not move it");
@@ -63,7 +67,7 @@ export function standing(s: After): string[] {
       lines.push(
         `A person looks up the stop rule "${r.rule}" before the first message: the page of the case says where`,
       );
-    else
+    else if (!r.warns)
       lines.push(
         `Nobody could answer the stop rule "${r.rule}": whoever decides must know${r.heldBack ? ` (the answer was ${r.said}, held back: ${r.heldBack})` : ""}`,
       );

@@ -63,7 +63,7 @@ Which sites a program of ours may open, and who read their terms on which day. T
 - **No erase reaches a version.** No person's name may stand in the folder. Code cannot tell a name, so the command only reminds.
 - A question whose answer names somebody says `about: person`. A claim that names somebody then needs `about_person` (`p1`, the same for all claims about one person in the case). An erase finds claims by that label first.
 - `job` names a routing job, never a model.
-- `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
+- `words.verdict` holds four short lines, one for each way a score can end: `passed`, `one_answer`, `under_line`, `stopped`. A fifth, `too_little_known`, may be left out: under the line, when what nobody could answer yet would bring it over. The page of a case opens with the one that fits, such as "Call them". Without them it says how the score stands.
 
 - `search_pages` names pages that search one site: `{key: news, name: Örnek Haber, address: "https://haber.example/ara?q={words}"}`. An agent opens only addresses it was given, and into one of these it may put words of its own. A page on a closed host is refused. Whether we may open it is asked at the door, like for any address. A team may leave it out.
 - `front` says what stands under the verdict on the page of a case: `opening`, the lines the writer writes, `contact`, the questions whose claims say whom to talk to, and `rules`, the stop rules whose answer a reader looks for first. A no is shown there as well, with its reason. A team may leave each of them out.
@@ -119,6 +119,10 @@ Nobody can prove from a web page that a brand is not on a customer's own list. S
 - Otherwise a changed list reaches a case at its next score. Loading a team scores nothing again.
 
 Some things only a person may look up: the official site forbids programs, and a page that copies its list can prove a yes but never a no. Such a rule has `look_up`, the address. No question has to feed it, an agent's yes counts, and an agent's no is refused. While nobody has answered it, the page of the case shows it as one short step with that address, not as a warning. A person's answer comes in with `pnpm case:answer`.
+
+**A rule that only warns** says `warn` for a mode, in place of `ask` or `stop`: a ban of a product, a recall, a court case. It brings no points, asks nobody and stops nothing, also when a person says yes to it. Its yes is for whoever contacts the brand: `pnpm case:show` names it, and it stands on the page of the case. An answer nobody could give is not worth a line of its own. A rule answered from a list never only warns.
+
+A rule may name `events`, as a signal does. Its yes then needs a claim with one of these events, on a day within the event's `fresh_days`. A no needs none.
 
 What it leads to, in this order:
 
