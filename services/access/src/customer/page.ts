@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { Names } from "../data/customer/look.js";
+import { sheetIn } from "../pages/sheets.js";
 import { isPerson, lostGround, placesOf } from "./current.js";
 import { type Signal, type StopRule, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, raw, write } from "./html.js";
@@ -155,12 +156,13 @@ const STAYED_OUT: Record<ShutWhy, string> = {
 
 // ---------- pieces ----------
 const hostOf = (address: string) => URL.parse(address)?.host.replace(/^www\./, "") ?? address;
-/** An address as a link, or as plain words when it is no web address. */
+/** An address as a link, or as plain words when it is no web address. One page of a file says which. */
 export function link(address: string, title?: string | null): Html {
   const url = URL.parse(address);
   if (url === null || !/^https?:$/.test(url.protocol)) return html`${title ?? address}`;
   const words = title ?? hostOf(address) + url.pathname.replace(/\/$/, "");
-  return html`<a href="${url.href}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+  const sheet = sheetIn(address);
+  return html`<a href="${url.href}" target="_blank" rel="noopener noreferrer">${words}</a>${sheet !== null && `, sayfa ${sheet}`}`;
 }
 
 const fold = (summary: Part, inside: Part, name = "") =>

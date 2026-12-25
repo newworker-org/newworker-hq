@@ -18,6 +18,7 @@ import {
 } from "../customer/forms.js";
 import { type Known as Named, unlabelled } from "../customer/labels.js";
 import { even } from "../pages/even.js";
+import { atSheet, sheetOf } from "../pages/sheets.js";
 import type { Look } from "../pages/types.js";
 import type { LeftOut, PageSeen } from "./talk.js";
 import {
@@ -201,10 +202,12 @@ export function claimsWork(job: ClaimsJob): Work {
       if (!page || !c.quote) return "sourced needs page and quote";
       if (page.opened !== "content" && page.opened !== "part") return `page ${n} did not open`;
       const quote = even(c.quote);
-      if (!(await job.words(page)).some((w) => even(w).includes(quote)))
+      const words = await job.words(page);
+      if (!words.some((w) => even(w).includes(quote)))
         return `page ${n} does not say this, letter by letter. Copy the quote from the page, one unbroken piece`;
       const title = (page.title ?? new URL(page.address).hostname).slice(0, 500);
-      const source = { address: page.address, title, date: page.day };
+      const address = atSheet(page.address, sheetOf(words[0] ?? "", c.quote));
+      const source = { address, title, date: page.day };
       full = { ...c, absent: false, test: false, ...lookedAt, source, read_at: page.at };
     } else
       full = {

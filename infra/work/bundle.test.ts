@@ -3,7 +3,10 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bundle, faultOf, RUNNER, SERVER } from "./bundle.mjs";
+import { readPagesConfig } from "../../services/access/src/pages/config.js";
+import { insideOf } from "../../services/access/src/pages/pdf.js";
+import { wordsFile } from "../../services/access/test/pages/sample-pdf.js";
+import { bundle, faultOf, PDF, RUNNER, SERVER } from "./bundle.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "services", "access", "src");
@@ -91,6 +94,32 @@ describe("the bundle of the program that works on customers' runs", () => {
     expect(out.stdout).toMatch(/ANTHROPIC_API_KEY.*No run is taken/);
     expect(out.stderr).toMatch(/ECONNREFUSED/);
     expect(out.status).toBe(1);
+  }, 60_000);
+});
+
+describe("the bundle of the program that opens a PDF", () => {
+  it("is one file, and needs to read no other", async () => {
+    const inside = join(app, "services", "access", "dist", "cli", "pdf-inside.mjs");
+    await bundle(inside, PDF);
+    const { command, args, env } = insideOf(readPagesConfig().pdf);
+    // Started as the reader does it, but with this file and without the package beside it.
+    const own = args
+      .filter((a) => !/^--allow-fs-read=.*pdfjs-dist/.test(a))
+      .map((a) => a.replace(PDF, inside));
+    const out = spawnSync(command, own, {
+      ...{ cwd: "/", env, encoding: "utf8", timeout: 20_000 },
+      input: wordsFile([["Örnek bülten"], ["İkinci sayfa"]]),
+    });
+    expect(
+      out.stdout
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l)),
+    ).toEqual([
+      { of: 2, title: null, changed: null },
+      ...[{ text: "Örnek bülten" }, { text: "İkinci sayfa" }],
+      { end: true },
+    ]);
   }, 60_000);
 });
 

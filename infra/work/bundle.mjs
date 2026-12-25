@@ -2,8 +2,8 @@
 //
 //   node infra/work/bundle.mjs [out-file [entry]]      default: services/access/dist/cli/work-run.mjs
 //
-// The test copy's image (infra/test/Dockerfile) makes two more: the page and its API (server.ts), and the program that works
-// on the runs of customers' teams (cli/case-runner.ts).
+// The test copy's image (infra/test/Dockerfile) makes three more: the page and its API (server.ts), the program that works
+// on the runs of customers' teams (cli/case-runner.ts), and the one that opens a PDF for it (pages/pdf-inside.mjs).
 //
 // The bundle must stand four folders below the folder that holds config/ and workers/
 // (in the image: /app/services/access/dist/cli/work-run.mjs under /app). Every reader of a
@@ -23,6 +23,8 @@ const ENTRY = join(SRC, "cli", "work-run.ts");
 export const SERVER = join(SRC, "server.ts");
 /** The program that works on the runs of customers' teams. */
 export const RUNNER = join(SRC, "cli", "case-runner.ts");
+/** The program that opens a stranger's PDF. It stands beside the one that starts it, by this name (src/pages/pdf.ts). */
+export const PDF = join(SRC, "pages", "pdf-inside.mjs");
 export const DEFAULT_OUT = join(ROOT, "services", "access", "dist", "cli", "work-run.mjs");
 
 /**

@@ -26,4 +26,10 @@ read_ms: 3000             # our own work on the text of one page, map or robots.
 max_bytes: 5242880        # 5 MiB of one page, unpacked. What stands after that is left out
 max_chars: 200000         # the text kept of one page
 min_chars: 80             # a page with less text than this showed nothing
+# A PDF is opened in a program of its own, one at a time (services/access/src/pages/pdf.ts).
+pdf:
+  ms: 10000               # so long it may take. The pages that came until then count
+  memory_mb: 600          # so much memory it gets. 3 MB of a hostile file would take 6 GB
+  max_bytes: 20971520     # 20 MiB of one file. A press release with pictures takes a few
+  pages_most: 200         # the pages read of one file. max_chars holds too
 words_days: 14            # after so many days the words of a page a case read are deleted. Its address, title and day stay. A start value

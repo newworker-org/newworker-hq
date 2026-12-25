@@ -172,8 +172,8 @@ const SHUT: Record<string, string> = {
 };
 const NOTHING: Record<string, string> = {
   needs_browser: "sayfayı bir betik yazıyor, okunamadı",
-  not_a_page: "sayfa değil, bir dosya",
-  no_words: "yazı yok",
+  not_a_page: "okuyamadığımız bir dosya",
+  no_words: "yazı yok, belki bir resim",
   network: "bağlantı koptu",
   time: "çok uzun sürdü",
   stopped: "çalışma o sırada durdu",

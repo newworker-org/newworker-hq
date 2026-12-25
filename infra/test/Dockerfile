@@ -3,7 +3,7 @@
 #
 #   docker build -f infra/test/Dockerfile -t hq-test .        from the repository's root
 #
-# Like infra/work/Dockerfile, which says why each thing is as it is: Node, three bundled files, config/ and the worker cards,
+# Like infra/work/Dockerfile, which says why each thing is as it is: Node, four bundled files, config/ and the worker cards,
 # the built page, and Chromium with playwright-core. No source, no package manager, no setting and no secret.
 #
 # All bundles stand four folders below /app, so every reader of config/ finds /app.
@@ -24,6 +24,7 @@ COPY infra/work/bundle.mjs infra/work/
 RUN node infra/work/bundle.mjs /build/out/work-run.mjs \
  && node infra/work/bundle.mjs /build/out/server.mjs services/access/src/server.ts \
  && node infra/work/bundle.mjs /build/out/case-runner.mjs services/access/src/cli/case-runner.ts \
+ && node infra/work/bundle.mjs /build/out/pdf-inside.mjs services/access/src/pages/pdf-inside.mjs \
  && pnpm --filter @hq/app build \
  && cp -rL services/access/node_modules/playwright-core /build/out/playwright-core
 
@@ -34,7 +35,7 @@ RUN apt-get update \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
     /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
     /usr/local/bin/docker-entrypoint.sh
-COPY --from=build --chmod=a+rX,go-w /build/out/work-run.mjs /build/out/server.mjs /build/out/case-runner.mjs /app/services/access/dist/cli/
+COPY --from=build --chmod=a+rX,go-w /build/out/work-run.mjs /build/out/server.mjs /build/out/case-runner.mjs /build/out/pdf-inside.mjs /app/services/access/dist/cli/
 COPY --from=build --chmod=a+rX,go-w /build/out/playwright-core /app/node_modules/playwright-core
 COPY --from=build --chmod=a+rX,go-w /build/apps/hq/dist /app/apps/hq/dist
 COPY --chmod=a+rX,go-w infra/test/start.mjs /app/start.mjs

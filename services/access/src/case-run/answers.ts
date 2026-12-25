@@ -7,6 +7,7 @@
 // can't make it carry our words out in an address that somebody made up.
 
 import { bareHost } from "../pages/doors.js";
+import { numbered } from "../pages/sheets.js";
 import type { Link, Look, Seen } from "../pages/types.js";
 import { normalise } from "../search/address.js";
 import type { Found } from "./parallel.js";
@@ -128,8 +129,8 @@ export const framedPart = (text: string) => framed("page", [text]).join("\n");
 
 const NOTHING = {
   needs_browser: "A script would write them",
-  not_a_page: "It is a file, not a page",
-  no_words: "There are none",
+  not_a_page: "It is a file we can't read",
+  no_words: "There are none, or they stand in a picture",
 };
 const SHUT = {
   address: "It is no public web address",
@@ -200,7 +201,7 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
       });
   const list = (name: string, lines: string[]) => (lines.length > 0 ? [name, ...lines] : []);
 
-  const { text, of } = partOf(look.text, frame.chars, 1) ?? { text: "", of: 1 };
+  const { text, of } = partOf(numbered(look.text), frame.chars, 1) ?? { text: "", of: 1 };
   const seen: Seen = look;
   const said = seen.pictures.said.map((s) => `"${s}"`).join("; ");
   const page = [

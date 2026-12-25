@@ -8,6 +8,7 @@ import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { onNeverList } from "../search/address.js";
 import { even } from "./even.js";
 import { wordsIn } from "./look.js";
+import { SHEET } from "./sheets.js";
 import type { Forbids, Look, TermsLine, TermsSeen } from "./types.js";
 
 /** Small letters without their marks, so "KOŞULLARI", "koşulları" and "kosullari" are one word. */
@@ -267,7 +268,8 @@ const allOf = ({ home, pages, privacy }: TermsSeen) => [
   ...pages,
   ...(privacy ? [privacy] : []),
 ];
-const textOf = (look: Look) => ("text" in look ? look.text : "");
+/** A sentence may run over the end of a page of a file. */
+const textOf = (look: Look) => ("text" in look ? look.text.replaceAll(SHEET, " ") : "");
 const at = (look: Look) => ("final" in look && look.final ? look.final : look.address);
 
 /**

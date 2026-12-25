@@ -903,6 +903,15 @@ describe("what the writer says", () => {
     );
   });
 
+  it("a page of a file says its number beside the link", () => {
+    const address = "https://ornek-ambalaj.example/basin/bulten.pdf#page=2";
+    const html = page({
+      written: (w) => Object.assign(w.claims[0] ?? {}, { source_address: address }),
+    });
+    expect(html).toContain(`href="${address}"`);
+    expect(words(html)).toMatch(/Hakkımızda\s*, sayfa 2/);
+  });
+
   it("several claims it rests on stand under one word", () => {
     const html = page({
       reading: (f) => {

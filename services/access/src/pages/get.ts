@@ -46,7 +46,12 @@ const unpacked = (answer: Readable, how: string | undefined): Readable => {
   return answer.pipe(out);
 };
 
-type Asked = Line & { headers: Record<string, string>; maxBytes: number; signal: AbortSignal };
+type Asked = Line & {
+  headers: Record<string, string>;
+  /** How much is taken of an answer that says this of itself. */
+  maxBytes: (headers: IncomingHttpHeaders) => number;
+  signal: AbortSignal;
+};
 export async function get(url: URL, o: Asked): Promise<Got> {
   const addresses = await (o.find ?? findAll)(url.hostname);
   if (!addresses.every((a) => publicAddress(a.address))) throw new NotPublic();
@@ -74,19 +79,20 @@ export async function get(url: URL, o: Asked): Promise<Got> {
     asked.on("error", fail);
     asked.end();
   });
+  const maxBytes = o.maxBytes(answer.headers);
   const parts: Buffer[] = [];
   let size = 0;
   try {
     for await (const part of unpacked(answer, answer.headers["content-encoding"])) {
       parts.push(part);
       size += part.length;
-      if (size > o.maxBytes) break;
+      if (size > maxBytes) break;
     }
   } finally {
     answer.destroy();
   }
   return {
     ...{ status: answer.statusCode ?? 0, headers: answer.headers },
-    ...{ body: Buffer.concat(parts).subarray(0, o.maxBytes), cut: size > o.maxBytes },
+    ...{ body: Buffer.concat(parts).subarray(0, maxBytes), cut: size > maxBytes },
   };
 }

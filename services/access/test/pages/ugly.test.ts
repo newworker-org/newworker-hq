@@ -1,12 +1,14 @@
 // Text of a stranger can't stop the program. A regular expression that starts anew at every letter, or a list that is
 // walked once for each of its lines, holds everything else up while it works, and no time limit of a page can cut it. So
 // each piece of code that reads such text gets the ugliest input we know of, as large as we let one in. A page's own parser
-// can't be made fast for all of them, so the reader also stops what takes too long (src/pages/within.ts).
+// can't be made fast for all of them, so the reader also stops what takes too long (src/pages/within.ts). A PDF is opened by
+// a program of its own, and its ugliest inputs stand in pdf.test.ts.
 
 import { describe, expect, it } from "vitest";
 import { even } from "../../src/pages/even.js";
 import { lookAt } from "../../src/pages/look.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "../../src/pages/robots.js";
+import { numbered, SHEET, sheetOf } from "../../src/pages/sheets.js";
 import { forbidsIn, lineOf, lineWith, mapIn, termsLinksIn } from "../../src/pages/terms.js";
 import type { Look } from "../../src/pages/types.js";
 import { TooLong, within } from "../../src/pages/within.js";
@@ -98,6 +100,15 @@ describe("a text without one full stop", () => {
     ends(() => forbidsIn(text));
     ends(() => forbidsIn(text, text, true));
     ends(() => even(text));
+  });
+});
+
+describe("the text of a file", () => {
+  it.each([SHEET, `a${SHEET}`, ` ${SHEET}`, "a "])("%j", (unit) => {
+    const text = full(unit, TEXT);
+    ends(() => numbered(text));
+    ends(() => sheetOf(text, "Örnek cümle burada durmaz."));
+    ends(() => sheetOf(text, `${full(unit, TEXT / 2)}x`));
   });
 });
 
