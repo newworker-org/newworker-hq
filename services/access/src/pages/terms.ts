@@ -125,16 +125,20 @@ export function mapIn(text: string): SiteMap | null {
   const kind = /<(?:\w+:)?(urlset|sitemapindex)\b/i.exec(text)?.[1]?.toLowerCase();
   if (kind === undefined) return null;
   const all: string[] = [];
+  let marks = 0;
   // Only the beginning is a pattern. One that looks for the end too would start anew at every letter.
   for (const m of text.matchAll(/<(?:\w+:)?loc>/gi)) {
+    // More than a map may name (sitemaps.org). What stands after them we wouldn't see. The empty ones count too: a page
+    // full of them would hold everything up.
+    marks += 1;
+    if (marks > ADDRESSES_MOST) return null;
     const from = m.index + m[0].length;
     const rest = text.slice(from, from + ADDRESS_MOST).trimStart();
     const packed = rest.startsWith("<![CDATA[");
     const [said = "", end] = (packed ? rest.slice(9) : rest).split(packed ? "]]>" : "<", 2);
     const address = said.trim().replaceAll("&amp;", "&");
     if (end === undefined || !/^https?:\/\//i.test(address) || !URL.canParse(address)) continue;
-    // More than a map may name (sitemaps.org). What stands after them we wouldn't see.
-    if (all.push(address) > ADDRESSES_MOST) return null;
+    all.push(address);
   }
   if (kind === "urlset") {
     const terms = [...new Set(all)].flatMap((address): TermsLink[] => {
