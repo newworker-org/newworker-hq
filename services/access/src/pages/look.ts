@@ -1,0 +1,176 @@
+// What stands on a page, read out of its HTML. Nothing on the page runs: what only a script would write is not seen.
+// Pure: no network. The words are data.
+
+import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
+import { bareHost } from "./doors.js";
+
+export type Link = { words: string; address: string };
+export type Seen = {
+  title: string;
+  /** The day the page gives for itself, and the day it says it was changed. As written there. */
+  date: string | null;
+  changed: string | null;
+  text: string;
+  /** The links in the page's own menu and foot that stay on the site. */
+  menu: Link[];
+  /** Links to the social channels it names. */
+  channels: string[];
+  /** The films that stand on it, its own files and those of a film site, each with the heading above it. */
+  films: Link[];
+};
+/** `scripts`: something on it runs, so there may be more than we see. `leads`: it sends its reader on by itself. */
+export type Page = Seen & { scripts: boolean; leads: string | null };
+
+const HIDDEN = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "svg",
+  "iframe",
+  "video",
+  "audio",
+]);
+/** Each begins a line of its own. */
+const BLOCK =
+  /^(address|article|aside|blockquote|br|dd|details|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|option|p|pre|section|summary|table|td|th|title|tr|ul)$/;
+const CHANNEL =
+  /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com)\//i;
+const FILM =
+  /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com|dailymotion\.com)\//i;
+const MOST = { menu: 120, channels: 12, films: 12 };
+
+/**
+ * Whether the page keeps an element from its visitors. Not hidden is what stands behind a tab or is found by a search
+ * on the page, and what React sends late: a box "S:1" that its script puts in place as soon as the page is there.
+ */
+function isHidden(has: Record<string, string | undefined>): boolean {
+  if (/display\s*:\s*none/i.test(has.style ?? "")) return true;
+  if (has.hidden === undefined) return false;
+  const opens = has.role === "tabpanel" || has.hidden.toLowerCase() === "until-found";
+  return !opens && !/S:[0-9a-f]+$/.test(has.id ?? "");
+}
+
+const one = (words: string) => words.replace(/\s+/g, " ").trim();
+const isElement = (n: Tree.Node | null | undefined): n is Tree.Element => !!n && "tagName" in n;
+
+export function lookAt(html: string, at: URL): Page {
+  const seen: Page = {
+    ...{ title: "", date: null, changed: null, text: "", menu: [], channels: [], films: [] },
+    ...{ scripts: false, leads: null },
+  };
+  const metas = new Map<string, string>();
+  const menu = new Map<string, string>();
+  const channels = new Set<string>();
+  const films = new Map<string, string>();
+  let data = "";
+  let text = "";
+  let heading = "";
+  let base = at;
+  const address = (raw: string | undefined): URL | null => {
+    const url = raw === undefined ? null : URL.parse(raw.trim(), base.href);
+    return url && /^https?:$/.test(url.protocol) ? url : null;
+  };
+
+  /** Everything inside an element, as text. Without recursion: a page may be nested very deep. */
+  const wordsOf = (from: Tree.ParentNode) => {
+    const stack: Tree.Node[] = [from];
+    let out = "";
+    for (let n = stack.pop(); n; n = stack.pop()) {
+      if ("value" in n) out += ` ${n.value}`;
+      else if ("childNodes" in n && !(isElement(n) && n !== from && HIDDEN.has(n.tagName)))
+        stack.push(...n.childNodes.toReversed());
+    }
+    return one(out);
+  };
+
+  /** `beside`: a link stands right before it. */
+  type Step = { node: Tree.Node; inMenu: boolean; beside: boolean } | "line";
+  const stack: Step[] = [{ node: parse(html), inMenu: false, beside: false }];
+  for (let step = stack.pop(); step; step = stack.pop()) {
+    if (step === "line") {
+      text += "\n";
+      continue;
+    }
+    const { node } = step;
+    if ("value" in node) {
+      text += node.value.replace(/\s+/g, " ");
+      continue;
+    }
+    if (!("childNodes" in node)) continue;
+    let { inMenu } = step;
+    if (isElement(node)) {
+      const tag = node.tagName;
+      const has = Object.fromEntries(node.attrs.map((a) => [a.name, a.value]));
+      if (tag === "script") {
+        if (has.type === "application/ld+json") data += `${wordsOf(node)}\n`;
+        else seen.scripts = true;
+      } else if (tag === "base") base = address(has.href) ?? base;
+      else if (tag === "title") {
+        seen.title ||= wordsOf(node).slice(0, 300);
+        continue;
+      } else if (tag === "meta") {
+        const name = has.property ?? has.name ?? has.itemprop;
+        if (name && has.content && !metas.has(name)) metas.set(name, has.content);
+        if (/^refresh$/i.test(has["http-equiv"] ?? "")) {
+          const to = /^\s*\d+(?:\.\d+)?\s*[;,]\s*(?:url\s*=\s*)?["']?([^"']+)/i.exec(
+            has.content ?? "",
+          );
+          seen.leads = address(to?.[1])?.href ?? null;
+        }
+      } else if (/^(video|iframe)$/.test(tag)) {
+        const sources = node.childNodes.filter(isElement).filter((n) => n.tagName === "source");
+        const own = [node, ...sources].flatMap(
+          (n) => n.attrs.find((a) => a.name === "src" || a.name === "data-src")?.value ?? [],
+        );
+        const film = address(own[0]);
+        if (film && (tag === "video" || FILM.test(film.href)) && !films.has(film.href))
+          films.set(film.href, heading);
+      }
+      if (HIDDEN.has(tag) || isHidden(has)) continue;
+      if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
+      inMenu ||= /^(header|nav|footer)$/.test(tag) || /menu|footer/i.test(has.class ?? "");
+      const to = tag === "a" ? address(has.href) : null;
+      if (to) {
+        if (CHANNEL.test(to.href) && !/share|intent/i.test(to.href)) channels.add(to.href);
+        to.hash = "";
+        const words = (wordsOf(node) || one(has["aria-label"] ?? "")).slice(0, 60);
+        const stays = bareHost(to.hostname) === bareHost(at.hostname) && to.href !== at.href;
+        if (inMenu && stays && words && !menu.has(to.href)) menu.set(to.href, words);
+        // Two links side by side are two words, also where nothing stands between them.
+        if (step.beside) text += " ";
+      }
+      if (BLOCK.test(tag)) {
+        text += "\n";
+        stack.push("line");
+      }
+    }
+    const isLink = (n: Tree.Node | undefined) => isElement(n) && n.tagName === "a";
+    const steps = node.childNodes.map((child, i, all) => ({
+      ...{ node: child, inMenu, beside: isLink(all[i - 1]) },
+    }));
+    stack.push(...steps.toReversed());
+  }
+
+  const inData = (key: string) =>
+    new RegExp(`"${key}"\\s*:\\s*"([^"]{4,40})"`).exec(data)?.[1] ?? null;
+  const links = (from: Map<string, string>, most: number) =>
+    [...from].slice(0, most).map(([to, words]) => ({ words, address: to }));
+  return {
+    ...seen,
+    date:
+      metas.get("article:published_time") ??
+      metas.get("datePublished") ??
+      inData("datePublished") ??
+      metas.get("date") ??
+      null,
+    changed: metas.get("article:modified_time") ?? inData("dateModified"),
+    text: text
+      .split("\n")
+      .map(one)
+      .filter((l) => l !== "")
+      .join("\n"),
+    ...{ menu: links(menu, MOST.menu), films: links(films, MOST.films) },
+    channels: [...channels].slice(0, MOST.channels),
+  };
+}

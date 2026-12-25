@@ -1,0 +1,24 @@
+# How the page reader of the customer research team opens a page: one plain request, by the rules of the site. No browser.
+# Read by services/access/src/pages/config.ts. A key that is not listed here is refused.
+#
+# Which sites it may open is not here: the team's own file names the closed ones (closed_hosts), and the list of sites
+# whose terms somebody has read stays out of this repository, because it says where a customer's team looks.
+
+# Who we say we are. The same name as the fetcher's (config/fetch.yaml).
+user_agent: "newworker-fetcher/1.0 (+https://newworker.site)"
+# The names robots.txt files may know us by. Every one of them has to be let in. "Claude-User" is a program that reads a
+# page because a person asked, which is what we are.
+robots_names: [newworker, Claude-User]
+robots_keep_s: 900        # how long a site's robots.txt is kept
+
+# Hosts never opened, and every subdomain of them. Small letters, no scheme. The same list as the fetcher's.
+never_hosts:
+  - linkedin.com
+  - instagram.com
+
+pages_at_once: 4          # requests in one process at the same moment
+host_pause_ms: 1000       # at most one request to one host in this time
+page_ms: 45000            # one page from start to end, its robots.txt and the waiting for its host included
+max_bytes: 5242880        # 5 MiB of one page, unpacked. What stands after that is left out
+max_chars: 200000         # the text kept of one page
+min_chars: 80             # a page with less text than this showed nothing

@@ -89,7 +89,7 @@ async function readCapped(response: Response, maxBytes: number): Promise<Uint8Ar
 }
 
 /** The text of the bytes, in the page's own charset (header, else <meta charset>), utf-8 when it names none we know. */
-function textOf(bytes: Uint8Array, contentType: string | null): string {
+export function textOf(bytes: Uint8Array, contentType: string | null): string {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 2048));
   const named =
     contentType?.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ??
