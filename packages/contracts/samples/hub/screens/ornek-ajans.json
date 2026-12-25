@@ -1,0 +1,6425 @@
+{
+  "frame": {
+    "today": "2026-12-24",
+    "time_zone": "Europe/Istanbul",
+    "company": {
+      "name": "Örnek Ajans",
+      "mark": "M12 0A12 12 0 0 0 12 24ZM14 4H24V20H14Z",
+      "first_day": "2026-09-14"
+    },
+    "me": {
+      "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+      "name": "Örnek Derya",
+      "title": "Genel müdür",
+      "side": "theirs",
+      "address_as": "Derya Hanım"
+    },
+    "sides": {
+      "hub": {
+        "waits": 3
+      },
+      "panel": {
+        "waits": 0
+      }
+    }
+  },
+  "home": {
+    "products": [
+      {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi",
+        "state": "active",
+        "start": "2026-09-14",
+        "end": "2026-10-30",
+        "stages": [
+          {
+            "id": "ed573584-a3ce-5698-8527-250a9f445b48",
+            "no": 1,
+            "order": 1,
+            "name": "Kapsam onayı",
+            "state": "done",
+            "date": "2026-09-18",
+            "first_date": "2026-09-18",
+            "asked_date": null,
+            "closed_on": "2026-09-18",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "0f9043c1-0bb9-5949-8c42-e958310b47b7",
+            "no": 2,
+            "order": 2,
+            "name": "Örnek klasör",
+            "state": "done",
+            "date": "2026-10-02",
+            "first_date": "2026-10-02",
+            "asked_date": null,
+            "closed_on": "2026-10-02",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "d9252912-89ac-5a4b-8ad6-47e2298fdac4",
+            "no": 3,
+            "order": 3,
+            "name": "Tüm arşiv",
+            "state": "done",
+            "date": "2026-10-23",
+            "first_date": "2026-10-23",
+            "asked_date": null,
+            "closed_on": "2026-10-26",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "ed665da9-a41d-5a0d-8d68-26402e7b3ab2",
+            "no": 4,
+            "order": 4,
+            "name": "Kabul",
+            "state": "done",
+            "date": "2026-10-30",
+            "first_date": "2026-10-30",
+            "asked_date": null,
+            "closed_on": "2026-10-30",
+            "ready": 100,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      },
+      {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu",
+        "state": "active",
+        "start": "2026-10-05",
+        "end": "2027-02-26",
+        "stages": [
+          {
+            "id": "01a5343b-560c-5baa-8c77-7429a62ae916",
+            "no": 5,
+            "order": 1,
+            "name": "Hedef ve kaynaklar",
+            "state": "done",
+            "date": "2026-10-09",
+            "first_date": "2026-10-09",
+            "asked_date": null,
+            "closed_on": "2026-10-09",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "60c6f597-7b8c-53d9-8510-5ec33777fbd3",
+            "no": 6,
+            "order": 2,
+            "name": "İlk rapor",
+            "state": "done",
+            "date": "2026-10-19",
+            "first_date": "2026-10-19",
+            "asked_date": null,
+            "closed_on": "2026-10-19",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "542c1d43-75ec-58ef-8719-83c570d35017",
+            "no": 7,
+            "order": 3,
+            "name": "Rakip fiyatları",
+            "state": "done",
+            "date": "2026-11-20",
+            "first_date": "2026-11-13",
+            "asked_date": null,
+            "closed_on": "2026-11-20",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "a32f02ce-d433-5b75-8fe2-87bf8411498b",
+            "no": 8,
+            "order": 4,
+            "name": "Yeni sektörler",
+            "state": "working",
+            "date": "2027-01-08",
+            "first_date": "2027-01-08",
+            "asked_date": "2027-01-14",
+            "closed_on": null,
+            "ready": 60,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "6d2c9efe-4b2b-51ef-8ed4-3b63ba1cebe4",
+            "no": 9,
+            "order": 5,
+            "name": "Kesintisiz çalışma",
+            "state": "planned",
+            "date": "2027-02-05",
+            "first_date": "2027-02-05",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "eeb18f57-86be-590d-80ce-f0b9a462f49c",
+            "no": 10,
+            "order": 6,
+            "name": "Kabul",
+            "state": "planned",
+            "date": "2027-02-26",
+            "first_date": "2027-02-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      },
+      {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm",
+        "state": "preparing",
+        "start": "2027-01-04",
+        "end": "2027-03-26",
+        "stages": [
+          {
+            "id": "97299d7e-0a8d-5816-8177-f115cdcdbc20",
+            "no": 11,
+            "order": 1,
+            "name": "Kapsam ve kaynaklar",
+            "state": "asked",
+            "date": "2027-01-08",
+            "first_date": "2027-01-08",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 100,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "2dca941d-95c9-56a9-8113-4d5118d2f6c0",
+            "no": 12,
+            "order": 2,
+            "name": "İlk bölüm",
+            "state": "planned",
+            "date": "2027-01-22",
+            "first_date": "2027-01-22",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "bf17115d-71cf-514e-869b-575266c0d632",
+            "no": 13,
+            "order": 3,
+            "name": "İkinci bölüm",
+            "state": "planned",
+            "date": "2027-02-26",
+            "first_date": "2027-02-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "9a65c89a-ccb1-5e6d-8695-a7cc67c3972b",
+            "no": 14,
+            "order": 4,
+            "name": "Kabul",
+            "state": "planned",
+            "date": "2027-03-26",
+            "first_date": "2027-03-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      }
+    ],
+    "next_meeting": {
+      "id": "4dd45645-e8d7-5c86-89f4-e813f5d485b3",
+      "no": 9,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2027-01-05T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "planned",
+      "moved_from": null,
+      "notes": "none",
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": null,
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": null
+        }
+      ],
+      "points": 3,
+      "decisions": 0
+    },
+    "waits": [
+      {
+        "kind": "date",
+        "on": {
+          "kind": "stage",
+          "no": 8,
+          "name": "Yeni sektörler"
+        },
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "since": "2026-12-23T15:30:00+03:00",
+        "due": null,
+        "date": {
+          "from": "2027-01-08",
+          "to": "2027-01-14",
+          "reason": "İki kozmetik kaynağından yazılı izin bekleniyor."
+        }
+      },
+      {
+        "kind": "approval",
+        "on": {
+          "kind": "stage",
+          "no": 11,
+          "name": "Kapsam ve kaynaklar"
+        },
+        "product": {
+          "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+          "product": "newengine",
+          "line": "Ajansın beyni, iki bölüm"
+        },
+        "since": "2026-12-23T11:00:00+03:00",
+        "due": "2027-01-08",
+        "date": null
+      },
+      {
+        "kind": "answer",
+        "on": {
+          "kind": "request",
+          "no": 5,
+          "name": "Yeni çalışanımız raporu görebilsin"
+        },
+        "product": null,
+        "since": "2026-12-23T10:15:00+03:00",
+        "due": null,
+        "date": null
+      }
+    ],
+    "hours": {
+      "total": 231,
+      "a_week": 25,
+      "weeks": [
+        "2026-09-14",
+        "2026-09-21",
+        "2026-09-28",
+        "2026-10-05",
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26",
+        "2026-11-02",
+        "2026-11-09",
+        "2026-11-16",
+        "2026-11-23",
+        "2026-11-30",
+        "2026-12-07",
+        "2026-12-14",
+        "2026-12-21"
+      ],
+      "series": [
+        {
+          "measure": 1,
+          "name": "Dosya bulma süresi",
+          "product": "newmill",
+          "hours": [0, 0, 1, 9, 10, 11, 14, 15, 15, 15, 16, 15, 16, 16, 16]
+        },
+        {
+          "measure": 2,
+          "name": "Haftalık rapora giden süre",
+          "product": "newshift",
+          "hours": [0, 0, 0, 0, 0, 3, 4, 5, 5, 6, 7, 7, 8, 8, 9]
+        }
+      ]
+    },
+    "news": {
+      "since": "2026-12-21T09:15:00+03:00",
+      "lines": [
+        {
+          "at": "2026-12-23T15:30:00+03:00",
+          "kind": "date_asked",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "stage",
+            "no": 8,
+            "name": "Yeni sektörler"
+          }
+        },
+        {
+          "at": "2026-12-23T11:00:00+03:00",
+          "kind": "stage_asked",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "stage",
+            "no": 11,
+            "name": "Kapsam ve kaynaklar"
+          }
+        },
+        {
+          "at": "2026-12-23T10:15:00+03:00",
+          "kind": "request_answered",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "request",
+            "no": 5,
+            "name": "Yeni çalışanımız raporu görebilsin"
+          }
+        },
+        {
+          "at": "2026-12-23T09:40:00+03:00",
+          "kind": "request_sent",
+          "by": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "on": {
+            "kind": "request",
+            "no": 5,
+            "name": "Yeni çalışanımız raporu görebilsin"
+          }
+        },
+        {
+          "at": "2026-12-21T17:30:00+03:00",
+          "kind": "task_done",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "task",
+            "no": 13,
+            "name": "Üç aylık sonuç sayfası"
+          }
+        },
+        {
+          "at": "2026-12-21T17:25:00+03:00",
+          "kind": "request_answered",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "request",
+            "no": 4,
+            "name": "Rapor kendi sunum şablonumuzla gelsin"
+          }
+        },
+        {
+          "at": "2026-12-21T16:10:00+03:00",
+          "kind": "request_sent",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "on": {
+            "kind": "request",
+            "no": 4,
+            "name": "Rapor kendi sunum şablonumuzla gelsin"
+          }
+        },
+        {
+          "at": "2026-12-21T12:00:00+03:00",
+          "kind": "document_added",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "document",
+            "no": 4,
+            "name": "Üç aylık sonuç sayfası"
+          }
+        }
+      ]
+    },
+    "letter": null
+  },
+  "plan": {
+    "products": [
+      {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi",
+        "state": "active",
+        "start": "2026-09-14",
+        "end": "2026-10-30",
+        "stages": [
+          {
+            "id": "ed573584-a3ce-5698-8527-250a9f445b48",
+            "no": 1,
+            "order": 1,
+            "name": "Kapsam onayı",
+            "state": "done",
+            "date": "2026-09-18",
+            "first_date": "2026-09-18",
+            "asked_date": null,
+            "closed_on": "2026-09-18",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "0f9043c1-0bb9-5949-8c42-e958310b47b7",
+            "no": 2,
+            "order": 2,
+            "name": "Örnek klasör",
+            "state": "done",
+            "date": "2026-10-02",
+            "first_date": "2026-10-02",
+            "asked_date": null,
+            "closed_on": "2026-10-02",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "d9252912-89ac-5a4b-8ad6-47e2298fdac4",
+            "no": 3,
+            "order": 3,
+            "name": "Tüm arşiv",
+            "state": "done",
+            "date": "2026-10-23",
+            "first_date": "2026-10-23",
+            "asked_date": null,
+            "closed_on": "2026-10-26",
+            "ready": 100,
+            "approver": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "ed665da9-a41d-5a0d-8d68-26402e7b3ab2",
+            "no": 4,
+            "order": 4,
+            "name": "Kabul",
+            "state": "done",
+            "date": "2026-10-30",
+            "first_date": "2026-10-30",
+            "asked_date": null,
+            "closed_on": "2026-10-30",
+            "ready": 100,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      },
+      {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu",
+        "state": "active",
+        "start": "2026-10-05",
+        "end": "2027-02-26",
+        "stages": [
+          {
+            "id": "01a5343b-560c-5baa-8c77-7429a62ae916",
+            "no": 5,
+            "order": 1,
+            "name": "Hedef ve kaynaklar",
+            "state": "done",
+            "date": "2026-10-09",
+            "first_date": "2026-10-09",
+            "asked_date": null,
+            "closed_on": "2026-10-09",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "60c6f597-7b8c-53d9-8510-5ec33777fbd3",
+            "no": 6,
+            "order": 2,
+            "name": "İlk rapor",
+            "state": "done",
+            "date": "2026-10-19",
+            "first_date": "2026-10-19",
+            "asked_date": null,
+            "closed_on": "2026-10-19",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "542c1d43-75ec-58ef-8719-83c570d35017",
+            "no": 7,
+            "order": 3,
+            "name": "Rakip fiyatları",
+            "state": "done",
+            "date": "2026-11-20",
+            "first_date": "2026-11-13",
+            "asked_date": null,
+            "closed_on": "2026-11-20",
+            "ready": 100,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "a32f02ce-d433-5b75-8fe2-87bf8411498b",
+            "no": 8,
+            "order": 4,
+            "name": "Yeni sektörler",
+            "state": "working",
+            "date": "2027-01-08",
+            "first_date": "2027-01-08",
+            "asked_date": "2027-01-14",
+            "closed_on": null,
+            "ready": 60,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "6d2c9efe-4b2b-51ef-8ed4-3b63ba1cebe4",
+            "no": 9,
+            "order": 5,
+            "name": "Kesintisiz çalışma",
+            "state": "planned",
+            "date": "2027-02-05",
+            "first_date": "2027-02-05",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "eeb18f57-86be-590d-80ce-f0b9a462f49c",
+            "no": 10,
+            "order": 6,
+            "name": "Kabul",
+            "state": "planned",
+            "date": "2027-02-26",
+            "first_date": "2027-02-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      },
+      {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm",
+        "state": "preparing",
+        "start": "2027-01-04",
+        "end": "2027-03-26",
+        "stages": [
+          {
+            "id": "97299d7e-0a8d-5816-8177-f115cdcdbc20",
+            "no": 11,
+            "order": 1,
+            "name": "Kapsam ve kaynaklar",
+            "state": "asked",
+            "date": "2027-01-08",
+            "first_date": "2027-01-08",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 100,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "2dca941d-95c9-56a9-8113-4d5118d2f6c0",
+            "no": 12,
+            "order": 2,
+            "name": "İlk bölüm",
+            "state": "planned",
+            "date": "2027-01-22",
+            "first_date": "2027-01-22",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "bf17115d-71cf-514e-869b-575266c0d632",
+            "no": 13,
+            "order": 3,
+            "name": "İkinci bölüm",
+            "state": "planned",
+            "date": "2027-02-26",
+            "first_date": "2027-02-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          },
+          {
+            "id": "9a65c89a-ccb1-5e6d-8695-a7cc67c3972b",
+            "no": 14,
+            "order": 4,
+            "name": "Kabul",
+            "state": "planned",
+            "date": "2027-03-26",
+            "first_date": "2027-03-26",
+            "asked_date": null,
+            "closed_on": null,
+            "ready": 0,
+            "approver": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            }
+          }
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "id": "cdf0e8fd-af68-5141-8626-70eb0db1e273",
+        "no": 15,
+        "text": "Yeni çalışanların listesi",
+        "owner": {
+          "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+          "name": "Örnek Nil",
+          "title": "Bilgi işlem sorumlusu",
+          "side": "theirs"
+        },
+        "due": "2026-12-28",
+        "done_at": null,
+        "done_by": null,
+        "meeting": 7,
+        "request": null
+      },
+      {
+        "id": "ef21da82-0aac-5ff3-85c0-2e2e84b7242b",
+        "no": 16,
+        "text": "Kozmetik için sekiz kaynak",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2027-01-08",
+        "done_at": null,
+        "done_by": null,
+        "meeting": 7,
+        "request": null
+      },
+      {
+        "id": "16aae2fa-bf93-5556-8d69-0119cf678d1f",
+        "no": 1,
+        "text": "Arşive okuma izni",
+        "owner": {
+          "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+          "name": "Örnek Nil",
+          "title": "Bilgi işlem sorumlusu",
+          "side": "theirs"
+        },
+        "due": "2026-09-16",
+        "done_at": "2026-09-16T17:30:00+03:00",
+        "done_by": {
+          "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+          "name": "Örnek Nil",
+          "title": "Bilgi işlem sorumlusu",
+          "side": "theirs"
+        },
+        "meeting": 1,
+        "request": null
+      },
+      {
+        "id": "19fe99a0-bd8c-5cf9-8ff4-89c1923f9e86",
+        "no": 3,
+        "text": "Örnek rapor taslağı",
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "due": "2026-09-28",
+        "done_at": "2026-09-25T17:30:00+03:00",
+        "done_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "meeting": 1,
+        "request": null
+      },
+      {
+        "id": "063adc31-5a03-5851-81df-f6eb7cd36d11",
+        "no": 2,
+        "text": "Arşivin ilk temiz kopyası",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2026-10-02",
+        "done_at": "2026-10-02T17:30:00+03:00",
+        "done_by": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "meeting": 1,
+        "request": null
+      },
+      {
+        "id": "cf8f0fb7-8b8c-50a1-8e1b-30f740bf1e58",
+        "no": 5,
+        "text": "Takip edilecek 12 rakip",
+        "owner": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "due": "2026-10-06",
+        "done_at": "2026-10-12T17:30:00+03:00",
+        "done_by": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "meeting": 2,
+        "request": null
+      },
+      {
+        "id": "c89333d6-5a14-5dc7-823c-6eaa5f30149f",
+        "no": 4,
+        "text": "Klasör adlarının çevrilmesi",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2026-10-09",
+        "done_at": "2026-10-08T17:30:00+03:00",
+        "done_by": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "meeting": 2,
+        "request": null
+      },
+      {
+        "id": "17238b75-65f7-5709-8766-51f361379653",
+        "no": 6,
+        "text": "İlk haftalık rapor",
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "due": "2026-10-19",
+        "done_at": "2026-10-19T17:30:00+03:00",
+        "done_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "meeting": 3,
+        "request": null
+      },
+      {
+        "id": "c927b6e4-6f5b-5ec1-87d4-7738f33455a9",
+        "no": 7,
+        "text": "Raporda kaynak gösterimi",
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "due": "2026-10-26",
+        "done_at": "2026-10-23T17:30:00+03:00",
+        "done_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "meeting": 3,
+        "request": null
+      },
+      {
+        "id": "27caee15-ec79-59e9-8d1f-aba07592b6b9",
+        "no": 9,
+        "text": "Bir saatlik kullanım eğitimi",
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "due": "2026-11-18",
+        "done_at": "2026-11-18T17:30:00+03:00",
+        "done_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "meeting": 5,
+        "request": null
+      },
+      {
+        "id": "9b266492-3e23-56e7-8475-0cd65a4183bb",
+        "no": 10,
+        "text": "Eğitime altı katılımcı",
+        "owner": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "due": "2026-11-18",
+        "done_at": "2026-11-18T17:30:00+03:00",
+        "done_by": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "meeting": 5,
+        "request": null
+      },
+      {
+        "id": "a6b267f2-35d0-59bf-8cc0-85ba26e59b3e",
+        "no": 8,
+        "text": "Fiyat bölümü",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2026-11-20",
+        "done_at": "2026-11-20T17:30:00+03:00",
+        "done_by": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "meeting": 4,
+        "request": null
+      },
+      {
+        "id": "e44f4dfc-25ae-52fe-8571-44de97c2d864",
+        "no": 11,
+        "text": "Raporun telefon görünümü",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2026-12-04",
+        "done_at": "2026-12-08T17:30:00+03:00",
+        "done_by": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "meeting": 6,
+        "request": null
+      },
+      {
+        "id": "16327ad0-48b3-5e2d-899d-0a9e75528b66",
+        "no": 14,
+        "text": "Değerlendirme konuları",
+        "owner": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "due": "2026-12-15",
+        "done_at": "2026-12-14T17:30:00+03:00",
+        "done_by": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "meeting": 7,
+        "request": null
+      },
+      {
+        "id": "d05b4119-a42c-577d-803f-2b11e2d00559",
+        "no": 12,
+        "text": "Fiyat sınavının tekrarı",
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "due": "2026-12-18",
+        "done_at": "2026-12-18T17:30:00+03:00",
+        "done_by": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "meeting": 6,
+        "request": null
+      },
+      {
+        "id": "7aa2d7e0-c494-5037-86fe-40962a039071",
+        "no": 13,
+        "text": "Üç aylık sonuç sayfası",
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "due": "2026-12-22",
+        "done_at": "2026-12-21T17:30:00+03:00",
+        "done_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "meeting": 7,
+        "request": null
+      }
+    ]
+  },
+  "stage": {
+    "1": {
+      "id": "ed573584-a3ce-5698-8527-250a9f445b48",
+      "no": 1,
+      "order": 1,
+      "name": "Kapsam onayı",
+      "state": "done",
+      "date": "2026-09-18",
+      "first_date": "2026-09-18",
+      "asked_date": null,
+      "closed_on": "2026-09-18",
+      "ready": 100,
+      "approver": {
+        "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+        "name": "Örnek Nil",
+        "title": "Bilgi işlem sorumlusu",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "a004a72e-f707-5162-808c-da6ae288d284",
+          "date": "2026-09-18",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "29fbce14-c22b-5b49-8869-b8ebfae20983",
+          "name": "Dosya envanteri",
+          "state": "ready",
+          "line": "41.300 dosya",
+          "file": {
+            "id": "9396564c-90fe-589d-80d8-47bdd8f7367b",
+            "no": 6,
+            "name": "Dosya envanteri.xlsx",
+            "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "bytes": 1258496,
+            "at": "2026-09-17T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "d695dd31-bbdf-5a7d-89a7-95c6d1f7a981",
+          "sentence": "Klasör sahipleri belli",
+          "limit": null,
+          "results": [
+            {
+              "id": "b297d3ba-24c7-56cc-81f0-4ec353b743bb",
+              "on": "2026-09-17",
+              "passed": true,
+              "result": null,
+              "out_of": null
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "6575abbf-e0ed-567b-8084-d332b2a1b726",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-17T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "answered_at": "2026-09-18T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "id": "0e687d12-5e4e-5907-8ee9-74d9621b5418",
+          "no": 1,
+          "text": "Önce arşiv, sonra haftalık rapor",
+          "reason": "Rapor eski işleri arşivden okuyacak",
+          "state": "made",
+          "at": "2026-09-14T11:14:00+03:00",
+          "meeting": 1,
+          "stage": {
+            "no": 1,
+            "name": "Kapsam onayı",
+            "product": "newmill"
+          },
+          "date": null
+        }
+      ],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "2": {
+      "id": "0f9043c1-0bb9-5949-8c42-e958310b47b7",
+      "no": 2,
+      "order": 2,
+      "name": "Örnek klasör",
+      "state": "done",
+      "date": "2026-10-02",
+      "first_date": "2026-10-02",
+      "asked_date": null,
+      "closed_on": "2026-10-02",
+      "ready": 100,
+      "approver": {
+        "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+        "name": "Örnek Nil",
+        "title": "Bilgi işlem sorumlusu",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "555e2a40-904d-55b3-88f6-dbd2cb5238c9",
+          "date": "2026-10-02",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "52556777-c36e-53ae-87fa-f1136ed2b50e",
+          "name": "Temizlenmiş örnek klasör",
+          "state": "ready",
+          "line": "50 dosya",
+          "file": null,
+          "link": "https://arsiv.ornek-ajans.example/ornek-klasor",
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "89fb7db7-8caa-55a2-834b-e6eb8edfccfb",
+          "sentence": "50 dosyadan en az 45’i doğru yerde",
+          "limit": 45,
+          "results": [
+            {
+              "id": "5b3b1e5e-1042-5ca9-8b77-146881ed37a1",
+              "on": "2026-10-01",
+              "passed": true,
+              "result": 48,
+              "out_of": 50
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "a15a5f90-4b8a-524e-81d4-9f48448dd7d6",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-01T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-02T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "id": "c1b065d5-2ab6-5cd6-8360-5929a932c530",
+          "no": 2,
+          "text": "Klasör adı marka, yıl ve iş sırasıyla yazılacak",
+          "reason": "Ekip bugün de böyle arıyor",
+          "state": "made",
+          "at": "2026-09-29T10:44:00+03:00",
+          "meeting": 2,
+          "stage": {
+            "no": 2,
+            "name": "Örnek klasör",
+            "product": "newmill"
+          },
+          "date": null
+        }
+      ],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "3": {
+      "id": "d9252912-89ac-5a4b-8ad6-47e2298fdac4",
+      "no": 3,
+      "order": 3,
+      "name": "Tüm arşiv",
+      "state": "done",
+      "date": "2026-10-23",
+      "first_date": "2026-10-23",
+      "asked_date": null,
+      "closed_on": "2026-10-26",
+      "ready": 100,
+      "approver": {
+        "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+        "name": "Örnek Nil",
+        "title": "Bilgi işlem sorumlusu",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "e62ecf1e-c7f3-5632-8b6f-b9d0eb3a6dd0",
+          "date": "2026-10-23",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "2e95c4ea-8da0-5c0a-8c81-9fba4a278bbf",
+          "name": "Temiz arşiv",
+          "state": "ready",
+          "line": "41.300 dosya",
+          "file": null,
+          "link": "https://arsiv.ornek-ajans.example",
+          "page": null
+        },
+        {
+          "id": "3f74eb92-6c84-574e-8ad1-09ef39a770ed",
+          "name": "Eski sürümler listesi",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "76a47e29-0205-5b7d-859e-3efb1d2a2034",
+            "no": 7,
+            "name": "Eski sürümler listesi.xlsx",
+            "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "bytes": 3984384,
+            "at": "2026-10-26T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "3037a4de-3b61-54b8-8f6e-c1919897c1ab",
+          "sentence": "Kayıp dosya yok",
+          "limit": null,
+          "results": [
+            {
+              "id": "b76e97d5-4cb2-5994-8271-bfa8aa48ec18",
+              "on": "2026-10-22",
+              "passed": false,
+              "result": null,
+              "out_of": null
+            },
+            {
+              "id": "409023cf-a686-5fa7-8d10-53b9ef5591a3",
+              "on": "2026-10-26",
+              "passed": true,
+              "result": null,
+              "out_of": null
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "0f5ec62d-f527-5e9c-8be2-4eeb0919a0a8",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-22T16:30:00+03:00",
+          "answer": "sent_back",
+          "answered_by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-23T10:05:00+03:00",
+          "note": "İki markanın klasörü boş görünüyor."
+        },
+        {
+          "id": "c9d96462-e1f6-5375-803c-98b89c665bf6",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-26T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-26T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "4": {
+      "id": "ed665da9-a41d-5a0d-8d68-26402e7b3ab2",
+      "no": 4,
+      "order": 4,
+      "name": "Kabul",
+      "state": "done",
+      "date": "2026-10-30",
+      "first_date": "2026-10-30",
+      "asked_date": null,
+      "closed_on": "2026-10-30",
+      "ready": 100,
+      "approver": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "55935fce-a297-5893-81d2-01f46739275e",
+          "date": "2026-10-30",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "0f8e2550-8064-526f-8d6e-b07f7feff35c",
+          "name": "Kabul tutanağı",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "0ad2d873-d0e9-56d6-80b4-855a6ae85a4d",
+            "no": 8,
+            "name": "Arşiv kabul tutanağı.pdf",
+            "type": "application/pdf",
+            "bytes": 184320,
+            "at": "2026-10-29T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "ff69f004-e0b9-5dc1-8b3f-72736a6237dd",
+          "sentence": "Ekip arşivi bir hafta kullandı",
+          "limit": null,
+          "results": [
+            {
+              "id": "d9741d07-d9c2-5819-83d4-37611f055773",
+              "on": "2026-10-29",
+              "passed": true,
+              "result": null,
+              "out_of": null
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "102b514d-0f9a-5570-89af-28061e00f9a1",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-29T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-30T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "5": {
+      "id": "01a5343b-560c-5baa-8c77-7429a62ae916",
+      "no": 5,
+      "order": 1,
+      "name": "Hedef ve kaynaklar",
+      "state": "done",
+      "date": "2026-10-09",
+      "first_date": "2026-10-09",
+      "asked_date": null,
+      "closed_on": "2026-10-09",
+      "ready": 100,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "31b6a6cb-7d5d-537c-8e4c-844cde1c1c83",
+          "date": "2026-10-09",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "4c55311a-9bdc-5ff8-801a-6286acd4ddb6",
+          "name": "Hedef sayfası",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "d231105d-83d5-59df-8625-29a9fad22ab7",
+            "no": 9,
+            "name": "Hedef sayfası.pdf",
+            "type": "application/pdf",
+            "bytes": 245760,
+            "at": "2026-10-08T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        },
+        {
+          "id": "323c537e-1d2d-5353-808c-7d22042ca506",
+          "name": "Rakip listesi",
+          "state": "ready",
+          "line": "12 rakip",
+          "file": {
+            "id": "2502a828-9cf2-56f3-8644-88984b1eadd2",
+            "no": 10,
+            "name": "Rakip listesi.xlsx",
+            "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "bytes": 61440,
+            "at": "2026-10-08T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "4665980f-cc3f-52ac-8748-30ac475611d5",
+          "sentence": "Hedefin sayısı ve tarihi belli",
+          "limit": null,
+          "results": [
+            {
+              "id": "48e2255f-cd8f-55c7-850b-6b547d05b431",
+              "on": "2026-10-08",
+              "passed": true,
+              "result": null,
+              "out_of": null
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "2c2ac50a-268b-5ef9-8811-7b50200fab59",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-08T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-09T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "6": {
+      "id": "60c6f597-7b8c-53d9-8510-5ec33777fbd3",
+      "no": 6,
+      "order": 2,
+      "name": "İlk rapor",
+      "state": "done",
+      "date": "2026-10-19",
+      "first_date": "2026-10-19",
+      "asked_date": null,
+      "closed_on": "2026-10-19",
+      "ready": 100,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "3766f55d-dd89-570f-8a8e-6aadd677717c",
+          "date": "2026-10-19",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "59561a07-497d-57de-8516-0763bc5d8a0c",
+          "name": "Haftalık rapor 1",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "472e5653-51ac-5290-81e0-9cae2f1d6df1",
+            "no": 11,
+            "name": "Haftalık rapor 1.pdf",
+            "type": "application/pdf",
+            "bytes": 921600,
+            "at": "2026-10-19T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "300f98ea-4094-5e42-8bec-152e3e746b11",
+          "sentence": "Kaynakların en az %95’i doğru",
+          "limit": 95,
+          "results": [
+            {
+              "id": "d5d172d7-65cf-5348-82ec-79c4e4c85bac",
+              "on": "2026-10-18",
+              "passed": true,
+              "result": 97,
+              "out_of": 100
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "e90dcf1f-b11e-58e2-89cc-8d4367b43529",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-10-19T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "answered_at": "2026-10-19T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "id": "2f159fef-b812-5a61-8530-0ab98117d09e",
+          "no": 3,
+          "text": "Rapor iki sayfayı geçmeyecek",
+          "reason": "Pazartesi toplantısından önce okunuyor",
+          "state": "made",
+          "at": "2026-10-13T10:42:00+03:00",
+          "meeting": 3,
+          "stage": {
+            "no": 6,
+            "name": "İlk rapor",
+            "product": "newshift"
+          },
+          "date": null
+        }
+      ],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "7": {
+      "id": "542c1d43-75ec-58ef-8719-83c570d35017",
+      "no": 7,
+      "order": 3,
+      "name": "Rakip fiyatları",
+      "state": "done",
+      "date": "2026-11-20",
+      "first_date": "2026-11-13",
+      "asked_date": null,
+      "closed_on": "2026-11-20",
+      "ready": 100,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "6729dd1c-37de-512d-8ad7-9d6f59efa991",
+          "date": "2026-11-13",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        },
+        {
+          "id": "b7e3b579-8119-544d-8dc7-1f145ba092d9",
+          "date": "2026-11-20",
+          "state": "accepted",
+          "reason": "Bir kaynak kapandı, yenisi bulundu.",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-11-09T14:10:00+03:00",
+          "answered_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "answered_at": "2026-11-10T10:40:00+03:00",
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "e255b0ba-94f7-50f3-87c3-c6baf67023ca",
+          "name": "Fiyat bölümü",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "e502ce64-c6f5-55c4-828c-c17060b89518",
+            "no": 12,
+            "name": "Fiyat bölümü.pdf",
+            "type": "application/pdf",
+            "bytes": 634880,
+            "at": "2026-11-20T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        },
+        {
+          "id": "0f95a867-6ef4-5134-841f-4a3c9980b57b",
+          "name": "Kaynak listesi",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "10e6371f-2d4a-50ee-856b-b0d38f11b553",
+            "no": 13,
+            "name": "Fiyat kaynakları.xlsx",
+            "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "bytes": 87040,
+            "at": "2026-11-20T17:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "d4b93907-aa3d-5e3b-8b79-9946bf9d61cb",
+          "sentence": "20 fiyat değişikliğinden en az 18’i yakalandı",
+          "limit": 18,
+          "results": [
+            {
+              "id": "62308844-d66c-5604-8d22-d249024b7564",
+              "on": "2026-11-18",
+              "passed": false,
+              "result": 17,
+              "out_of": 20
+            },
+            {
+              "id": "b256e774-9c3b-540d-8283-d67b4fa07969",
+              "on": "2026-11-20",
+              "passed": true,
+              "result": 18,
+              "out_of": 20
+            },
+            {
+              "id": "c7c897a7-f2a4-58b0-87b2-23f286ecfaaf",
+              "on": "2026-12-18",
+              "passed": true,
+              "result": 19,
+              "out_of": 20
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "0d5fffbc-e3f0-5274-8848-2d7467933d1b",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-11-20T17:00:00+03:00",
+          "answer": "approved",
+          "answered_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "answered_at": "2026-11-20T11:20:00+03:00",
+          "note": null
+        }
+      ],
+      "decisions": [
+        {
+          "id": "c9ba5fa8-02a3-57d3-87d5-31d1c044a808",
+          "no": 4,
+          "text": "Rakip fiyatları rapora girecek",
+          "reason": "Müşteri ekipleri en çok bunu soruyor",
+          "state": "made",
+          "at": "2026-10-27T10:47:00+03:00",
+          "meeting": 4,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": null
+        },
+        {
+          "id": "22d96e71-c5b3-57b5-8b0b-8e50f439fce9",
+          "no": 5,
+          "text": "Fiyat bölümü bir hafta sonra teslim edilecek",
+          "reason": "Bir kaynak kapandı, yenisi bulundu",
+          "state": "made",
+          "at": "2026-11-10T10:48:00+03:00",
+          "meeting": 5,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": {
+            "from": "2026-11-13",
+            "to": "2026-11-20",
+            "state": "accepted"
+          }
+        },
+        {
+          "id": "65ab4617-e360-59bc-8136-09572f275035",
+          "no": 6,
+          "text": "Fiyat sınavı her ay yenilenecek",
+          "reason": "İlk denemede 20 değişiklikten 17’si yakalandı, sınır 18",
+          "state": "made",
+          "at": "2026-11-24T10:52:00+03:00",
+          "meeting": 6,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": null
+        }
+      ],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "8": {
+      "id": "a32f02ce-d433-5b75-8fe2-87bf8411498b",
+      "no": 8,
+      "order": 4,
+      "name": "Yeni sektörler",
+      "state": "working",
+      "date": "2027-01-08",
+      "first_date": "2027-01-08",
+      "asked_date": "2027-01-14",
+      "closed_on": null,
+      "ready": 60,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "4763d43b-e554-52fb-823a-e5c1929c67d1",
+          "date": "2027-01-08",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        },
+        {
+          "id": "516c7506-61a6-52a6-85c0-4ca184fbec90",
+          "date": "2027-01-14",
+          "state": "asked",
+          "reason": "İki kozmetik kaynağından yazılı izin bekleniyor.",
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-12-23T15:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "6d429436-bbb8-5ec9-89a1-dc1df9940561",
+          "name": "Kozmetik bölümü",
+          "state": "preparing",
+          "line": "Sekiz kaynaktan altısı hazır",
+          "file": null,
+          "link": null,
+          "page": null
+        },
+        {
+          "id": "403d1d86-7455-5a49-8c97-b4be864eb3de",
+          "name": "Ev bakımı bölümü",
+          "state": "preparing",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "36857db3-1f65-5e58-8fb8-f754c081ee2f",
+          "sentence": "Her sektörde en az 8 kaynak",
+          "limit": 8,
+          "results": []
+        },
+        {
+          "id": "f9e70d6d-cdff-5965-872c-575805e79b27",
+          "sentence": "Kaynakların en az %95’i doğru",
+          "limit": 95,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": true,
+        "answer_approval": false
+      }
+    },
+    "9": {
+      "id": "6d2c9efe-4b2b-51ef-8ed4-3b63ba1cebe4",
+      "no": 9,
+      "order": 5,
+      "name": "Kesintisiz çalışma",
+      "state": "planned",
+      "date": "2027-02-05",
+      "first_date": "2027-02-05",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 0,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "e7e764a6-ba7a-558e-8b61-b1d61cbd634e",
+          "date": "2027-02-05",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "48d805c0-24b9-56be-8953-5baec1c874ca",
+          "name": "Dört haftalık çalışma kaydı",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "b6a45b5b-0cd8-5575-8186-27e1ec279efb",
+          "sentence": "Dört hafta kesinti yok",
+          "limit": null,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "10": {
+      "id": "eeb18f57-86be-590d-80ce-f0b9a462f49c",
+      "no": 10,
+      "order": 6,
+      "name": "Kabul",
+      "state": "planned",
+      "date": "2027-02-26",
+      "first_date": "2027-02-26",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 0,
+      "approver": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "cedd01e3-e8fc-5495-82be-77f4c1e6f503",
+          "date": "2027-02-26",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "0ecd191a-73d2-5b7e-8267-9c2d35ad7632",
+          "name": "Kabul tutanağı",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "719965f2-8824-5b04-8a78-fe1bd37f744b",
+          "sentence": "Rapora giden süre 4 saatin altında",
+          "limit": 4,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "11": {
+      "id": "97299d7e-0a8d-5816-8177-f115cdcdbc20",
+      "no": 11,
+      "order": 1,
+      "name": "Kapsam ve kaynaklar",
+      "state": "asked",
+      "date": "2027-01-08",
+      "first_date": "2027-01-08",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 100,
+      "approver": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "f56cdf70-2667-57d8-8d3f-e14d3f4e5a73",
+          "date": "2027-01-08",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "4a21f98a-4b88-5251-8214-76f397e1c618",
+          "name": "Kaynak listesi",
+          "state": "ready",
+          "line": "14 kaynak",
+          "file": {
+            "id": "ca156e3c-f322-5d1a-829d-eb83aaa84a00",
+            "no": 14,
+            "name": "Kaynak listesi.pdf",
+            "type": "application/pdf",
+            "bytes": 317440,
+            "at": "2026-12-23T11:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        },
+        {
+          "id": "7c3bbd53-9948-57fc-8ba3-a1acba69a19a",
+          "name": "Yetki tablosu",
+          "state": "ready",
+          "line": null,
+          "file": {
+            "id": "5d5ca1b0-924d-5bcc-8093-1912a88834c2",
+            "no": 15,
+            "name": "Yetki tablosu.xlsx",
+            "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "bytes": 46080,
+            "at": "2026-12-23T11:00:00+03:00",
+            "by": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            }
+          },
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "68f2620c-cb20-5ebe-8d84-c0bca4e45245",
+          "sentence": "Her kaynağın sahibi belli",
+          "limit": null,
+          "results": [
+            {
+              "id": "eeaf1cbe-fa7a-5f28-8525-1d86176f7918",
+              "on": "2026-12-22",
+              "passed": true,
+              "result": null,
+              "out_of": null
+            }
+          ]
+        }
+      ],
+      "approvals": [
+        {
+          "id": "7b7a0c7b-4039-50fd-87d1-6bd67b393b62",
+          "asked_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "asked_at": "2026-12-23T11:00:00+03:00",
+          "answer": null,
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": true
+      }
+    },
+    "12": {
+      "id": "2dca941d-95c9-56a9-8113-4d5118d2f6c0",
+      "no": 12,
+      "order": 2,
+      "name": "İlk bölüm",
+      "state": "planned",
+      "date": "2027-01-22",
+      "first_date": "2027-01-22",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 0,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "12e6670d-fe40-59cc-84d6-1b80e891bcdf",
+          "date": "2027-01-22",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "d9aa4325-1786-5d74-8e1b-49107c656bb0",
+          "name": "Strateji bölümünün beyni",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        },
+        {
+          "id": "0f91a843-66ae-58e0-85ba-b97704101938",
+          "name": "100 soruluk sınav",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "5c24d66d-63ad-5319-8f26-7f9d992a4e04",
+          "sentence": "100 sorudan en az 80 doğru",
+          "limit": 80,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "13": {
+      "id": "bf17115d-71cf-514e-869b-575266c0d632",
+      "no": 13,
+      "order": 3,
+      "name": "İkinci bölüm",
+      "state": "planned",
+      "date": "2027-02-26",
+      "first_date": "2027-02-26",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 0,
+      "approver": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "5bef14ac-bbcc-5549-8ccc-03eab7dd9759",
+          "date": "2027-02-26",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "5ed91f9c-ecd6-5e47-8e09-e08547e7972b",
+          "name": "Yaratıcı bölümün beyni",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "87003a50-c0f2-51e6-83e2-ca91374cbed0",
+          "sentence": "100 sorudan en az 80 doğru",
+          "limit": 80,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    },
+    "14": {
+      "id": "9a65c89a-ccb1-5e6d-8695-a7cc67c3972b",
+      "no": 14,
+      "order": 4,
+      "name": "Kabul",
+      "state": "planned",
+      "date": "2027-03-26",
+      "first_date": "2027-03-26",
+      "asked_date": null,
+      "closed_on": null,
+      "ready": 0,
+      "approver": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "product": {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm"
+      },
+      "dropped_reason": null,
+      "dates": [
+        {
+          "id": "2debb378-a467-521a-8695-e1765d5f5458",
+          "date": "2027-03-26",
+          "state": "first",
+          "reason": null,
+          "asked_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "asked_at": "2026-09-14T08:30:00+03:00",
+          "answered_by": null,
+          "answered_at": null,
+          "note": null
+        }
+      ],
+      "deliveries": [
+        {
+          "id": "a67e4c96-e109-5149-81f5-7b3c00e63de7",
+          "name": "Kabul tutanağı",
+          "state": "planned",
+          "line": null,
+          "file": null,
+          "link": null,
+          "page": null
+        }
+      ],
+      "tests": [
+        {
+          "id": "67f2071d-08b1-5ece-8d2d-cf5894f133aa",
+          "sentence": "Kaynaksız cevap yok",
+          "limit": null,
+          "results": []
+        }
+      ],
+      "approvals": [],
+      "decisions": [],
+      "can": {
+        "answer_date": false,
+        "answer_approval": false
+      }
+    }
+  },
+  "meetings": {
+    "meetings": [
+      {
+        "id": "21a5ce49-531e-525f-8528-5b6943437108",
+        "no": 10,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+          "product": "newengine",
+          "line": "Ajansın beyni, iki bölüm"
+        },
+        "starts_at": "2027-01-19T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "planned",
+        "moved_from": null,
+        "notes": "none",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": null,
+            "joined": null
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": null
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": null,
+            "joined": null
+          }
+        ],
+        "points": 1,
+        "decisions": 0
+      },
+      {
+        "id": "4dd45645-e8d7-5c86-89f4-e813f5d485b3",
+        "no": 9,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2027-01-05T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "planned",
+        "moved_from": null,
+        "notes": "none",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": null
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": null,
+            "joined": null
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": null
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": null
+          }
+        ],
+        "points": 3,
+        "decisions": 0
+      },
+      {
+        "id": "8be1e7e3-5c0d-5bdb-81d6-0ca6ae0b43ad",
+        "no": 8,
+        "title": "Üç aylık değerlendirme",
+        "product": null,
+        "starts_at": "2026-12-22T10:00:00+03:00",
+        "minutes": 60,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "draft",
+        "people": [
+          {
+            "person": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+              "name": "Örnek Ada",
+              "title": "Kurucu ortak",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 3,
+        "decisions": 0
+      },
+      {
+        "id": "520a7f81-5121-5228-8a05-ed5a58ed862f",
+        "no": 7,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2026-12-08T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": "2026-12-07T10:00:00+03:00",
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+              "name": "Örnek Ada",
+              "title": "Kurucu ortak",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 3,
+        "decisions": 2
+      },
+      {
+        "id": "ff39c507-e434-56c7-8fc2-55a2bbea4c79",
+        "no": 6,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2026-11-24T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 2,
+        "decisions": 1
+      },
+      {
+        "id": "0d749cb4-9223-5760-8ed9-4a543242bb28",
+        "no": 5,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2026-11-10T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+              "name": "Örnek Ada",
+              "title": "Kurucu ortak",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 3,
+        "decisions": 1
+      },
+      {
+        "id": "851c75fc-f1f3-56b3-8834-16a83d42a672",
+        "no": 4,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2026-10-27T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 2,
+        "decisions": 1
+      },
+      {
+        "id": "e7918725-2bab-544e-8a82-0d7583a29795",
+        "no": 3,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "starts_at": "2026-10-13T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 2,
+        "decisions": 1
+      },
+      {
+        "id": "1929faa0-815b-5bdf-8e5a-a4558b70c966",
+        "no": 2,
+        "title": "İki haftalık görüşme",
+        "product": {
+          "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+          "product": "newmill",
+          "line": "Marka arşivi"
+        },
+        "starts_at": "2026-09-29T10:00:00+03:00",
+        "minutes": 45,
+        "place": "meet",
+        "link": "https://meet.google.com/ornek-baglanti",
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 2,
+        "decisions": 1
+      },
+      {
+        "id": "cc5ff71a-2cdd-554b-8b7f-555fed623c6c",
+        "no": 1,
+        "title": "Başlangıç görüşmesi",
+        "product": null,
+        "starts_at": "2026-09-14T10:00:00+03:00",
+        "minutes": 60,
+        "place": "onsite",
+        "link": null,
+        "state": "held",
+        "moved_from": null,
+        "notes": "shared",
+        "people": [
+          {
+            "person": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+              "name": "Örnek Ada",
+              "title": "Kurucu ortak",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+              "name": "Örnek Mert",
+              "title": "Müşteri sorumlusu",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          },
+          {
+            "person": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "coming": "yes",
+            "joined": true
+          }
+        ],
+        "points": 2,
+        "decisions": 1
+      }
+    ]
+  },
+  "meeting": {
+    "1": {
+      "id": "cc5ff71a-2cdd-554b-8b7f-555fed623c6c",
+      "no": 1,
+      "title": "Başlangıç görüşmesi",
+      "product": null,
+      "starts_at": "2026-09-14T10:00:00+03:00",
+      "minutes": 60,
+      "place": "onsite",
+      "link": null,
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-09-14T10:02:00+03:00",
+      "ended_at": "2026-09-14T11:14:00+03:00",
+      "points": [
+        {
+          "id": "34810556-6a88-5ff1-8ccb-fb66fadb6577",
+          "text": "Çalışma planı",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "cde77c80-76e1-505e-8f23-3267462f72b6",
+          "text": "Arşivin durumu",
+          "by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-09-15T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "973d12ef-61c0-532d-8370-1afe91059b44",
+            "topic": null,
+            "text": "Kapsam ve sorumlular belirlendi. İşe arşivle başlanacak.",
+            "point": null
+          },
+          {
+            "id": "dc656639-eefe-515a-89fc-9421d340753c",
+            "topic": "Çalışma planı",
+            "text": "Üç ürünün sırası konuşuldu. Rapor, arşiv temizlenince başlayacak.",
+            "point": "34810556-6a88-5ff1-8ccb-fb66fadb6577"
+          },
+          {
+            "id": "96585222-7814-5aca-8776-9dfd95bf1c26",
+            "topic": "Arşivin durumu",
+            "text": "Dosyalar iki sunucuda duruyor. Aynı sunumun birden çok sürümü var.",
+            "point": "cde77c80-76e1-505e-8f23-3267462f72b6"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "0e687d12-5e4e-5907-8ee9-74d9621b5418",
+          "no": 1,
+          "text": "Önce arşiv, sonra haftalık rapor",
+          "reason": "Rapor eski işleri arşivden okuyacak",
+          "state": "made",
+          "at": "2026-09-14T11:14:00+03:00",
+          "meeting": 1,
+          "stage": {
+            "no": 1,
+            "name": "Kapsam onayı",
+            "product": "newmill"
+          },
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "16aae2fa-bf93-5556-8d69-0119cf678d1f",
+          "no": 1,
+          "text": "Arşive okuma izni",
+          "owner": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "due": "2026-09-16",
+          "done_at": "2026-09-16T17:30:00+03:00",
+          "done_by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "meeting": 1,
+          "request": null
+        },
+        {
+          "id": "063adc31-5a03-5851-81df-f6eb7cd36d11",
+          "no": 2,
+          "text": "Arşivin ilk temiz kopyası",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2026-10-02",
+          "done_at": "2026-10-02T17:30:00+03:00",
+          "done_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "meeting": 1,
+          "request": null
+        },
+        {
+          "id": "19fe99a0-bd8c-5cf9-8ff4-89c1923f9e86",
+          "no": 3,
+          "text": "Örnek rapor taslağı",
+          "owner": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "due": "2026-09-28",
+          "done_at": "2026-09-25T17:30:00+03:00",
+          "done_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "meeting": 1,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": null,
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "2": {
+      "id": "1929faa0-815b-5bdf-8e5a-a4558b70c966",
+      "no": 2,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+        "product": "newmill",
+        "line": "Marka arşivi"
+      },
+      "starts_at": "2026-09-29T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-09-29T10:00:00+03:00",
+      "ended_at": "2026-09-29T10:44:00+03:00",
+      "points": [
+        {
+          "id": "068100da-a8fc-5849-8a79-f73474fef659",
+          "text": "Örnek klasör",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "f803d087-24b4-57ce-8380-7029614182da",
+          "text": "Rapordaki rakipler",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-09-30T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "ca069831-4cfb-5c21-8977-3ae08ae8ce70",
+            "topic": null,
+            "text": "Örnek klasör incelendi. Klasör düzeni kararlaştırıldı.",
+            "point": null
+          },
+          {
+            "id": "2a1e60ea-cafa-50ce-8885-87e560a95c75",
+            "topic": "Örnek klasör",
+            "text": "50 dosyanın 48’i doğru yerde. Kalan ikisinin markası dosya adında yok.",
+            "point": "068100da-a8fc-5849-8a79-f73474fef659"
+          },
+          {
+            "id": "6a835b78-1fb8-580d-845a-2bbae1b40cc3",
+            "topic": "Rapordaki rakipler",
+            "text": "Takip edilecek marka sayısı 12 ile sınırlandı.",
+            "point": "f803d087-24b4-57ce-8380-7029614182da"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "c1b065d5-2ab6-5cd6-8360-5929a932c530",
+          "no": 2,
+          "text": "Klasör adı marka, yıl ve iş sırasıyla yazılacak",
+          "reason": "Ekip bugün de böyle arıyor",
+          "state": "made",
+          "at": "2026-09-29T10:44:00+03:00",
+          "meeting": 2,
+          "stage": {
+            "no": 2,
+            "name": "Örnek klasör",
+            "product": "newmill"
+          },
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "c89333d6-5a14-5dc7-823c-6eaa5f30149f",
+          "no": 4,
+          "text": "Klasör adlarının çevrilmesi",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2026-10-09",
+          "done_at": "2026-10-08T17:30:00+03:00",
+          "done_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "meeting": 2,
+          "request": null
+        },
+        {
+          "id": "cf8f0fb7-8b8c-50a1-8e1b-30f740bf1e58",
+          "no": 5,
+          "text": "Takip edilecek 12 rakip",
+          "owner": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "due": "2026-10-06",
+          "done_at": "2026-10-12T17:30:00+03:00",
+          "done_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "meeting": 2,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": {
+        "no": 1,
+        "title": "Başlangıç görüşmesi",
+        "starts_at": "2026-09-14T10:00:00+03:00",
+        "points": [],
+        "tasks": [
+          {
+            "id": "063adc31-5a03-5851-81df-f6eb7cd36d11",
+            "no": 2,
+            "text": "Arşivin ilk temiz kopyası",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2026-10-02",
+            "done_at": "2026-10-02T17:30:00+03:00",
+            "done_by": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "meeting": 1,
+            "request": null
+          }
+        ]
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "3": {
+      "id": "e7918725-2bab-544e-8a82-0d7583a29795",
+      "no": 3,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2026-10-13T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-10-13T10:01:00+03:00",
+      "ended_at": "2026-10-13T10:42:00+03:00",
+      "points": [
+        {
+          "id": "042da637-7417-555c-8620-33bef575beb3",
+          "text": "Rapor taslağı",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "c4d62587-cbd3-5172-8b5b-cde1c8402cf1",
+          "text": "Arşivin gidişi",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-10-13T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "8eff8cd0-96fb-5d74-802f-4a45993f746e",
+            "topic": null,
+            "text": "Rapor taslağı onaylandı. Her bilgi kaynağıyla verilecek.",
+            "point": null
+          },
+          {
+            "id": "113ebde0-2e78-5139-86a9-10af46464ca7",
+            "topic": "Rapor taslağı",
+            "text": "Taslak dört sayfaydı, iki sayfaya indirildi.",
+            "point": "042da637-7417-555c-8620-33bef575beb3"
+          },
+          {
+            "id": "c24b47d1-892d-5794-8f65-855abf89aa9c",
+            "topic": "Arşivin gidişi",
+            "text": "Dosyaların üçte ikisi taşındı.",
+            "point": "c4d62587-cbd3-5172-8b5b-cde1c8402cf1"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "2f159fef-b812-5a61-8530-0ab98117d09e",
+          "no": 3,
+          "text": "Rapor iki sayfayı geçmeyecek",
+          "reason": "Pazartesi toplantısından önce okunuyor",
+          "state": "made",
+          "at": "2026-10-13T10:42:00+03:00",
+          "meeting": 3,
+          "stage": {
+            "no": 6,
+            "name": "İlk rapor",
+            "product": "newshift"
+          },
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "17238b75-65f7-5709-8766-51f361379653",
+          "no": 6,
+          "text": "İlk haftalık rapor",
+          "owner": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "due": "2026-10-19",
+          "done_at": "2026-10-19T17:30:00+03:00",
+          "done_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "meeting": 3,
+          "request": null
+        },
+        {
+          "id": "c927b6e4-6f5b-5ec1-87d4-7738f33455a9",
+          "no": 7,
+          "text": "Raporda kaynak gösterimi",
+          "owner": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "due": "2026-10-26",
+          "done_at": "2026-10-23T17:30:00+03:00",
+          "done_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "meeting": 3,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": {
+        "no": 2,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-09-29T10:00:00+03:00",
+        "points": [],
+        "tasks": []
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "4": {
+      "id": "851c75fc-f1f3-56b3-8834-16a83d42a672",
+      "no": 4,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2026-10-27T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-10-27T10:00:00+03:00",
+      "ended_at": "2026-10-27T10:47:00+03:00",
+      "points": [
+        {
+          "id": "719ee246-b64a-545a-80a4-53f7194a3bf5",
+          "text": "İlk iki rapor",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "6820acaa-0e39-5bdd-8795-c2b2a0ff14cb",
+          "text": "Rakip fiyatları",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-10-28T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "fa59bca1-1fe0-5f8b-8a40-5a576c225d6a",
+            "topic": null,
+            "text": "İlk iki rapor değerlendirildi. Fiyat bölümü istendi.",
+            "point": null
+          },
+          {
+            "id": "5a1b4469-1c17-50b1-8706-7084d95bb176",
+            "topic": "İlk iki rapor",
+            "text": "Düzeltilen madde oranı %22’den %19’a indi.",
+            "point": "719ee246-b64a-545a-80a4-53f7194a3bf5"
+          },
+          {
+            "id": "58ba2d6c-e154-5273-8c3c-1a183103ee29",
+            "topic": "Rakip fiyatları",
+            "text": "Müşteri ekipleri her hafta fiyat soruyor.",
+            "point": "6820acaa-0e39-5bdd-8795-c2b2a0ff14cb"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "c9ba5fa8-02a3-57d3-87d5-31d1c044a808",
+          "no": 4,
+          "text": "Rakip fiyatları rapora girecek",
+          "reason": "Müşteri ekipleri en çok bunu soruyor",
+          "state": "made",
+          "at": "2026-10-27T10:47:00+03:00",
+          "meeting": 4,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "a6b267f2-35d0-59bf-8cc0-85ba26e59b3e",
+          "no": 8,
+          "text": "Fiyat bölümü",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2026-11-20",
+          "done_at": "2026-11-20T17:30:00+03:00",
+          "done_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "meeting": 4,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": {
+        "no": 3,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-10-13T10:00:00+03:00",
+        "points": [],
+        "tasks": []
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "5": {
+      "id": "0d749cb4-9223-5760-8ed9-4a543242bb28",
+      "no": 5,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2026-11-10T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-11-10T10:03:00+03:00",
+      "ended_at": "2026-11-10T10:48:00+03:00",
+      "points": [
+        {
+          "id": "65c1785f-2ea8-5d02-80f2-9e90153ccf39",
+          "text": "Fiyat bölümünün günü",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "1d94dae7-cbd1-5fe3-87ec-9e1212c0e4e2",
+          "text": "Kullanım eğitimi",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "0092d737-4050-5e4f-8c77-ed97d8c5444d",
+          "text": "Raporun telefonda okunması",
+          "by": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "state": "moved",
+          "moved_to": {
+            "no": 6,
+            "starts_at": "2026-11-24T10:00:00+03:00"
+          },
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-11-11T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "2961e5b7-8823-5eca-82b6-311703df67db",
+            "topic": null,
+            "text": "Fiyat bölümünün yeni günü kabul edildi. Eğitim planlandı.",
+            "point": null
+          },
+          {
+            "id": "19a6bb9f-9f34-599d-8bd7-06da54ae24f4",
+            "topic": "Fiyat bölümünün günü",
+            "text": "Kapanan kaynağın yerine yenisi bulundu, bölüm bir hafta kayıyor.",
+            "point": "65c1785f-2ea8-5d02-80f2-9e90153ccf39"
+          },
+          {
+            "id": "a76e320a-87d8-5a06-895a-70411273a767",
+            "topic": "Kullanım eğitimi",
+            "text": "Altı kişi katılacak, bir saat sürecek.",
+            "point": "1d94dae7-cbd1-5fe3-87ec-9e1212c0e4e2"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "22d96e71-c5b3-57b5-8b0b-8e50f439fce9",
+          "no": 5,
+          "text": "Fiyat bölümü bir hafta sonra teslim edilecek",
+          "reason": "Bir kaynak kapandı, yenisi bulundu",
+          "state": "made",
+          "at": "2026-11-10T10:48:00+03:00",
+          "meeting": 5,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": {
+            "from": "2026-11-13",
+            "to": "2026-11-20",
+            "state": "accepted"
+          }
+        }
+      ],
+      "tasks": [
+        {
+          "id": "27caee15-ec79-59e9-8d1f-aba07592b6b9",
+          "no": 9,
+          "text": "Bir saatlik kullanım eğitimi",
+          "owner": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "due": "2026-11-18",
+          "done_at": "2026-11-18T17:30:00+03:00",
+          "done_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "meeting": 5,
+          "request": null
+        },
+        {
+          "id": "9b266492-3e23-56e7-8475-0cd65a4183bb",
+          "no": 10,
+          "text": "Eğitime altı katılımcı",
+          "owner": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "due": "2026-11-18",
+          "done_at": "2026-11-18T17:30:00+03:00",
+          "done_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "meeting": 5,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": {
+        "no": 4,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-10-27T10:00:00+03:00",
+        "points": [],
+        "tasks": [
+          {
+            "id": "a6b267f2-35d0-59bf-8cc0-85ba26e59b3e",
+            "no": 8,
+            "text": "Fiyat bölümü",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2026-11-20",
+            "done_at": "2026-11-20T17:30:00+03:00",
+            "done_by": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "meeting": 4,
+            "request": null
+          }
+        ]
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "6": {
+      "id": "ff39c507-e434-56c7-8fc2-55a2bbea4c79",
+      "no": 6,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2026-11-24T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-11-24T10:00:00+03:00",
+      "ended_at": "2026-11-24T10:52:00+03:00",
+      "points": [
+        {
+          "id": "cfb1a5e9-c061-5cc7-8d0f-2d05dfd37599",
+          "text": "Fiyat sınavı",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "1030488f-aa7f-51f4-8e2e-d08b25d975dc",
+          "text": "Raporun telefonda okunması",
+          "by": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-11-25T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "91ba86b9-929a-570c-8986-d9653cdf62aa",
+            "topic": null,
+            "text": "Fiyat sınavı her ay tekrarlanacak. Raporun telefonda okunması istendi.",
+            "point": null
+          },
+          {
+            "id": "6bbc1764-ed3d-5ca3-8ae8-65826f64da88",
+            "topic": "Fiyat sınavı",
+            "text": "İlk denemede 17, ikincide 18 değişiklik yakalandı.",
+            "point": "cfb1a5e9-c061-5cc7-8d0f-2d05dfd37599"
+          },
+          {
+            "id": "457c1ce7-d805-5a31-8dff-55549fcb7cac",
+            "topic": "Raporun telefonda okunması",
+            "text": "Tablolar küçük ekranda taşıyor.",
+            "point": "1030488f-aa7f-51f4-8e2e-d08b25d975dc"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "65ab4617-e360-59bc-8136-09572f275035",
+          "no": 6,
+          "text": "Fiyat sınavı her ay yenilenecek",
+          "reason": "İlk denemede 20 değişiklikten 17’si yakalandı, sınır 18",
+          "state": "made",
+          "at": "2026-11-24T10:52:00+03:00",
+          "meeting": 6,
+          "stage": {
+            "no": 7,
+            "name": "Rakip fiyatları",
+            "product": "newshift"
+          },
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "e44f4dfc-25ae-52fe-8571-44de97c2d864",
+          "no": 11,
+          "text": "Raporun telefon görünümü",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2026-12-04",
+          "done_at": "2026-12-08T17:30:00+03:00",
+          "done_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "meeting": 6,
+          "request": null
+        },
+        {
+          "id": "d05b4119-a42c-577d-803f-2b11e2d00559",
+          "no": 12,
+          "text": "Fiyat sınavının tekrarı",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2026-12-18",
+          "done_at": "2026-12-18T17:30:00+03:00",
+          "done_by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "meeting": 6,
+          "request": null
+        }
+      ],
+      "files": [],
+      "last_time": {
+        "no": 5,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-11-10T10:00:00+03:00",
+        "points": [
+          {
+            "id": "0092d737-4050-5e4f-8c77-ed97d8c5444d",
+            "text": "Raporun telefonda okunması",
+            "by": {
+              "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+              "name": "Örnek Derya",
+              "title": "Genel müdür",
+              "side": "theirs"
+            },
+            "state": "moved",
+            "moved_to": {
+              "no": 6,
+              "starts_at": "2026-11-24T10:00:00+03:00"
+            },
+            "file": null
+          }
+        ],
+        "tasks": []
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "7": {
+      "id": "520a7f81-5121-5228-8a05-ed5a58ed862f",
+      "no": 7,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2026-12-08T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": "2026-12-07T10:00:00+03:00",
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-12-08T10:00:00+03:00",
+      "ended_at": "2026-12-08T10:43:00+03:00",
+      "points": [
+        {
+          "id": "d91b92b0-4274-5c1d-8365-7b4c30515f72",
+          "text": "Telefon görünümü",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "adb004e6-39e7-52af-83cd-f616cb33f758",
+          "text": "Yeni sektörler",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": {
+            "id": "3bf77b7c-e99c-5c14-84a5-1ef8edb6f4cf",
+            "no": 16,
+            "name": "Sektör önerileri.pdf",
+            "type": "application/pdf",
+            "bytes": 133120,
+            "at": "2026-12-08T09:10:00+03:00",
+            "by": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            }
+          }
+        },
+        {
+          "id": "53086105-f81e-577c-8e17-e3ba33bdc737",
+          "text": "Rapor için sunum şablonu",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "moved",
+          "moved_to": {
+            "no": 9,
+            "starts_at": "2027-01-05T10:00:00+03:00"
+          },
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "shared",
+        "shared_at": "2026-12-09T16:00:00+03:00",
+        "shared_by": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "items": [
+          {
+            "id": "8fa525c0-317c-5dfc-8b88-b2db83a69c16",
+            "topic": null,
+            "text": "Telefon görünümü teslim edildi. Üç aylık değerlendirme planlandı.",
+            "point": null
+          },
+          {
+            "id": "753bab2b-91b9-50ce-82d5-454380914ed5",
+            "topic": "Telefon görünümü",
+            "text": "Tablolar küçük ekranda alt alta diziliyor. Yazı boyu büyütüldü.",
+            "point": "d91b92b0-4274-5c1d-8365-7b4c30515f72"
+          },
+          {
+            "id": "4260f108-926a-561c-8e08-600157379351",
+            "topic": "Yeni sektörler",
+            "text": "Kozmetik ve ev bakımı için kaynak aranacak.",
+            "point": "adb004e6-39e7-52af-83cd-f616cb33f758"
+          }
+        ]
+      },
+      "decisions": [
+        {
+          "id": "2a9bce24-acaf-5c5e-8f2d-80c7803c5fd2",
+          "no": 7,
+          "text": "İkinci kez gelen konu görev olarak kaydedilecek",
+          "reason": "Telefon görünümü iki kez istendi",
+          "state": "made",
+          "at": "2026-12-08T10:43:00+03:00",
+          "meeting": 7,
+          "stage": null,
+          "date": null
+        },
+        {
+          "id": "10735f19-99a5-5eaa-8560-8adefde4f53f",
+          "no": 8,
+          "text": "Üç aylık değerlendirme ay bitmeden yapılacak",
+          "reason": null,
+          "state": "made",
+          "at": "2026-12-08T10:43:00+03:00",
+          "meeting": 7,
+          "stage": null,
+          "date": null
+        }
+      ],
+      "tasks": [
+        {
+          "id": "7aa2d7e0-c494-5037-86fe-40962a039071",
+          "no": 13,
+          "text": "Üç aylık sonuç sayfası",
+          "owner": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "due": "2026-12-22",
+          "done_at": "2026-12-21T17:30:00+03:00",
+          "done_by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "meeting": 7,
+          "request": null
+        },
+        {
+          "id": "16327ad0-48b3-5e2d-899d-0a9e75528b66",
+          "no": 14,
+          "text": "Değerlendirme konuları",
+          "owner": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "due": "2026-12-15",
+          "done_at": "2026-12-14T17:30:00+03:00",
+          "done_by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "meeting": 7,
+          "request": null
+        },
+        {
+          "id": "cdf0e8fd-af68-5141-8626-70eb0db1e273",
+          "no": 15,
+          "text": "Yeni çalışanların listesi",
+          "owner": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "due": "2026-12-28",
+          "done_at": null,
+          "done_by": null,
+          "meeting": 7,
+          "request": null
+        },
+        {
+          "id": "ef21da82-0aac-5ff3-85c0-2e2e84b7242b",
+          "no": 16,
+          "text": "Kozmetik için sekiz kaynak",
+          "owner": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "due": "2027-01-08",
+          "done_at": null,
+          "done_by": null,
+          "meeting": 7,
+          "request": null
+        }
+      ],
+      "files": [
+        {
+          "id": "16812daa-2e74-5def-8a3a-9dac6cba583b",
+          "no": 17,
+          "name": "Telefon görünümü örnekleri.pdf",
+          "type": "application/pdf",
+          "bytes": 757760,
+          "at": "2026-12-08T09:00:00+03:00",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          }
+        }
+      ],
+      "last_time": {
+        "no": 6,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-11-24T10:00:00+03:00",
+        "points": [],
+        "tasks": [
+          {
+            "id": "e44f4dfc-25ae-52fe-8571-44de97c2d864",
+            "no": 11,
+            "text": "Raporun telefon görünümü",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2026-12-04",
+            "done_at": "2026-12-08T17:30:00+03:00",
+            "done_by": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "meeting": 6,
+            "request": null
+          },
+          {
+            "id": "d05b4119-a42c-577d-803f-2b11e2d00559",
+            "no": 12,
+            "text": "Fiyat sınavının tekrarı",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2026-12-18",
+            "done_at": "2026-12-18T17:30:00+03:00",
+            "done_by": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "meeting": 6,
+            "request": null
+          }
+        ]
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "8": {
+      "id": "8be1e7e3-5c0d-5bdb-81d6-0ca6ae0b43ad",
+      "no": 8,
+      "title": "Üç aylık değerlendirme",
+      "product": null,
+      "starts_at": "2026-12-22T10:00:00+03:00",
+      "minutes": 60,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "held",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+            "name": "Örnek Derya",
+            "title": "Genel müdür",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": true
+        }
+      ],
+      "started_at": "2026-12-22T10:00:00+03:00",
+      "ended_at": "2026-12-22T10:58:00+03:00",
+      "points": [
+        {
+          "id": "95095d98-a49a-596d-82e4-466f74ffad35",
+          "text": "Üç aylık sonuçlar",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "2c43522c-424d-5499-8de4-8e22488cbe27",
+          "text": "Yeni sektörler",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "bfa55c23-2f47-5ed8-8d2f-0fcf95306eda",
+          "text": "Ajansın beyni",
+          "by": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "state": "talked",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "draft",
+        "shared_at": null,
+        "shared_by": null,
+        "items": []
+      },
+      "decisions": [],
+      "tasks": [],
+      "files": [],
+      "last_time": {
+        "no": 7,
+        "title": "İki haftalık görüşme",
+        "starts_at": "2026-12-08T10:00:00+03:00",
+        "points": [
+          {
+            "id": "53086105-f81e-577c-8e17-e3ba33bdc737",
+            "text": "Rapor için sunum şablonu",
+            "by": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "state": "moved",
+            "moved_to": {
+              "no": 9,
+              "starts_at": "2027-01-05T10:00:00+03:00"
+            },
+            "file": null
+          }
+        ],
+        "tasks": [
+          {
+            "id": "cdf0e8fd-af68-5141-8626-70eb0db1e273",
+            "no": 15,
+            "text": "Yeni çalışanların listesi",
+            "owner": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "due": "2026-12-28",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          },
+          {
+            "id": "ef21da82-0aac-5ff3-85c0-2e2e84b7242b",
+            "no": 16,
+            "text": "Kozmetik için sekiz kaynak",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2027-01-08",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          }
+        ]
+      },
+      "next": {
+        "no": 9,
+        "starts_at": "2027-01-05T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": false,
+        "add_file": true
+      }
+    },
+    "9": {
+      "id": "4dd45645-e8d7-5c86-89f4-e813f5d485b3",
+      "no": 9,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "starts_at": "2027-01-05T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "planned",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": "yes",
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "coming": null,
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": null
+        }
+      ],
+      "started_at": null,
+      "ended_at": null,
+      "points": [
+        {
+          "id": "879837c2-28ba-5097-8a77-fc93cca97425",
+          "text": "Kozmetik bölümünün taslağı",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "1ff7ac08-e338-52a3-8ec6-fb1c197acb84",
+          "text": "Rapor için sunum şablonu",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        },
+        {
+          "id": "0a265df3-ae2a-5ed5-8198-ea1c4ca27903",
+          "text": "Yeni çalışanların erişimi",
+          "by": {
+            "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+            "name": "Örnek Nil",
+            "title": "Bilgi işlem sorumlusu",
+            "side": "theirs"
+          },
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "none",
+        "shared_at": null,
+        "shared_by": null,
+        "items": []
+      },
+      "decisions": [],
+      "tasks": [],
+      "files": [],
+      "last_time": {
+        "no": 8,
+        "title": "Üç aylık değerlendirme",
+        "starts_at": "2026-12-22T10:00:00+03:00",
+        "points": [],
+        "tasks": []
+      },
+      "next": {
+        "no": 10,
+        "starts_at": "2027-01-19T10:00:00+03:00"
+      },
+      "can": {
+        "add_point": true,
+        "add_file": true
+      }
+    },
+    "10": {
+      "id": "21a5ce49-531e-525f-8528-5b6943437108",
+      "no": 10,
+      "title": "İki haftalık görüşme",
+      "product": {
+        "id": "70372af8-bdef-5742-8dc9-d8adec4a902c",
+        "product": "newengine",
+        "line": "Ajansın beyni, iki bölüm"
+      },
+      "starts_at": "2027-01-19T10:00:00+03:00",
+      "minutes": 45,
+      "place": "meet",
+      "link": "https://meet.google.com/ornek-baglanti",
+      "state": "planned",
+      "moved_from": null,
+      "people": [
+        {
+          "person": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          },
+          "coming": null,
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "coming": "yes",
+          "joined": null
+        },
+        {
+          "person": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "coming": null,
+          "joined": null
+        }
+      ],
+      "started_at": null,
+      "ended_at": null,
+      "points": [
+        {
+          "id": "ae9dc08b-fcfb-578f-8c47-467e1ff30e1e",
+          "text": "İlk bölümün sınavı",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "state": "open",
+          "moved_to": null,
+          "file": null
+        }
+      ],
+      "notes": {
+        "state": "none",
+        "shared_at": null,
+        "shared_by": null,
+        "items": []
+      },
+      "decisions": [],
+      "tasks": [],
+      "files": [],
+      "last_time": {
+        "no": 8,
+        "title": "Üç aylık değerlendirme",
+        "starts_at": "2026-12-22T10:00:00+03:00",
+        "points": [],
+        "tasks": []
+      },
+      "next": null,
+      "can": {
+        "add_point": true,
+        "add_file": true
+      }
+    }
+  },
+  "requests": {
+    "requests": [
+      {
+        "id": "baf8086a-8f48-5d76-8abd-7f977a15ece9",
+        "no": 5,
+        "kind": "ask",
+        "title": "Yeni çalışanımız raporu görebilsin",
+        "state": "waits_for_you",
+        "from": {
+          "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+          "name": "Örnek Derya",
+          "title": "Genel müdür",
+          "side": "theirs"
+        },
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "at": "2026-12-23T09:40:00+03:00",
+        "answer_due": "2026-12-24T09:40:00+03:00",
+        "first_answer_at": "2026-12-23T10:15:00+03:00",
+        "last_at": "2026-12-23T10:15:00+03:00"
+      },
+      {
+        "id": "1dfd9f4f-959e-5e25-8ffb-a43d912937af",
+        "no": 4,
+        "kind": "ask",
+        "title": "Rapor kendi sunum şablonumuzla gelsin",
+        "state": "working",
+        "from": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "at": "2026-12-21T16:10:00+03:00",
+        "answer_due": "2026-12-22T16:10:00+03:00",
+        "first_answer_at": "2026-12-21T17:25:00+03:00",
+        "last_at": "2026-12-21T17:25:00+03:00"
+      },
+      {
+        "id": "319114af-04d8-57a3-849e-ad45a0a063a3",
+        "no": 3,
+        "kind": "problem",
+        "title": "Pazartesi raporu 40 dakika gecikti",
+        "state": "done",
+        "from": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "owner": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "at": "2026-11-30T09:05:00+03:00",
+        "answer_due": "2026-11-30T10:05:00+03:00",
+        "first_answer_at": "2026-11-30T09:21:00+03:00",
+        "last_at": "2026-11-30T09:45:00+03:00"
+      },
+      {
+        "id": "dc222141-00dd-5ff2-8733-8813c2687a90",
+        "no": 2,
+        "kind": "complaint",
+        "title": "Tablo telefonda okunmuyor, ikinci kez iletiyoruz",
+        "state": "done",
+        "from": {
+          "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+          "name": "Örnek Derya",
+          "title": "Genel müdür",
+          "side": "theirs"
+        },
+        "owner": {
+          "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+          "name": "Örnek Ada",
+          "title": "Kurucu ortak",
+          "side": "ours"
+        },
+        "at": "2026-11-26T11:30:00+03:00",
+        "answer_due": "2026-11-26T16:00:00+03:00",
+        "first_answer_at": "2026-11-26T13:05:00+03:00",
+        "last_at": "2026-12-08T15:00:00+03:00"
+      },
+      {
+        "id": "d779e964-54c9-5453-8521-95ce373e3ab9",
+        "no": 1,
+        "kind": "ask",
+        "title": "Rapora rakip fiyatları eklensin",
+        "state": "done",
+        "from": {
+          "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+          "name": "Örnek Kerem",
+          "title": "Strateji direktörü",
+          "side": "theirs"
+        },
+        "owner": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "at": "2026-10-28T14:40:00+03:00",
+        "answer_due": "2026-10-29T14:40:00+03:00",
+        "first_answer_at": "2026-10-28T15:20:00+03:00",
+        "last_at": "2026-10-28T15:20:00+03:00"
+      }
+    ],
+    "answer_minutes": {
+      "ask": 540,
+      "problem": 60,
+      "complaint": 270
+    },
+    "working_hours": {
+      "from": "09:00",
+      "until": "18:00"
+    }
+  },
+  "request": {
+    "1": {
+      "id": "d779e964-54c9-5453-8521-95ce373e3ab9",
+      "no": 1,
+      "kind": "ask",
+      "title": "Rapora rakip fiyatları eklensin",
+      "state": "done",
+      "from": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "owner": {
+        "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+        "name": "Örnek Mert",
+        "title": "Müşteri sorumlusu",
+        "side": "ours"
+      },
+      "at": "2026-10-28T14:40:00+03:00",
+      "answer_due": "2026-10-29T14:40:00+03:00",
+      "first_answer_at": "2026-10-28T15:20:00+03:00",
+      "last_at": "2026-10-28T15:20:00+03:00",
+      "text": "Müşteri ekipleri her hafta soruyor.",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "page": null,
+      "files": [],
+      "lines": [
+        {
+          "id": "8f5e8eac-cab8-5260-8513-5d9e36897347",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "at": "2026-10-28T15:20:00+03:00",
+          "text": "Plana aşama olarak eklendi.",
+          "file": null
+        }
+      ],
+      "meeting": null,
+      "can": {
+        "write": true
+      }
+    },
+    "2": {
+      "id": "dc222141-00dd-5ff2-8733-8813c2687a90",
+      "no": 2,
+      "kind": "complaint",
+      "title": "Tablo telefonda okunmuyor, ikinci kez iletiyoruz",
+      "state": "done",
+      "from": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "owner": {
+        "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+        "name": "Örnek Ada",
+        "title": "Kurucu ortak",
+        "side": "ours"
+      },
+      "at": "2026-11-26T11:30:00+03:00",
+      "answer_due": "2026-11-26T16:00:00+03:00",
+      "first_answer_at": "2026-11-26T13:05:00+03:00",
+      "last_at": "2026-12-08T15:00:00+03:00",
+      "text": null,
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "page": null,
+      "files": [],
+      "lines": [
+        {
+          "id": "3eac39bd-4868-5ed6-871a-0dff770e5d13",
+          "by": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "at": "2026-11-26T13:05:00+03:00",
+          "text": "Telefonda konuştuğumuz gibi düzeltme gelecek hafta sizde.",
+          "file": null
+        },
+        {
+          "id": "cb9b1b67-67d1-545a-84d9-af89585289a8",
+          "by": {
+            "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+            "name": "Örnek Ada",
+            "title": "Kurucu ortak",
+            "side": "ours"
+          },
+          "at": "2026-12-08T15:00:00+03:00",
+          "text": "Teslim edildi, dört gün geç kaldık. İkinci kez gelen her konu artık görev olarak kaydediliyor.",
+          "file": null
+        }
+      ],
+      "meeting": null,
+      "can": {
+        "write": true
+      }
+    },
+    "3": {
+      "id": "319114af-04d8-57a3-849e-ad45a0a063a3",
+      "no": 3,
+      "kind": "problem",
+      "title": "Pazartesi raporu 40 dakika gecikti",
+      "state": "done",
+      "from": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "owner": {
+        "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+        "name": "Örnek Can",
+        "title": "Mühendis",
+        "side": "ours"
+      },
+      "at": "2026-11-30T09:05:00+03:00",
+      "answer_due": "2026-11-30T10:05:00+03:00",
+      "first_answer_at": "2026-11-30T09:21:00+03:00",
+      "last_at": "2026-11-30T09:45:00+03:00",
+      "text": null,
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "page": "/panel/raporlar",
+      "files": [],
+      "lines": [
+        {
+          "id": "391d0956-ad77-5489-8f75-a0ac44a36d27",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "at": "2026-11-30T09:21:00+03:00",
+          "text": "İnceleniyor.",
+          "file": null
+        },
+        {
+          "id": "0768cc6e-44e4-5320-8069-77d738cfa795",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "at": "2026-11-30T09:45:00+03:00",
+          "text": "Çözüldü. Yavaş yanıt veren bir kaynak beklenmişti. Böyle kaynaklar artık “eksik” olarak işaretleniyor.",
+          "file": null
+        }
+      ],
+      "meeting": null,
+      "can": {
+        "write": true
+      }
+    },
+    "4": {
+      "id": "1dfd9f4f-959e-5e25-8ffb-a43d912937af",
+      "no": 4,
+      "kind": "ask",
+      "title": "Rapor kendi sunum şablonumuzla gelsin",
+      "state": "working",
+      "from": {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs"
+      },
+      "owner": {
+        "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+        "name": "Örnek Mert",
+        "title": "Müşteri sorumlusu",
+        "side": "ours"
+      },
+      "at": "2026-12-21T16:10:00+03:00",
+      "answer_due": "2026-12-22T16:10:00+03:00",
+      "first_answer_at": "2026-12-21T17:25:00+03:00",
+      "last_at": "2026-12-21T17:25:00+03:00",
+      "text": "Şablon ektedir.",
+      "product": {
+        "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+        "product": "newshift",
+        "line": "Haftalık sektör raporu"
+      },
+      "page": null,
+      "files": [
+        {
+          "id": "b5f21770-6dc5-58eb-8717-628df3846f65",
+          "no": 18,
+          "name": "Sunum şablonu.pptx",
+          "type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "bytes": 2097152,
+          "at": "2026-12-21T16:10:00+03:00",
+          "by": {
+            "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+            "name": "Örnek Kerem",
+            "title": "Strateji direktörü",
+            "side": "theirs"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "id": "c54a208a-7add-5c6a-8982-05c3fb0c1f27",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "at": "2026-12-21T17:25:00+03:00",
+          "text": "Mümkün. Bir sonraki görüşmenin gündemine eklendi.",
+          "file": null
+        }
+      ],
+      "meeting": null,
+      "can": {
+        "write": true
+      }
+    },
+    "5": {
+      "id": "baf8086a-8f48-5d76-8abd-7f977a15ece9",
+      "no": 5,
+      "kind": "ask",
+      "title": "Yeni çalışanımız raporu görebilsin",
+      "state": "waits_for_you",
+      "from": {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs"
+      },
+      "owner": {
+        "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+        "name": "Örnek Can",
+        "title": "Mühendis",
+        "side": "ours"
+      },
+      "at": "2026-12-23T09:40:00+03:00",
+      "answer_due": "2026-12-24T09:40:00+03:00",
+      "first_answer_at": "2026-12-23T10:15:00+03:00",
+      "last_at": "2026-12-23T10:15:00+03:00",
+      "text": "Gelecek ay başlıyor, strateji ekibinde.",
+      "product": null,
+      "page": null,
+      "files": [],
+      "lines": [
+        {
+          "id": "3b65e758-5d9a-521e-847a-d795664fd061",
+          "by": {
+            "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+            "name": "Örnek Can",
+            "title": "Mühendis",
+            "side": "ours"
+          },
+          "at": "2026-12-23T10:15:00+03:00",
+          "text": "Hangi e-posta adresiyle girecek?",
+          "file": null
+        }
+      ],
+      "meeting": null,
+      "can": {
+        "write": true
+      }
+    }
+  },
+  "documents": {
+    "documents": [
+      {
+        "id": "00cf6dd6-4012-53d5-8913-51a4f11fd7ae",
+        "no": 1,
+        "shelf": "legal",
+        "title": "Gizlilik sözleşmesi",
+        "state": "signed",
+        "date": "2026-08-26",
+        "ends_on": null,
+        "lines": ["İki tarafı da bağlar.", "İş bittikten sonra üç yıl geçerlidir."],
+        "file": {
+          "id": "6255dbe9-a04c-5854-83f9-4c58e2399232",
+          "no": 1,
+          "name": "Gizlilik sözleşmesi.pdf",
+          "type": "application/pdf",
+          "bytes": 215040,
+          "at": "2026-09-14T08:40:00+03:00",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          }
+        },
+        "product": null,
+        "stage": null
+      },
+      {
+        "id": "3c0c905c-c199-5134-8327-197b1a195b0c",
+        "no": 2,
+        "shelf": "legal",
+        "title": "Hizmet sözleşmesi",
+        "state": "signed",
+        "date": "2026-09-10",
+        "ends_on": "2027-09-10",
+        "lines": [
+          "Süre bir yıl.",
+          "Yenileme görüşmesi bitişten en geç iki ay önce yapılır.",
+          "Üç ürün kapsamda: arşiv, haftalık rapor, ajansın beyni."
+        ],
+        "file": {
+          "id": "0cf36a80-6862-522e-8c21-b7f0976567b8",
+          "no": 2,
+          "name": "Hizmet sözleşmesi.pdf",
+          "type": "application/pdf",
+          "bytes": 491520,
+          "at": "2026-09-14T08:41:00+03:00",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          }
+        },
+        "product": null,
+        "stage": null
+      },
+      {
+        "id": "6756480f-3923-5193-82c1-ddcd6d202b21",
+        "no": 3,
+        "shelf": "legal",
+        "title": "Kişisel veri işleme sözleşmesi",
+        "state": "signed",
+        "date": "2026-09-10",
+        "ends_on": null,
+        "lines": [
+          "Veri İstanbul’daki sunucuda durur.",
+          "Yalnızca sözleşmedeki işler için kullanılır, her erişim kaydedilir.",
+          "Sözleşme bitince veri teslim edilir, sonra silinir."
+        ],
+        "file": {
+          "id": "3c471d14-5319-52a8-86d5-0a70ad159570",
+          "no": 3,
+          "name": "Kişisel veri işleme sözleşmesi.pdf",
+          "type": "application/pdf",
+          "bytes": 266240,
+          "at": "2026-09-14T08:42:00+03:00",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          }
+        },
+        "product": null,
+        "stage": null
+      },
+      {
+        "id": "4fd826ae-1d2d-5dee-8380-cd3131863738",
+        "no": 4,
+        "shelf": "report",
+        "title": "Üç aylık sonuç sayfası",
+        "state": "current",
+        "date": "2026-12-21",
+        "ends_on": null,
+        "lines": [
+          "Dosya bulma 18 dakikadan 2 dakikaya indi.",
+          "Haftalık rapor 14 saatten 5 saate indi."
+        ],
+        "file": {
+          "id": "960e3e89-75fa-58ce-82b9-043b53359fd0",
+          "no": 4,
+          "name": "Üç aylık sonuç sayfası.pdf",
+          "type": "application/pdf",
+          "bytes": 358400,
+          "at": "2026-12-21T12:00:00+03:00",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          }
+        },
+        "product": null,
+        "stage": null
+      },
+      {
+        "id": "8321cae5-9217-5c1f-892f-e177a04aa5dc",
+        "no": 5,
+        "shelf": "report",
+        "title": "Haftalık rapor 10",
+        "state": "current",
+        "date": "2026-12-21",
+        "ends_on": null,
+        "lines": ["12 rakip, 34 haber, 3 fiyat değişikliği."],
+        "file": {
+          "id": "24f908d8-55bf-549f-8537-1633544fd49b",
+          "no": 5,
+          "name": "Haftalık rapor 10.pdf",
+          "type": "application/pdf",
+          "bytes": 931840,
+          "at": "2026-12-21T08:30:00+03:00",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          }
+        },
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "stage": 7
+      }
+    ],
+    "guides": [
+      {
+        "id": "38676e3c-c64e-5e45-87ee-eafa0ee44912",
+        "no": 1,
+        "shelf": "guide",
+        "product": "newmill",
+        "title": "newmill kılavuzu",
+        "lines": [
+          "Yeni dosyalar her gece düzenlenir.",
+          "Silme yoktur, eski sürümler ayrı klasöre gider.",
+          "Yanlış yerdeki dosya sağ tıkla geri alınır."
+        ],
+        "text": "Yeni dosyayı her zamanki klasöre bırakın. Gece adı, markası ve yılı okunur, doğru klasöre taşınır. Sabah taşınanların listesi Belgeler sayfasında durur.\n\nBir dosya yanlış yerdeyse üzerine sağ tıklayıp “Geri al” deyin. Dosya eski yerine döner ve aynı hata bir daha yapılmaz."
+      },
+      {
+        "id": "d27b9998-f28a-5d3d-836e-b00a30f04958",
+        "no": 2,
+        "shelf": "guide",
+        "product": "newengine",
+        "title": "newengine kılavuzu",
+        "lines": [
+          "Her cevap kaynağıyla gelir.",
+          "Bilinmeyen “bilmiyorum” olarak yanıtlanır.",
+          "Kişi yalnızca yetkisi olan bilgiyi görür."
+        ],
+        "text": "Sorunuzu günlük dille yazın. Cevabın altında dayandığı belge ve sayfa yer alır, tıklayınca o sayfa açılır.\n\nCevap yanlışsa “Düzelt” deyip doğrusunu yazın. Düzeltme, bilginin sahibine gider."
+      },
+      {
+        "id": "5e8dddf3-aa85-5844-82d9-df41421d2005",
+        "no": 3,
+        "shelf": "guide",
+        "product": "newshift",
+        "title": "newshift kılavuzu",
+        "lines": [
+          "Ekip bir hedefi üstlenir ve ona ulaşana kadar çalışır.",
+          "Dışarı giden her şey onayınızdan geçer.",
+          "Ekip tek düğmeyle durdurulur."
+        ],
+        "text": "Hedefi, sayısını ve tarihini siz belirlersiniz. Ekip planını yazar, siz onaylayınca başlar.\n\n“Durdur” düğmesi ekibi hemen durdurur. Yarım kalan iş saklanır."
+      },
+      {
+        "id": "5902c0a9-69ba-5334-8b76-c3301889f5a7",
+        "no": 4,
+        "shelf": "guide",
+        "product": "newfleet",
+        "title": "newfleet kılavuzu",
+        "lines": [
+          "İş önce küçük bir örneklemle denenir.",
+          "Örneklem onaylanmadan tamamı başlamaz."
+        ],
+        "text": "Örneklem sonucunu satır satır görürsünüz. Düzelttiğiniz her satır kalan kayıtlara uygulanır."
+      },
+      {
+        "id": "60e48e3f-5762-5fd7-86d5-59e61cf6d375",
+        "no": 5,
+        "shelf": "security",
+        "product": null,
+        "title": "Güvenlik özeti",
+        "lines": [
+          "Erişimler kişiye özeldir ve kaydedilir.",
+          "Verinin durduğu yer sözleşmede yazar.",
+          "Her erişim tek düğmeyle kapatılır."
+        ],
+        "text": "Sistemlerinize giren herkes Kişiler sayfasında yazar. Bir erişimi kapattığınızda duran işi önceden görürsünüz."
+      },
+      {
+        "id": "6abce771-bb1c-5a34-8802-9b369aef9701",
+        "no": 6,
+        "shelf": "security",
+        "product": null,
+        "title": "Ayrılma ve veri teslimi",
+        "lines": [
+          "Yazılı istek yeterlidir, sebep sorulmaz.",
+          "Veri ve sistemin öğrendikleri açılabilir dosyalar halinde teslim edilir.",
+          "Silme kaydı belge olarak verilir."
+        ],
+        "text": null
+      },
+      {
+        "id": "50665a65-2611-58eb-8dfa-d04ccc884ef6",
+        "no": 7,
+        "shelf": "question",
+        "product": null,
+        "title": "Yeni bir çalışanı nasıl ekleriz?",
+        "lines": ["Kişiler sayfasından ekleyin.", "Davet e-postası aynı gün gider."],
+        "text": null
+      },
+      {
+        "id": "05db3b64-7f9f-56d8-860b-553d8ea8f4f1",
+        "no": 8,
+        "shelf": "question",
+        "product": null,
+        "title": "Bir teslimi kabul etmezsek ne olur?",
+        "lines": ["Neyin düzeltileceğini yazarsınız.", "Aşama kapanmaz, yeni tarih size sorulur."],
+        "text": null
+      }
+    ],
+    "files": [
+      {
+        "id": "c2fe6912-23dc-5b08-8a9d-234bae689e15",
+        "no": 19,
+        "name": "Marka kılavuzu.pdf",
+        "type": "application/pdf",
+        "bytes": 5324800,
+        "at": "2026-10-06T10:20:00+03:00",
+        "by": {
+          "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+          "name": "Örnek Nil",
+          "title": "Bilgi işlem sorumlusu",
+          "side": "theirs"
+        }
+      }
+    ]
+  },
+  "people": {
+    "theirs": [
+      {
+        "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
+        "name": "Örnek Derya",
+        "title": "Genel müdür",
+        "side": "theirs",
+        "address_as": "Derya Hanım",
+        "about": "Onaylar ve sözleşme",
+        "duties": [
+          {
+            "topic": "direction",
+            "deputy": false
+          },
+          {
+            "topic": "contract",
+            "deputy": true
+          }
+        ],
+        "email": "derya@ornek-ajans.example",
+        "phone": "0212 000 00 21",
+        "hours": {
+          "from": "10:00",
+          "until": "17:00"
+        },
+        "prefers": "phone"
+      },
+      {
+        "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+        "name": "Örnek Kerem",
+        "title": "Strateji direktörü",
+        "side": "theirs",
+        "address_as": "Kerem Bey",
+        "about": "Günlük iş ve haftalık rapor",
+        "duties": [
+          {
+            "topic": "daily",
+            "deputy": false
+          },
+          {
+            "topic": "access",
+            "deputy": true
+          }
+        ],
+        "email": "kerem@ornek-ajans.example",
+        "phone": "0212 000 00 22",
+        "hours": {
+          "from": "09:00",
+          "until": "18:00"
+        },
+        "prefers": "hub"
+      },
+      {
+        "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+        "name": "Örnek Nil",
+        "title": "Bilgi işlem sorumlusu",
+        "side": "theirs",
+        "address_as": "Nil Hanım",
+        "about": "Erişimler ve arşiv sunucusu",
+        "duties": [
+          {
+            "topic": "daily",
+            "deputy": true
+          },
+          {
+            "topic": "access",
+            "deputy": false
+          }
+        ],
+        "email": "nil@ornek-ajans.example",
+        "phone": "0212 000 00 23",
+        "hours": {
+          "from": "09:00",
+          "until": "18:00"
+        },
+        "prefers": "email"
+      },
+      {
+        "id": "f7fdf841-5e3c-55b2-8b15-d54ec03ac53c",
+        "name": "Örnek Selin",
+        "title": "Mali işler",
+        "side": "theirs",
+        "address_as": "Selin Hanım",
+        "about": "Faturalar",
+        "duties": [
+          {
+            "topic": "contract",
+            "deputy": false
+          }
+        ],
+        "email": "selin@ornek-ajans.example",
+        "phone": "0212 000 00 24",
+        "hours": {
+          "from": "09:00",
+          "until": "17:30"
+        },
+        "prefers": "email"
+      }
+    ],
+    "ours": [
+      {
+        "id": "4bec271a-90ad-57c5-86b0-a7df2bb80a27",
+        "name": "Örnek Ada",
+        "title": "Kurucu ortak",
+        "side": "ours",
+        "address_as": null,
+        "about": "Sözleşme, genel gidişat, şikâyetler",
+        "duties": [
+          {
+            "topic": "direction",
+            "deputy": false
+          },
+          {
+            "topic": "contract",
+            "deputy": false
+          }
+        ],
+        "email": "ada@newworker.example",
+        "phone": "0212 000 00 11",
+        "hours": {
+          "from": "09:00",
+          "until": "19:00"
+        },
+        "prefers": null
+      },
+      {
+        "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+        "name": "Örnek Mert",
+        "title": "Müşteri sorumlusu",
+        "side": "ours",
+        "address_as": null,
+        "about": "Günlük iş, plan, eğitim",
+        "duties": [
+          {
+            "topic": "direction",
+            "deputy": true
+          },
+          {
+            "topic": "daily",
+            "deputy": false
+          },
+          {
+            "topic": "access",
+            "deputy": true
+          }
+        ],
+        "email": "mert@newworker.example",
+        "phone": "0212 000 00 12",
+        "hours": {
+          "from": "09:00",
+          "until": "18:00"
+        },
+        "prefers": null
+      },
+      {
+        "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+        "name": "Örnek Can",
+        "title": "Mühendis",
+        "side": "ours",
+        "address_as": null,
+        "about": "Erişim, güvenlik, teknik sorunlar",
+        "duties": [
+          {
+            "topic": "daily",
+            "deputy": true
+          },
+          {
+            "topic": "access",
+            "deputy": false
+          }
+        ],
+        "email": "can@newworker.example",
+        "phone": "0212 000 00 13",
+        "hours": {
+          "from": "10:00",
+          "until": "19:00"
+        },
+        "prefers": null
+      }
+    ],
+    "access": [
+      {
+        "id": "0959ef86-deb9-5e59-8ef3-9921757702ee",
+        "person": {
+          "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+          "name": "Örnek Mert",
+          "title": "Müşteri sorumlusu",
+          "side": "ours"
+        },
+        "product": null,
+        "system": "Haftalık raporlar",
+        "right": "Okuma",
+        "since": "2026-10-19",
+        "until": null,
+        "last_used": "2026-12-23",
+        "stops": "Raporun haftalık denetimi durur."
+      },
+      {
+        "id": "ddd584eb-4fdf-5119-8f65-f42bad5710c5",
+        "person": {
+          "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+          "name": "Örnek Can",
+          "title": "Mühendis",
+          "side": "ours"
+        },
+        "product": null,
+        "system": "Arşiv sunucusu",
+        "right": "Okuma ve yazma",
+        "since": "2026-09-16",
+        "until": null,
+        "last_used": "2026-12-18",
+        "stops": "Yeni dosyalar düzenlenmez."
+      },
+      {
+        "id": "2c669dd5-ae8f-5b55-8c54-06342b1ccb4b",
+        "person": null,
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "system": "Rapor klasörü",
+        "right": "Okuma, tek klasöre yazma",
+        "since": "2026-10-05",
+        "until": null,
+        "last_used": "2026-12-21",
+        "stops": "Pazartesi raporu durur."
+      }
+    ]
+  },
+  "results": {
+    "measures": [
+      {
+        "id": "1f82e1ce-1bb9-5317-8881-08db21a583d3",
+        "no": 1,
+        "name": "Dosya bulma süresi",
+        "unit": "dk",
+        "goal": 3,
+        "direction": "down",
+        "every": "week",
+        "product": {
+          "id": "7737c094-f67a-5b1f-84a8-1e348c0d7667",
+          "product": "newmill",
+          "line": "Marka arşivi"
+        },
+        "source": "Haftada 20 aramanın ortalaması",
+        "values": [
+          {
+            "on": "2026-09-14",
+            "value": 18
+          },
+          {
+            "on": "2026-09-21",
+            "value": 18
+          },
+          {
+            "on": "2026-09-28",
+            "value": 17
+          },
+          {
+            "on": "2026-10-05",
+            "value": 9
+          },
+          {
+            "on": "2026-10-12",
+            "value": 8
+          },
+          {
+            "on": "2026-10-19",
+            "value": 7
+          },
+          {
+            "on": "2026-10-26",
+            "value": 4
+          },
+          {
+            "on": "2026-11-02",
+            "value": 3
+          },
+          {
+            "on": "2026-11-09",
+            "value": 3
+          },
+          {
+            "on": "2026-11-16",
+            "value": 3
+          },
+          {
+            "on": "2026-11-23",
+            "value": 2
+          },
+          {
+            "on": "2026-11-30",
+            "value": 3
+          },
+          {
+            "on": "2026-12-07",
+            "value": 2
+          },
+          {
+            "on": "2026-12-14",
+            "value": 2
+          },
+          {
+            "on": "2026-12-21",
+            "value": 2
+          }
+        ],
+        "saves": {
+          "times_a_week": 60,
+          "minutes_each": 1
+        }
+      },
+      {
+        "id": "44f7e805-e1f9-5adb-81f4-09e1f679aa35",
+        "no": 2,
+        "name": "Haftalık rapora giden süre",
+        "unit": "saat",
+        "goal": 4,
+        "direction": "down",
+        "every": "week",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "source": "Strateji ekibinin zaman çizelgesi",
+        "values": [
+          {
+            "on": "2026-09-14",
+            "value": 14
+          },
+          {
+            "on": "2026-09-21",
+            "value": 14
+          },
+          {
+            "on": "2026-09-28",
+            "value": 14
+          },
+          {
+            "on": "2026-10-05",
+            "value": 14
+          },
+          {
+            "on": "2026-10-12",
+            "value": 14
+          },
+          {
+            "on": "2026-10-19",
+            "value": 11
+          },
+          {
+            "on": "2026-10-26",
+            "value": 10
+          },
+          {
+            "on": "2026-11-02",
+            "value": 9
+          },
+          {
+            "on": "2026-11-09",
+            "value": 9
+          },
+          {
+            "on": "2026-11-16",
+            "value": 8
+          },
+          {
+            "on": "2026-11-23",
+            "value": 7
+          },
+          {
+            "on": "2026-11-30",
+            "value": 7
+          },
+          {
+            "on": "2026-12-07",
+            "value": 6
+          },
+          {
+            "on": "2026-12-14",
+            "value": 6
+          },
+          {
+            "on": "2026-12-21",
+            "value": 5
+          }
+        ],
+        "saves": {
+          "times_a_week": 1,
+          "minutes_each": 60
+        }
+      },
+      {
+        "id": "29ea8bd2-a7b3-5cdc-85e0-42f0e7d027d3",
+        "no": 3,
+        "name": "Raporda düzeltilen madde",
+        "unit": "%",
+        "goal": 5,
+        "direction": "down",
+        "every": "week",
+        "product": {
+          "id": "8f6925c1-d85d-55a9-80e3-03ad3b0ad65d",
+          "product": "newshift",
+          "line": "Haftalık sektör raporu"
+        },
+        "source": "Rapordaki düzeltmelerin madde sayısına oranı",
+        "values": [
+          {
+            "on": "2026-10-19",
+            "value": 22
+          },
+          {
+            "on": "2026-10-26",
+            "value": 19
+          },
+          {
+            "on": "2026-11-02",
+            "value": 17
+          },
+          {
+            "on": "2026-11-09",
+            "value": 14
+          },
+          {
+            "on": "2026-11-16",
+            "value": 12
+          },
+          {
+            "on": "2026-11-23",
+            "value": 11
+          },
+          {
+            "on": "2026-11-30",
+            "value": 9
+          },
+          {
+            "on": "2026-12-07",
+            "value": 8
+          },
+          {
+            "on": "2026-12-14",
+            "value": 7
+          },
+          {
+            "on": "2026-12-21",
+            "value": 6
+          }
+        ],
+        "saves": null
+      }
+    ],
+    "hours": {
+      "total": 231,
+      "a_week": 25,
+      "weeks": [
+        "2026-09-14",
+        "2026-09-21",
+        "2026-09-28",
+        "2026-10-05",
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26",
+        "2026-11-02",
+        "2026-11-09",
+        "2026-11-16",
+        "2026-11-23",
+        "2026-11-30",
+        "2026-12-07",
+        "2026-12-14",
+        "2026-12-21"
+      ],
+      "series": [
+        {
+          "measure": 1,
+          "name": "Dosya bulma süresi",
+          "product": "newmill",
+          "hours": [0, 0, 1, 9, 10, 11, 14, 15, 15, 15, 16, 15, 16, 16, 16]
+        },
+        {
+          "measure": 2,
+          "name": "Haftalık rapora giden süre",
+          "product": "newshift",
+          "hours": [0, 0, 0, 0, 0, 3, 4, 5, 5, 6, 7, 7, 8, 8, 9]
+        }
+      ]
+    }
+  }
+}
