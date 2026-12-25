@@ -28,6 +28,8 @@ export const OWN_DATABASE = [
   "test/db/model.test.ts",
   // The total of a copy counts every step there is.
   "test/db/total-cap.test.ts",
+  // The small paid try takes any run there is, and turns the switch of all runs.
+  "test/db/orders-try.test.ts",
   // Split out of model.test.ts (task 3.3), for the same reasons.
   "test/db/model-loop.test.ts",
   "test/db/model-reader.test.ts",

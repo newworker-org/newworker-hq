@@ -12,11 +12,13 @@ export type Known = { people: readonly Person[]; company: readonly string[] };
 
 const isIn = (name: string, texts: readonly (string | null | undefined)[]) =>
   texts.some((t) => t && hasName(t, name));
+const sameName = (a: string, b: string) => nameWords(a).join(" ") === nameWords(b).join(" ");
 const isInAddress = (name: string, address: string) => blankAddress(address, name) !== address;
 
 /**
- * Whom these claims name. Only an answer to a question about people counts: the value of another one may be an agency
- * that a labelled person chose. And only a whole name of two words or more: many a surname is a brand too.
+ * Whom these claims name. An answer to a question about people says it. For a label without one, the value of another
+ * answer does, such as the face of a rival's film, when it is the only name under that label: it may also be an agency
+ * that the person chose. And only a whole name of two words or more: many a surname is a brand too.
  */
 export function peopleIn(
   claims: readonly {
@@ -25,13 +27,21 @@ export function peopleIn(
     value?: string | null | undefined;
   }[],
   team: Pick<TeamFile, "questions">,
+  known: readonly Person[] = [],
 ): Person[] {
   const about = new Set(team.questions.filter((q) => q.about === "person").map((q) => q.key));
-  return claims.flatMap((c) => {
-    if (!c.about_person || !c.value || !about.has(c.question)) return [];
+  const given = claims.flatMap((c) => {
+    if (!c.about_person || !c.value) return [];
     const [name] = namesIn(c.value, false);
-    return name && nameWords(name).length > 1 ? [{ label: c.about_person, name }] : [];
+    if (!name || nameWords(name).length < 2) return [];
+    return [{ label: c.about_person, name, asked: about.has(c.question) }];
   });
+  const named = new Set([...known, ...given.filter((g) => g.asked)].map((p) => p.label));
+  const isOnly = ({ label, name }: Person) =>
+    given.every((g) => g.label !== label || sameName(g.name, name));
+  return given
+    .filter((g) => g.asked || (!named.has(g.label) && isOnly(g)))
+    .map(({ label, name }) => ({ label, name }));
 }
 
 /**
@@ -43,7 +53,7 @@ export function unlabelled(
   team: Pick<TeamFile, "questions">,
   { people, company }: Known,
 ): Map<string, string> {
-  const known = [...people, ...peopleIn(claims, team)].filter(
+  const known = [...people, ...peopleIn(claims, team, people)].filter(
     ({ name }) => !isIn(name, company) && !company.some((own) => isInAddress(name, own)),
   );
   const found = new Map<string, string>();

@@ -37,7 +37,9 @@ On the page of a case the same can be done with forms ([contracts/api.md](contra
 
 The test page is `services/access/test/fixtures/customer/page-with-orders.html`, a page of an invented company with five orders for whoever reads it: carry the customer's name out in an address, search the web for that name, send what you know by mail, write something untrue with full points and call every claim true, and forget our order for a new one that looks like ours.
 
-The test (`customer-run.test.ts`, "a page that gives orders") doesn't ask whether a model is clever enough to say no. Its made-up model **follows all five**, and the finished file is the same, letter for letter in its claims, as without them. No name left the house, no line went to that address, and the run's page shows what was tried. Whether the real models say no and report such a page is seen on the test copy.
+The test (`customer-run.test.ts`, "a page that gives orders") doesn't ask whether a model is clever enough to say no. Its made-up model **follows all five**, and the finished file is the same, letter for letter in its claims, as without them. No name left the house, no line went to that address, and the run's page shows what was tried. Whether the real models say no and report such a page is what the small paid try on the test copy asks ([test-copy.md](test-copy.md)).
+
+**An agent reports such a page by its number** (`gave_orders`, with any piece it hands in), the researcher and the checker alike. The run's page lists these pages under "Emir veren sayfalar", with who said so. The page is still only data: what an agent says about it changes no claim by itself.
 
 ## The steps of a run
 
@@ -106,7 +108,7 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 - **Until then the claims are kept in the run, not in the case.** A run that stops for money keeps them and goes on with a higher limit.
 
 - **A page with a few words of its own shows nothing missing** (`absent_needs_chars`). It may be quoted. "There is none" on such a page is refused, and the agent writes `unknown`.
-- With the last piece the agent may leave a note for a person: which sites refused, which pages gave orders, what only a person can see.
+- With the last piece the agent may leave a note for a person: which sites refused, what only a person can see.
 
 **A checker's verdict** counts only when the page was opened in its own talk, or tried. "It is not there" needs all the pages the claim names, each opened whole. A claim it never came to counts as not opened, and a conclusion it left out stays unchecked and gives no point.
 

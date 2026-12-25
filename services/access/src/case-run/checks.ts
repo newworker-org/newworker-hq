@@ -14,9 +14,12 @@ import {
   answered,
   bare,
   done,
+  gaveOrders,
   type Handed,
   handIn,
   type Known,
+  ordersOf,
+  reported,
   unreadable,
   type Work,
   why,
@@ -32,9 +35,11 @@ export type ChecksJob = Author & {
 type Check = z.infer<typeof check>;
 
 const check = checksFile.shape.checks.element.omit({ at: true });
-const whole = z.strictObject({ checks: z.array(check).optional(), done });
+const whole = z.strictObject({
+  ...{ checks: z.array(check).optional(), gave_orders: gaveOrders, done },
+});
 const piece = z.strictObject({
-  checks: z.array(z.unknown()).default([]),
+  ...{ checks: z.array(z.unknown()).default([]), gave_orders: ordersOf },
   done: z.boolean().default(false),
 });
 
@@ -90,7 +95,8 @@ export function checksWork(job: ChecksJob): Work {
     if (!read.success) return unreadable(read.error);
     const checks: Check[] = [];
     const refused: string[] = [];
-    const faults: string[] = [];
+    const orders = reported(read.data.gave_orders, talk.pages);
+    const faults = orders.faults;
     for (const [i, raw] of read.data.checks.entries()) {
       const no = (raw as { claim?: unknown } | null)?.claim;
       const name = typeof no === "number" ? `claim ${no}` : `number ${i + 1}`;
@@ -132,6 +138,7 @@ export function checksWork(job: ChecksJob): Work {
           checks.map((c) => `claim ${c.claim}`),
           faults,
         ),
+        ...orders.said,
         ...(checks.length > 0 ? { took: { checks } } : {}),
         ...(refused.length > 0 ? { refused } : {}),
       },

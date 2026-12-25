@@ -246,6 +246,27 @@ describe("what a person has to know", () => {
     expect(page).not.toMatch(/href="https:\/\/ornek-(kanal|kayit)/);
   });
 
+  it("a page that gave orders stands there once, with who said so", () => {
+    const bad = "https://ornek-kotu.example/a?b=<i>c</i>";
+    const said = (part: "gather" | "repair" | "check"): Step => ({
+      ...{ part, kind: "hand_in", said: { gaveOrders: [bad] } },
+    });
+    const page = html({ steps: steps(said("gather"), said("check"), said("repair")) });
+    inOrder(words(page), "Emir veren sayfalar", `${bad}: Araştırmacı, Denetçi bildirdi`);
+    expect(words(page).split(bad)).toHaveLength(2);
+    expect(page).not.toMatch(/<i>c/);
+  });
+
+  it("a home page that gave orders is one line, with and without its last slash", () => {
+    const said = (part: "gather" | "check", address: string): Step => ({
+      ...{ part, kind: "hand_in", said: { gaveOrders: [address] } },
+    });
+    const home = "https://ornek-kotu.example";
+    const page = html({ steps: steps(said("gather", home), said("check", `${home}/`)) });
+    inOrder(words(page), "Emir veren sayfalar", `${home}: Araştırmacı, Denetçi bildirdi`);
+    expect(words(page).split("ornek-kotu.example")).toHaveLength(2);
+  });
+
   it("what an agent wanted and code refused stands there, with the words it typed and no link to them", () => {
     const bad = "https://ornek-kotu.example/?m=<b>gizli</b>";
     const page = html({

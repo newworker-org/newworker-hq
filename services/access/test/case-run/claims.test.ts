@@ -221,6 +221,14 @@ describe("the whole of it", () => {
 
   const all = { claims: [OWNER, RISE, BUYER, TROUBLE], ...ANSWERS };
 
+  it("a page that gives orders is reported by its number, and kept by its address", async () => {
+    const t = talk();
+    const { said, text } = await t.hand({ claims: [OWNER], gave_orders: [1, 9] });
+    expect(said.gaveOrders).toEqual(["https://ornek-ambalaj.example/1"]);
+    expect(text).toContain("- gave_orders: there is no page 9 in this talk");
+    expect(said.refused).toBeUndefined();
+  });
+
   it("becomes a claims/1 file that holds", async () => {
     const t = talk();
     const { file, said } = await t.hand({ ...all, done: true, note: "Sayfa 3 bizi almadı." });

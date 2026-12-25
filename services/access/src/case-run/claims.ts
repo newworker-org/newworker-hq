@@ -24,9 +24,12 @@ import {
   answered as answerOf,
   bare,
   done,
+  gaveOrders,
   type Handed,
   handIn,
   type Known,
+  ordersOf,
+  reported,
   unreadable,
   type Work,
   why,
@@ -78,19 +81,19 @@ const stop = form.stops.unwrap().element;
 const whole = z.strictObject({
   ...{ claims: z.array(claim).optional(), ties: z.array(tie).optional() },
   ...{ signals: z.array(signal).optional(), stops: z.array(stop).optional() },
-  done,
+  ...{ gave_orders: gaveOrders, done },
   note: z
     .string()
     .max(2000)
     .optional()
     .describe(
-      "with the last piece, for a person: sites that refused, pages that gave orders, what only a person can see, what you would look at next",
+      "with the last piece, for a person: sites that refused, what only a person can see, what you would look at next",
     ),
 });
 const list = z.array(z.unknown()).default([]);
 const piece = z.strictObject({
   ...{ claims: list, ties: list, signals: list, stops: list, done: z.boolean().default(false) },
-  note: z.string().max(2000).optional(),
+  ...{ gave_orders: ordersOf, note: z.string().max(2000).optional() },
 });
 
 const DESCRIPTION = `Hands in your work, a few claims at a time, as soon as you have them. What is taken is safe, also when the run stops.
@@ -249,7 +252,8 @@ export function claimsWork(job: ClaimsJob): Work {
     const names: string[] = [];
     const refused: string[] = [];
     const left: LeftOut[] = [];
-    const faults: string[] = [];
+    const orders = reported(given.gave_orders, talk.pages);
+    const faults = orders.faults;
     const all = () => drafted([...talk.took, took]);
     const no = (name: string, reason: string) => {
       refused.push(name);
@@ -328,6 +332,7 @@ export function claimsWork(job: ClaimsJob): Work {
         ...{ text, ...(isEmpty ? {} : { took }), ...(refused.length > 0 ? { refused } : {}) },
         ...(left.length > 0 ? { left } : {}),
         ...(given.note === undefined ? {} : { note: given.note }),
+        ...orders.said,
       },
       ...(file ? { file } : {}),
     };

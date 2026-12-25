@@ -361,6 +361,20 @@ function toKnow(r: RunShown): Html[] {
   const unread = [...new Map(pages.map((p) => [p.address, p])).values()].filter((p) =>
     ["refused", "empty", "failed"].includes(p.opened),
   );
+  const isChecks = (s: StepShown) => s.part === "check" || s.part === "recheck";
+  const agent = (s: StepShown) => {
+    const job = isChecks(s) ? "case_check" : "case_research";
+    return team.agents.find((a) => a.job === job)?.name ?? "Bir ajan";
+  };
+  const orders = new Map<string, { address: string; by: Set<string> }>();
+  for (const s of steps)
+    for (const address of saidIn(s).gaveOrders ?? []) {
+      // Two talks may have it with and without the last "/".
+      const one = URL.parse(address)?.href ?? address;
+      const known = orders.get(one) ?? { address, by: new Set<string>() };
+      known.by.add(agent(s));
+      orders.set(one, known);
+    }
   const wanted = steps.filter((s) => WANTED.includes(saidIn(s).no as No));
 
   return [
@@ -379,6 +393,10 @@ function toKnow(r: RunShown): Html[] {
       [...left].map(
         ([key, n]) => `${ask(key)} ${n === 1 ? "Bir bilgi" : `${n} bilgi`} iki kez geri çevrildi.`,
       ),
+    ),
+    list(
+      "Emir veren sayfalar",
+      [...orders.values()].map(({ address, by }) => `${address}: ${[...by].join(", ")} bildirdi`),
     ),
     list(
       "Koddan dönen istekler",

@@ -54,12 +54,7 @@ async function newCustomer(change: (c: CustomerFile) => void = () => {}) {
   const file = version();
   file.profile.customer = c.short;
   // Here a new head of buying is a recent change too, so a claim that names a person may stand behind points.
-  // And nothing says that the question is about people, so a name without its label is taken, as in the cases of before.
-  for (const q of file.team.questions)
-    if (q.key === "buyer") {
-      q.feeds.push("recent_change");
-      delete q.about;
-    }
+  for (const q of file.team.questions) if (q.key === "buyer") q.feeds.push("recent_change");
   await db.loadTeam({ productId, folder: "2026-12-25-1", version: file, who: by });
   return { customer: c, by, productId };
 }
@@ -79,7 +74,9 @@ async function newCase(more: (file: ClaimsFile) => void = () => {}, of?: Made) {
   const source = { address: "https://ornek-dergi.example/ornek-kisioglu", title: NAME, date: null };
   const quote = `Satış müdürümüz ${NAME}`;
   Object.assign(e ?? {}, {
-    ...{ mark: "sourced", text: `Satışı ${NAME} yürütüyor.`, value: NAME, basis: null },
+    ...{ mark: "sourced", text: `Satışı ${NAME} yürütüyor.`, basis: null },
+    // In small letters code takes it for no name, so the same name without its label is not refused elsewhere.
+    value: NAME.toLocaleLowerCase("tr"),
     ...{ source, quote, searched: ["Örnek Ambalaj satış müdürü", NAME] },
   });
   Object.assign(a ?? {}, {
@@ -222,6 +219,8 @@ describe("a person erased from a case", () => {
     const { caseId, by } = await newCase((file) => {
       const e = file.claims.find((c) => c.about_person === "p1");
       Object.assign(e ?? {}, { question: "owner", value: `${NAME}, Satış Müdürü` });
+      // Two names under one label: code can't tell whose it is, so claims 1 and 3 may lack it.
+      if (e) file.claims.push({ ...e, key: "g", value: "Örnek Ajans" });
       for (const s of file.signals) if (s.signal === "recent_change") s.claims = ["b"];
       const [, , , d] = file.claims;
       if (d) file.claims.push({ ...d, key: "f", question: "buyer" });
