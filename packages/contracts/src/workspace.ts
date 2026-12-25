@@ -44,7 +44,12 @@ export const workFrame = z.object({
   workspace: z.object({ name: text, logo: text.nullable(), timeZone: text }),
   person: z.object({ id: text, name: text, email: text, role: workRole, title: text.nullable() }),
   /** What this person may do. A button they may not press is not drawn, or says who may. */
-  can: z.object({ start: z.boolean(), decide: z.boolean(), configure: z.boolean(), manage: z.boolean() }),
+  can: z.object({
+    start: z.boolean(),
+    decide: z.boolean(),
+    configure: z.boolean(),
+    manage: z.boolean(),
+  }),
   sides: z.object({ hub: z.boolean(), panel: z.boolean() }),
   teams: z.array(teamRef.extend({ running: count, waits: count })),
   products: z.array(z.object({ key: workProduct, active: z.boolean() })),
@@ -354,7 +359,9 @@ export const workSignal = z.object({
   heldBack: text.nullable(),
   claims: z.array(count),
   /** When it gives how much. */
-  levels: z.array(z.object({ key: z.enum(["full", "half", "none"]), points: z.number(), when: text })),
+  levels: z.array(
+    z.object({ key: z.enum(["full", "half", "none"]), points: z.number(), when: text }),
+  ),
 });
 export const workCaseScore = z.object({
   line: z.number(),
@@ -620,7 +627,13 @@ export const workSettings = z.object({
     ),
   }),
   rules: z.array(
-    z.object({ key, name: text, when: text, on: z.boolean(), effect: z.enum(["stop", "ask", "warn"]) }),
+    z.object({
+      key,
+      name: text,
+      when: text,
+      on: z.boolean(),
+      effect: z.enum(["stop", "ask", "warn"]),
+    }),
   ),
   assumptions: z.array(
     z.object({
@@ -746,7 +759,12 @@ export const workPublishIn = z.object({ note: z.string().trim().min(3).max(300),
 export const workPlanIn = z.object({
   mode: key,
   about: z
-    .array(z.object({ name: z.string().trim().min(1).max(200), address: z.string().trim().max(500).nullable() }))
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        address: z.string().trim().max(500).nullable(),
+      }),
+    )
     .max(200),
   patch: workPatch,
 });
@@ -773,7 +791,9 @@ export const workPlan = z.object({
   /** What a person should know before the start. "stops": it cannot start like this. */
   notes: z.array(z.object({ kind: z.enum(["stops", "warns"]), text })),
 });
-export const workStarted = z.object({ runs: z.array(z.object({ id: text, no: count, about: workFace })) });
+export const workStarted = z.object({
+  runs: z.array(z.object({ id: text, no: count, about: workFace })),
+});
 
 // ---------- what a team makes, and how it does ----------
 
@@ -831,7 +851,9 @@ export const workPerformance = z.object({
     same: count,
     rows: z.array(z.object({ advice: text, decision: text, n: count, same: z.boolean() })),
   }),
-  sources: z.array(z.object({ family: text, pages: count, shut: count, claims: count, held: count })),
+  sources: z.array(
+    z.object({ family: text, pages: count, shut: count, claims: count, held: count }),
+  ),
   tests: z.array(
     z.object({
       key,
@@ -868,7 +890,10 @@ export const workMemoryRow = z.object({
   usedAt: moment.nullable(),
   history: z.array(z.object({ at: moment, by: text, line: text })),
 });
-export const workMemory = z.object({ rows: z.array(workMemoryRow), facets: z.object({ kind: facet, state: facet, team: facet }) });
+export const workMemory = z.object({
+  rows: z.array(workMemoryRow),
+  facets: z.object({ kind: facet, state: facet, team: facet }),
+});
 export const workMemoryIn = z.object({
   kind: z.enum(WORK_MEMORY_KINDS),
   text: z.string().trim().min(3).max(500),
