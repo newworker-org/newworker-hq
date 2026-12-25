@@ -355,7 +355,13 @@
               "name": "Örnek Orhan",
               "title": "Yönetim kurulu başkanı",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Dosya envanteri",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "26223e00-6ef7-5ed5-8bcd-ea763a039de7",
@@ -373,7 +379,13 @@
               "name": "Örnek Ebru",
               "title": "Kalite müdürü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Temizlenmiş örnek klasör",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "9596887e-b932-5a51-86c2-5b45283fb001",
@@ -391,7 +403,17 @@
               "name": "Örnek Ebru",
               "title": "Kalite müdürü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Temiz arşiv",
+                "state": "planned"
+              },
+              {
+                "name": "Eski sürümler listesi",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "51b8f9da-8f46-5f3e-800c-c8516ad94ad9",
@@ -409,7 +431,13 @@
               "name": "Örnek Orhan",
               "title": "Yönetim kurulu başkanı",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kabul tutanağı",
+                "state": "planned"
+              }
+            ]
           }
         ]
       },
@@ -437,7 +465,17 @@
               "name": "Örnek Orhan",
               "title": "Yönetim kurulu başkanı",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kaynak listesi",
+                "state": "planned"
+              },
+              {
+                "name": "Yetki tablosu",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "6fc61298-a672-541c-8997-127a8e4656d7",
@@ -455,7 +493,17 @@
               "name": "Örnek Ebru",
               "title": "Kalite müdürü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "İlk bölümün beyni",
+                "state": "planned"
+              },
+              {
+                "name": "100 soruluk sınav",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "83a8d834-1a1e-57bb-82a4-1601aa2cdc6b",
@@ -473,7 +521,13 @@
               "name": "Örnek Ebru",
               "title": "Kalite müdürü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "İkinci bölümün beyni",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "cba698cb-7530-5231-883b-4b1ffbee03ce",
@@ -491,7 +545,13 @@
               "name": "Örnek Orhan",
               "title": "Yönetim kurulu başkanı",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kabul tutanağı",
+                "state": "planned"
+              }
+            ]
           }
         ]
       }
