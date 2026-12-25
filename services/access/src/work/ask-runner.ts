@@ -11,6 +11,7 @@
 import { ASK_WORKER } from "../model/index.js";
 import { readMonthZone } from "../model/month-zone.js";
 import type { AskRunner } from "../platform/types.js";
+import { readTotalNeeded } from "../settings.js";
 import { answerer } from "./answerer.js";
 import { readAskConfig } from "./ask-config.js";
 import { type LoopDeps, stopIfNotTaken, tick } from "./run.js";
@@ -38,6 +39,7 @@ export function askRunnerFromEnv(
     search,
     tapNextTurn: readAskConfig().tapNextTurn,
     monthZone: parts.monthZone ?? readMonthZone(),
+    totalNeeded: readTotalNeeded(env),
   });
   // "search" is the setting the runner holds, so the guard records what ran and not a second read of the file.
   return { ...runner, search };

@@ -30,6 +30,8 @@ export type IdentitySearchDeps = {
   capUsd: string;
   clock: Clock;
   log: (line: string) => void;
+  /** No search while the budget table has no total (HQ_TOTAL_NEEDED: readTotalNeeded in ../settings.ts). */
+  totalNeeded?: boolean;
   fetch?: typeof fetch;
 };
 
@@ -47,6 +49,7 @@ export function identitySearch(deps: IdentitySearchDeps, personId: string) {
     cards,
     clock: deps.clock,
     log: deps.log,
+    ...(deps.totalNeeded ? { totalNeeded: true } : {}),
   });
   return async (query: string): Promise<{ results: SearchResult[]; usd: number } | null> => {
     const taskId = await deps.data.startTask({

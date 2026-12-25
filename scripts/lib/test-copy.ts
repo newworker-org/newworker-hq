@@ -5,7 +5,12 @@
 // of a tool that failed go through scrub().
 
 import { createHmac, randomInt } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { load } from "js-yaml";
+import { z } from "zod";
 import { normalEmail } from "../../services/access/src/email.js";
+import { REPO_ROOT } from "./config.js";
 import { withClient } from "./db.js";
 import { ensureLogins, LOGINS } from "./logins.js";
 import { migrate } from "./migrate.js";
@@ -152,7 +157,19 @@ export function passwords(ownerUrl: string): Record<string, string> {
   );
 }
 
-/** Our mark, the tables, the logins and the two people. Safe to repeat. Returns how many migrations were new. */
+/** The most the copy may ever spend, in dollars (infra/test/limit.yaml). */
+export function moneyLimit(file = join(REPO_ROOT, "infra", "test", "limit.yaml")): number {
+  const read = z
+    .strictObject({ total_usd: z.number().positive().max(100) })
+    .safeParse(load(readFileSync(file, "utf8")));
+  if (!read.success) throw new Stop("infra/test/limit.yaml does not hold one number up to 100");
+  return read.data.total_usd;
+}
+
+/**
+ * Our mark, the tables, the logins, the two people and the money limit. Safe to repeat. Returns how many migrations
+ * were new.
+ */
 export async function fillDatabase(
   ownerUrl: string,
   person: string,
@@ -172,6 +189,11 @@ export async function fillDatabase(
   await seed(ownerUrl);
   await logins(ownerUrl);
   await withClient(ownerUrl, async (c) => {
+    await c.query(
+      `insert into budget (scope, usd) values ('total', $1)
+       on conflict (scope) do update set usd = excluded.usd`,
+      [moneyLimit()],
+    );
     for (const p of [{ ...PEOPLE.founder, email }, PEOPLE.robot])
       await c.query(
         `insert into person (id, email, name, role) values ($1, $2, $3, $4)

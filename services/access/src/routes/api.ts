@@ -387,6 +387,7 @@ export function apiRoutes(
             capUsd: door.config.searchCapUsd,
             clock: platform.clock,
             log: platform.log,
+            ...(door.search.totalNeeded ? { totalNeeded: true } : {}),
             ...(door.fetch ? { fetch: door.fetch } : {}),
           },
           person.id,

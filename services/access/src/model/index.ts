@@ -11,7 +11,10 @@
 //      input price the call may pay, plus max_tokens at the output price. If counting fails, a
 //      request of plain text takes one token per byte; one with tools, or with a file or an
 //      address the provider fetches, is not sent (its size cannot be known from its bytes).
-//   6. Three caps: the worker's own (its card, per run), the run's (task.budget_usd) and the
+//   6. First the total, where there is one (budget "total", TotalSpend in src/data/money.ts): every
+//      dollar this database ever spent, over all months, what an erase took away included. A copy
+//      that needs one (HQ_TOTAL_NEEDED) and has none makes no paid call at all.
+//      Then three caps: the worker's own (its card, per run), the run's (task.budget_usd) and the
 //      month's (budget "month": every step of the calendar month in UTC, plus what calls on their
 //      way hold, plus holds kept in the month for calls with no step). A fourth while a named
 //      run is open (pnpm engine:run start <name>, src/data/runs.ts): the run's own cap, from
@@ -265,6 +268,11 @@ export type ModelDeps = {
    * team cap.
    */
   teamFirsts?: Readonly<Record<string, string>>;
+  /**
+   * This copy of HQ needs a total (budget row "total"): without one no paid call is made. Set for the test copy
+   * (HQ_TOTAL_NEEDED, src/settings.ts). Left out: a total holds when there is one.
+   */
+  totalNeeded?: boolean;
   /**
    * The batch door (CA4; ./batch.ts): one lane for the whole loop process, shared by every task. Left out: askInBatch
    * asks the normal way.
@@ -965,13 +973,32 @@ export function createModel(deps: ModelDeps) {
 
     /**
      * The caps in their one order (S2.1), with what is spent and held against each, all read in one piece of work
-     * (spendOf; under the month's lock in reserve): the card's, the task's, the open named run's, the round's, the
-     * team's, the Brain's month, the house month. The first one a call would pass refuses it. Null: there is no month
-     * cap.
+     * (spendOf; under the month's lock in reserve): the copy's total, the card's, the task's, the open named run's,
+     * the round's, the team's, the Brain's month, the house month. The first one a call would pass refuses it. An Over
+     * in place of the list: a cap that must be there is not, so no call is made.
      */
-    const capsOf = (spend: Spend) => {
-      if (spend.monthCapUsd === null) return null;
+    const capsOf = (spend: Spend): Cap[] | Over => {
+      const missing = (cap: string, reason: string): Over => ({
+        why: "cap",
+        reason,
+        payload: { cap },
+      });
+      if (spend.monthCapUsd === null) {
+        return missing("month", "the budget table has no cap for the month");
+      }
+      if (spend.total === null && deps.totalNeeded === true) {
+        return missing("total", "the budget table has no total, and this copy needs one");
+      }
       const caps: Cap[] = [];
+      // First, because nobody raises it from a card: a task it stops must say so, and not wait on a smaller cap.
+      if (spend.total !== null) {
+        caps.push({
+          cap: "total",
+          name: "the total",
+          limit: usdToAtto(spend.total.capUsd, "down"),
+          spent: usdToAtto(spend.total.spentUsd, "up"),
+        });
+      }
       // The worker's cap is per run, and a task is one worker's run: both count the task's money.
       // The root of a round has no card cap of its own: its money is the round's, and the round's
       // cap is the root's budget (task.budget_usd, set from the depth), so a fixed figure on the
@@ -1076,7 +1103,8 @@ export function createModel(deps: ModelDeps) {
       );
       return caps;
     };
-    const overCap = (caps: Cap[], more: bigint, words: string): Over | null => {
+    const overCap = (caps: Cap[] | Over, more: bigint, words: string): Over | null => {
+      if (!Array.isArray(caps)) return caps;
       for (const c of caps) {
         if (c.run !== undefined) {
           const over = runOver(c, c.run, more, words);
@@ -1158,16 +1186,12 @@ export function createModel(deps: ModelDeps) {
       };
     }
 
-    const firstCaps = capsOf(plan.spend);
-    if (firstCaps === null) {
-      return refuse("cap", "the budget table has no cap for the month", { cap: "month" });
-    }
     // Before anything is sent, even the count: with no input at all, would it pass a cap?
     const least =
       priced !== undefined || price === null
         ? usdToAtto(priced?.usd ?? "0", "down")
         : leastWorstCase(price, input.maxTokens) + searchWorst;
-    const early = overCap(firstCaps, least, "at least");
+    const early = overCap(capsOf(plan.spend), least, "at least");
     if (early) {
       return refused(
         "cap",
@@ -1246,15 +1270,7 @@ export function createModel(deps: ModelDeps) {
         // The switch again, under the task's row: one turned on while the tokens were counted
         // stops this send. Nothing is held, so nothing is given back.
         if (view.holdLevel3 && level >= 3) return "held_back";
-        const caps = capsOf(view);
-        const over: Over | null =
-          caps === null
-            ? {
-                why: "cap",
-                reason: "the budget table has no cap for the month",
-                payload: { cap: "month" },
-              }
-            : overCap(caps, worst, "up to");
+        const over = overCap(capsOf(view), worst, "up to");
         if (over === null) return warning(view, worst);
         capReason = over.reason;
         capName = over.payload.cap;

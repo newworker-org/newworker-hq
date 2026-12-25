@@ -15,6 +15,7 @@ const CAP_WORDS: Record<string, string> = {
   ask_reserve: "Sor payı doldu",
   brain_month: "Beynin bu ayki payı doldu",
   month: "bu ayın sınırı doldu",
+  total: "bu kopyanın toplam sınırı doldu",
 };
 
 const KIND_WORDS = {

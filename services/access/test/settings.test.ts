@@ -7,6 +7,7 @@ import {
   EXAMPLE_ANTHROPIC_KEY,
   readModelSettings,
   readSettings,
+  readTotalNeeded,
   SettingsError,
 } from "../src/settings.js";
 
@@ -215,5 +216,15 @@ describe("the model wrapper's settings", () => {
       anthropicApiKey: "ornek-key",
       missing: null,
     });
+  });
+});
+
+describe("HQ_TOTAL_NEEDED", () => {
+  it("is off when it is not set, on when it says on, and nothing else", () => {
+    expect(readTotalNeeded({})).toBe(false);
+    expect(readTotalNeeded({ HQ_TOTAL_NEEDED: " " })).toBe(false);
+    expect(readTotalNeeded({ HQ_TOTAL_NEEDED: "on" })).toBe(true);
+    expect(() => readTotalNeeded({ HQ_TOTAL_NEEDED: "off" })).toThrow(/"on", or not set/);
+    expect(() => readTotalNeeded({ HQ_TOTAL_NEEDED: "true" })).toThrow(SettingsError);
   });
 });

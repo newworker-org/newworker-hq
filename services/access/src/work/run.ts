@@ -377,6 +377,8 @@ export type LoopDeps = {
   monthZone?: string;
   /** S2.1. The teams by their first step, worker -> team key (teamFirstsOf over config/teams.yaml). Left out: no team cap. */
   teamFirsts?: Readonly<Record<string, string>>;
+  /** No paid call while the budget table has no total (HQ_TOTAL_NEEDED: readTotalNeeded in ../settings.ts). */
+  totalNeeded?: boolean;
   handlers: Record<string, Handler>;
   /**
    * A3.1: the teams of config/teams.yaml. A step of a job whose team has `runner: true` goes on by the file (the team
@@ -952,6 +954,7 @@ async function runTakenInner(
     // Where a Brain's month turns (config/packages.yaml, month_time_zone).
     ...(deps.monthZone ? { monthZone: deps.monthZone } : {}),
     ...(deps.teamFirsts ? { teamFirsts: deps.teamFirsts } : {}),
+    ...(deps.totalNeeded ? { totalNeeded: true } : {}),
     ...(deps.batchLane ? { lane: deps.batchLane } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.

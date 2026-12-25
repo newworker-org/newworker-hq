@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createScratchDatabase, databaseUrl, withClient } from "../../../../scripts/lib/db.js";
 import { ensureLogins } from "../../../../scripts/lib/logins.js";
-import { fillDatabase, PEOPLE } from "../../../../scripts/lib/test-copy.js";
+import { fillDatabase, moneyLimit, PEOPLE } from "../../../../scripts/lib/test-copy.js";
 
 /** Accounts belong to the whole server, so the other tests' logins keep their passwords here. */
 const logins = (url: string) => ensureLogins(url);
@@ -39,6 +39,21 @@ describe("the test copy's database", () => {
       email: "yeni@ornek.example",
       role: "founder",
     });
+  });
+
+  it("holds the most the copy may ever spend, and the next deploy puts a changed limit in", async () => {
+    const total = async () =>
+      (
+        await withClient(empty.url, (c) =>
+          c.query("select usd::float8 as usd from budget where scope = 'total'"),
+        )
+      ).rows;
+    expect(await total()).toEqual([{ usd: moneyLimit() }]);
+    await withClient(empty.url, (c) =>
+      c.query("update budget set usd = 5000 where scope = 'total'"),
+    );
+    await fillDatabase(empty.url, "yeni@ornek.example", logins);
+    expect(await total()).toEqual([{ usd: moneyLimit() }]);
   });
 
   it("one that holds tables without our mark is left as it is", async () => {

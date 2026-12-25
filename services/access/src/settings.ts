@@ -254,3 +254,17 @@ export function readMailSettings(env: Env): MailSettings {
   }
   return { apiKey: key, from, missing: null };
 }
+
+/**
+ * HQ_TOTAL_NEEDED=on: this copy of HQ makes no paid call while the budget table has no total (events.md, "Money"). The
+ * test copy sets it, so a copy that lost its limit spends nothing instead of everything. Only "on" or nothing: a word
+ * that is not known must not read as off.
+ */
+export function readTotalNeeded(env: Env): boolean {
+  const given = value(env, "HQ_TOTAL_NEEDED");
+  if (given === null) return false;
+  if (given !== "on") {
+    throw new SettingsError('HQ_TOTAL_NEEDED must be "on", or not set.');
+  }
+  return true;
+}

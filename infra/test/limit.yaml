@@ -1,0 +1,10 @@
+# The most the test copy may ever spend, in dollars: every model call and every web search, over all months, also what a
+# later erase takes away. Each deploy puts this number into the copy's database (budget row "total"). There, one lock
+# keeps calls made at the same moment from passing it together, and a call that has no room for its highest possible
+# cost is not made.
+#
+# It is not a monthly number. The limit in the provider's own console starts again each month and is only a second stop.
+#
+# esad's go of 24 December 2026: 100 dollars for groups 2 to 5 together, 60 of them in group 2. A higher number
+# needs esad's word, in the pull request that changes this file.
+total_usd: 60
