@@ -8,7 +8,12 @@
 // Their Brain and role come from their session (GET /api/c/session), which the service reads from their membership.
 
 import type { MemberRole } from "@hq/contracts";
-import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   Navigate,
   Outlet,
@@ -17,12 +22,13 @@ import {
   useNavigate,
   useParams,
 } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useContext, useEffect } from "react";
 import { brainQuery, doorQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { RailButton } from "../ask/Rail.js";
 import { AskProvider } from "../ask/store.js";
 import { customerTabs } from "../frame/scope.js";
 import { TheirViewProvider } from "../frame/View.js";
+import { useLeft } from "../hub/left.js";
 import { BrainMapView } from "../map/BrainMapView.js";
 import { KeyboardProvider } from "../shell/keyboard.js";
 import { NoLiveProvider } from "../shell/liveFeed.js";
@@ -45,10 +51,13 @@ import { W } from "./words.js";
 /** Where the browser goes for the door's own pages (a full load: they are not part of the frame). */
 const leave = (to: string) => window.location.assign(to);
 
+/** For a person who has the hub too: the hub's bar with the switch, in its look, so it comes on its own. */
+const PanelTop = lazy(() => import("./PanelTop.js"));
+
 /** The door's base: the frame's addresses are written without it, the browser's with it. */
 const BASE = "/c";
 
-type Here = { slug: string; name: string; role: MemberRole };
+type Here = { slug: string; name: string; role: MemberRole; hub: boolean };
 const PlaceContext = createContext<Here | null>(null);
 
 /** Their Brain and role, as their session says. Only inside the frame. */
@@ -89,6 +98,7 @@ export function CustomerFrame() {
   const session = useQuery({ queryKey: ["door", "session"], queryFn: where, retry: false });
   // Any call told "not signed in" shuts the frame (api/queries.ts sets this to false).
   const open = useQuery(doorQuery).data;
+  if (useLeft()) return LOADING;
   if (session.error || open === false) {
     const ended =
       open === false ||
@@ -110,6 +120,7 @@ export function CustomerFrame() {
     slug: session.data.brain.slug,
     name: session.data.brain.name,
     role: session.data.role,
+    hub: session.data.hub === true,
   };
   return (
     <PlaceContext.Provider value={here}>
@@ -144,6 +155,7 @@ function OwnBrainOnly({ here, children }: { here: Here; children: ReactNode }) {
 function Bars({ here }: { here: Here }) {
   const navigate = useNavigate();
   const path = useLocation({ select: (l) => l.pathname });
+  const search = useLocation({ select: (l) => l.searchStr });
   const brain = useQuery(brainQuery(here.slug)).data?.brain;
   // Until the Brain's id comes, the colour is the one its slug gives; then the one its id gives (11.1).
   const colour = colourOf(brain?.id ?? here.slug);
@@ -156,10 +168,41 @@ function Bars({ here }: { here: Here }) {
       .filter((t) => (t.href === `${BASE}/brains/${here.slug}` ? shown === t.href : at(t.href)))
       .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? "";
   const go = (href: string) => void navigate({ to: href.slice(BASE.length) });
-  const [leaving, setLeaving] = useState(false);
+  // Where the service did not answer they are still signed in: the frame stays, and says so.
+  const out = useMutation({ mutationFn: signOut, onSuccess: () => leave("/c/giris") });
   const owner = here.role === "owner";
-  const inviting = shown === `${BASE}/brains/${here.slug}/davet`;
+  const davet = `${BASE}/brains/${here.slug}/davet`;
+  const inviting = shown === davet;
   const asking = shown === `${BASE}/brains/${here.slug}/sor`;
+  const top = (
+    <header className="relative z-30 flex-none border-b border-grey-2 bg-night">
+      <div className="grid h-bar grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {asking && <RailButton />}
+          <Picker
+            customer
+            brains={[]}
+            recent={[]}
+            current={{ id: here.slug, name: here.name, kind: "customer", phase: "", colour }}
+          />
+          <span className="lbl text-grey-5">{owner ? W.owner : W.member}</span>
+        </div>
+        <Tabs items={tabs} value={active} onChange={go} label="Yerler" />
+        <div className="flex items-center justify-end gap-3">
+          {owner && (
+            <Button size="S" label={W.invite} pressed={inviting} onPress={() => go(davet)} />
+          )}
+          <Button
+            size="S"
+            label={W.signOut}
+            loading={out.isPending || out.isSuccess}
+            error={out.isError ? W.notSignedOut : undefined}
+            onPress={() => out.mutate()}
+          />
+        </div>
+      </div>
+    </header>
+  );
   return (
     <div
       className="flex h-full flex-col overflow-clip"
@@ -175,40 +218,21 @@ function Bars({ here }: { here: Here }) {
         void navigate({ to: href });
       }}
     >
-      <header className="relative z-30 flex-none border-b border-grey-2 bg-night">
-        <div className="grid h-bar grid-cols-[1fr_auto_1fr] items-center gap-6 px-3">
-          <div className="flex min-w-0 items-center gap-2">
-            {asking && <RailButton />}
-            <Picker
-              customer
-              brains={[]}
-              recent={[]}
-              current={{ id: here.slug, name: here.name, kind: "customer", phase: "", colour }}
-            />
-            <span className="lbl text-grey-5">{owner ? W.owner : W.member}</span>
-          </div>
-          <Tabs items={tabs} value={active} onChange={go} label="Yerler" />
-          <div className="flex items-center justify-end gap-3">
-            {owner && (
-              <Button
-                size="S"
-                label={W.invite}
-                pressed={inviting}
-                onPress={() => go(`${BASE}/brains/${here.slug}/davet`)}
-              />
-            )}
-            <Button
-              size="S"
-              label={W.signOut}
-              loading={leaving}
-              onPress={() => {
-                setLeaving(true);
-                void signOut().finally(() => leave("/c/giris"));
-              }}
-            />
-          </div>
-        </div>
-      </header>
+      {here.hub ? (
+        <Suspense fallback={<div className="h-23 flex-none" />}>
+          <PanelTop
+            address={`${shown}${search}`}
+            tabs={tabs}
+            active={active}
+            go={go}
+            invite={owner ? { href: davet, on: inviting } : null}
+            asking={asking}
+            instead={top}
+          />
+        </Suspense>
+      ) : (
+        top
+      )}
       {/* The windows (a report, P.2) sit over the page box, as in ours. */}
       <div className="relative flex min-h-0 flex-1 overflow-clip">
         <WindowLayer contained />

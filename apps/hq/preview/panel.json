@@ -1,0 +1,536 @@
+{
+  "/session": {
+    "brain": {
+      "slug": "ornek-ajans",
+      "name": "Örnek Ajans"
+    },
+    "role": "member",
+    "hub": true
+  },
+  "/me": {
+    "person": {
+      "id": "8a8f7b95-a8fb-5435-8d84-67ca28b0b803",
+      "name": "Örnek Derya",
+      "email": "derya@ornek-ajans.example",
+      "role": "customer"
+    },
+    "own_brain": null
+  },
+  "/brains/ornek-ajans": {
+    "brain": {
+      "id": "df8e3717-b5cd-4aac-a4c9-87a12579dc03",
+      "kind": "company",
+      "name": "Örnek Ajans",
+      "state": "customer",
+      "sector": null,
+      "phase": null,
+      "life": "active",
+      "slug": "ornek-ajans",
+      "next_meeting": null,
+      "claims": 0,
+      "gaps": 0,
+      "updated_at": "2026-12-25T13:51:10.490Z",
+      "holes": 24,
+      "delete_after": null,
+      "color": "data-1"
+    },
+    "summary": null,
+    "sections": [
+      {
+        "code": "I",
+        "name": "Kimlik",
+        "us_only": false,
+        "pos": 1,
+        "color": "data-2",
+        "claims": 0
+      },
+      {
+        "code": "B",
+        "name": "Pazar",
+        "us_only": false,
+        "pos": 2,
+        "color": "data-3",
+        "claims": 0
+      },
+      {
+        "code": "D",
+        "name": "Operasyon",
+        "us_only": false,
+        "pos": 3,
+        "color": "data-1",
+        "claims": 0
+      },
+      {
+        "code": "N",
+        "name": "Ağ",
+        "us_only": false,
+        "pos": 4,
+        "color": "data-5",
+        "claims": 0
+      },
+      {
+        "code": "P",
+        "name": "İnsanlar",
+        "us_only": false,
+        "pos": 5,
+        "color": "data-4",
+        "claims": 0
+      },
+      {
+        "code": "Y",
+        "name": "Para ve kurallar",
+        "us_only": false,
+        "pos": 6,
+        "color": "data-6",
+        "claims": 0
+      }
+    ]
+  },
+  "/brains/ornek-ajans/starters": {
+    "starters": [],
+    "empty": true
+  },
+  "/brains/ornek-ajans/conversations": {
+    "conversations": [],
+    "next": null,
+    "total": 0
+  },
+  "/brains/ornek-ajans/package": {
+    "package": null,
+    "storage_bytes": 50000000000,
+    "month": "2026-12-01",
+    "lifts": [],
+    "spent_usd": null,
+    "share": null
+  },
+  "/brains/ornek-ajans/map": {
+    "brain": {
+      "slug": "ornek-ajans",
+      "name": "Örnek Ajans",
+      "kind": "company",
+      "phase": null
+    },
+    "sections": [
+      {
+        "code": "I",
+        "name": "Kimlik",
+        "pos": 1,
+        "us_only": false,
+        "color": "data-2",
+        "claims": 0,
+        "holes": 4,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      },
+      {
+        "code": "B",
+        "name": "Pazar",
+        "pos": 2,
+        "us_only": false,
+        "color": "data-3",
+        "claims": 0,
+        "holes": 5,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      },
+      {
+        "code": "D",
+        "name": "Operasyon",
+        "pos": 3,
+        "us_only": false,
+        "color": "data-1",
+        "claims": 0,
+        "holes": 4,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      },
+      {
+        "code": "N",
+        "name": "Ağ",
+        "pos": 4,
+        "us_only": false,
+        "color": "data-5",
+        "claims": 0,
+        "holes": 4,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      },
+      {
+        "code": "P",
+        "name": "İnsanlar",
+        "pos": 5,
+        "us_only": false,
+        "color": "data-4",
+        "claims": 0,
+        "holes": 4,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      },
+      {
+        "code": "Y",
+        "name": "Para ve kurallar",
+        "pos": 6,
+        "us_only": false,
+        "color": "data-6",
+        "claims": 0,
+        "holes": 3,
+        "things": 0,
+        "rest": {
+          "things": 0,
+          "claims": 0
+        }
+      }
+    ],
+    "things": [],
+    "ties": [],
+    "holes": [
+      {
+        "section_code": "I",
+        "question_code": "I1",
+        "label": "Resmi kimlik"
+      },
+      {
+        "section_code": "I",
+        "question_code": "I2",
+        "label": "Kuruluş ve sahip"
+      },
+      {
+        "section_code": "I",
+        "question_code": "I3",
+        "label": "Çalışan sayısı"
+      },
+      {
+        "section_code": "I",
+        "question_code": "I4",
+        "label": "Ofisler"
+      },
+      {
+        "section_code": "B",
+        "question_code": "B1",
+        "label": "Ne satıyorlar"
+      },
+      {
+        "section_code": "B",
+        "question_code": "B2",
+        "label": "Kim ödüyor"
+      },
+      {
+        "section_code": "B",
+        "question_code": "B3",
+        "label": "Büyük işler"
+      },
+      {
+        "section_code": "B",
+        "question_code": "B4",
+        "label": "Kazanma oranı"
+      },
+      {
+        "section_code": "B",
+        "question_code": "B5",
+        "label": "Teklif ortakları"
+      },
+      {
+        "section_code": "D",
+        "question_code": "D1",
+        "label": "Kayıtlar nerede"
+      },
+      {
+        "section_code": "D",
+        "question_code": "D2",
+        "label": "Kayıt miktarı"
+      },
+      {
+        "section_code": "D",
+        "question_code": "D3",
+        "label": "Ne kadar dağınık"
+      },
+      {
+        "section_code": "D",
+        "question_code": "D4",
+        "label": "Hassas veri"
+      },
+      {
+        "section_code": "N",
+        "question_code": "N1",
+        "label": "Ortaklar"
+      },
+      {
+        "section_code": "N",
+        "question_code": "N2",
+        "label": "Tedarikçiler"
+      },
+      {
+        "section_code": "N",
+        "question_code": "N3",
+        "label": "Para kaynakları"
+      },
+      {
+        "section_code": "N",
+        "question_code": "N4",
+        "label": "Resmi kurumlar"
+      },
+      {
+        "section_code": "P",
+        "question_code": "P1",
+        "label": "Kim karar verir"
+      },
+      {
+        "section_code": "P",
+        "question_code": "P2",
+        "label": "Kim zorlanıyor"
+      },
+      {
+        "section_code": "P",
+        "question_code": "P3",
+        "label": "BT"
+      },
+      {
+        "section_code": "P",
+        "question_code": "P4",
+        "label": "Bizi kim savunur"
+      },
+      {
+        "section_code": "Y",
+        "question_code": "Y1",
+        "label": "Ciro"
+      },
+      {
+        "section_code": "Y",
+        "question_code": "Y2",
+        "label": "Belgeler"
+      },
+      {
+        "section_code": "Y",
+        "question_code": "Y3",
+        "label": "Kurallar"
+      }
+    ],
+    "rest_ties": [],
+    "total": {
+      "claims": 0,
+      "ties": 0,
+      "holes": 24
+    }
+  },
+  "/brains/ornek-ajans/storage": {
+    "used_bytes": 0,
+    "allowance_bytes": 50000000000,
+    "level": "ok"
+  },
+  "/brains/ornek-ajans/history": {
+    "entries": [],
+    "total": 0,
+    "page": 1,
+    "per_page": 50,
+    "people": [],
+    "workers": []
+  },
+  "/brains/ornek-ajans/teams": {
+    "teams": [
+      {
+        "key": "beyin",
+        "mark": "BE",
+        "name": "Beyin ekibi",
+        "starts": ["upload"],
+        "open_jobs": 0,
+        "line": "Eklenen dosyaları okur, sıralar ve Beyni düzenli tutar.",
+        "steps": [
+          {
+            "id": "parse",
+            "worker": "parser",
+            "planned": false,
+            "service": "record",
+            "next": null,
+            "loop": null,
+            "branch": null,
+            "gate": null,
+            "name": "Dosya açıcı",
+            "line": "Eklenen dosyayı açar ve sayfalarıyla metne çevirir."
+          },
+          {
+            "id": "read",
+            "worker": "reader",
+            "planned": false,
+            "service": null,
+            "next": null,
+            "loop": null,
+            "branch": null,
+            "gate": null,
+            "name": "Okuyucu",
+            "line": "Dosyayı okur ve bilgileri birebir alıntısıyla yazar."
+          },
+          {
+            "id": "check",
+            "worker": "checker",
+            "planned": false,
+            "service": null,
+            "next": null,
+            "loop": null,
+            "branch": null,
+            "gate": null,
+            "name": "Denetçi",
+            "line": "Her bilgiyi çürütmeye çalışır ve tutup tutmadığını söyler."
+          },
+          {
+            "id": "sort",
+            "worker": "sorter",
+            "planned": false,
+            "service": null,
+            "next": null,
+            "loop": null,
+            "branch": null,
+            "gate": null,
+            "name": "Ayırıcı",
+            "line": "Dosyanın düzeyini belirler ve bilgileri sıralar; emin olmadığını size sorar."
+          },
+          {
+            "id": "match",
+            "worker": "matcher",
+            "planned": false,
+            "service": null,
+            "next": null,
+            "loop": null,
+            "branch": null,
+            "gate": null,
+            "name": "Eşleştirici",
+            "line": "İki kez yazılmış kişi, şirket ve projeleri bulur."
+          }
+        ],
+        "waiting": 0,
+        "oldest_waiting": null,
+        "last_job_at": null,
+        "paused": null,
+        "takes": null
+      }
+    ]
+  },
+  "/brains/ornek-ajans/rules": {
+    "brain": "ornek-ajans",
+    "view": "theirs",
+    "blocks": [
+      {
+        "key": "saklama",
+        "lines": [
+          {
+            "key": "keep.files",
+            "text": "Yüklenen dosyalar Beyin silinene kadar saklanır.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "keep.erase_wait.customer",
+            "text": "Silinmesi istenen bir müşteri Beyni 14 gün bekler, sonra silinir.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "keep.erase_record_years",
+            "text": "Silme kaydı 3 yıl saklanır; silinen bilgiyi içermez.",
+            "live": true,
+            "own": null
+          }
+        ]
+      },
+      {
+        "key": "kim",
+        "lines": [
+          {
+            "key": "see.level_1",
+            "text": "1. düzey: herkese açık bilgi.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "see.level_2",
+            "text": "2. düzey: şirket içi bilgi.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "see.level_3",
+            "text": "3. düzey: kişisel veri; kişiler hakkındaki her bilgi en az bu düzeydedir.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "see.level_4",
+            "text": "4. düzey: gizli bilgi.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "see.ours_level",
+            "text": "newworker ekibinden giriş yapan herkes 4. düzeye kadar görür.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "see.link_level",
+            "text": "Paylaşım bağlantısı yalnızca onaylı baskıyı, 2. düzeye kadar gösterir.",
+            "live": true,
+            "own": null
+          }
+        ]
+      },
+      {
+        "key": "onay",
+        "lines": [
+          {
+            "key": "gates.leaves_house",
+            "text": "Dışarı çıkan ya da müşterinin göreceği her şeyi bir kişi onaylar.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "gates.cap_raise",
+            "text": "Bir sınırı yükseltmeyi bir kişi onaylar.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "gates.floor",
+            "text": "Bir Beyin bu onaylara yenisini ekleyebilir, hiçbirini kaldıramaz.",
+            "live": true,
+            "own": null
+          }
+        ]
+      },
+      {
+        "key": "bakim",
+        "lines": [
+          {
+            "key": "upkeep.contract_end",
+            "text": "Bir sözleşme bilgisi bitiş gününe kadar geçerlidir.",
+            "live": true,
+            "own": null
+          },
+          {
+            "key": "upkeep.hard_keys",
+            "text": "Aynı vergi, sicil ya da sözleşme numarası veya e-posta, aynı şirket ya da kişi demektir.",
+            "live": true,
+            "own": null
+          }
+        ]
+      }
+    ]
+  },
+  "/brains/ornek-ajans/reports": {
+    "made": "files",
+    "reports": []
+  }
+}

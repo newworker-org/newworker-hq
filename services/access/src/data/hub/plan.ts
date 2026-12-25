@@ -31,13 +31,15 @@ export async function products(tx: HubTx, who: Names): Promise<HubProduct[]> {
 export async function plan(tx: HubTx): Promise<HubPlan> {
   const who = await names(tx);
   const found = await products(tx, who);
+  // Our side finds a delivery by its `id`. The customer's shape has none, and what answers them is cut to it.
   const deliveries = await rowsOf<{
+    id: string;
     stage_id: string;
     name: string;
     state: HubStage["deliveries"][number]["state"];
   }>(
     tx,
-    "select stage_id, name, state from hub_delivery where removed_at is null order by ord, id",
+    "select id, stage_id, name, state from hub_delivery where removed_at is null order by ord, id",
   );
   const tasks = await rowsOf<TaskRow>(
     tx,

@@ -23,6 +23,8 @@ const SAY: Record<string, string> = {
   failed: W.failed,
 };
 const LOCK_MINUTES = 15;
+/** The database sends one code a minute to an address, and says nothing about the others: the page counts it down. */
+const NEW_CODE_MS = 60_000;
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -113,6 +115,22 @@ function Invited({ token, go }: { token: string | null; go: (to: string) => void
   );
 }
 
+/** The whole seconds until `end`, counted down; 0 when it has passed. */
+function useSecondsTo(end: number): number {
+  const [now, setNow] = useState(Date.now);
+  const left = Math.max(0, Math.ceil((end - now) / 1000));
+  useEffect(() => {
+    setNow(Date.now());
+    if (end <= Date.now()) return;
+    const clock = setInterval(() => {
+      setNow(Date.now());
+      if (end <= Date.now()) clearInterval(clock);
+    }, 250);
+    return () => clearInterval(clock);
+  }, [end]);
+  return left;
+}
+
 /** The e-mail, then the code. "invitation" is the link's token, sent once with the code request. */
 export function SignIn({
   invitation: token,
@@ -135,6 +153,14 @@ export function SignIn({
   const [line, setLine] = useState<string | undefined>(first);
   // A lock or a closed access ends the code step: no box and no "Giriş yap", only the line and another address.
   const [stopped, setStopped] = useState(false);
+  // When a new code can go to each address asked for on this page: the same for any address, known or not.
+  const [openAt, setOpenAt] = useState<Record<string, number>>({});
+  const seconds = useSecondsTo(sentTo === null ? 0 : (openAt[sentTo] ?? 0));
+
+  const ask = async (address: string) => {
+    await askCode(address, token);
+    setOpenAt((all) => ({ ...all, [address]: Date.now() + NEW_CODE_MS }));
+  };
 
   const send = async () => {
     if (busy) return;
@@ -142,11 +168,13 @@ export function SignIn({
       setLine(W.badEmail);
       return;
     }
+    const address = email.trim();
     setBusy(true);
     setLine(undefined);
     try {
-      await askCode(email.trim(), token);
-      setSentTo(email.trim());
+      // Back at an address whose code has just gone: that code still holds, and no other would be sent.
+      if ((openAt[address] ?? 0) <= Date.now()) await ask(address);
+      setSentTo(address);
     } catch (err) {
       setLine(say(err));
     } finally {
@@ -154,14 +182,13 @@ export function SignIn({
     }
   };
 
-  // The code request again, for the same address: the same answer as the first (the database sends at most one a
-  // minute to an address).
+  // The code request again, for the same address: the same answer as the first.
   const sendAgain = async () => {
-    if (again || sentTo === null) return;
+    if (again || seconds > 0 || sentTo === null) return;
     setAgain(true);
     setLine(undefined);
     try {
-      await askCode(sentTo, token);
+      await ask(sentTo);
       setCode("");
     } catch (err) {
       setLine(say(err));
@@ -231,7 +258,9 @@ export function SignIn({
             <Button kind="main" type="submit" label={W.enter} loading={busy} />
             <Button
               kind="quiet"
-              label={W.newCode}
+              label={seconds > 0 ? W.newCodeIn(seconds) : W.newCode}
+              className="min-w-48"
+              closed={seconds > 0}
               loading={again}
               onPress={() => void sendAgain()}
             />
