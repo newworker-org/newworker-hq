@@ -1,95 +1,106 @@
-// Our side of a customer's sign-in to the hub, a founder's three calls (docs/contracts/api.md, "The customer's hub"):
+// Our side of the customer's hub (docs/contracts/api.md, "Our side of the hub"), behind our own sign-in:
 //
-//   POST /api/customers/:short/hub/invite       an invitation to one of its people, by mail
-//   POST /api/customers/:short/hub/take-back    their open invitation works no more
-//   POST /api/customers/:short/hub/end-access   their access and every session of it end
+//   GET  /api/customers                          every customer, by name
+//   GET  /api/customers/:short/hub/frame, home, plan, stages/:no, people
+//                                                what the customer reads, and beside it what only we see
+//   GET  /api/customers/:short/hub/files/:no     a file, also one that is not shown yet
+//   POST /api/customers/:short/hub/acts/:act     what one of us does there (HUB_OURS_ACTS)
 //
-// As for a Brain (routes/invitations.ts): no agent and no key, the database takes an invitation only with the open sign-in
-// session it came through.
+// A founder or an engineer, as for a customer's cases. The founder's calls about sign-ins are in hub-ours-access.ts.
+// Two pieces of work put their calls in files of their own: hub-ours-meetings.ts and hub-ours-setup.ts.
 
 import {
-  HUB_INVITE_REFUSALS,
-  hubInviteBody,
-  hubInviteReply,
-  hubPersonBody,
-  hubPersonReply,
+  HUB_OURS_ACTS,
+  type HubOursRefusal,
+  hubOursCustomers,
+  hubOursFrame,
+  hubOursHome,
+  hubOursPeople,
+  hubOursPlan,
+  hubOursStage,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { z } from "zod";
-import { mayMake } from "../auth/roles.js";
 import type { SignedIn } from "../auth/sign-in.js";
 import { idOfShort } from "../data/customer/tx.js";
+import { download } from "../data/hub/files.js";
+import { isOursAct, OursRefused, oursActs, refusalOfOurs } from "../data/hub/ours/acts.js";
 import {
-  endAccess,
-  type HubInviteRefusal,
-  inviteToHub,
-  takeBackInvitation,
-} from "../data/hub/access.js";
+  oursCustomers,
+  oursFrame,
+  oursHome,
+  oursPeople,
+  oursPlan,
+  oursStage,
+} from "../data/hub/ours/reads.js";
+import type { OursTx } from "../data/hub/ours/tx.js";
 import type { Platform } from "../platform/types.js";
-import { invitationLink, sendInvitation } from "./invitations.js";
+import { accessRoutes } from "./hub-ours-access.js";
+import { type InOursHub, inOurs, oursOnly, refused } from "./hub-ours-door.js";
+import { meetingRoutes } from "./hub-ours-meetings.js";
+import { setupRoutes } from "./hub-ours-setup.js";
+import { numberIn, sendFile } from "./hub-parts.js";
 
-const STATUS: Readonly<Record<HubInviteRefusal, 403 | 404 | 409>> = {
-  ...(Object.fromEntries(HUB_INVITE_REFUSALS.map((word) => [word, 409])) as Record<
-    HubInviteRefusal,
-    409
-  >),
-  not_allowed: 403,
-  not_found: 404,
-};
+/** The longest text an act takes is 5,000 letters. */
+const ACT_LIMIT_BYTES = 64 * 1024;
 
 export function hubOursRoutes(platform: Platform) {
   const api = new Hono<SignedIn>();
-  const small = bodyLimit({
-    maxSize: 2 * 1024,
-    onError: (c) => c.json({ error: "bad_request" }, 400),
+  // First: they ask for a founder, and answer in the order they always did.
+  api.route("/", accessRoutes(platform));
+  api.get("/customers", oursOnly, async (c) =>
+    c.json(hubOursCustomers.parse(await oursCustomers(platform.db))),
+  );
+  api.route("/", setupRoutes(platform));
+
+  const hub = new Hono<InOursHub>();
+  hub.use("*", oursOnly, async (c, next) => {
+    const customerId = await idOfShort(platform.db, c.req.param("short") ?? "");
+    if (customerId === null) return refused(c, "not_found");
+    c.set("customerId", customerId);
+    return next();
+  });
+  const reads = <T>(c: Context<InOursHub>, run: (tx: OursTx) => Promise<T>) =>
+    inOurs(platform, c, "reads", run);
+
+  hub.get("/frame", async (c) => c.json(hubOursFrame.parse(await reads(c, oursFrame))));
+  hub.get("/home", async (c) => c.json(hubOursHome.parse(await reads(c, oursHome))));
+  hub.get("/plan", async (c) => c.json(hubOursPlan.parse(await reads(c, oursPlan))));
+  hub.get("/people", async (c) => c.json(hubOursPeople.parse(await reads(c, oursPeople))));
+  hub.get("/stages/:no", async (c) => {
+    const no = numberIn(c.req.param("no"));
+    const found = no === null ? null : await reads(c, (tx) => oursStage(tx, no));
+    return found === null ? refused(c, "not_found") : c.json(hubOursStage.parse(found));
+  });
+  hub.get("/files/:no", async (c) => {
+    const no = numberIn(c.req.param("no"));
+    const found = no === null ? null : await reads(c, (tx) => download(tx, no));
+    const sent = found && (await sendFile(platform, found, c.req.method === "HEAD"));
+    return sent ?? refused(c, "not_found");
   });
 
-  /** One of the three calls: a founder, a body in shape, a customer that is there. */
-  const call = <T>(
-    path: string,
-    shape: z.ZodType<T>,
-    run: (c: Context<SignedIn>, customerId: string, body: T) => Promise<Response>,
-  ) =>
-    api.post(`/customers/:short/hub/${path}`, small, async (c) => {
-      if (!mayMake(c.get("person").role, "invite")) return c.json({ error: "not_allowed" }, 403);
-      const body = shape.safeParse(await c.req.json().catch(() => undefined));
-      if (!body.success) return c.json({ error: "bad_request" }, 400);
-      const customerId = await idOfShort(platform.db, c.req.param("short") ?? "");
-      if (customerId === null) return c.json({ error: "not_found" }, 404);
-      return run(c, customerId, body.data);
-    });
-
-  call("invite", hubInviteBody, async (c, customerId, body) => {
-    const person = c.get("person");
-    const token = platform.crypto.randomToken();
-    const made = await inviteToHub(platform.db, customerId, {
-      theirPerson: body.person_id,
-      hub: body.hub,
-      panel: body.panel,
-      tokenSha256: await platform.crypto.sha256Hex(token),
-      by: person.id,
-      sessionId: c.get("session"),
-    });
-    if ("refused" in made) return c.json({ error: made.refused }, STATUS[made.refused]);
-    const mail = await sendInvitation(platform, {
-      to: made.email,
-      company: made.company,
-      inviter: person.name || person.email,
-      link: invitationLink(c, token),
-    });
-    const invitation = { id: made.id, expires_at: made.expires_at.toISOString() };
-    return c.json(hubInviteReply.parse({ invitation, mail }), 201);
+  hub.post(
+    "/acts/:act",
+    bodyLimit({ maxSize: ACT_LIMIT_BYTES, onError: (c) => c.json({ error: "bad_request" }, 400) }),
+    async (c) => {
+      const name = c.req.param("act");
+      if (!isOursAct(name)) return refused(c, "not_found");
+      const body = HUB_OURS_ACTS[name].body.safeParse(await c.req.json().catch(() => undefined));
+      if (!body.success) return refused(c, "bad_request");
+      // The name picks the shape and the act together. TypeScript cannot follow one name through two lists.
+      const act = oursActs[name] as (tx: OursTx, body: unknown) => Promise<unknown>;
+      const done = await inOurs(platform, c, "writes", (tx) => act(tx, body.data));
+      return c.json(HUB_OURS_ACTS[name].answer.parse(done));
+    },
+  );
+  hub.route("/", meetingRoutes(platform));
+  hub.all("*", (c) => refused(c, "not_found"));
+  hub.onError((cause, c) => {
+    const word: HubOursRefusal | null =
+      cause instanceof OursRefused ? cause.word : refusalOfOurs(cause);
+    if (word !== null) return refused(c, word);
+    throw cause;
   });
-
-  const done = (c: Context<SignedIn>, worked: boolean) =>
-    worked ? c.json(hubPersonReply.parse({ ok: true })) : c.json({ error: "not_found" }, 404);
-  call("take-back", hubPersonBody, async (c, customerId, body) =>
-    done(c, await takeBackInvitation(platform.db, customerId, body.person_id, c.get("person").id)),
-  );
-  call("end-access", hubPersonBody, async (c, customerId, body) =>
-    done(c, await endAccess(platform.db, customerId, body.person_id, c.get("person").id)),
-  );
-
+  api.route("/customers/:short/hub", hub);
   return api;
 }

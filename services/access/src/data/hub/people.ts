@@ -1,8 +1,7 @@
 // The people of both sides, as the hub names them, and the page of people.
 
 import { DUTY_TOPICS, type HubPeople, type HubPerson, type HubPersonCard } from "@hq/contracts";
-import type { Tx } from "../tx.js";
-import { rowsOf } from "./tx.js";
+import { type HubTx, rowsOf } from "./tx.js";
 
 /** Everybody this customer may see a name of, asked once for an answer. */
 export type Names = {
@@ -14,12 +13,17 @@ export type Names = {
   inOrder<T extends { person: HubPerson }>(people: readonly T[]): T[];
 };
 
-export async function names(tx: Tx): Promise<Names> {
+/** One of us without a card has no name for a customer. We know each other. */
+const WITHOUT_CARD = `union all select p.id, p.name, null, 'ours' from person p
+                       where p.role <> 'customer' and not exists (select from our_card c where c.person_id = p.id)`;
+
+export async function names(tx: HubTx): Promise<Names> {
   const rows = await rowsOf<HubPerson>(
     tx,
     `select n.id, n.name, n.title, n.side
        from (select id, name, job_title as title, 'theirs' as side from customer_person
-              union all select person_id, name, title, 'ours' from our_card) n
+              union all select person_id, name, title, 'ours' from our_card
+              ${tx.side === "ours" ? WITHOUT_CARD : ""}) n
       order by n.side = 'ours',
                (select min(array_position($1::text[], d.topic)
                            + case when n.id in (d.their_person, d.our_person) then 0 else 100 end)
@@ -54,7 +58,7 @@ type Duty = HubPersonCard["duties"][number];
 const rank = (duties: Duty[]) =>
   Math.min(...duties.map((d) => DUTY_TOPICS.indexOf(d.topic) + (d.deputy ? 100 : 0)), 1000);
 
-export async function people(tx: Tx): Promise<HubPeople> {
+export async function people(tx: HubTx): Promise<HubPeople> {
   type Card = Omit<HubPersonCard, "duties">;
   const cards = await rowsOf<Card>(
     tx,

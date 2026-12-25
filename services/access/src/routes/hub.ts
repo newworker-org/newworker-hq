@@ -33,10 +33,10 @@ import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
-import { hubWork, NotOpen } from "../data/hub/tx.js";
+import { type HubTx, hubWork, NotOpen } from "../data/hub/tx.js";
 import type { Data } from "../data/index.js";
-import type { Tx } from "../data/tx.js";
 import type { Platform } from "../platform/types.js";
+import { numberIn, sendFile } from "./hub-parts.js";
 
 type Theirs = { Variables: { who: Found } };
 
@@ -60,16 +60,6 @@ const STATUS: Record<HubRefusal, 400 | 401 | 403 | 404 | 409 | 413 | 415> = {
 };
 const refused = (c: Context, word: HubRefusal) => c.json({ error: word }, STATUS[word]);
 
-/** A file's name for a header (RFC 5987): only letters no header can stumble over. */
-const encoded = (name: string) =>
-  encodeURIComponent(name).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-
-/** The number of a thing in an address ("asama-8" is /stages/8), or null when it cannot be one. */
-const numberIn = (text: string) => (/^[1-9][0-9]{0,8}$/.test(text) ? Number(text) : null);
-
 export function hubRoutes(platform: Platform, data: Data) {
   const api = new Hono<Theirs>();
 
@@ -81,7 +71,7 @@ export function hubRoutes(platform: Platform, data: Data) {
   });
 
   /** One piece of work in the hub, for the person of this request. */
-  const inHub = <T>(c: Context<Theirs>, run: (tx: Tx) => Promise<T>): Promise<T> => {
+  const inHub = <T>(c: Context<Theirs>, run: (tx: HubTx) => Promise<T>): Promise<T> => {
     if (!platform.hubDb) throw new Error("no hub pool");
     return hubWork(platform.hubDb, c.get("who").sessionId, run);
   };
@@ -123,7 +113,7 @@ export function hubRoutes(platform: Platform, data: Data) {
         const body = HUB_ACTS[name].body.safeParse(sent);
         if (!body.success) throw new HubRefused("bad_request");
         // The name picks the shape and the act together. TypeScript cannot follow one name through two lists.
-        const act = acts[name] as (tx: Tx, body: unknown) => Promise<unknown>;
+        const act = acts[name] as (tx: HubTx, body: unknown) => Promise<unknown>;
         return HUB_ACTS[name].answer.parse(await act(tx, body.data));
       });
       return c.json(done);
@@ -133,23 +123,7 @@ export function hubRoutes(platform: Platform, data: Data) {
   api.get("/files/:no", async (c) => {
     const no = numberIn(c.req.param("no"));
     const found = await inHub(c, async (tx) => (no === null ? null : download(tx, no)));
-    if (found === null) return nothing(c);
-    const kept = await platform.files.open?.(found.storage_key);
-    if (!kept) {
-      platform.log(`hub: file ${found.id} has no bytes in the store`);
-      return nothing(c);
-    }
-    const looks = c.req.method === "HEAD";
-    if (looks) await kept.body.cancel();
-    // Never a page of ours: a download, of a type no browser guesses, that could run nothing even when opened.
-    return new Response(looks ? null : kept.body, {
-      headers: {
-        "content-type": found.type,
-        "content-length": String(kept.bytes),
-        "content-disposition": `attachment; filename*=UTF-8''${encoded(found.name)}`,
-        "content-security-policy": "sandbox; default-src 'none'",
-      },
-    });
+    return (found && (await sendFile(platform, found, c.req.method === "HEAD"))) ?? nothing(c);
   });
 
   api.put("/files/:id", async (c) => {

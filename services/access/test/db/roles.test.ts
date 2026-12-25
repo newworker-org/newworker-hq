@@ -44,6 +44,7 @@ const PATHS: Path[] = [
     body: { reason: "Örnek" },
   },
   { action: "resumeTeam", path: "/brains/ornek-yok-boyle/teams/ornek-ekip/resume" },
+  { action: "workOnHub", path: "/customers/ornek-yok-boyle/hub/acts/add_note", body: {} },
 ];
 
 const email = `${unique("founder")}@example.com`;
@@ -111,7 +112,7 @@ describe("the table", () => {
   });
 });
 
-describe("thirteen paths, four roles", () => {
+describe("the paths, four roles", () => {
   const cases = PATHS.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(cases)("$0.path as $1", async (p, role) => {
     const res = await post(wholeApp[role], p);
@@ -121,7 +122,9 @@ describe("thirteen paths, four roles", () => {
   // which cannot be mounted without it.
   const own = PATHS.filter(
     (p) =>
-      !["makeBrain", "startResearch", "movePhase", "pauseTeam", "resumeTeam"].includes(p.action),
+      !["makeBrain", "startResearch", "movePhase", "pauseTeam", "resumeTeam", "workOnHub"].includes(
+        p.action,
+      ),
   );
   const ownCases = own.flatMap((p) => ROLES.map((role) => [p, role] as const));
   it.each(ownCases)("$0.path as $1, route file alone", async (p, role) => {

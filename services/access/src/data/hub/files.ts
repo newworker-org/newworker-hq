@@ -6,15 +6,15 @@ import type { Platform } from "../../platform/types.js";
 import { WrongLength } from "../../platform/types.js";
 import type { Tx } from "../tx.js";
 import { HubRefused } from "./acts.js";
-import { NotOpen } from "./tx.js";
+import { type HubTx, NotOpen } from "./tx.js";
 
 export type Download = { id: string; name: string; type: string; storage_key: string };
 
-/** A file this customer is shown, by its number. */
-export async function download(tx: Tx, no: number): Promise<Download | null> {
+/** A file this customer is shown, by its number. We also get one that waits to be shown. */
+export async function download(tx: HubTx, no: number): Promise<Download | null> {
   const rows = await tx.query<Download>(
-    "select id, name, type, storage_key from hub_file where no = $1 and shown",
-    [no],
+    "select id, name, type, storage_key from hub_file where no = $1 and (shown or $2)",
+    [no, tx.side === "ours"],
   );
   return rows[0] ?? null;
 }
