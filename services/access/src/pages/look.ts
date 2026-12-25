@@ -4,6 +4,7 @@
 import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { isHome } from "../customer/site.js";
 import { bareHost } from "./doors.js";
+import { says } from "./file-name.js";
 import type { Link, Seen } from "./types.js";
 
 /**
@@ -33,6 +34,12 @@ const FILM =
 const FILM_IN_CODE =
   /["']((?:https?:)?\/[^"'()<>\s\\]{1,400}?\.(?:mp4|webm|mov|m3u8)(?!\w)(?:\?[^"'()<>\s\\]{0,200})?|https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/embed|player\.vimeo\.com\/video)\/[\w-]{1,40})[^"'()<>\s]{0,200}["']/gi;
 const MOST = { menu: 120, channels: 12, films: 12, links: 120, pictures: 20 };
+/**
+ * What stands beside a link is looked for so many boxes up, and is so many letters long at most. The same words beside
+ * more links than these are a heading above them all.
+ */
+const ROW = { up: 6, letters: 160, links: 4 };
+const YEAR = /(?<!\d)(19|20)\d\d(?!\d)/;
 /** What stands in one of these is the text of the page, and not what stands beside it. */
 const TEXT = /^(main|article|p|h[1-6])$/;
 
@@ -93,8 +100,14 @@ const THINGS_MOST = 2_000;
  */
 export function wordsIn(
   from: Tree.ParentNode,
-  o: { most?: number; picture?: string; skips?: (tag: string) => boolean } = {},
+  o: {
+    most?: number;
+    picture?: string | ((picture: Tree.Element) => string);
+    skips?: (tag: string) => boolean;
+  } = {},
 ): string {
+  const { picture = "" } = o;
+  const shown = (n: Tree.Element) => (typeof picture === "string" ? picture : picture(n));
   const stack: Tree.Node[] = [from];
   let out = "";
   let letters = 0;
@@ -102,7 +115,7 @@ export function wordsIn(
   for (let n = stack.pop(); n; n = stack.pop()) {
     things += 1;
     if (o.most !== undefined && (letters > o.most || things > THINGS_MOST)) break;
-    const words = "value" in n ? n.value : isElement(n) && SHOWS.test(n.tagName) ? o.picture : "";
+    const words = "value" in n ? n.value : isElement(n) && SHOWS.test(n.tagName) ? shown(n) : "";
     if (words) {
       out += ` ${words}`;
       if (o.most !== undefined) letters += one(words).length;
@@ -159,7 +172,11 @@ export function lookAt(html: string, at: URL): Page {
   const menu = new Map<string, string>();
   const channels = new Set<string>();
   const films = new Map<string, string>();
-  const links = new Map<string, { words: string; inText: boolean }>();
+  /** `own`: the words stand in the link itself, and say something. Then nobody needs what stands beside it. */
+  const links = new Map<
+    string,
+    { words: string; own: boolean; row: string | undefined; inText: boolean }
+  >();
   const said = new Set<string>();
   const came = new Set(
     [...html.matchAll(/\bid="([^"]{0,40}S:[0-9a-f]+)"/g)].map((m) => m[1] ?? ""),
@@ -175,6 +192,35 @@ export function lookAt(html: string, at: URL): Page {
 
   const skips = (tag: string) => HIDDEN.has(tag);
   const wordsOf = (from: Tree.ParentNode, most?: number) => wordsIn(from, { most, skips });
+
+  // Links side by side stand in the same boxes, and each box is read once.
+  const boxes = new Map<Tree.ParentNode, string>();
+  /** What stands beside a link: its row in a table, or the closest box that says more than the link. A long one is no row. */
+  const rowOf = (link: Tree.Element, own: string): string | undefined => {
+    const up: Tree.Element[] = [];
+    for (let n = link.parentNode; isElement(n) && up.length < ROW.up; n = n.parentNode) {
+      if (/^(main|body)$/.test(n.tagName)) break;
+      up.push(n);
+    }
+    // A cell of a table says less than its row.
+    const row = up.findIndex((n) => n.tagName === "tr");
+    for (const box of row > 0 ? up.slice(row) : up) {
+      const words = boxes.get(box) ?? wordsOf(box, ROW.letters);
+      boxes.set(box, words);
+      if (words.length > ROW.letters) return undefined;
+      const rest = words.startsWith(own)
+        ? words.slice(own.length)
+        : words.endsWith(own)
+          ? words.slice(0, words.length - own.length)
+          : words;
+      if (says(rest) || YEAR.test(rest)) return one(rest);
+    }
+    return undefined;
+  };
+  /** What a link without words is called: by its label, its title, or the picture it is. */
+  const labelOf = (link: Tree.Element, has: Record<string, string | undefined>): string =>
+    [has["aria-label"], has.title].map((label) => one(label ?? "")).find((label) => label !== "") ??
+    wordsIn(link, { most: 200, skips, picture: (n) => attribute(n, "alt") ?? "" });
 
   /** `beside`: a link stands right before it. */
   type Step =
@@ -269,16 +315,23 @@ export function lookAt(html: string, at: URL): Page {
       if (to) {
         if (CHANNEL.test(to.href) && !/share|intent/i.test(to.href)) channels.add(to.href);
         to.hash = "";
-        const words = wordsOf(node, 200) || one(has["aria-label"] ?? "");
+        const mine = wordsOf(node, 200);
+        const words = mine || labelOf(node, has);
         const stays = bareHost(to.hostname) === bareHost(at.hostname) && to.href !== at.href;
         if (inMenu && stays && words && !menu.has(to.href)) menu.set(to.href, words.slice(0, 60));
-        // Of two links to one place, a picture and its headline, the one that says more names it.
-        if (!inMenu && words && to.href !== at.href && !CHANNEL.test(to.href)) {
+        if (!inMenu && to.href !== at.href && !CHANNEL.test(to.href)) {
           const there = links.get(to.href);
-          links.set(to.href, {
-            words: there && there.words.length >= words.length ? there.words : words.slice(0, 100),
-            inText: inText || there?.inText === true,
-          });
+          const own = says(mine);
+          const row = own ? undefined : (there?.row ?? rowOf(node, mine));
+          // Of two links to one place, a picture and its headline, the headline names it. Of two headlines the longer one.
+          const isBetter =
+            !there || (own === there.own ? words.length > there.words.length : own && !there.own);
+          // An icon beside which nothing stands is told if it stays on the site. One that only leads home is a logo.
+          if (there || words || ((row || stays) && !isHome(to)))
+            links.set(to.href, {
+              ...{ words: isBetter ? words.slice(0, 100) : there.words, row },
+              ...{ own: own || there?.own === true, inText: inText || there?.inText === true },
+            });
         }
         // Two links side by side are two words, also where nothing stands between them.
         if (step.beside) text += " ";
@@ -303,10 +356,19 @@ export function lookAt(html: string, at: URL): Page {
   // In code an address may be written "https:\/\/", also twice over.
   const plain = html.replace(/\\+(["'/]?)/g, (all, next) => next || all);
   const inCode = [...plain.matchAll(FILM_IN_CODE)].flatMap((m) => address(m[1])?.href ?? []);
-  const inside = [...links].filter(([to]) => !menu.has(to));
-  const inOrder = [true, false].flatMap((inText) =>
-    inside.flatMap(([to, l]): [string, string][] => (l.inText === inText ? [[to, l.words]] : [])),
-  );
+  const inside = [...links]
+    .filter(([to]) => !menu.has(to))
+    .map(([address, l]) => ({ address, ...l }));
+  const beside = new Map<string | undefined, number>();
+  for (const { row } of inside) beside.set(row, (beside.get(row) ?? 0) + 1);
+  // Those in the text first, and last those of which there is nothing but the address.
+  const inOrder: Link[][] = [[], [], []];
+  for (const { address, words, own, row, inText } of inside) {
+    const isRow = row && !own && !words.includes(row) && (beside.get(row) ?? 0) <= ROW.links;
+    const rank = !words && !isRow ? 2 : inText ? 0 : 1;
+    inOrder[rank]?.push({ words, ...(isRow && { row }), address });
+  }
+  const told = inOrder.flat();
   const date =
     metas.get("article:published_time") ??
     metas.get("datePublished") ??
@@ -326,8 +388,8 @@ export function lookAt(html: string, at: URL): Page {
       .join("\n"),
     ...{ menu: listed(menu, MOST.menu), films: listed(films, MOST.films) },
     unseen: [...new Set(inCode)].filter((film) => !films.has(film)).slice(0, MOST.films),
-    links: listed(inOrder, MOST.links),
-    ...(inOrder.length > MOST.links && { linksLeft: inOrder.length - MOST.links }),
+    links: told.slice(0, MOST.links),
+    ...(told.length > MOST.links && { linksLeft: told.length - MOST.links }),
     pictures: { ...seen.pictures, said: [...said].slice(0, MOST.pictures) },
     channels: [...channels].slice(0, MOST.channels),
   };

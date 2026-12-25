@@ -238,8 +238,8 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     if (n.cut.aborted) return "left";
     // A file's own title is often the one of the file it was made from.
     if ("title" in look && look.file) {
-      const words = await db.linkWords(run, look.address);
-      look = { ...look, title: withoutNumbers(fileTitle(words, look.title)) };
+      const link = await db.linkWords(run, look.address);
+      look = { ...look, title: withoutNumbers(fileTitle(link, look.title)) };
     }
     const number = talk.pages.size + 1;
     const { text, knows } = pageAnswer(look, {

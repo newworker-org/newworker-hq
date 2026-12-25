@@ -166,6 +166,88 @@ describe("the page reader", () => {
     expect(look).toMatchObject({ linksLeft: 43 });
   });
 
+  describe("a link whose own words say nothing", () => {
+    const AT = "http://www.ornek-katilim.example/raporlar";
+    const ICON = '<div><img alt="" src="/indir.svg"></div>';
+    const linksOf = async (main: string) => {
+      sites = { "www.ornek-katilim.example/raporlar": page(`<main><p>${LONG}</p>${main}</main>`) };
+      const look = await start().open(AT, doors());
+      const links = look.opened === "content" ? look.links : [];
+      return links.map((l) => ({ ...l, address: l.address.replace(/^.*example/, "") }));
+    };
+
+    it("comes with the words beside it, in a box, in a row of a table and in a sentence", async () => {
+      const box = (words: string, to: string) =>
+        `<div id="belge"><div class="cizgi"></div><div class="satir"><p>${words}</p><div><a href="${to}">${ICON}</a></div></div></div>`;
+      expect(
+        await linksOf(
+          `<div>${box("Finansal rapor - 30 Eylül 2026", "/getmedia/1a/rapor-3")}${box("Finansal rapor - 30 Haziran 2026", "/getmedia/2b/rapor-2")}</div>
+           <table><tr><th>Dönem</th><th>Dosya</th></tr>
+             <tr><td>Faaliyet raporu</td><td>30.09.2026 <a href="/f3.pdf"><svg><path d=""/></svg></a></td></tr>
+             <tr><td>30.06.2026</td><td><a href="/f2.pdf">İndir</a> <a href="/f2.xlsx">Excel</a></td></tr></table>
+           <p>Genel kurulun tutanağına <a href="/tutanak">buradan</a> ulaşabilirsiniz.</p>`,
+        ),
+      ).toEqual([
+        { words: "", row: "Finansal rapor - 30 Eylül 2026", address: "/getmedia/1a/rapor-3" },
+        { words: "", row: "Finansal rapor - 30 Haziran 2026", address: "/getmedia/2b/rapor-2" },
+        { words: "", row: "Faaliyet raporu 30.09.2026", address: "/f3.pdf" },
+        { words: "İndir", row: "30.06.2026 İndir Excel", address: "/f2.pdf" },
+        { words: "Excel", row: "30.06.2026 İndir", address: "/f2.xlsx" },
+        {
+          words: "buradan",
+          row: "Genel kurulun tutanağına buradan ulaşabilirsiniz.",
+          address: "/tutanak",
+        },
+      ]);
+    });
+
+    it("is called what its label, its title or its picture says, in this order", async () => {
+      expect(
+        await linksOf(
+          `<a href="/a" aria-label="Yaz kampanyası" title="Yaz">${ICON}</a>
+           <a href="/b" title="Kış  kampanyası"><img alt="Kar" src="/k.jpg"></a>
+           <a href="/c"><picture><img alt="" src="/1.jpg"></picture><img alt="Bahar kampanyası" src="/2.jpg"></a>
+           <a href="/d"><img alt="Uzun uzun anlatılan bir resim" src="/3.jpg"></a><h3><a href="/d">Güz</a></h3>`,
+        ),
+      ).toEqual([
+        { words: "Yaz kampanyası", address: "/a" },
+        { words: "Kış kampanyası", address: "/b" },
+        { words: "Bahar kampanyası", address: "/c" },
+        { words: "Güz", address: "/d" },
+      ]);
+    });
+
+    it("is told by its address alone where nothing stands beside it, if it stays on the site", async () => {
+      const long = "Bu kutuda bir kampanyanın bütün koşulları anlatılıyor. ".repeat(4);
+      expect(
+        await linksOf(
+          `<div><a href="/kampanya/yaz">${ICON}</a><p>${long}</p></div>
+           <section><p>${long}</p><a href="/"><img alt="" src="/logo.png"></a>
+             <a href="https://magaza.example/uygulama">${ICON}</a></section>`,
+        ),
+      ).toEqual([{ words: "", address: "/kampanya/yaz" }]);
+      // It says the least, so it stands behind the others.
+      const both = await linksOf(`<a href="/x">${ICON}</a><p>${long}<a href="/y">Koşullar</a></p>`);
+      expect(both).toEqual([
+        { words: "Koşullar", address: "/y" },
+        { words: "", address: "/x" },
+      ]);
+    });
+
+    it("has nothing of its own beside it where the same words stand beside many: they are a heading", async () => {
+      const logos = (n: number) =>
+        Array.from({ length: n }, (_, i) => `<a href="/m/${i}"><img alt="Marka ${i}"></a>`).join(
+          "",
+        );
+      const rows = async (n: number) =>
+        (await linksOf(`<div><b>Bütün markalarımız</b><div>${logos(n)}</div></div>`)).map(
+          (l) => l.row,
+        );
+      expect(await rows(4)).toEqual(Array(4).fill("Bütün markalarımız"));
+      expect(await rows(5)).toEqual(Array(5).fill(undefined));
+    });
+  });
+
   it("counts the large pictures that say nothing, and gives the words of those that do", async () => {
     sites = {
       "ornek-marka.example/": page(

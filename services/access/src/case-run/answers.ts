@@ -207,7 +207,9 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
       // "/iletisim" of another site was told before: this one is told in full, so each stands for one page.
       const shown = frame.knows.has(short) ? l.address : short;
       knows[shown] = l.address;
-      return `- ${l.words.slice(0, 100)}: ${shown}`;
+      const beside = l.row ? `beside it "${l.row}"` : "";
+      if (l.words !== "") return `- ${l.words.slice(0, 100)}${beside && ` (${beside})`}: ${shown}`;
+      return `- (no words of its own${beside && `, ${beside}`}): ${shown}`;
     });
     return { lines, left: fresh.length - lines.length };
   };

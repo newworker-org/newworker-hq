@@ -4,8 +4,8 @@
 // nobody has read the terms of belongs to the first brand that opens it, whoever's customer that brand is.
 
 import { type AskedPage, type ShutSite, shutSites } from "../../customer/shut-sites.js";
-import { bareHost, type Doors, doorOf } from "../../pages/doors.js";
-import type { Look } from "../../pages/types.js";
+import { bareHost, doorOf } from "../../pages/doors.js";
+import type { Link, Look } from "../../pages/types.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
 import { type Tx, workAgain } from "../tx.js";
@@ -175,15 +175,15 @@ export async function linkWords(
   tx: CustomerTx,
   runId: string,
   address: string,
-): Promise<string | null> {
-  const rows = await tx.query<{ words: string }>(
-    `select l ->> 'words' as words
+): Promise<Link | null> {
+  const rows = await tx.query<{ link: Link }>(
+    `select l as link
        from case_page p, jsonb_array_elements((p.beside -> 'links') || (p.beside -> 'menu')) l
-      where p.run_id = $1 and p.beside is not null and l ->> 'address' = $2 and l ->> 'words' <> ''
+      where p.run_id = $1 and p.beside is not null and l ->> 'address' = $2 and concat(l ->> 'words', l ->> 'row') <> ''
       order by p.at desc, p.id limit 1`,
     [runId, address],
   );
-  return rows[0]?.words ?? null;
+  return rows[0]?.link ?? null;
 }
 
 /**

@@ -239,13 +239,15 @@ describe("a talk", () => {
     const links = [
       { words: "Eylül 2026 raporu", address: at("a") },
       { words: "İndir", address: at("b") },
+      { words: "", row: "Haziran 2026 raporu", address: at("c") },
     ];
     w.web[`${SITE}/`] = page(`${SITE}/`, { title: "Örnek", text: "Raporlar", links });
-    for (const name of ["a", "b"]) w.web[at(name)] = file(name);
+    for (const name of ["a", "b", "c"]) w.web[at(name)] = file(name);
     w.plays(
       OPEN_HOME,
       does("open", { address: at("a") }),
       does("open", { address: at("b") }),
+      does("open", { address: at("c") }),
       "cut",
       "cut",
     );
@@ -256,6 +258,7 @@ describe("a talk", () => {
     expect(kept.map((p) => p.title).toSorted()).toEqual([
       "30.06.2022",
       "Eylül 2026 raporu",
+      "Haziran 2026 raporu",
       "Örnek",
     ]);
     const said = (await stepsOf(run)).filter((s) => s.kind === "page").map((s) => s.message);
