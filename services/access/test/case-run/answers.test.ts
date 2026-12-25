@@ -104,7 +104,7 @@ describe("what a page tells", () => {
     }) as Look;
   const say = (l: Look, more = {}) =>
     pageAnswer(l, {
-      ...{ n: 3, chars: 1000, menu: 120, knows: new Map(), absentNeeds: 600, ...more },
+      ...{ n: 3, chars: 1000, menu: 120, links: 120, knows: new Map(), absentNeeds: 600, ...more },
     });
 
   it("keeps the page's words between two marks, and gives its links as it may open them", () => {
@@ -167,6 +167,21 @@ describe("what a page tells", () => {
       say(look({ menu } as Partial<Look>), { menu: most }).text.match(/- Bölüm/g)?.length;
     expect(count(120)).toBe(50);
     expect(count(10)).toBe(10);
+  });
+  it("names no more links than we want, and says how many it leaves out", () => {
+    const links = Array.from({ length: 50 }, (_, i) => ({
+      ...{ words: `Haber ${i}`, address: `https://ornek.example/haber/${i}` },
+    }));
+    const told = (l: Partial<Look>, more = {}) => say(look({ links, ...l } as Partial<Look>), more);
+    expect(told({}).text).not.toContain("more links");
+    // Ten of them, one of which it has already.
+    const some = told({}, { links: 10, knows: known("https://ornek.example/haber/0") });
+    expect(some.text.match(/- Haber/g)).toHaveLength(10);
+    expect(some.text).toContain("- Haber 10: /haber/10\n(39 more links in it are not told here)");
+    expect(Object.keys(some.knows)).not.toContain("/haber/11");
+    // The reader itself left some out.
+    expect(told({ linksLeft: 43 } as Partial<Look>).text).toContain("(43 more links in it");
+    expect(told({ linksLeft: 1 } as Partial<Look>).text).toContain("(1 more link in it is not");
   });
   it("gives a long page in parts that lose nothing", () => {
     const text = Array.from({ length: 90 }, (_, i) => `Bu ${i}. cümledir.`).join("\n");

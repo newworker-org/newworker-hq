@@ -31,5 +31,6 @@ pdf:
   ms: 10000               # so long it may take. The pages that came until then count
   memory_mb: 600          # so much memory it gets. 3 MB of a hostile file would take 6 GB
   max_bytes: 20971520     # 20 MiB of one file. A press release with pictures takes a few
-  pages_most: 200         # the pages read of one file. max_chars holds too
+  pages_most: 200         # the pages read of one file
+  max_chars: 600000       # the text kept of one file. A bank's report of 90 pages has about 230,000, and its costs stand near the end
 words_days: 14            # after so many days the words of a page a case read are deleted. Its address, title and day stay. A start value

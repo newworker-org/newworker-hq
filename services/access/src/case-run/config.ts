@@ -42,6 +42,7 @@ const shape = z
     effort: parts(z.enum(EFFORTS)),
     answer_tokens: tokens,
     answer_tokens_cut: tokens,
+    links_elsewhere: z.number().int().min(0).max(120),
     page_chars: z.number().int().min(1000).max(100_000),
     menu_elsewhere: z.number().int().min(0).max(200),
     turns_over_lookups: z.number().int().min(5).max(200),
@@ -79,6 +80,7 @@ const shape = z
     ...{
       pageChars: c.page_chars,
       menuElsewhere: c.menu_elsewhere,
+      linksElsewhere: c.links_elsewhere,
       turnsOverLookups: c.turns_over_lookups,
       absentNeedsChars: c.absent_needs_chars,
       checkClaims: c.check_claims,

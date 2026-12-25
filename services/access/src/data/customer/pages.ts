@@ -170,6 +170,22 @@ export async function wordsOf(tx: CustomerTx, pageId: string): Promise<string[] 
   return [p.text, ...all([p.title, p.beside])];
 }
 
+/** What the link to this address says, on the page of this run that was read last and has one. Null: none has. */
+export async function linkWords(
+  tx: CustomerTx,
+  runId: string,
+  address: string,
+): Promise<string | null> {
+  const rows = await tx.query<{ words: string }>(
+    `select l ->> 'words' as words
+       from case_page p, jsonb_array_elements((p.beside -> 'links') || (p.beside -> 'menu')) l
+      where p.run_id = $1 and p.beside is not null and l ->> 'address' = $2 and l ->> 'words' <> ''
+      order by p.at desc, p.id limit 1`,
+    [runId, address],
+  );
+  return rows[0]?.words ?? null;
+}
+
 /**
  * Deletes the words of every page read that many days ago or earlier, and what was said in every run then, because a page
  * may stand in it. One line in the log for each case. Answers how many pages.

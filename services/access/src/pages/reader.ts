@@ -276,10 +276,11 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     const title = withoutNumbers(file.title ?? fileName(url));
     const all = {
       ...{ ...there, title, date: null, changed: file.changed },
-      ...{ text: text.slice(0, config.maxChars), own, pictures: { silent, said: [] } },
+      ...{ text: text.slice(0, config.pdf.charsMost), own, pictures: { silent, said: [] } },
       ...{ menu: [], channels: [], films: [], unseen: [], links: [] },
+      file: true as const,
     };
-    const isHalf = cut || file.pages.length < file.of || text.length > config.maxChars;
+    const isHalf = cut || file.pages.length < file.of || text.length > config.pdf.charsMost;
     if (isHalf) return { ...all, opened: "part", why: "cut" };
     return silent > 0 ? { ...all, opened: "part", why: "picture" } : { ...all, opened: "content" };
   }

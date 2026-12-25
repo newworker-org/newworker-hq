@@ -60,7 +60,7 @@ What it can't do: a forbidding sentence in words that neither code nor the model
 
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
-| `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
+| `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 120 links inside the page (those in its text first, and how many more there are), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
 | `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep. `picture`: some pages of a file show no words | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file we can't read, also a PDF that is broken or locked. `picture`: it is a PDF, and its pages may be pictures. `no_words`: there are none, or they stand in a picture | `empty` |
@@ -78,8 +78,9 @@ What stands behind a tab is read, because a visitor can open it. What a page hid
 A brand's press releases are often PDFs. One opens by the same rules as a page: its site, robots.txt, the pause and the terms. It may hold a site's terms, too. Code: `src/pages/pdf.ts` and `pdf-inside.mjs`, settings: `pdf` in `config/pages.yaml`.
 
 - **Its words come page by page.** A line that ends where the paper ends is put together with the next one. An agent sees "[page 2 of the file]" before the words of that page. A quote may run over to the next page, and code writes down on which page it begins: the source's address ends with `#page=2`, a browser opens the file there, and the page of the case says "sayfa 2".
+- **Its name is the one its link has.** The title inside a file is often left over from an older one ("30.06.2022", "PowerPoint Presentation"), so the words of the link that led to it count. Where they only say "indir" or "PDF", its own title stands.
 - **It gives no day of its own.** The day in the file is the one it was made or changed on, so it says `changed`. A release from last year that was saved again is not news.
-- **It is read in part** when it has more than 200 pages, more than 200,000 characters, more than 20 MB, or takes longer than 10 seconds. Then it says `part`, `cut`, and the pages that came until then count.
+- **It is read in part** when it has more than 200 pages, more than 600,000 characters, more than 20 MB, or takes longer than 10 seconds. Then it says `part`, `cut`, and the pages that came until then count.
 - **A page without words may be a picture,** something out of a scanner. A register prints its notices like that. So such a file says `picture`: `empty` when none of its pages shows words, `part` when some don't. A page that shows nothing but its own number counts as one without words.
   What stands there is unknown and never "not there": code takes no claim that something is missing from it. The page of the case names the file with its link and asks a person to look at it, and so does the page of the run. The same goes for a file we can't open. Once it could be read, nobody is asked any more.
 - **The numbers of people don't leave it.** A register prints a part of somebody's identity number beside the name, a release has a telephone number at its foot. Before the agent reads the text and before it is kept, "•••" takes their place. The finder is the one that guards our searches (`src/model/finders.ts`): identity numbers, telephones, e-mail addresses, IBANs, plates and cards. Beside it, `src/pages/numbers.ts` finds numbers that are printed in part ("12*******34") and whatever stands behind the words "kimlik no". A claim with an identity number in it, whole or in part, is refused wherever it was read.
@@ -102,7 +103,7 @@ What this doesn't hold back: that program could still reach the network, because
 
 ## What it can't reach
 
-It looks up each name itself and connects to the very address it looked at. Nothing private and nothing on this machine, also when a page leads there. It reads 5 MB of a page, counted after it is unpacked, and keeps 200,000 characters.
+It looks up each name itself and connects to the very address it looked at. Nothing private and nothing on this machine, also when a page leads there. It reads 5 MB of a page, counted after it is unpacked, and keeps 200,000 characters. Of a PDF it keeps 600,000: a company's yearly report has its costs in the notes at its end.
 
 ## What is kept
 

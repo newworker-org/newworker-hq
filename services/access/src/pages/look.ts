@@ -32,7 +32,7 @@ const FILM =
 /** The address of a film in the page's code, between two quotation marks. */
 const FILM_IN_CODE =
   /["']((?:https?:)?\/[^"'()<>\s\\]{1,400}?\.(?:mp4|webm|mov|m3u8)(?!\w)(?:\?[^"'()<>\s\\]{0,200})?|https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/embed|player\.vimeo\.com\/video)\/[\w-]{1,40})[^"'()<>\s]{0,200}["']/gi;
-const MOST = { menu: 120, channels: 12, films: 12, links: 40, pictures: 20 };
+const MOST = { menu: 120, channels: 12, films: 12, links: 120, pictures: 20 };
 /** What stands in one of these is the text of the page, and not what stands beside it. */
 const TEXT = /^(main|article|p|h[1-6])$/;
 
@@ -327,6 +327,7 @@ export function lookAt(html: string, at: URL): Page {
     ...{ menu: listed(menu, MOST.menu), films: listed(films, MOST.films) },
     unseen: [...new Set(inCode)].filter((film) => !films.has(film)).slice(0, MOST.films),
     links: listed(inOrder, MOST.links),
+    ...(inOrder.length > MOST.links && { linksLeft: inOrder.length - MOST.links }),
     pictures: { ...seen.pictures, said: [...said].slice(0, MOST.pictures) },
     channels: [...channels].slice(0, MOST.channels),
   };
