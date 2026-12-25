@@ -5,6 +5,7 @@
 //   GET /api/c/hub/plan         every product with its stages, and the tasks of both sides
 //   GET /api/c/hub/stages/:no   one stage whole
 //   GET /api/c/hub/meetings     every meeting, the newest start first
+//   GET /api/c/hub/meetings/search?q=   a word or a decision in the shared notes
 //   GET /api/c/hub/meetings/:no one meeting whole
 //   GET /api/c/hub/requests/:no one request whole, with what was said under it
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
@@ -19,11 +20,13 @@
 import {
   HUB_ACTS,
   HUB_FILE_MAX_BYTES,
+  HUB_SEARCH_LETTERS,
   type HubRefusal,
   hubFileSent,
   hubFrame,
   hubHome,
   hubMeeting,
+  hubMeetingSearch,
   hubMeetings,
   hubPeople,
   hubPlan,
@@ -37,7 +40,7 @@ import { acts, HubRefused, isAct, refusalOf } from "../data/hub/acts.js";
 import { download, keep } from "../data/hub/files.js";
 import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
-import { meeting, meetings } from "../data/hub/meetings.js";
+import { meeting, meetings, search } from "../data/hub/meetings.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
 import { request } from "../data/hub/requests.js";
@@ -114,6 +117,17 @@ export function hubRoutes(platform: Platform, data: Data) {
     // The door is asked for a number that cannot be one too: who may not come in learns nothing of the address.
     const found = await inHub(c, async (tx) => (no === null ? null : stage(tx, no)));
     return found === null ? nothing(c) : c.json(hubStage.parse(found));
+  });
+
+  api.get("/meetings/search", async (c) => {
+    const words = (c.req.query("q") ?? "").trim();
+    const fits = words.length >= HUB_SEARCH_LETTERS.min && words.length <= HUB_SEARCH_LETTERS.max;
+    // As with a number: who may not come in is told that first. A zero byte is in no text.
+    const found = await inHub(c, async (tx) => {
+      if (!fits || words.includes("\0")) throw new HubRefused("bad_request");
+      return search(tx, words);
+    });
+    return c.json(hubMeetingSearch.parse(found));
   });
 
   api.get("/meetings/:no", async (c) => {

@@ -353,6 +353,22 @@ export const hubMeeting = hubMeetingShort
   });
 export type HubMeeting = z.infer<typeof hubMeeting>;
 
+// ---------- meetings: a word or a decision in the shared notes ----------
+/** `q` of GET /api/c/hub/meetings/search. Capitals and small letters are the same, the Turkish way. */
+export const HUB_SEARCH_LETTERS = { min: 2, max: 100 } as const;
+export const hubMeetingFound = z.object({
+  /** The meeting it stands in. */
+  meeting: z.object({ no, title: z.string(), starts_at: moment }),
+  /** The summary of the meeting, what was said about a topic, or a decision. */
+  kind: z.enum(["summary", "note", "decision"]),
+  topic: z.string().nullable(),
+  text: z.string(),
+});
+export type HubMeetingFound = z.infer<typeof hubMeetingFound>;
+/** The newest meetings first, at most thirty lines. */
+export const hubMeetingSearch = z.object({ found: z.array(hubMeetingFound) });
+export type HubMeetingSearch = z.infer<typeof hubMeetingSearch>;
+
 // ---------- requests ----------
 export const hubRequestShort = z.object({
   id,

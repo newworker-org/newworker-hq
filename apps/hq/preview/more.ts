@@ -225,3 +225,58 @@ export const none = {
     return data;
   },
 };
+
+const ABOUT = [
+  "Haftalık rapor gözden geçirildi.",
+  "Yeni kaynakların izni konuşuldu.",
+  "Teklif dosyasının sırası değişti.",
+  "Ekip için erişim listesi güncellendi.",
+  "Ayın sonuçları birlikte okundu.",
+  "Bir sonraki aşamanın günü kararlaştırıldı.",
+];
+
+/** A customer two years in: sixty meetings, so that the list and the calendar are seen full. */
+export const sixty = {
+  name: "Örnek Lojistik",
+  from(data: Customer): Customer {
+    data.frame.company = { ...data.frame.company, name: sixty.name, mark: null };
+    const held = data.meeting["7"];
+    const planned = [data.meeting["9"], data.meeting["10"]];
+    if (!held || !planned[0] || !planned[1]) throw new Error("the sample has changed");
+    const week = 7 * 86_400_000;
+    const last = Date.parse("2026-12-22T10:00:00+03:00");
+    const past = Array.from({ length: 58 }, (_, i) => {
+      const at = new Date(last - (57 - i) * week + 3 * 3_600_000).toISOString().slice(0, 19);
+      const about = ABOUT[i % ABOUT.length] as string;
+      return {
+        ...structuredClone(held),
+        ...{ id: id(), no: i + 1, starts_at: `${at}+03:00`, about, last_time: null },
+        notes: {
+          ...held.notes,
+          items: [{ id: id(), topic: null, text: about, point: null }],
+        },
+        decisions: held.decisions.map((d) => ({ ...d, id: id(), meeting: i + 1 })),
+        tasks: [],
+        files: [],
+        points: held.points.map((p) => ({ ...p, id: id(), file: null, moved_to: null })),
+      };
+    });
+    const ahead = planned.map((m, i) => ({
+      ...structuredClone(m as NonNullable<typeof m>),
+      no: 59 + i,
+      last_time: null,
+      next: null,
+    }));
+    const all = [...past, ...ahead];
+    data.meeting = Object.fromEntries(all.map((m) => [m.no, m]));
+    const short = all.map((m) => ({
+      ...{ id: m.id, no: m.no, title: m.title, product: m.product, starts_at: m.starts_at },
+      ...{ minutes: m.minutes, place: m.place, link: m.link, state: m.state },
+      ...{ moved_from: m.moved_from, notes: m.notes.state, about: m.about, people: m.people },
+      ...{ points: m.points.length, decisions: m.decisions.length },
+    }));
+    data.meetings = { meetings: short.reverse() };
+    data.home.next_meeting = short.find((m) => m.no === 59) ?? null;
+    return data;
+  },
+};
