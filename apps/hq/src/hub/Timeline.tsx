@@ -69,17 +69,23 @@ function Months({ width, x, months, today }: Scale) {
   const at = Math.min(Math.max(today, half), width - half);
   return (
     <svg width={width} height={HEAD} aria-hidden="true" className="block">
-      {months.map((day) => {
+      {months.map((day, i) => {
         const left = x(day);
-        // The word gives way to "Bugün" and to the edge.
-        const free = Math.abs(left + 26 - at) > half + 28 && left + 52 < width;
+        const next = months[i + 1];
+        const end = next ? x(next) : width;
+        // The word gives way to "Bugün" and to the edge: it moves along, or it is left out.
+        const under = left + 54 > at - half && left < at + half;
+        const from = under ? Math.max(left, at + half) + 7 : left + 7;
+        const free = from + 45 < end;
         return (
           <g key={day}>
             <path d={`M${left} 0V${HEAD}`} className="stroke-grey-2" />
             {free && (
-              <text x={left + 7} y="19" className="num fill-grey-5">
+              <text x={from} y="19" className="num fill-grey-5">
                 {monthOf(day)}
-                {day.slice(5, 7) === "01" && months.length > 12 ? ` ${yearOf(day)}` : ""}
+                {day.slice(5, 7) === "01" && months.length > 12 && from + 75 < end
+                  ? ` ${yearOf(day)}`
+                  : ""}
               </text>
             )}
           </g>
