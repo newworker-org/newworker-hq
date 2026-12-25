@@ -8,6 +8,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type PagesConfig, readPagesConfig } from "../../src/pages/config.js";
 import type { Doors } from "../../src/pages/doors.js";
 import { type PageReader, pageReader } from "../../src/pages/reader.js";
+import { lineOf } from "../../src/pages/terms.js";
+import { fileOf, pictureFile, wordsFile, wrapped } from "./sample-pdf.js";
 
 const LONG =
   "Örnek Marka sabunu elle yapar ve her kalıbın üstünde yapan ustanın adı durur. Bu yazı, sayfanın bir şey gösterdiğini belli edecek kadar uzundur.";
@@ -632,6 +634,104 @@ describe("the page reader", () => {
     expect(look.opened === "content" && look.text.split("\n").slice(1)).toEqual([
       ...["Dolu kutu", "Dolu", "Bu sayfa Yükleniyor… yazmaz", "Geç gelen liste"],
     ]);
+  });
+
+  describe("a PDF", () => {
+    const pdf =
+      (body: Buffer, type = "application/pdf"): Answer =>
+      (_req, res) =>
+        res.writeHead(200, { "content-type": type }).end(body);
+    const AT = "http://www.ornek-marka.example/basin/B%C3%BClten%20Temmuz.pdf";
+    const at = "www.ornek-marka.example/basin/B%C3%BClten%20Temmuz.pdf";
+    const FIRST = `Örnek Saat yeni filmini yayınladı. ${LONG}`;
+    const SECOND = "Filmi Örnek Ajans hazırladı.";
+
+    it("is read like a page, with a sign between its own pages", async () => {
+      for (const type of ["application/pdf", "application/octet-stream", "text/html"]) {
+        sites = { [at]: pdf(wordsFile([wrapped(FIRST), [SECOND]]), type) };
+        const look = await start().open(AT, doors());
+        expect(look).toMatchObject({
+          ...{ opened: "content", title: "Bülten Temmuz.pdf", date: null, links: [], menu: [] },
+          text: `${FIRST}\f${SECOND}`,
+        });
+      }
+    });
+
+    it("whose pages are pictures says so, and one that can't be read is a file", async () => {
+      sites = { [at]: pdf(pictureFile()) };
+      const none = { opened: "empty", why: "picture" };
+      expect(await start().open(AT, doors())).toMatchObject(none);
+      // One page of it has words. What stands on the others nobody saw.
+      sites = { [at]: pdf(wordsFile([wrapped(FIRST), [], ["3"]])) };
+      expect(await start().open(AT, doors())).toMatchObject({
+        ...{ opened: "part", why: "picture", pictures: { silent: 2, said: [] } },
+        text: `${FIRST}\f\f3`,
+      });
+      sites = { [at]: pdf(Buffer.from(`%PDF-1.7\n${"kırık ".repeat(5_000)}`)) };
+      const broken = { opened: "empty", why: "not_a_page" };
+      expect(await start().open(AT, doors())).toMatchObject(broken);
+    });
+
+    it("gives no number of a person: not a telephone, not an identity number, not a part of one", async () => {
+      const person = "Örnek Kişi (10000000146), Örnek Biri 12*******46, 0532 123 45 67.";
+      const info = { Title: "Örnek Kişi 10000000146" };
+      sites = { [at]: pdf(wordsFile([[...wrapped(FIRST), person]], { info })) };
+      const look = await start().open(AT, doors());
+      expect(look).toMatchObject({ opened: "content", title: "Örnek Kişi •••" });
+      expect("text" in look && look.text).toContain("Örnek Kişi (•••), Örnek Biri •••, •••.");
+      expect(JSON.stringify(look)).not.toMatch(/10000000146|\*46|123 45/);
+    });
+
+    it("with 2,000 pages is read in part", async () => {
+      const pages = Array.from({ length: 2_000 }, (_, i) => [`Sayfa ${i + 1} burada durur.`]);
+      sites = { [at]: pdf(wordsFile(pages)) };
+      const look = await start().open(AT, doors());
+      expect(look).toMatchObject({ opened: "part", why: "cut" });
+      const words = "text" in look ? look.text.split("\f") : [];
+      expect([words.length, words.at(-1)]).toEqual([200, "Sayfa 200 burada durur."]);
+    });
+
+    it("may be larger than a page, and is not taken without end", async () => {
+      const large = Buffer.concat([wordsFile([wrapped(FIRST)]), Buffer.alloc(150_000, " ")]);
+      const less = { maxBytes: 100_000 };
+      sites = { [at]: pdf(large) };
+      expect(await start(less).open(AT, doors())).toMatchObject({ opened: "content" });
+      const least = { ...less, pdf: { ...CONFIG.pdf, maxBytes: 100_000 } };
+      expect(await start(least).open(AT, doors())).toMatchObject({ opened: "part", why: "cut" });
+    });
+
+    it("follows the rules of a page: robots.txt, the terms, the time", async () => {
+      sites = {
+        [at]: pdf(wordsFile([wrapped(FIRST)])),
+        "www.ornek-marka.example/robots.txt": text("User-agent: *\nDisallow: /basin/"),
+      };
+      expect(await start().open(AT, doors())).toMatchObject({ opened: "shut", why: "robots" });
+      expect(await start().open(AT, doors({ first: null }))).toMatchObject({ why: "terms" });
+      expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt"]);
+      const slow = fileOf([`BT /F1 12 Tf ${"(a) Tj ".repeat(6_000_000)} ET`]);
+      sites = { [at]: pdf(slow) };
+      const short = { pdf: { ...CONFIG.pdf, ms: 800 } };
+      const late = { opened: "failed", why: "time" };
+      expect(await start(short).open(AT, doors())).toMatchObject(late);
+    });
+
+    it("may hold the terms of a site", async () => {
+      const said = "Sitenin içeriği izinsiz";
+      sites = {
+        "www.ornek-marka.example/": page(
+          `<p>${LONG}</p><a href="/kosullar.pdf">Kullanım koşulları</a>`,
+        ),
+        "www.ornek-marka.example/kosullar.pdf": pdf(
+          wordsFile([[...wrapped(LONG), said], ["kopyalanamaz."]]),
+        ),
+      };
+      const seen = await start().terms("http://www.ornek-marka.example/", doors());
+      expect(lineOf(seen, 100_000)).toMatchObject({
+        ...{ verdict: "ask", why: "copying" },
+        address: "http://www.ornek-marka.example/kosullar.pdf",
+        sentence: `${said} kopyalanamaz.`,
+      });
+    });
   });
 
   it("takes no orders: not from a robots.txt, and not from a page", async () => {

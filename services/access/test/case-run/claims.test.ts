@@ -82,6 +82,23 @@ const ANSWERS = {
 };
 
 describe("a piece of a researcher's work", () => {
+  it("of a file names the page of the file on which its quote stands", async () => {
+    const at = "https://ornek-ambalaj.example/basin/bulten.pdf";
+    const file = page(1, { address: at });
+    const words = async () => [
+      "Basın bülteni\fÖrnek Holding çatısı\faltında üretiyoruz.",
+      "bulten",
+    ];
+    const of = async (quote: string) => {
+      const { said, text } = await talk([file], { words }).hand({ claims: [{ ...OWNER, quote }] });
+      const took = said.took as { claims: { source: { address: string } }[] } | undefined;
+      return took?.claims[0]?.source.address ?? text;
+    };
+    expect(await of("altında üretiyoruz")).toBe(`${at}#page=3`);
+    expect(await of("Örnek Holding çatısı altında")).toBe(`${at}#page=2`);
+    expect(await of("Örnek Holding'in altında")).toMatch(/does not say this/);
+  });
+
   it("takes a claim by the number of its page: address, title, day and hour are the page's", async () => {
     const t = talk();
     const { said, text } = await t.hand({ claims: [OWNER, BUYER] });
@@ -178,6 +195,14 @@ describe("a piece of a researcher's work", () => {
     expect(said.refused).toEqual(["claim d"]);
     expect((await t.hand({ claims: [TROUBLE] })).text).toMatch(/^Taken: d\./);
   });
+  it("takes no identity number, also not a part of one, wherever it was read", async () => {
+    for (const text of ["Sahibi Örnek Kişi, 12*******46.", "Sahibi Örnek Kişi (10000000146)."]) {
+      const { said, text: told } = await talk().hand({ claims: [{ ...OWNER, text }] });
+      expect(said.took).toBeUndefined();
+      expect(told).toMatch(/a: leave the identity number out/);
+    }
+  });
+
   it("says it when it can't read a piece at all", async () => {
     const { said, text } = await talk().hand({ claims: "a, b" });
     expect(text).toMatch(/^Nothing was taken\./);

@@ -100,7 +100,8 @@ function toCheck(c: RunCase, asked: ReadonlySet<number>, most: number): number[]
       .slice(0, most);
   const pages = new Map<string, number[]>();
   for (const k of facts) {
-    const page = k.address ?? k.lookedAt?.[0]?.address ?? "";
+    // Without the page of a file: the file is one address.
+    const page = (k.address ?? k.lookedAt?.[0]?.address ?? "").replace(/#.*$/, "");
     pages.set(page, [...(pages.get(page) ?? []), k.no]);
   }
   const batch: number[] = [];

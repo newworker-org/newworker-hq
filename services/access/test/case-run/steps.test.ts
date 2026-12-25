@@ -53,8 +53,8 @@ describe("the order of a run", () => {
 describe("the check", () => {
   it("gives each group of claims a talk of its own, the claims of one page together", () => {
     const at = (no: number, page: string) => claim(no, { address: `${SITE}/${page}` });
-    const claims = [at(1, "a"), at(2, "b"), at(3, "a"), at(4, "b"), at(5, "c")];
-    // Two of page a. The two of page b are one too many for three, and page c fits.
+    const claims = [at(1, "a"), at(2, "b"), at(3, "a#page=2"), at(4, "b"), at(5, "c")];
+    // Two of page a, a file whose second page one of them names. The two of page b are one too many for three, and page c fits.
     expect(next({ claims }, GATHERED)).toEqual({
       ...{ do: "talk", part: "check", talk: 2, about: [1, 3, 5] },
     });

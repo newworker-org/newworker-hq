@@ -22,6 +22,12 @@ const shape = z
     max_bytes: z.number().int().min(100_000),
     max_chars: z.number().int().min(1000),
     min_chars: z.number().int().min(1),
+    pdf: z.strictObject({
+      ms: z.number().int().min(500).max(60_000),
+      memory_mb: z.number().int().min(200).max(2000),
+      max_bytes: z.number().int().min(100_000),
+      pages_most: z.number().int().min(1).max(2000),
+    }),
     words_days: z.number().int().min(1).max(90),
   })
   .transform((c) => ({
@@ -43,6 +49,10 @@ const shape = z
       maxChars: c.max_chars,
       minChars: c.min_chars,
       wordsDays: c.words_days,
+    },
+    pdf: {
+      ...{ ms: c.pdf.ms, memoryMb: c.pdf.memory_mb, maxBytes: c.pdf.max_bytes },
+      ...{ pagesMost: c.pdf.pages_most, charsMost: c.max_chars },
     },
   }));
 export type PagesConfig = z.output<typeof shape>;

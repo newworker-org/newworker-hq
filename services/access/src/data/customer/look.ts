@@ -56,8 +56,8 @@ export async function shelf(tx: CustomerTx): Promise<Shelf> {
   return rows[0] ?? refuse("There is no such customer");
 }
 
-/** What the page of a case needs beside the case: names only, by the ids that stand in it, the films nobody saw, and the
- * sites we stayed out of. */
+/** What the page of a case needs beside the case: names only, by the ids that stand in it, the films nobody saw, the files
+ * nobody read, and the sites we stayed out of. */
 export type Names = {
   name: string;
   time_zone: string;
@@ -65,6 +65,8 @@ export type Names = {
   people: { id: string; name: string }[];
   /** Films whose address stands only in the code of a page, so the reader couldn't say whether a visitor sees them. */
   films?: { page: string; film: string }[];
+  /** Files whose words nobody read: their pages may be pictures, all of them or some, or no program of ours can open them. */
+  files?: { address: string; opened: string; why: string }[];
   /** The sites a program of ours was kept out of, and why. */
   sites?: ShutSite[];
 };
@@ -79,7 +81,12 @@ export async function names(tx: CustomerTx, caseId: string): Promise<Names> {
             (select coalesce(json_agg(json_build_object('page', f.address, 'film', f.film) order by f.at, f.i), '[]') from (
                select distinct on (x.film) p.address, x.film, p.at, x.i
                  from case_page p, jsonb_array_elements_text(p.beside -> 'unseen') with ordinality as x (film, i)
-                where p.case_id = $1 order by x.film, p.at) f) as films
+                where p.case_id = $1 order by x.film, p.at) f) as films,
+            -- As each was opened last: one that could be read since then waits for nobody.
+            (select coalesce(json_agg(json_build_object('address', f.address, 'opened', f.opened, 'why', f.why) order by f.at), '[]') from (
+               select distinct on (coalesce(p.final_address, p.address)) coalesce(p.final_address, p.address) as address, p.opened, p.why, p.at
+                 from case_page p where p.case_id = $1 order by coalesce(p.final_address, p.address), p.at desc, p.id) f
+              where f.why in ('picture', 'not_a_page')) as files
        from customer c`,
     [caseId],
   );

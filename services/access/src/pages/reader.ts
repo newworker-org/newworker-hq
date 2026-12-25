@@ -17,7 +17,10 @@ import type { PagesConfig } from "./config.js";
 import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
 import { lookAt } from "./look.js";
+import { withoutNumbers } from "./numbers.js";
+import { type Pdf, pdfReader } from "./pdf.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "./robots.js";
+import { isSilent, SHEET } from "./sheets.js";
 import { readTerms } from "./site-terms.js";
 import type { Asked, Look, TermsSeen } from "./types.js";
 import { TooLong, within } from "./within.js";
@@ -29,9 +32,11 @@ export type PageReader = {
   terms(address: string, doors: Doors, stopped?: AbortSignal): Promise<TermsSeen>;
 };
 
+/** What an address gave. "file": it is a PDF, and these are its words. Null: one that can't be read. */
+export type Came = Got & { file?: Pdf | null };
 /** What came of an address, and where it stands. An address in its place: the page sends its reader on. */
 export type See<T> = (
-  got: Got,
+  got: Came,
   url: URL,
   there: Asked & { final: string; status: number },
 ) => T | URL;
@@ -45,7 +50,7 @@ export type Bring = <T>(
 ) => Promise<T | NoLook>;
 
 /** Runs a wait that doesn't count against the time of a page. */
-type Aside = (wait: Promise<void>) => Promise<void>;
+type Aside = <T>(wait: Promise<T>) => Promise<T>;
 /** A time limit that stands still during such a wait. */
 function limitOf(ms: number, over: () => void): { aside: Aside; end(): void } {
   let left = ms;
@@ -56,7 +61,7 @@ function limitOf(ms: number, over: () => void): { aside: Aside; end(): void } {
       clearTimeout(timer);
       left -= performance.now() - began;
       try {
-        await wait;
+        return await wait;
       } finally {
         began = performance.now();
         timer = setTimeout(over, Math.max(0, left));
@@ -66,11 +71,28 @@ function limitOf(ms: number, over: () => void): { aside: Aside; end(): void } {
   };
 }
 
+type Bytes = (headers: Got["headers"]) => number;
+
 /** A wall that asks for a person, whatever status it comes with. */
 const WALL =
   /^(just a moment|attention required|access denied|request rejected|are you a robot|bir dakika lütfen|güvenlik doğrulaması)/i;
 const HOPS_MOST = 5;
 const ROBOTS_BYTES = 524_288;
+
+/** What says of itself that it is a PDF, however it was sent. */
+const isPdf = (got: Got) =>
+  got.body.subarray(0, 5).equals(Buffer.from("%PDF-")) ||
+  (!/html/i.test(got.headers["content-type"] ?? "") &&
+    got.body.subarray(0, 1024).includes("%PDF-"));
+/** The last piece of an address, as a name for the file that stands there. */
+function fileName(url: URL): string {
+  const last = url.pathname.split("/").at(-1) ?? "";
+  try {
+    return decodeURIComponent(last) || url.hostname;
+  } catch {
+    return last;
+  }
+}
 
 export function pageReader({ config, ...line }: { config: PagesConfig } & Line): PageReader {
   /** A site's robots.txt, null when nobody could read it, and until when it holds. */
@@ -79,8 +101,13 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
   const next = new Map<string, number>();
   /** When a page of a site was asked for last. */
   const lastPage = new Map<string, number>();
+  const pdf = pdfReader(config.pdf);
   let free = config.pagesAtOnce;
   const waiting: (() => void)[] = [];
+
+  /** How much is taken of a page, and of a file that says it is a PDF. */
+  const mostOf: Bytes = (headers) =>
+    /pdf/i.test(headers["content-type"] ?? "") ? config.pdf.maxBytes : config.maxBytes;
 
   function readable(raw: string): URL | null {
     if (!checkAddress(raw, []).ok) return null;
@@ -90,7 +117,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     return url.port === "" && isName ? url : null;
   }
 
-  async function ask(url: URL, maxBytes: number, signal: AbortSignal): Promise<Got> {
+  async function ask(url: URL, maxBytes: Bytes, signal: AbortSignal): Promise<Got> {
     const now = Date.now();
     const from = Math.max(now, next.get(url.hostname) ?? 0);
     next.set(url.hostname, from + config.hostPauseMs);
@@ -98,7 +125,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     signal.throwIfAborted();
     const headers = {
       ...{ "user-agent": config.userAgent, "accept-language": "tr,en;q=0.7" },
-      accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
+      accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.8",
     };
     return get(url, { ...line, headers, maxBytes, signal });
   }
@@ -107,7 +134,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
   async function robotsOf(site: URL, signal: AbortSignal): Promise<string | null> {
     let url: URL | null = new URL("/robots.txt", site);
     for (let hop = 0; url !== null && hop <= HOPS_MOST; hop += 1) {
-      const got: Got = await ask(url, ROBOTS_BYTES, signal);
+      const got: Got = await ask(url, () => ROBOTS_BYTES, signal);
       const { status, headers } = got;
       if (status >= 200 && status < 300) return got.body.toString("utf8");
       if (status >= 300 && status < 400 && headers.location)
@@ -207,7 +234,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         await aside(turn(url, been.has(site) ? 0 : rule.pauseMs, signal));
         been.add(site);
         if (door === "unread" && !(await doors.first?.(site))) return shut("terms");
-        got = await ask(url, config.maxBytes, signal);
+        got = await ask(url, mostOf, signal);
       } catch (cause) {
         if (cause instanceof NotPublic) return shut("address");
         throw cause;
@@ -224,7 +251,10 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
       }
       if (status >= 400 || headers["cf-mitigated"] !== undefined)
         return { ...there, opened: "refused" };
-      const seen = within(config.readMs, () => see(got, url, there));
+      const file = status < 300 && isPdf(got) ? await aside(pdf(got.body, signal)) : undefined;
+      if (file && "fault" in file && file.fault === "time") throw new TooLong();
+      const came: Came = file ? { ...got, file: "fault" in file ? null : file } : got;
+      const seen = within(config.readMs, () => see(came, url, there));
       const led = seen instanceof URL ? readable(seen.href) : null;
       if (led === null) return seen as T;
       url = led;
@@ -232,8 +262,32 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     throw new Error("it leads round in a circle");
   }
 
+  /** What a file says: words, and nothing that leads on. The numbers of people in it stay out. */
+  function fileSeen(
+    { cut, file }: Came & { file: Pdf },
+    url: URL,
+    there: Parameters<See<Look>>[2],
+  ): Look {
+    const pages = file.pages.map(withoutNumbers);
+    const text = pages.join(SHEET);
+    const own = pages.reduce((n, words) => n + words.length, 0);
+    if (own < config.minChars) return { ...there, opened: "empty", why: "picture" };
+    const silent = pages.filter(isSilent).length;
+    const title = withoutNumbers(file.title ?? fileName(url));
+    const all = {
+      ...{ ...there, title, date: null, changed: file.changed },
+      ...{ text: text.slice(0, config.maxChars), own, pictures: { silent, said: [] } },
+      ...{ menu: [], channels: [], films: [], unseen: [], links: [] },
+    };
+    const isHalf = cut || file.pages.length < file.of || text.length > config.maxChars;
+    if (isHalf) return { ...all, opened: "part", why: "cut" };
+    return silent > 0 ? { ...all, opened: "part", why: "picture" } : { ...all, opened: "content" };
+  }
+
   /** What stands on a page, or the address it sends its reader on to by itself. */
   const page: See<Look> = (got, url, there) => {
+    if (got.file) return fileSeen({ ...got, file: got.file }, url, there);
+    if (got.file === null) return { ...there, opened: "empty", why: "not_a_page" };
     const type = got.headers["content-type"] ?? "text/html";
     if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
     const { scripts, leads, waits, ...seen } = lookAt(textOf(got.body, type), url);

@@ -27,7 +27,7 @@ On the page of a case the same can be done with forms ([contracts/api.md](contra
 `/cases/runs/<run>`, for our own people. The code is `services/access/src/customer/run-page.ts`.
 
 - **First how it stands,** in one line: working and on what, waiting and for whom, done, or stopped and why. A run that rests because of HQ's switch or a service says since when. Then its time, its lookups and its money against its limit.
-- **Then what a person has to know:** the parts that weren't done and the questions nobody looked at, when it stopped before its end. The claims nobody checked. The claims that were refused twice, with their question. The sites we stayed out of, and why. The pages we couldn't read, never as pages that aren't there. What the agent leaves as a note.
+- **Then what a person has to know:** the parts that weren't done and the questions nobody looked at, when it stopped before its end. The claims nobody checked. The claims that were refused twice, with their question. The sites we stayed out of, and why. The files a person has to look at, because their pages may be pictures or no program of ours can open them. The pages we couldn't read, never as pages that aren't there. What the agent leaves as a note.
 - **"Koddan dönen istekler"** lists what an agent wanted and code didn't let it do: an address nobody gave it, words that would have told somebody outside whom the customer looks at, a tool it doesn't have. After a page that gives orders this is the first place to look.
 - **Every step** with its time and its cost, by part, and their sum.
 - **The order:** who gave it, the depth, the models, the day of each price, and which way of searching brought what.

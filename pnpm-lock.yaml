@@ -199,6 +199,9 @@ importers:
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
+      pdfjs-dist:
+        specifier: ^5.7.284
+        version: 5.7.284
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -215,9 +218,6 @@ importers:
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
-      pdfjs-dist:
-        specifier: ^5.7.284
-        version: 5.7.284
       playwright-core:
         specifier: 1.63.0
         version: 1.63.0

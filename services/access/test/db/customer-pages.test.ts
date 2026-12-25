@@ -214,6 +214,28 @@ describe("a page that was read for a case", () => {
     ]);
   });
 
+  it("that is a file nobody could read is named on the page of its case, until it is read", async () => {
+    const { newCase } = await newCustomer();
+    const caseId = await newCase("Örnek Ambalaj");
+    const at = (name: string) => `https://ornek.example/${name}.pdf`;
+    const keep = (look: object) =>
+      db.keepPage({ caseId, who: RESEARCHER, look: { at: AT, ...look } as Look });
+    const none = { opened: "empty", status: 200 };
+    await keep({ ...none, address: at("gazete"), final: at("sayi-7"), why: "picture" });
+    await keep({ ...none, address: at("ilan"), final: at("ilan"), why: "not_a_page" });
+    await keep(page(at("rapor"), { opened: "part", why: "picture" }));
+    await keep({ ...none, address: at("bos"), final: at("bos"), why: "no_words" });
+    const files = async () => (await db.toLookAt(caseId)).names.files;
+    expect(await files()).toEqual([
+      { address: at("sayi-7"), opened: "empty", why: "picture" },
+      { address: at("ilan"), opened: "empty", why: "not_a_page" },
+      { address: at("rapor"), opened: "part", why: "picture" },
+    ]);
+    await keep({ ...none, address: at("ilan"), final: at("ilan"), why: "not_a_page" });
+    await keep(page(at("ilan")));
+    expect((await files())?.map((f) => f.address)).toEqual([at("sayi-7"), at("rapor")]);
+  });
+
   it("names the sites that stayed shut on the page of its case, with what stands in their terms", async () => {
     const { by, newCase } = await newCustomer();
     const quote = "Yazılar izinsiz alıntılanamaz.";

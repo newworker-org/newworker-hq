@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries a built image of the test copy the way the Worker in front runs it: its three programs with a real, empty database.
 # Does the page server give the page, does it refuse a visitor without a sign-in, does it say whether a job runs, does its
-# browser open, and does all of it stop when asked. Numbers only.
+# browser open, does it read a PDF, and does all of it stop when asked. Numbers only.
 #   pnpm with-db bash infra/test/try-image.sh <image>
 set -euo pipefail
 image="$1"
@@ -35,6 +35,23 @@ if ! docker exec "$name" node --input-type=module -e "
   docker logs "$name"
   exit 1
 fi
+# The program that opens a stranger's PDF, with the same limits as in services/access/src/pages/pdf.ts.
+inside=/app/services/access/dist/cli/pdf-inside.mjs
+read="$(docker exec --interactive "$name" /bin/sh -c 'ulimit -d 614400 && exec node --disallow-code-generation-from-strings \
+  --no-warnings --permission --allow-fs-read="$1" --max-old-space-size=300 "$1" 5 1000' sh "$inside" << 'PDF'
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >> endobj
+4 0 obj << /Length 43 >> stream
+BT /F 12 Tf 20 200 Td (Two words) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+trailer << /Size 6 /Root 1 0 R >>
+PDF
+)"
+echo "a PDF: $(tail -2 <<< "$read" | tr '\n' ' ')"
+if ! grep -q '"text":"Two words"' <<< "$read"; then exit 1; fi
 start=$(date +%s%N)
 docker stop --time 45 "$name" > /dev/null
 code="$(docker inspect "$name" --format '{{.State.ExitCode}}')"

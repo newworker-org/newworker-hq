@@ -7,6 +7,7 @@
 // can't make it carry our words out in an address that somebody made up.
 
 import { bareHost } from "../pages/doors.js";
+import { numbered } from "../pages/sheets.js";
 import type { Link, Look, Seen } from "../pages/types.js";
 import { normalise } from "../search/address.js";
 import type { Found } from "./parallel.js";
@@ -126,10 +127,13 @@ export const partLine = (page: number, part: number, of: number) =>
     : `This is part ${part} of ${of}, the last one.`;
 export const framedPart = (text: string) => framed("page", [text]).join("\n");
 
+const NOT_READ =
+  "So what stands there is unknown, not missing, and a person is asked to look at this file";
 const NOTHING = {
   needs_browser: "A script would write them",
-  not_a_page: "It is a file, not a page",
-  no_words: "There are none",
+  not_a_page: "It is a file we can't read",
+  picture: `Its pages may be pictures, which we can't read. ${NOT_READ}`,
+  no_words: "There are none, or they stand in a picture",
 };
 const SHUT = {
   address: "It is no public web address",
@@ -143,14 +147,22 @@ const SHUT = {
 const FAILED = {
   ...{ network: "The line broke", time: "It took too long", stopped: "The run was stopped" },
 };
+function half({ why, pictures: { silent } }: Extract<Look, { opened: "part" }>): string {
+  switch (why) {
+    case "cut":
+      return "It is longer than what we read of a page.";
+    case "picture":
+      return `${silent} of its pages ${silent === 1 ? "shows no words and may be a picture" : "show no words and may be pictures"}, which we can't read. ${NOT_READ}.`;
+    case "script":
+      return "The rest waits for a script, so what we don't see may still be there.";
+  }
+}
 function how(look: Look): string {
   switch (look.opened) {
     case "content":
       return "it opened.";
     case "part":
-      return look.why === "cut"
-        ? "only a part of it opened. It is longer than what we read of a page."
-        : "only a part of it opened. The rest waits for a script, so what we don't see may still be there.";
+      return `only a part of it opened. ${half(look)}`;
     case "refused":
       return `it did not open. The site refused (${look.status}).`;
     case "empty":
@@ -200,7 +212,7 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
       });
   const list = (name: string, lines: string[]) => (lines.length > 0 ? [name, ...lines] : []);
 
-  const { text, of } = partOf(look.text, frame.chars, 1) ?? { text: "", of: 1 };
+  const { text, of } = partOf(numbered(look.text), frame.chars, 1) ?? { text: "", of: 1 };
   const seen: Seen = look;
   const said = seen.pictures.said.map((s) => `"${s}"`).join("; ");
   const page = [
@@ -228,7 +240,7 @@ export function pageAnswer(look: Look, frame: PageFrame): Told {
           `It has only ${seen.own} letters of its own. Quote what stands there, and never say because of it that something is missing.`,
         ]
       : []),
-    ...(silent > 0
+    ...(silent > 0 && !(look.opened === "part" && look.why === "picture")
       ? [
           `${silent} large ${silent === 1 ? "picture" : "pictures"} on it carry no words. What they show can't be read here.`,
         ]

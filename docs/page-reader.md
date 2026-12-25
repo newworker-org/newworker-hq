@@ -50,7 +50,7 @@ The first time a run wants a page of a site without a line, a program reads the 
 - **A link that leads to nothing** (404 or 410) is passed over when another page of terms was read.
 - **An error of the site gives no line.** The line broke, it took too long, or the model gave no answer that code can read. The site stays shut for this run, the run's page says so, and the next run tries again. One run asks a site once, and reads the terms of `sites_most` sites at most.
 - **It costs the agent no lookup.** What the model costs stands in the run, in a part of its own ("Sitelerin şartları"). The run's page shows each site with its line, the sentence and its page.
-- **No text of a stranger can hold up the program.** While our code works on a text nothing else runs, and the time limit of a page can't cut it. So such work takes about as long as the text is, never many times that: an address in a map ends after 2,100 letters, a map holds up to 50,000 of them, and a text without a full stop is read in pieces of 1,500 letters that overlap by 400. What takes longer than 3 seconds all the same (`read_ms` in `config/pages.yaml`) is stopped, and the page counts as `failed`, `time`. `test/pages/ugly.test.ts` holds the ugliest texts we know of, for every page, map and robots.txt.
+- **No text of a stranger can hold up the program.** While our code works on a text nothing else runs, and the time limit of a page can't cut it. So such work takes about as long as the text is, never many times that: an address in a map ends after 2,100 letters, a map holds up to 50,000 of them, and a text without a full stop is read in pieces of 1,500 letters that overlap by 400. What takes longer than 3 seconds all the same (`read_ms` in `config/pages.yaml`) is stopped, and the page counts as `failed`, `time`. `test/pages/ugly.test.ts` holds the ugliest texts we know of, for every page, map, robots.txt and PDF.
 - **The page of the case** names the sites we stayed out of, with the sentence and its address ([customer-files.md](contracts/customer-files.md), "The page of a case").
 - **The terms are data.** Orders in them change nothing: the answer is a list of sentences, and each has to stand in the text.
 
@@ -61,9 +61,9 @@ What it can't do: a forbidding sentence in words that neither code nor the model
 | `opened` | What it means | In a claim |
 | --- | --- | --- |
 | `content` | The page was read: its text, its title, the day it gives for itself (none for a home page: its code says when the site was set up, and that is no day of its words), the links in its menu and foot, up to 40 links inside the page (those in its text first), the channels it names, the films that stand on it, those whose address stands only in its code (nobody saw whether a script shows them, so the page of the case asks a person to watch them), and its large pictures: how many say nothing, and the words the others carry | `content` |
-| `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep | `part` |
+| `part` | We saw a part of it, and `why` says what is missing. `script`: a box on the page still waits for its script, or only its menu and its foot came. `cut`: the page is longer than what we keep. `picture`: some pages of a file show no words | `part` |
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
-| `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |
+| `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file we can't read, also a PDF that is broken or locked. `picture`: it is a PDF, and its pages may be pictures. `no_words`: there are none, or they stand in a picture | `empty` |
 | `shut` | We did not open it, and `why` says for which of the reasons above | `refused` |
 | `failed` | Nobody refused: the line broke, it took longer than 45 seconds, our own work on its text took longer than 3, or our run was stopped. It may be tried again | not opened |
 
@@ -73,13 +73,32 @@ What stands behind a tab is read, because a visitor can open it. What a page hid
 
 **How much of a page is its own** (`own`): the letters without its menu and foot. A page with fewer than `absent_needs_chars` (`config/case-run.yaml`) may be quoted, and a claim that something is missing can't rest on it. A site that is closed for work opens like any other.
 
+## A PDF
+
+A brand's press releases are often PDFs. One opens by the same rules as a page: its site, robots.txt, the pause and the terms. It may hold a site's terms, too. Code: `src/pages/pdf.ts` and `pdf-inside.mjs`, settings: `pdf` in `config/pages.yaml`.
+
+- **Its words come page by page.** A line that ends where the paper ends is put together with the next one. An agent sees "[page 2 of the file]" before the words of that page. A quote may run over to the next page, and code writes down on which page it begins: the source's address ends with `#page=2`, a browser opens the file there, and the page of the case says "sayfa 2".
+- **It gives no day of its own.** The day in the file is the one it was made or changed on, so it says `changed`. A release from last year that was saved again is not news.
+- **It is read in part** when it has more than 200 pages, more than 200,000 characters, more than 20 MB, or takes longer than 10 seconds. Then it says `part`, `cut`, and the pages that came until then count.
+- **A page without words may be a picture,** something out of a scanner. A register prints its notices like that. So such a file says `picture`: `empty` when none of its pages shows words, `part` when some don't. A page that shows nothing but its own number counts as one without words.
+  What stands there is unknown and never "not there": code takes no claim that something is missing from it. The page of the case names the file with its link and asks a person to look at it, and so does the page of the run. The same goes for a file we can't open. Once it could be read, nobody is asked any more.
+- **The numbers of people don't leave it.** A register prints a part of somebody's identity number beside the name, a release has a telephone number at its foot. Before the agent reads the text and before it is kept, "•••" takes their place. The finder is the one that guards our searches (`src/model/finders.ts`): identity numbers, telephones, e-mail addresses, IBANs, plates and cards. Beside it, `src/pages/numbers.ts` finds numbers that are printed in part ("12*******34") and whatever stands behind the words "kimlik no". A claim with an identity number in it, whole or in part, is refused wherever it was read.
+
+**The file is a stranger's, and it may be made to do harm.** 3 MB of one can unpack into gigabytes. So a program of its own opens it, one file at a time, and only that program breaks:
+
+- The system gives it 600 MB and no more. After its time it is stopped.
+- It gets the file and no setting of ours, so no key. It may read its own code and nothing beside it, write nothing, start nothing, and turn no text into code.
+- Nothing in the file is run or drawn. Its links are not told to the agent, so nobody can follow them.
+
+What this doesn't hold back: that program could still reach the network, because Node can't forbid it. Nothing in it asks for an address.
+
 ## What it can't see
 
 - **A part that only a script writes, when nothing on the page says so.** `part` rests on what a visitor would see waiting: words in braces (`{{ price }}`), the mark React leaves for a piece made in the browser or one that never came, a line that says nothing but "Yükleniyor…", empty grey rows, an empty box for a whole program. What waits in the head, the menu or the foot of the site doesn't count, and neither does the place of a button. A row of proposals or a counter that a script adds without such a sign stays unseen, and the page says `content`. So "it does not stand on the page" is the checker's to look at too.
 - **Capital letters that only the page's style makes.** It gives the words as they were written.
 - **How long a film is, or from which day.** A film is named with its address and the heading above it.
 - **What a picture shows.** A campaign that stands only in a picture is not read. So the reader counts the large pictures that carry no words, the ones behind a box too. A picture that doesn't say how large it is counts as large. Where some stand, "we saw no campaign here" says too much.
-- **Files.** A PDF says `not_a_page`.
+- **Files other than a PDF** say `not_a_page`. Of a PDF it gives no words that stand in a picture, a form or a comment. Where the file doesn't say which letters its signs stand for, the words come out as nonsense.
 
 ## What it can't reach
 

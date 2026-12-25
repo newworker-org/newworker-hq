@@ -31,7 +31,7 @@ export async function readTerms(
   const links: TermsLink[] = [];
   const front: See<Look> = (got, url, there) => {
     const look = page(got, url, there);
-    if (!(look instanceof URL))
+    if (!(look instanceof URL) && got.file === undefined)
       links.push(
         ...termsLinksIn(textOf(got.body, got.headers["content-type"] ?? "text/html"), url),
       );

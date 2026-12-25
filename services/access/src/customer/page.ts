@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { Names } from "../data/customer/look.js";
+import { sheetIn } from "../pages/sheets.js";
 import { isPerson, lostGround, placesOf } from "./current.js";
 import { type Signal, type StopRule, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, raw, write } from "./html.js";
@@ -155,13 +156,19 @@ const STAYED_OUT: Record<ShutWhy, string> = {
 
 // ---------- pieces ----------
 const hostOf = (address: string) => URL.parse(address)?.host.replace(/^www\./, "") ?? address;
-/** An address as a link, or as plain words when it is no web address. */
+/** An address as a link, or as plain words when it is no web address. One page of a file says which. */
 export function link(address: string, title?: string | null): Html {
   const url = URL.parse(address);
   if (url === null || !/^https?:$/.test(url.protocol)) return html`${title ?? address}`;
   const words = title ?? hostOf(address) + url.pathname.replace(/\/$/, "");
-  return html`<a href="${url.href}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+  const sheet = sheetIn(address);
+  return html`<a href="${url.href}" target="_blank" rel="noopener noreferrer">${words}</a>${sheet !== null && `, sayfa ${sheet}`}`;
 }
+
+/** A sentence that ends in links for a person to open, for one of them or for several. */
+const toOpen = (these: readonly { address: string }[], one: string, several: string) =>
+  these.length > 0 &&
+  html`<p>${these.length === 1 ? one : several}: ${these.map((f, i) => [i > 0 && ", ", link(f.address)])}.</p>`;
 
 const fold = (summary: Part, inside: Part, name = "") =>
   html`<details class="${name}"><summary><span>${summary}</span></summary><div class="in">${inside}</div></details>`;
@@ -208,7 +215,7 @@ const OPENED: Record<string, string> = {
   content: "okundu",
   part: "bir bölümü görüldü",
   refused: "açılmadı",
-  empty: "boş geldi",
+  empty: "yazısını göremedik",
 };
 /** How a claim stands to another: read from the one that names it, and from the one that is named. */
 const TIE: Record<string, [from: string, to: string]> = {
@@ -972,6 +979,28 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     return html`<p>${link(page)} sayfasının kodunda ${few(those.length)} film duruyor, sayfada göremedik. Kimse izlemedi, siz izleyin: ${those.slice(0, 3).map((f, i) => [i > 0 && ", ", link(f.film, `film ${i + 1}`)])}${more > 0 && ` ve ${few(more)} film daha`}.</p>`;
   });
 
+  /** Files whose words nobody read. What stands in them is unknown, and it may be what the case lacks. */
+  const files = customer.files ?? [];
+  const unreadFiles = [
+    toOpen(
+      files.filter((f) => f.why === "picture" && f.opened === "empty"),
+      "Bu dosyada yazı göremedik, taranmış bir resim olabilir. Ne yazdığını bilmiyoruz, siz bakın",
+      "Bu dosyalarda yazı göremedik, taranmış resim olabilirler. Ne yazdıklarını bilmiyoruz, siz bakın",
+    ),
+    toOpen(
+      files.filter((f) => f.why === "picture" && f.opened === "part"),
+      "Bu dosyanın bazı sayfalarında yazı göremedik, onlara siz bakın",
+      "Bu dosyaların bazı sayfalarında yazı göremedik, onlara siz bakın",
+    ),
+    toOpen(
+      files.filter((f) => f.why === "not_a_page"),
+      "Bu dosyayı okuyamadık, siz bakın",
+      "Bu dosyaları okuyamadık, siz bakın",
+    ),
+  ].filter((x) => x !== false);
+  /** Under the line they may change the answer, so they don't wait with the steps of a call. */
+  const isBeforeCall = goesOn && !isUnder;
+
   /** The sites a program of ours stayed out of. The brand's own is said before the file, the others wait behind a click. */
   const shut = customer.sites ?? [];
   const elsewhere = shut.filter((s) => !s.own);
@@ -1069,7 +1098,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     opening,
     firstRules,
     goesOn &&
-      lookUp.length + toWatch.length > 0 &&
+      lookUp.length + toWatch.length + (isBeforeCall ? unreadFiles.length : 0) > 0 &&
       label("İlk mesajdan önce siz bakın", [
         lookUp.map((a) => {
           const { name = "", look_up = "" } = ruleOf(a.key) ?? {};
@@ -1078,6 +1107,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
           return html`<p>${name}: “${w.case.name}” adını ${link(look_up)} adresinde arayın, bir dakika sürer.</p>`;
         }),
         toWatch,
+        isBeforeCall && unreadFiles,
       ]),
   ];
   const nextStep =
@@ -1138,6 +1168,7 @@ ${shut
     (s) =>
       html`<p class="warn">Kendi sitesine girmedik (${s.host}): ${STAYED_OUT[s.why]}.${terms(s)}</p><p>Bu dosya başka kaynaklara dayanıyor.</p>`,
   )}
+${!isBeforeCall && unreadFiles}
 ${team.file_parts.map((p) => partOf(p.key, p.name))}
 ${
   notAsked.length > 0 &&

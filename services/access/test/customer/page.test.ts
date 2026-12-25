@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ClaimsFile } from "../../src/customer/forms.js";
 import { casePage } from "../../src/customer/page.js";
 import type { ShutSite } from "../../src/customer/shut-sites.js";
+import type { Names } from "../../src/data/customer/look.js";
 import { inOrder, words } from "../support/html-words.js";
 import { customer, sampleCase, write } from "./sample-case.js";
 
@@ -152,6 +153,40 @@ describe("before anything is opened", () => {
     expect(closed(withFilms(1))).toMatch(/kodunda bir film duruyor/);
     expect(closed(withFilms(1))).not.toContain("daha.");
     expect(words(withFilms(0))).not.toContain("siz bakın");
+  });
+
+  it("a file nobody could read is one for a person to look at, never one in which nothing was found", () => {
+    const at = (name: string) => `https://ornek.example/${name}.pdf`;
+    const withFiles = (files: NonNullable<Names["files"]>, change?: Change) =>
+      casePage(sampleCase(change), { ...customer(), files }, { tokens: "", fonts: "" });
+    const scan = { address: at("gazete"), opened: "empty", why: "picture" };
+    const html = withFiles([
+      ...[scan, { ...scan, address: at("ilan") }],
+      { address: at("rapor"), opened: "part", why: "picture" },
+      { address: at("kilitli"), opened: "empty", why: "not_a_page" },
+    ]);
+    inOrder(
+      closed(html),
+      "İlk mesajdan önce siz bakın",
+      "Bu dosyalarda yazı göremedik, taranmış resim olabilirler. Ne yazdıklarını bilmiyoruz, siz bakın:",
+      "Bu dosyanın bazı sayfalarında yazı göremedik, onlara siz bakın:",
+      "Bu dosyayı okuyamadık, siz bakın:",
+      "Puan\n",
+    );
+    for (const name of ["gazete", "ilan", "rapor", "kilitli"])
+      expect(html.split(`href="${at(name)}"`)).toHaveLength(2);
+    expect(closed(withFiles([scan]))).toContain(
+      "Bu dosyada yazı göremedik, taranmış bir resim olabilir. Ne yazdığını bilmiyoruz, siz bakın:",
+    );
+    // Under the line nobody writes a message, and the file may still change the answer: it stands in the open.
+    const low = (f: ClaimsFile) => {
+      for (const s of f.signals)
+        if (s.signal !== "recent_change") Object.assign(s, { answer: "none", claims: ["c"] });
+    };
+    const under = withFiles([scan], { claims: low, reading: () => {} });
+    inOrder(closed(under), "Puan 25, sınır 60.", "Dosya\n", "Bu dosyada yazı göremedik");
+    expect(under.split(`href="${scan.address}"`)).toHaveLength(2);
+    expect(words(withFiles([]))).not.toContain("siz bakın");
   });
 
   it("the sites we stayed out of are named with the reason, the sentence and its page", () => {
@@ -901,6 +936,15 @@ describe("what the writer says", () => {
       "Örnek Holding çatısı altında cam kavanoz üretiyoruz.",
       "Doğruladı.",
     );
+  });
+
+  it("a page of a file says its number beside the link", () => {
+    const address = "https://ornek-ambalaj.example/basin/bulten.pdf#page=2";
+    const html = page({
+      written: (w) => Object.assign(w.claims[0] ?? {}, { source_address: address }),
+    });
+    expect(html).toContain(`href="${address}"`);
+    expect(words(html)).toMatch(/Hakkımızda\s*, sayfa 2/);
   });
 
   it("several claims it rests on stand under one word", () => {

@@ -22,7 +22,8 @@ export type Seen = {
   links: Link[];
   /** How many letters of its text are the page itself, and not its menu or foot. */
   own: number;
-  /** Its large pictures: how many say nothing, and the words the others carry. What a picture shows is not read. */
+  /** Its large pictures: how many say nothing, and the words the others carry. What a picture shows is not read. Of a file:
+   * how many of its pages show no words. */
   pictures: { silent: number; said: string[] };
 };
 export type Asked = { address: string; at: string };
@@ -31,12 +32,17 @@ type There = { final: string; status: number };
 export type Look = Asked &
   (
     | (There & Seen & { opened: "content" })
-    /** We saw only a part of it: the rest waits for a script, or the page is longer than what we keep. */
-    | (There & Seen & { opened: "part"; why: "script" | "cut" })
+    /** We saw only a part of it: the rest waits for a script, the page is longer than what we keep, or some pages of a file
+     * show no words. */
+    | (There & Seen & { opened: "part"; why: "script" | "cut" | "picture" })
     /** The site said no: an error, or a wall that asks for a person. */
     | (There & { opened: "refused" })
-    /** It opened, and we saw no words: a script would write them, it is a file and no page, or there are none. */
-    | (There & { opened: "empty"; why: "needs_browser" | "not_a_page" | "no_words" })
+    /** It opened, and we saw no words: a script would write them, it is a file we can't read, the pages of a file may be
+     * pictures, or there are none. */
+    | (There & {
+        opened: "empty";
+        why: "needs_browser" | "not_a_page" | "picture" | "no_words";
+      })
     /** We did not open it. */
     | {
         opened: "shut";

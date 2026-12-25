@@ -11,6 +11,7 @@ import type { Answer, Model } from "../model/index.js";
 import type { ModelTool } from "../model/provider.js";
 import { doorOf, type Lines } from "../pages/doors.js";
 import type { PageReader } from "../pages/reader.js";
+import { numbered } from "../pages/sheets.js";
 import { failureOf } from "../work/fail.js";
 import {
   type DoorOf,
@@ -107,6 +108,7 @@ ${TOGETHER}`;
 const OPEN = `Opens one public page and gives its words, its links and its day. One page is one lookup.
 - "address": one you were given in this talk, in full or short as it was shown.
 - "page" and "part": the next part of a long page you opened already. That is no lookup.
+- A PDF opens too. Quote it like a page: code writes down on which of its pages your quote stands. Where ••• stands in it, we left out a telephone number, an identity number or an e-mail address.
 ${TOGETHER}`;
 
 export function webTools(n: Needs): { search: Tool; open: Tool } {
@@ -198,7 +200,8 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     if (page !== undefined) return nextPart(call, talk, page, wanted);
     if (address === undefined)
       return no_(call, talk, "form", "Nothing was opened. Give an address or a page.");
-    const to = whereTo(address, talk.knows, web.searchPages);
+    // Two pages of one file are one address, and it is opened once.
+    const to = whereTo(address, talk.knows, web.searchPages)?.replace(/#.*$/, "") ?? null;
     if (to === null)
       return no_(
         call,
@@ -273,7 +276,7 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
     if (!seen || !isRead(seen))
       return no_(call, talk, "no_page", `There is no page ${page} with words.`);
     const text = (await db.pageWords(run, seen.id))?.[0];
-    const piece = text === undefined ? null : partOf(text, config.pageChars, wanted);
+    const piece = text === undefined ? null : partOf(numbered(text), config.pageChars, wanted);
     if (piece === null) return no_(call, talk, "no_page", `Page ${page} has no part ${wanted}.`);
     const answer = [`Page ${page}:`, framedPart(piece.text), partLine(page, wanted, piece.of)];
     return write("page", { tool: call.id, text: [...answer, status(talk, 0)].join("\n") }, seen.id);

@@ -248,6 +248,27 @@ describe("what a person has to know", () => {
     expect(page).not.toMatch(/href="https:\/\/ornek-(kanal|kayit)/);
   });
 
+  it("a file without words is one for a person to look at", () => {
+    const page = html({
+      steps: steps(
+        pageAt("https://ornek.example/gazete.pdf", "empty", "picture"),
+        pageAt("https://ornek.example/rapor.pdf", "part", "picture"),
+        pageAt("https://ornek.example/kilitli.pdf", "empty", "not_a_page"),
+        pageAt("https://ornek.example/uzun.pdf", "part", "cut"),
+      ),
+    });
+    const text = words(page);
+    inOrder(
+      text,
+      "Bir kişinin bakması gereken dosyalar",
+      "yazısını göremedik, taranmış bir resim olabilir",
+      "bazı sayfalarında yazı göremedik, resim olabilirler",
+      "okuyamadığımız bir dosya",
+    );
+    expect(text).not.toMatch(/Okunamayan sayfalar|bulunamadı/);
+    expect(page).toContain('href="https://ornek.example/gazete.pdf"');
+  });
+
   it("a site whose terms a program read stands there with the verdict, the sentence and its page", () => {
     const site = (host: string, line: SiteSaid["line"]): Step => ({
       ...{ part: "terms", kind: "note", said: { site: { host, line } } },
