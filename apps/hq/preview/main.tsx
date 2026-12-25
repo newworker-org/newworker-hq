@@ -96,12 +96,26 @@ function Strip() {
           </label>
         ))}
       </fieldset>
+      <output data-strip-said="" />
       <button type="button" onClick={() => go(scene)}>
         Start over
       </button>
     </>
   );
 }
+
+// The service gives a file as a download. Here there is none: the press is taken, and the strip says what it was.
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = event.target instanceof Element ? event.target.closest("a[download]") : null;
+    if (!link) return;
+    event.preventDefault();
+    const said = document.querySelector("[data-strip-said]");
+    if (said) said.textContent = `Downloads "${link.getAttribute("download")}"`;
+  },
+  true,
+);
 
 const strip = document.getElementById("strip");
 if (!strip) throw new Error("no #strip");

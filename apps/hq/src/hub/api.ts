@@ -3,11 +3,13 @@
 // service knows them from the sign-in.
 //
 //   GET  /api/c/hub/frame              who I am, my company, my sides
+//   GET  /api/c/hub/plan               every product with its stages, and the tasks of both sides
 //   GET  /api/c/hub/meetings           the list
 //   GET  /api/c/hub/meetings/<no>      one meeting whole
 //   GET  /api/c/hub/stages/<no>        one stage whole
 //   GET  /api/c/hub/people             the people of both sides
-//   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body, answered { ok: true }
+//   GET  /api/c/hub/files/<no>         a file, always as a download
+//   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body and its answer
 //
 // A refusal is { error: "<word>" } with the words of HUB_COMMON_REFUSALS and HUB_ACTS.
 
@@ -20,10 +22,12 @@ import {
   hubMeeting,
   hubMeetings,
   hubPeople,
+  hubPlan,
   hubStage,
 } from "@hq/contracts";
 import { type QueryKey, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import { useEffect, useRef } from "react";
+import type { z } from "zod";
 import { ApiFailure, ask } from "../api/client.js";
 import { W } from "./words.js";
 
@@ -31,6 +35,10 @@ const KEY = "hub";
 export const frameQuery = queryOptions({
   queryKey: [KEY, "frame"],
   queryFn: ({ signal }) => ask(hubFrame, "/hub/frame", undefined, signal),
+});
+export const planQuery = queryOptions({
+  queryKey: [KEY, "plan"],
+  queryFn: ({ signal }) => ask(hubPlan, "/hub/plan", undefined, signal),
 });
 export const meetingsQuery = queryOptions({
   queryKey: [KEY, "meetings"],
@@ -51,21 +59,40 @@ export const peopleQuery = queryOptions({
   queryFn: ({ signal }) => ask(hubPeople, "/hub/people", undefined, signal),
 });
 
+/** Where a file is opened from: the browser saves it, the page stays. */
+export const fileHref = (no: number) => `/api/c/hub/files/${no}`;
+
 export type ActBody<A extends HubAct> = z.input<(typeof HUB_ACTS)[A]["body"]>;
-const done = z.looseObject({ ok: z.literal(true) });
+type ActAnswer<A extends HubAct> = z.output<(typeof HUB_ACTS)[A]["answer"]>;
 
 /** Sends one act. After it, and after a refusal (the page may be behind), everything of the hub is read again. */
 export function useAct<A extends HubAct>(act: A) {
   const queries = useQueryClient();
   const readAgain = () => queries.invalidateQueries({ queryKey: [KEY] as QueryKey });
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (body: ActBody<A>) =>
-      ask(done, `/hub/acts/${act}`, { method: "POST", body: HUB_ACTS[act].body.parse(body) }),
+      ask(HUB_ACTS[act].answer as unknown as z.ZodType<ActAnswer<A>>, `/hub/acts/${act}`, {
+        method: "POST",
+        body: HUB_ACTS[act].body.parse(body),
+      }),
     onSuccess: readAgain,
     onError: (error) => {
       if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain();
     },
   });
+  const { mutate, status, submittedAt } = mutation;
+  const going = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new sending starts it anew.
+  useEffect(() => {
+    going.current = status === "pending";
+  }, [status, submittedAt]);
+  /** Pressed twice, it is sent once: the second press comes before the button can say that it works. */
+  const once: typeof mutate = (...args) => {
+    if (going.current) return;
+    going.current = true;
+    mutate(...args);
+  };
+  return { ...mutation, mutate: once };
 }
 
 export type HubCode = HubRefusal | "offline" | "no_answer";

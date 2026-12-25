@@ -3,15 +3,17 @@
 //   ?ac=gorusme-12          a meeting
 //   ?ac=gorusme-12.sonraki  a step inside it: ask for the next one
 //   ?ac=gorusme-yeni        ask for a meeting
-//   ?ac=asama-4             a stage (round 2)
+//   ?ac=asama-4             a stage
 //   ?ac=asama-4.tarih       a step inside it: the new date
 //
 // The number is the small one inside the customer. A word this file does not know opens nothing.
+//
+// The Plan has one search word of its own, "urun": the product picked alone (?urun=newshift).
 
 export type HubWindow =
   | { kind: "meeting"; no: number; step: null | "next" }
   | { kind: "ask" }
-  | { kind: "stage"; no: number; step: "date" };
+  | { kind: "stage"; no: number; step: null | "date" };
 
 const SHAPE = /^(gorusme|asama)-([1-9]\d{0,6})(?:\.([a-z]+))?$/;
 
@@ -26,18 +28,24 @@ export function readWindow(ac: string | undefined): HubWindow | null {
     if (step === undefined) return { kind: "meeting", no, step: null };
     return step === "sonraki" ? { kind: "meeting", no, step: "next" } : null;
   }
-  // The stage in full belongs to the plan (round 2). Its question about a date is here.
+  if (step === undefined) return { kind: "stage", no, step: null };
   return step === "tarih" ? { kind: "stage", no, step: "date" } : null;
 }
 
 export function writeWindow(win: HubWindow): string {
   if (win.kind === "ask") return "gorusme-yeni";
   if (win.kind === "meeting") return `gorusme-${win.no}${win.step ? ".sonraki" : ""}`;
-  return `asama-${win.no}.tarih`;
+  return `asama-${win.no}${win.step ? ".tarih" : ""}`;
 }
 
-/** The search part of a hub address: only a window it knows is kept. */
-export function searchOf(search: Record<string, unknown>): { ac?: string } {
+export type HubSearch = { ac?: string; urun?: string };
+
+/** The search part of a hub address: only a window it knows is kept, and a product's key. */
+export function searchOf(search: Record<string, unknown>): HubSearch {
   const ac = typeof search.ac === "string" ? search.ac : undefined;
-  return readWindow(ac) ? { ac } : {};
+  const urun = typeof search.urun === "string" ? search.urun : undefined;
+  return {
+    ...(readWindow(ac) ? { ac } : {}),
+    ...(urun !== undefined && /^[a-z][a-z0-9-]{0,39}$/.test(urun) ? { urun } : {}),
+  };
 }

@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Win, type WinSize, windows } from "../ui/parts/Window.js";
 import type { HubWindow } from "./address.js";
-import { meetingQuery, peopleQuery, stageQuery } from "./api.js";
+import { meetingQuery, peopleQuery, planQuery, stageQuery } from "./api.js";
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
+import { type StageAnswer, StageBody, StageFoot, stageStep } from "./windows/StageWindow.js";
 import { W } from "./words.js";
 
 const ID = "hub";
@@ -38,17 +39,38 @@ function useInside(win: HubWindow | null, ac: string | undefined, steps: number)
     ...stageQuery(win?.kind === "stage" ? win.no : 0),
     enabled: win?.kind === "stage",
   }).data;
+  // What comes after a stage stands in the plan.
+  const plan = useQuery({ ...planQuery, enabled: win?.kind === "stage" }).data;
   const asks = win?.kind === "ask" || (win?.kind === "meeting" && win.step === "next");
   const people = useQuery({ ...peopleQuery, enabled: asks }).data;
   const [saying, say] = useState(false);
   const [sent, onSent] = useState<string[] | null>(null);
+  const [answered, onAnswered] = useState<StageAnswer | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another inside starts anew.
   useEffect(() => {
     say(false);
     onSent(null);
+    onAnswered(null);
   }, [ac]);
 
   if (!win) return null;
+  if (win.kind === "stage" && win.step === null) {
+    const answering = { no: win.no, saying, say, answered, onAnswered };
+    return {
+      now: stage ? (answered ?? (saying ? "saying" : "read")) : "reading",
+      title: stage?.name ?? W.stage,
+      sub: stage && !answered && (
+        <span className="max-rail:hidden">
+          <ProductName product={stage.product.product} />
+        </span>
+      ),
+      size: answered ? SMALL : LARGE,
+      focus: "window",
+      body: <StageBody key={ac} {...answering} />,
+      foot:
+        !answered && stageStep(stage, plan) ? { actions: <StageFoot {...answering} /> } : undefined,
+    };
+  }
   if (win.kind === "stage")
     return {
       now: stage ? (doable(stage) ?? "answered") : "reading",
