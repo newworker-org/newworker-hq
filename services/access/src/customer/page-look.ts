@@ -21,7 +21,7 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .says>.claim>summary{font-size:18px}
 summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-yellow)}
-.whom{margin-block-start:4px;font-size:14px}
+.whom{display:block;margin-block-start:4px;font-size:14px}
 .choices{margin-block:8px}
 .choices li{padding-block:6px;border-block-start:var(--nw-line) solid var(--nw-grey-2)}
 .due{margin-block-start:8px;font-size:14px}
@@ -46,7 +46,7 @@ summary:hover{background:var(--nw-ground-hover)}
 summary:focus-visible,a:focus-visible{outline:2px solid var(--nw-paper);outline-offset:2px}
 .in{padding:4px 0 16px 16px}
 .tag{font-size:13px;color:var(--nw-grey-5);white-space:nowrap}
-.tag::before{content:"\\00a0 "}
+.tag{margin-inline-start:4px}
 .heard{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .tag.warn{color:var(--nw-data-2)}
 .see{display:grid;grid-template-columns:16px 1fr;align-items:baseline;padding-block:4px}

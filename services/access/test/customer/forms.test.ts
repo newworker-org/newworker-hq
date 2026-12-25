@@ -111,6 +111,16 @@ describe("a team's file and its profile", () => {
       (v) => (v.team.score[0].signals[0].half.points = 40),
       /half has as many/,
     ],
+    [
+      "an answer only an agent can give, where nobody else is asked",
+      (v) => (v.team.score[0].signals[0].half.agent_only = true),
+      /signal steady: agent_only belongs to a signal with a customer_question/,
+    ],
+    [
+      "no answer left that says yes",
+      (v) => (v.team.score[1].signals[1].full.agent_only = true),
+      /agent_only/,
+    ],
     ["points for none", (v) => (v.team.score[0].signals[0].none.points = 5), /none is always 0/],
     ["a key twice", (v) => v.team.questions.push(v.team.questions[0]), /"owner" stands twice/],
     [

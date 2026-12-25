@@ -586,8 +586,10 @@ describe("the score", () => {
     const html = page(halfOpen(60));
     const text = closed(html);
     expect(text).toContain(
-      "Bu tedarikçi 100 üzerinden 45 puan aldı. 60’ın altındakini aramanızı önermiyoruz. 3 sorunun cevabı kesin değil: puan 25’e inebilir, 100’e çıkabilir.",
+      "Bu tedarikçi 100 üzerinden 45 puan aldı. 60’a ulaşırsa arama için gerekenler aşağıda hazır. 3 sorunun cevabı kesin değil: puan 25’e inebilir, 100’e çıkabilir.",
     );
+    // What a call needs stands right below, so nothing above it advises against one.
+    expect(text).not.toContain("önermiyoruz");
     inOrder(text, "Toplam", "kanıtlı", "cevabınıza bağlı", "bilinmiyor");
     const total = html.split('<span class="name">Toplam')[1] ?? "";
     expect(total).toMatch(
@@ -604,6 +606,7 @@ describe("the score", () => {
     const text = closed(page(halfOpen(75)));
     inOrder(
       text,
+      ...["Önce iki soruyu yanıtlayın", "Sizden 2 cevap bekliyoruz"],
       ...["“İki yılda hiç kayıt yok”", "65 puan"],
       "75’e ulaşmak için öbür sorunun da iyi çıkması gerekir.",
       ...["“Tek ve kapanmış bir olay var”", "Puan değişmez, bu 20 puan sayıldı. 75’e yetmez."],
@@ -613,6 +616,73 @@ describe("the score", () => {
     expect(text).not.toMatch(/tek başına yeter|ulaşır\./);
     // What becomes of it is said once a question, by the last answer that ends there.
     expect(text.match(/Şimdi aranmaz/g)).toHaveLength(1);
+  });
+
+  it("the heading counts the answers it takes, and keeps the team's words while one is enough", () => {
+    expect(closed(page(halfOpen(60)))).toContain("\nÖnce tek cevap\n");
+    // Three questions with 20, 20 and 15 points open, and two of them bring 45 over 80.
+    const three = halfOpen(80);
+    const text = closed(
+      page({
+        ...three,
+        version: (v) => {
+          three?.version?.(v);
+          for (const s of v.team.score.flatMap((p) => p.signals))
+            if (s.key === "backup_plant") s.customer_question = "İkinci tesisini gördünüz mü?";
+        },
+      }),
+    );
+    inOrder(text, "Önce en az iki soruyu yanıtlayın", "Sizden 3 cevap bekliyoruz");
+    expect(text).not.toContain("Önce tek cevap");
+  });
+
+  it("an answer only an agent can give is not offered, and stays with the points it gave", () => {
+    const html = page({
+      ...halfOpen(60),
+      version: (v) => {
+        halfOpen(60)?.version?.(v);
+        for (const s of v.team.score.flatMap((p) => p.signals))
+          if (s.key === "steady" && s.half) s.half.agent_only = true;
+      },
+    });
+    inOrder(closed(html), "“İki yılda hiç kayıt yok”", "“Süren bir sorun var”");
+    expect(closed(html)).not.toContain("Tek ve kapanmış");
+    expect(opened(html, "Puan nasıl verildi", "first")).toContain(
+      "20 puan: Tek ve kapanmış bir olay var",
+    );
+  });
+
+  it("under a question stands the event its answer rests on, with its day, open or not", () => {
+    const EVENT = "01.12.2026\nKavanoz fiyatlarına yüzde 12 zam yaptı.";
+    const rests = (signal: string): Change => ({
+      ...halfOpen(60),
+      claims: (f) => {
+        halfOpen(60)?.claims?.(f);
+        for (const s of f.signals) if (s.signal === signal) s.claims.push("b");
+      },
+    });
+    const FIRST = "Ödemelerinde hiç gecikme gördünüz mü?\n(\ntek başına yeter\n)\n";
+    expect(closed(page(rests("steady")))).toContain(`${FIRST}${EVENT}\n“İki yılda`);
+    expect(closed(page(rests("our_share")))).toContain(
+      `${ASKED}\n(\ntek başına yeter\n)\n${EVENT}\n`,
+    );
+    // One that fell in its check is no event, and a claim without one is none either.
+    const two = (verdict: "holds" | "does_not_hold") =>
+      closed(
+        page({
+          ...halfOpen(60),
+          claims: (f) => {
+            halfOpen(60)?.claims?.(f);
+            const [, news] = f.claims;
+            if (news) f.claims.push({ ...news, key: "x", text: "Yeni bir hat kurdu." });
+            for (const s of f.signals) if (s.signal === "our_share") s.claims.push("x");
+          },
+          checks: (f) => f.checks.push({ claim: 6, verdict, saw: "Haber bunu söylüyor." }),
+        }),
+      );
+    expect(two("holds")).toContain("01.12.2026\nYeni bir hat kurdu.");
+    expect(two("does_not_hold")).not.toContain("Yeni bir hat kurdu.");
+    expect(closed(page(halfOpen(60)))).toContain(`${FIRST}“İki yılda`);
   });
 
   it("says who is asked and until when, and then no step says the same again", () => {
@@ -666,7 +736,7 @@ describe("the score", () => {
 describe("a claim", () => {
   it("a mark after a sentence stands in brackets for whoever hears or copies the page", () => {
     const guess = page().replace(/<[^>]*>/g, "");
-    expect(guess).toMatch(/genel müdür yürütüyor olabilir\. \(tahmin\)/);
+    expect(guess).toMatch(/genel müdür yürütüyor olabilir\.\s\(tahmin\)/);
   });
   const second: Change = {
     checks: (f) => {
@@ -1050,6 +1120,17 @@ describe("a case that is closed or set aside asks nobody anything", () => {
 
 describe("what the writer says", () => {
   const written: Change = { reading: () => {} };
+
+  it("a mark never stands alone on a line: it hangs on the last word, and a second one may go down", () => {
+    const html = page(written);
+    expect(html).toMatch(/ikinci bir zam gelmeden\.\u00a0<span class="tag [^"]*">/);
+    const two = page({ ...written, checks: (f) => f.checks.splice(0) });
+    expect(two).toMatch(
+      /genel müdür yürütüyor olabilir\.\u00a0<span class="tag[^>]*>.*?<\/span> <span class="tag warn/,
+    );
+    // A part of the score has its mark below its name.
+    expect(html).toMatch(/Güvenli mi<\/span> <span class="tag/);
+  });
 
   it("stands after why now and whom to call, in the team's order", () => {
     inOrder(

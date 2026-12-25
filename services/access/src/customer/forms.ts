@@ -167,7 +167,13 @@ const signal = z.strictObject({
   /** Questions whose answers are names: they stand under the customer's question, so it is clear whom it means. */
   names_from: z.array(key).min(1).optional(),
   full: mark.extend({ points: z.number().int().min(1) }),
-  half: mark.extend({ points: z.number().int().min(1) }).optional(),
+  half: mark
+    .extend({
+      points: z.number().int().min(1),
+      /** What an agent says that got only so far. A person who looked can't say it, so nobody offers it to them. */
+      agent_only: z.literal(true).optional(),
+    })
+    .optional(),
   none: mark,
 });
 const owner = z.union([
@@ -641,6 +647,8 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`signal ${s.key}: no question feeds it and it has no customer_question`);
     if (s.names_from !== undefined && !s.customer_question)
       say(`signal ${s.key}: names_from belongs to a signal with a customer_question`);
+    if (s.half?.agent_only && !s.customer_question)
+      say(`signal ${s.key}: agent_only belongs to a signal with a customer_question`);
     for (const q of s.names_from ?? []) known(`signal ${s.key}`, q, team.questions, "question");
   }
 

@@ -772,6 +772,8 @@ function whatTheySaid(
     if (said === "yes" || said === "no")
       refuse(`"${key}" is answered with full, half, none or unknown`);
     if (said === "half" && !signal.half) refuse(`"${key}" has no half`);
+    if (said === "half" && signal.half?.agent_only)
+      refuse(`The half of "${key}" is what an agent says that couldn't look. Answer full or none`);
     const words = { full: signal.full, half: signal.half, none: signal.none, unknown: undefined };
     return { kind: "signal", words: words[said as keyof typeof words]?.when };
   }

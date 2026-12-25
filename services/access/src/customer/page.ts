@@ -179,7 +179,11 @@ const fold = (summary: Part, inside: Part, name = "") =>
   html`<details class="${name}"><summary><span>${summary}</span></summary><div class="in">${inside}</div></details>`;
 /** A mark after a sentence. The brackets are for whoever hears or copies the page: there it would read like a typo. */
 const tag = (words: string, name = "") =>
-  html` <span class="tag ${name}"><span class="heard">(</span>${words}<span class="heard">)</span></span>`;
+  html`<span class="tag ${name}"><span class="heard">(</span>${words}<span class="heard">)</span></span>`;
+
+/** Marks behind a sentence. The first stays on the line of its last word, the others may go to the next. */
+const marked = (...tags: (Html | false | "")[]): Part =>
+  tags.filter((t) => t).map((t, i) => [i === 0 ? "\u00a0" : " ", t]);
 
 // ---------- words ----------
 const VERDICT = {
@@ -261,6 +265,9 @@ const ofThe = (n: number) => `${n}’${endsIn(n)[1]?.replace("s", "n")}n`;
 const YEAR_MS = 365 * 86_400_000;
 /** A count inside a sentence: "bir bilgi", "3 bilgi". */
 const few = (n: number) => (n === 1 ? "bir" : String(n));
+/** For a heading. A team that asks for more than ten answers gets the number. */
+const inWords = (n: number) =>
+  ["bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on"][n - 1] ?? String(n);
 
 export const day = (d: string) => d.split("-").toReversed().join(".");
 
@@ -370,18 +377,19 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
     const isOld = from !== null && Date.parse(from) < read - YEAR_MS;
     return questions.get(c.question)?.about === "person" && isOld && from.slice(0, 4);
   };
-  const marksOf = (c: Claim): Part[] => [
-    oldYear(c) && tag(`${oldYear(c)} tarihli sayfa`, "warn"),
-    c.mark === "guess" &&
-      tag(isReading(c.question) ? "yorumumuz" : isAdvice(c) ? "önerimiz" : "tahmin"),
-    c.mark === "unknown" && tag("bilinmiyor"),
-    unchecked(c) && tag("denetlenmedi", "warn"),
-    fell(c) && tag("denetimi geçmedi", "warn"),
-    checkOf(c)?.verdict === "cannot_open" && tag("denetçi açamadı", "warn"),
-    c.test && tag("deneme cevabı", "warn"),
-    w.ties.some((t) => t.kind === "conflicts" && [t.from_claim, t.to_claim].includes(c.id)) &&
-      tag("kaynaklar çelişiyor", "warn"),
-  ];
+  const marksOf = (c: Claim): Part =>
+    marked(
+      oldYear(c) && tag(`${oldYear(c)} tarihli sayfa`, "warn"),
+      c.mark === "guess" &&
+        tag(isReading(c.question) ? "yorumumuz" : isAdvice(c) ? "önerimiz" : "tahmin"),
+      c.mark === "unknown" && tag("bilinmiyor"),
+      unchecked(c) && tag("denetlenmedi", "warn"),
+      fell(c) && tag("denetimi geçmedi", "warn"),
+      checkOf(c)?.verdict === "cannot_open" && tag("denetçi açamadı", "warn"),
+      c.test && tag("deneme cevabı", "warn"),
+      w.ties.some((t) => t.kind === "conflicts" && [t.from_claim, t.to_claim].includes(c.id)) &&
+        tag("kaynaklar çelişiyor", "warn"),
+    );
   const row = (label: string, inside: Part) => html`<dt>${label}</dt><dd>${inside}</dd>`;
   const pages = (c: Claim) =>
     c.looked_at?.map((l) => html`<p>${link(l.address)}, ${OPENED[l.opened] ?? l.opened}</p>`);
@@ -605,7 +613,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const hangs = without.reduce((n, a) => n + a.possible, 0);
     const falls = mine.reduce((n, a) => n + canFall(a), 0);
     return fold(
-      html`<span><span class="name">${part.name}</span>${missing > 0 && missing < mine.length && tag(`${few(missing)} sorunun cevabı yok, ${hangs} puan`)}</span>${bar(part.points, { proven, possible, falls })}<b>${missing === mine.length ? unknown : proven} / ${part.points}</b>`,
+      html`<span><span class="name">${part.name}</span>${missing > 0 && missing < mine.length && [" ", tag(`${few(missing)} sorunun cevabı yok, ${hangs} puan`)]}</span>${bar(part.points, { proven, possible, falls })}<b>${missing === mine.length ? unknown : proven} / ${part.points}</b>`,
       html`<ul>${part.signals.map(signalOf)}</ul>`,
       "part",
     );
@@ -936,7 +944,8 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const has = { has: mine?.proven ?? 0, could: mine?.possible ?? 0 };
     const others = toAsk.filter((q) => q.signal !== signal).map((q) => q.brings);
     const line = toThe(s.line);
-    const each = [signal.full, signal.half, signal.none].flatMap((m) => m ?? []);
+    const half = signal.half?.agent_only ? undefined : signal.half;
+    const each = [signal.full, half, signal.none].flatMap((m) => m ?? []);
     const all = each.map(({ when, points = 0 }) => {
       const after = afterAnswer({ gives: points, ...has }, others, s);
       const more =
@@ -999,7 +1008,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
   const [askedFirst, ...askedToo] = asks
     ? toAsk.toSorted((a, b) => Number(b.signal === asks) - Number(a.signal === asks))
     : [];
-  const alone = tag("tek başına yeter");
+  const alone = marked(tag("tek başına yeter"));
   /** Whom a question is about: the brand, and the names our claims found. The brand alone says nothing new. */
   const namesFor = (s: Signal) => {
     const found = w.claims.filter(
@@ -1011,29 +1020,50 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
         !fell(c),
     );
     const names = eachOnce([w.case.name, ...found.flatMap((c) => c.value ?? [])]);
-    return names.length > 1 && html`<p class="whom">${names.join(", ")}</p>`;
+    return names.length > 1 && html`<span class="whom">${names.join(", ")}</span>`;
+  };
+  /** Which event it is about: the ones its answer rests on. "This news" alone names nothing. */
+  const eventsFor = (s: Signal) =>
+    answers
+      .filter((a) => a.kind === "signal" && a.key === s.key)
+      .flatMap(behind)
+      .filter((c) => c.event !== null && c.happened_on !== null && c.erased_at === null)
+      .filter((c) => current.has(c.id) && !fell(c))
+      .map((c) => html`<span class="whom">${says(c)}${marksOf(c)}</span>`);
+  const aboutOf = (s: Signal): Part => [namesFor(s), eventsFor(s)];
+  /** How many answers have to come out well, at least. One, when any of them is enough alone. */
+  const needed = (s: NonNullable<typeof score>, first: (typeof toAsk)[number]) => {
+    const all = [first, ...askedToo];
+    if (all.some((q) => isEnough(q, s))) return 1;
+    const mine = answers.find((a) => a.kind === "signal" && a.key === first.signal.key);
+    const gives = { gives: first.signal.full.points, has: mine?.proven ?? 0 };
+    const others = askedToo.map((q) => q.brings);
+    return afterAnswer({ ...gives, could: mine?.possible ?? 0 }, others, s).needs + 1;
+  };
+  /** The team's words ask for one answer. Where it takes more, the heading says how many. */
+  const heading = () => {
+    const takes = score && askedFirst ? needed(score, askedFirst) : 1;
+    if (takes === 1) return verdict;
+    return `Önce ${takes <= askedToo.length ? "en az " : ""}${inWords(takes)} soruyu yanıtlayın`;
   };
   const signalBox = (s: NonNullable<typeof score>, first: (typeof toAsk)[number]) => {
     const all = [first, ...askedToo];
     const enough = all.filter((q) => isEnough(q, s));
-    const others = askedToo.map((q) => q.brings);
-    const mine = answers.find((a) => a.kind === "signal" && a.key === first.signal.key);
-    const has = { has: mine?.proven ?? 0, could: mine?.possible ?? 0 };
-    const { needs } = afterAnswer({ gives: first.signal.full.points, ...has }, others, s);
+    const takes = needed(s, first);
     return [
       html`<p class="label">Sizden ${few(all.length)} cevap bekliyoruz</p>`,
       html`<p class="big">${first.signal.customer_question}${askedToo.length > 0 && enough.includes(first) && alone}</p>`,
-      namesFor(first.signal),
+      aboutOf(first.signal),
       answersTo(first, s),
       askedToo.map((q) =>
         fold(
-          [q.signal.customer_question, enough.includes(q) && alone],
-          [namesFor(q.signal), answersTo(q, s)],
+          [q.signal.customer_question, enough.includes(q) && alone, aboutOf(q.signal)],
+          answersTo(q, s),
           "rest",
         ),
       ),
-      enough.length === 0 &&
-        html`<p>Tek cevap yetmiyor: ${toThe(s.line)} ulaşmak için ${needs + 1} sorunun${needs + 1 === all.length ? " da" : ""} iyi çıkması gerekir.</p>`,
+      takes > 1 &&
+        html`<p>Tek cevap yetmiyor: ${toThe(s.line)} ulaşmak için ${takes} sorunun${takes === all.length ? " da" : ""} iyi çıkması gerekir.</p>`,
     ];
   };
   const question =
@@ -1045,7 +1075,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
         : [
             html`<p class="label">Sizden bir cevap bekliyoruz</p>`,
             html`<p class="big">${asks ? asks.customer_question : ruleQuestion(askedNow)}</p>`,
-            asks && namesFor(asks),
+            asks && aboutOf(asks),
             !asks && ruleAsked(askedNow),
           ]
     }${isAwaited && html`<p class="due">${awaited()}</p>`}</div>`;
@@ -1056,7 +1086,10 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const from =
       s.proven >= s.line
         ? `${s.line} ve üstünü aramanızı öneriyoruz.`
-        : `${ofThe(s.line)} altındakini aramanızı önermiyoruz.`;
+        : // What a call needs stands right below while the case may still get there.
+          goesOn && !isUnder
+          ? `${toThe(s.line)} ulaşırsa arama için gerekenler aşağıda hazır.`
+          : `${ofThe(s.line)} altındakini aramanızı önermiyoruz.`;
     const open = answers.filter((a) => a.kind === "signal" && a.possible > a.proven).length;
     const range =
       falls > 0
@@ -1163,7 +1196,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
           a.answer !== "unknown"
             ? (a.why ?? `${rule?.name}: ${ANSWER[a.answer]}`)
             : a.why && a.held_back === null
-              ? [a.why, tag("bilinmiyor")]
+              ? [a.why, marked(tag("bilinmiyor"))]
               : `${rule?.name}: bilinmiyor. ${whyOpen(a)}`.trim();
         return fold(words, ruleInside(a), "claim");
       }),
@@ -1286,7 +1319,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const says = c?.mark === "unknown" && signals.some((s) => !s.customer_question) && c.text;
     const asks = signals.flatMap((s) => s.customer_question ?? (says ? [] : s.ask));
     const [first, ...rest] = [...asks, ...(says ? [says] : [])];
-    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${signals.map(namesFor)}${rest.map((t) => html`<p>${t}</p>`)}${(address || place) && html`<p>Bakılacak yer: ${address ? link(address) : place}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
+    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${signals.map(aboutOf)}${rest.map((t) => html`<p>${t}</p>`)}${(address || place) && html`<p>Bakılacak yer: ${address ? link(address) : place}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
   };
   const couldChange =
     looks.length > 0 &&
@@ -1355,7 +1388,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
 <p class="under">${[w.case.address && link(w.case.address), ...fields].filter(Boolean).map((x, i) => [i > 0 && ", ", x])}</p>
 <section class="answer">
 ${reason && html`<div class="reason">${claim(reason)}</div>`}
-<h2>${verdict}</h2>
+<h2>${heading()}</h2>
 ${alarm}
 ${stoppedFor()}
 ${closedBy}
@@ -1371,7 +1404,10 @@ ${
   html`<section class="unknown"><p class="label">Karar verirken bilin</p>${open.map((a) =>
     fold(
       unseen.includes(a)
-        ? [`“${ruleOf(a.key)?.name}”: ${a.why ?? ANSWER[a.answer]}`, tag("denetlenmedi", "warn")]
+        ? [
+            `“${ruleOf(a.key)?.name}”: ${a.why ?? ANSWER[a.answer]}`,
+            marked(tag("denetlenmedi", "warn")),
+          ]
         : `“${ruleOf(a.key)?.name}”: cevabını bulamadık. ${whyOpen(a)}`,
       ruleInside(a),
     ),
