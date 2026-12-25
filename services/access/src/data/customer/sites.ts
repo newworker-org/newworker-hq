@@ -4,8 +4,8 @@
 import { type SourcesFile, sourcesFaults } from "../../customer/forms.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
-import { type Tx, workAgain } from "../tx.js";
-import { everyCustomer, inCustomer, refuse } from "./tx.js";
+import type { Tx } from "../tx.js";
+import { asWriter, everyCustomer, inCustomer, refuse } from "./tx.js";
 
 export type NewSites = { file: SourcesFile; who: string };
 
@@ -23,14 +23,13 @@ export async function loadSites(pool: DbPool, { file, who }: NewSites) {
 
   const text = JSON.stringify(file);
   const sha = await sha256(text);
-  return workAgain(pool, async (tx) => {
+  return asWriter(pool, who, async (tx) => {
     // Two lists at the same moment get two numbers.
     await tx.query("select pg_advisory_xact_lock(hashtextextended('site_list', 0))");
     const known = await tx.query("select 1 where customer_who_exists($1, null)", [who]);
     if (known.length === 0) refuse("--by: nobody of ours has this id");
     const last = await newestSites(tx);
     if (last?.sha256 === sha) return { id: last.id, n: last.n, added: false };
-    await tx.query("select set_config('hq.customer_who', $1, true)", [who]);
     const n = (last?.n ?? 0) + 1;
     const rows = await tx.query<{ id: string }>(
       "insert into site_list (n, sha256, file) values ($1, $2, $3::jsonb) returning id::text",
