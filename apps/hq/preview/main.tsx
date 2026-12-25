@@ -9,7 +9,7 @@ import { makeQueryClient } from "../src/api/queries.js";
 import { forgetPlaces } from "../src/hub/Frame.js";
 import { HubApp, makeHubRouter } from "../src/hub/HubApp.js";
 import { forgetTyped } from "../src/hub/kept.js";
-import { BASE } from "../src/hub/nav.js";
+import { BASE, outside } from "../src/hub/nav.js";
 import { outbox } from "../src/hub/sending.js";
 import { windows } from "../src/ui/parts/Window.js";
 import { CUSTOMERS, line, play, standIn, type Who } from "./played.js";
@@ -115,6 +115,18 @@ function Strip() {
   );
 }
 
+const say = (words: string) => {
+  const said = document.querySelector("[data-strip-said]");
+  if (said) said.textContent = words;
+};
+
+// The door's pages are not in the preview: the strip says it, and the day begins anew.
+outside.go = (to) => {
+  const now = kept();
+  start(now, CUSTOMERS[now.who].first);
+  say(`Signed out, goes to ${to}`);
+};
+
 // The service gives a file as a download. Here there is none: the press is taken, and the strip says what it was.
 document.addEventListener(
   "click",
@@ -122,8 +134,7 @@ document.addEventListener(
     const link = event.target instanceof Element ? event.target.closest("a[download]") : null;
     if (!link) return;
     event.preventDefault();
-    const said = document.querySelector("[data-strip-said]");
-    if (said) said.textContent = `Downloads "${link.getAttribute("download")}"`;
+    say(`Downloads "${link.getAttribute("download")}"`);
   },
   true,
 );

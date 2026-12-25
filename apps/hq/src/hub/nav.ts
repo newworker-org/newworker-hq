@@ -22,6 +22,9 @@ const stepsNow = (router: AnyRouter) => {
   return { hubSteps, hubDeep };
 };
 
+/** Out of the hub, with a full load: the door's own pages are not part of it. An object, so the preview and a test can stand in. */
+export const outside = { go: (to: string) => window.location.assign(to) };
+
 type Going = { to: string; search: HubSearch; replace?: boolean; state?: Steps };
 /** The app's own router type is the HQ's (router.tsx). These addresses are the hub's, so they are given as words. */
 const travel = (router: AnyRouter, going: Going) => void router.navigate(going as never);

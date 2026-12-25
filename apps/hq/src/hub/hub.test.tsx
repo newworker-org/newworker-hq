@@ -12,7 +12,8 @@ import { windows } from "../ui/parts/Window.js";
 import { forgetPlaces } from "./Frame.js";
 import { HubApp, makeHubRouter } from "./HubApp.js";
 import * as ics from "./ics.js";
-import { forgetTyped } from "./kept.js";
+import { forgetTyped, keep } from "./kept.js";
+import { outside } from "./nav.js";
 import { outbox } from "./sending.js";
 
 const MEETINGS = "/c/is-birligi/gorusmeler";
@@ -613,6 +614,51 @@ describe("asking for a meeting", () => {
     expect(screen.getByRole("button", { name: /^Örnek Selin/ }).getAttribute("aria-pressed")).toBe(
       "false",
     );
+  });
+});
+
+describe("signing out", () => {
+  const HOME = "/c/is-birligi";
+  const go = vi.fn<(to: string) => void>();
+  const real = outside.go;
+  beforeEach(() => {
+    go.mockClear();
+    outside.go = go;
+  });
+  afterEach(() => {
+    outside.go = real;
+  });
+  const mark = () => screen.findByRole("button", { name: "Örnek Derya" });
+
+  it.each([HOME, "/c/panel"])("forgets everything and goes to the door, from %s", async (at) => {
+    const { user, sent } = open(at);
+    await user.click(await mark());
+    expect(within(await screen.findByRole("menu")).getByText("Örnek Derya")).toBeTruthy();
+    act(() => {
+      keep("x.request.title", "Yarım kaldı");
+      outbox.add([new File(["a"], "a.txt")]);
+    });
+    await user.click(screen.getByRole("menuitem", { name: "Çıkış" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("/c/giris"));
+    expect(sent.map((one) => one.path)).toEqual(["/api/c/sign-out"]);
+    expect(outbox.get()).toEqual([]);
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith("hub.typed"))).toEqual([]);
+  });
+
+  it("says so where it did not work, and forgets nothing", async () => {
+    const { user } = open(HOME);
+    (await mark()).focus();
+    await user.keyboard("{Enter}");
+    act(() => keep("x.request.title", "Yarım kaldı"));
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("line down")));
+    await user.click(await screen.findByRole("menuitem", { name: "Çıkış" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Çıkış yapılamadı/);
+    expect(go).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("hub.typed.x.request.title")).toBe("Yarım kaldı");
+    vi.stubGlobal("fetch", served);
+    await user.click(screen.getByRole("menuitem", { name: "Çıkış" }));
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
   });
 });
 

@@ -256,5 +256,8 @@ export const W = {
   nobody: "Silinmiş kişi",
   signedOut: "Oturumunuz kapandı.",
   signIn: "Giriş yapın",
+  signOut: "Çıkış",
+  signingOut: "Çıkış yapılıyor",
+  notSignedOut: "Çıkış yapılamadı. Yeniden deneyin.",
   offline: "Çevrimdışısınız. Bağlantınızı kontrol edip yeniden deneyin.",
 } as const;
