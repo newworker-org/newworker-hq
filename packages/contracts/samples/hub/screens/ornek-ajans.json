@@ -608,7 +608,13 @@
               "name": "Örnek Nil",
               "title": "Bilgi işlem sorumlusu",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Dosya envanteri",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "0f9043c1-0bb9-5949-8c42-e958310b47b7",
@@ -626,7 +632,13 @@
               "name": "Örnek Nil",
               "title": "Bilgi işlem sorumlusu",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Temizlenmiş örnek klasör",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "d9252912-89ac-5a4b-8ad6-47e2298fdac4",
@@ -644,7 +656,17 @@
               "name": "Örnek Nil",
               "title": "Bilgi işlem sorumlusu",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Temiz arşiv",
+                "state": "ready"
+              },
+              {
+                "name": "Eski sürümler listesi",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "ed665da9-a41d-5a0d-8d68-26402e7b3ab2",
@@ -662,7 +684,13 @@
               "name": "Örnek Derya",
               "title": "Genel müdür",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kabul tutanağı",
+                "state": "ready"
+              }
+            ]
           }
         ]
       },
@@ -690,7 +718,17 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Hedef sayfası",
+                "state": "ready"
+              },
+              {
+                "name": "Rakip listesi",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "60c6f597-7b8c-53d9-8510-5ec33777fbd3",
@@ -708,7 +746,13 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Haftalık rapor 1",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "542c1d43-75ec-58ef-8719-83c570d35017",
@@ -726,7 +770,17 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Fiyat bölümü",
+                "state": "ready"
+              },
+              {
+                "name": "Kaynak listesi",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "a32f02ce-d433-5b75-8fe2-87bf8411498b",
@@ -744,7 +798,17 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kozmetik bölümü",
+                "state": "preparing"
+              },
+              {
+                "name": "Ev bakımı bölümü",
+                "state": "preparing"
+              }
+            ]
           },
           {
             "id": "6d2c9efe-4b2b-51ef-8ed4-3b63ba1cebe4",
@@ -762,7 +826,13 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Dört haftalık çalışma kaydı",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "eeb18f57-86be-590d-80ce-f0b9a462f49c",
@@ -780,7 +850,13 @@
               "name": "Örnek Derya",
               "title": "Genel müdür",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kabul tutanağı",
+                "state": "planned"
+              }
+            ]
           }
         ]
       },
@@ -808,7 +884,17 @@
               "name": "Örnek Derya",
               "title": "Genel müdür",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kaynak listesi",
+                "state": "ready"
+              },
+              {
+                "name": "Yetki tablosu",
+                "state": "ready"
+              }
+            ]
           },
           {
             "id": "2dca941d-95c9-56a9-8113-4d5118d2f6c0",
@@ -826,7 +912,17 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Strateji bölümünün beyni",
+                "state": "planned"
+              },
+              {
+                "name": "100 soruluk sınav",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "bf17115d-71cf-514e-869b-575266c0d632",
@@ -844,7 +940,13 @@
               "name": "Örnek Kerem",
               "title": "Strateji direktörü",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Yaratıcı bölümün beyni",
+                "state": "planned"
+              }
+            ]
           },
           {
             "id": "9a65c89a-ccb1-5e6d-8695-a7cc67c3972b",
@@ -862,7 +964,13 @@
               "name": "Örnek Derya",
               "title": "Genel müdür",
               "side": "theirs"
-            }
+            },
+            "deliveries": [
+              {
+                "name": "Kabul tutanağı",
+                "state": "planned"
+              }
+            ]
           }
         ]
       }

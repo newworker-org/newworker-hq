@@ -223,7 +223,16 @@ export const hubTask = z.object({
 export type HubTask = z.infer<typeof hubTask>;
 
 export const hubPlan = z.object({
-  products: z.array(hubProduct),
+  /** Here a stage also says what it hands over, in short. The whole delivery is in its window (hubStage). */
+  products: z.array(
+    hubProduct.extend({
+      stages: z.array(
+        hubStageShort.extend({
+          deliveries: z.array(z.object({ name: z.string(), state: z.enum(HUB_DELIVERY_STATES) })),
+        }),
+      ),
+    }),
+  ),
   /** Every task of both sides that the customer may see: the open ones first, by day. */
   tasks: z.array(hubTask),
 });
@@ -529,7 +538,7 @@ export const hubHome = z.object({
   hours: hubHours.nullable(),
   /** `since` is when I was last here. Null: the first visit. The newest line first. */
   news: z.object({ since: moment.nullable(), lines: z.array(hubNews) }),
-  /** The personal note of the first day. Null once it was read and put away, or when there is none. */
+  /** The personal note of the first day. Null once this person put it away (put_letter_away), or when there is none. */
   letter: z.object({ text: z.string(), signed_by: hubPerson, at: moment }).nullable(),
 });
 export type HubHome = z.infer<typeof hubHome>;
@@ -601,6 +610,16 @@ export const hubAskMeetingBody = z.strictObject({
   after: id.optional(),
   instead_of: id.optional(),
 });
+/** The note of the first day was read: it does not come back for this person. Done twice, it says the same. */
+export const hubPutLetterAwayBody = z.strictObject({});
+
+/** What an act answers when it is done. `no` is the number of the request it became, to be read in full. */
+const ok = z.object({ ok: z.literal(true) });
+const okNo = ok.extend({ no });
+/** The bytes follow: PUT /api/c/hub/files/<id>. The file exists for others only after they came whole. */
+const okId = ok.extend({ id });
+/** What those bytes are answered with: the number the file has from then on. */
+export const hubFileSent = okNo;
 
 /** Refusals any call of the hub may answer. "not_open": this sign-in has no right to the hub. */
 export const HUB_COMMON_REFUSALS = [
@@ -609,19 +628,25 @@ export const HUB_COMMON_REFUSALS = [
   "not_found",
   "bad_request",
 ] as const;
-/** Each thing a customer can do: its body and its own refusals, on top of the common ones. */
+/** Each thing a customer can do: its body, its own refusals on top of the common ones, and what it answers when done. */
 export const HUB_ACTS = {
-  answer_date: { body: hubAnswerDateBody, refusals: ["not_yours", "already_answered"] },
+  answer_date: {
+    body: hubAnswerDateBody,
+    refusals: ["not_yours", "already_answered"],
+    answer: ok,
+  },
   answer_approval: {
     body: hubAnswerApprovalBody,
     refusals: ["not_yours", "already_answered"],
+    answer: ok,
   },
-  add_point: { body: hubAddPointBody, refusals: ["meeting_over"] },
-  add_file: { body: hubAddFileBody, refusals: ["too_large", "type_not_taken"] },
-  tick_task: { body: hubTickTaskBody, refusals: ["not_yours", "already_done"] },
-  send_request: { body: hubSendRequestBody, refusals: [] },
-  write_line: { body: hubWriteLineBody, refusals: [] },
-  ask_meeting: { body: hubAskMeetingBody, refusals: ["meeting_over"] },
+  add_point: { body: hubAddPointBody, refusals: ["meeting_over"], answer: ok },
+  add_file: { body: hubAddFileBody, refusals: ["too_large", "type_not_taken"], answer: okId },
+  tick_task: { body: hubTickTaskBody, refusals: ["not_yours", "already_done"], answer: ok },
+  send_request: { body: hubSendRequestBody, refusals: [], answer: okNo },
+  write_line: { body: hubWriteLineBody, refusals: [], answer: ok },
+  ask_meeting: { body: hubAskMeetingBody, refusals: ["meeting_over"], answer: okNo },
+  put_letter_away: { body: hubPutLetterAwayBody, refusals: [], answer: ok },
 } as const;
 export type HubAct = keyof typeof HUB_ACTS;
 export type HubRefusal =
