@@ -156,6 +156,23 @@ What it leads to, in this order:
 - An open state always has a next step, a day and an owner. If nobody on the customer's side answers for the topic, it is our person for daily work.
 - **A day the state sets is a working day.** A weekend or a public holiday moves it to the next one (`services/access/src/customer/days-off.ts`: Turkey's fixed holidays, and the moving ones to 2030 as the Presidency of Religious Affairs lists them). A day a person typed stays as typed.
 
+## What the workspace reads
+
+The customer's workspace (`workspace.md`) shows a team by these parts of its file. Each may be left out: then the service works it out from the rest, so an older version still opens. None of them changes what an agent is asked, but for `on: false`.
+
+- `about`, and `does` on an agent and a mode: what it does, one sentence.
+- `services`: what the company sells. An opening line named in `front.brief.service` says which one fits a case.
+- `places`: families of places, each with its `hosts` or its paths on the case's `own` site. A page belongs to the place that fits it closest. `required` counts for how well a case is known. `access` other than `open` needs a `reason` a customer can read. No places: each kind of source is one.
+- `stages`: the team's line. A stage names the `states` that stand in it, and its `gate`. No stages: a new case, the first look, research, check, score, decision.
+- `gates`: what must hold before a case goes on. `after` is a stage. See `workspace.md`, "Gates".
+- `decisions`: the buttons of a case that waits for a decision. `to` is a state, and a closed one needs a `result`.
+- `outputs`, `limits.run_usd`, `month_usd`, `files_month`, `on_limit`, `depth`: what comes out and what it may cost. The month of the product stands above them.
+- `front.brief`: which opening lines are the reasons, the argument against, the unknown, the service and the first contact.
+- `on: false` on a question, a place, a service or an output: the company switched it off. It stays in the file, so it can come back. A question that must be asked can't be switched off.
+- `own: true`: a question the company wrote. It feeds no signal and is no must. `needs`: only a record of the company's own holds the answer, and this product would open it.
+
+A version made for one run (`for_run`) is never a team's newest one: no other case is read by it.
+
 ## Opening a case
 
 A second case for the same subject is found before it opens, by the comparison of the lists above. The team's file says what makes two of them the same, with `same_case`:

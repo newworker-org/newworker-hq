@@ -741,7 +741,7 @@ A removed person's sessions end at once (0052); their next call answers `401 not
 
 The page where a customer and we work together. The shapes are in `packages/contracts/src/hub.ts`, the tables in [data.md](data.md), "The hub". Code: `services/access/src/routes/hub.ts`.
 
-**One sign-in for both sides.** The door is the one above, with the same cookie. A code also goes to an address with an open invitation to the hub, or with an open access (`customer_access`). For a person who may open the hub, `POST /api/c/sign-in` and `GET /api/c/session` answer `customerPlaceReply`: today's answer and `hub: true`, or `{ brain: null, role: null, hub: true }` for a person without a Brain. The link of an invitation to the hub is the same `/c/davet/<token>`: `invitationReply` names the company in `brain.name`. A person whose access opens the hub only gets `403 no_access` from every call of the dashboard.
+**One sign-in for both sides.** The door is the one above, with the same cookie. A code also goes to an address with an open invitation to the hub, or with an open access (`customer_access`). For a person who may open the hub, `POST /api/c/sign-in` and `GET /api/c/session` answer `customerPlaceReply`: today's answer and `hub: true`, or `{ brain: null, role: null, hub: true }` for a person without a Brain. `work: true` says the same of the workspace (`/c/alan`, `workspace.md`). The link of an invitation to the hub is the same `/c/davet/<token>`: `invitationReply` names the company in `brain.name`. A person whose access opens the hub only gets `403 no_access` from every call of the dashboard.
 
 **No call names the customer.** The database takes it from the session. A thing of another customer and one that is not there answer the same: `404 not_found`.
 

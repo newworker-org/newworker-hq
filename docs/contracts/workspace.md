@@ -46,3 +46,39 @@ Every call needs the customer's sign-in and an open right to the workspace (`cus
 **What a patch may not do,** whoever sends it: switch off a question that must be asked, open a place whose terms close it, change a locked gate, take a company off "never" for one run, raise a limit above the workspace's month. The answer is `not_possible` with a sentence.
 
 **Approvals are read, not stored twice.** A case that waits for a decision or an answer, a run at its limit and a proposed memory are already rows. Only a gate that asks has a row of its own (`work_gate`).
+
+An approval's `id` says which row it stands for, and its option keys are fixed:
+
+| id | Options |
+|---|---|
+| `decision.<case>` | the keys of the team's `decisions`; without them one for each state a decision may lead to |
+| `answer.<case>` | `full`, `half`, `none`, `unknown`; for a stop rule that asks, `no`, `yes`, `unknown` |
+| `gate.<gate row>` | `go_on`, `stop` |
+| `limit.<run>` | `raise` (gives `usd`), `end` |
+| `memory.<memory>` | `accept`, `edit` (gives `text`), `refuse` |
+
+A `limit` stands only while the run is the newest of its case and the case is open.
+
+**Refusals.** `not_signed_in` 401. `not_open`, `not_yours` 403. `not_found` 404. `bad_request` 400. `already_answered`, `changed_since` 409. `not_possible`, `over_limit` 422. `too_many` 429.
+
+**The door says it too.** `POST /api/c/sign-in` and `GET /api/c/session` carry `work: true` for a person whose access opens the workspace, beside `hub: true` for the hub.
+
+## How evidence is counted
+
+By rule, never by feeling (`services/access/src/customer/work/evidence.ts`).
+
+- **Read:** the needed places that were opened, of all needed places. A place that let nobody in was not opened. A place is needed when the team's file says `required`; in a file without places, when a question that must be asked names it as a source.
+- **Holds:** the findings that hold in their last check, of all that were checked.
+- **strong:** read 70 % or more, and holds 90 % or more. **fair:** read 45 % or more, and holds 75 % or more. **thin:** everything below, and a case where nothing was checked yet.
+
+`certainty` of one finding, from what was done with it: 1 a second source confirms it, 2 the checker saw it on its page, 3 nobody checked it, 4 another finding says the opposite, 5 it fell in its check, 6 its page could not be opened. A guess and an unknown have none.
+
+## Gates
+
+A team's own `gates` come from its file. A team without any has the seven of `services/access/src/customer/work/gates.ts`: scope, quick, coverage, evidence, score, release, spend. Scope and spend are locked: a file that changes one gets ours back.
+
+They pass in their order, spend apart: that one is watched all the time. One that stands behind a gate that asks or was not reached is `ahead`: its checks have no value yet.
+
+## Where a line leads
+
+`to` in the log and in a list is a path under the workspace's own address (`services/access/src/customer/work/paths.ts`): `/ekipler/:team`, `/ekipler/:team/dosyalar/:no`, the same with `/rapor`, `/ekipler/:team/calismalar/:run`, `/ekipler/:team/yapilandirma`, `/hafiza`, `/kisiler`, `/kurulum`. The screens put `/c/alan` in front.
