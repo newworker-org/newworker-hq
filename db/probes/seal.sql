@@ -5881,7 +5881,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_score, case_score_answer, case_score_claim, case_state, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6098,7 +6098,7 @@ select pg_temp.same('p781 every table that belongs to a customer is sealed by th
            or exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and 'hq_app' = any (p.roles) and p.cmd <> 'ALL' and p.policyname <> 'customer_short_name_find')
            or has_any_column_privilege('hq_ingest', c.oid, 'select, insert, update') or has_any_column_privilege('hq_share', c.oid, 'select, insert, update')
            or has_table_privilege('hq_app', c.oid, 'delete, truncate') or not has_table_privilege('hq_maint', c.oid, 'delete'))), 'none open'),
-  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_score, case_score_answer, case_score_claim, case_state, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
+  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, team_version|none open');
 
 -- Every table's rows seen, as one number. A has 1 customer, 1 short name, 1 person, 1 duty, 1 product, 1 version, 1 case,
 -- 1 state, 2 claims, 1 tie, 1 answer handed in, 1 score, 2 answers in it, 1 score claim, 1 check. Without the short name, which
@@ -6295,7 +6295,7 @@ select pg_temp.same('p792 the erase right alone empties the words of a claim abo
   '1 0 42501 42501');
 select pg_temp.same('p793 the erase right deletes a whole customer, table by table, and leaves the other one whole',
   pg_temp.cust('', $q$do $d$ declare t text; begin
-     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_page', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim',
+     foreach t in array array['customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_step', 'case_run', 'case_page', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim',
                               'customer_case', 'team_version', 'customer_product', 'customer_duty', 'customer_person', 'customer_short_name'] loop
        execute format('delete from %I where customer_id = %L', t, '00000000-0000-0000-0000-0000000093a0');
      end loop;
@@ -6373,6 +6373,73 @@ select pg_temp.same('p798 the sites opened before anybody read their terms are o
   (has_any_column_privilege('hq_ingest', 'site_first', 'select, insert, update') or has_any_column_privilege('hq_share', 'site_first', 'select, insert, update'))::text || ' ' ||
   (select count(*) from pg_attribute where attrelid = 'site_first'::regclass and attname ~ 'customer' and not attisdropped),
   '1 1 23505 1 0 42501 42501 42501 0 false 0');
+-- 0101: a run of a customer's team. A run and a step of each customer that stay for the three probes, and one call on its way in A's.
+create function pg_temp.probe_runs() returns text language plpgsql as $$
+begin
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'ours:00000000-0000-0000-0000-000000009301', true);
+  insert into case_run (id, customer_id, case_id, version_id, goal, setup, limit_usd) values
+    ('00000000-0000-0000-0000-0000000093a9', '00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a3', 'file', '{}', 3),
+    ('00000000-0000-0000-0000-0000000093b9', '00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', '00000000-0000-0000-0000-0000000093b3', 'file', '{}', 3);
+  perform set_config('hq.customer_who', 'agent:researcher', true);
+  insert into case_step (run_id, n, customer_id, part, kind, message, cost_usd) values
+    ('00000000-0000-0000-0000-0000000093a9', 1, '00000000-0000-0000-0000-0000000093a0', 'gather', 'model', '["Sözler"]', 0.5),
+    ('00000000-0000-0000-0000-0000000093b9', 1, '00000000-0000-0000-0000-0000000093b0', 'gather', 'model', '["Sözler"]', 0.25);
+  insert into spend_held (run_id, usd) values ('00000000-0000-0000-0000-0000000093a9', 2);
+  perform set_config('hq.all_brains', 'off', true), set_config('hq.customer_who', '', true);
+  return '2';
+end $$;
+create function pg_temp.probe_kept() returns text language sql as $$ select sum(cost_usd)::text || ':' || count(*) from spend_kept $$;
+create table pg_temp.kept_before as select coalesce(sum(cost_usd), 0) usd, count(*) n from spend_kept;
+grant select on pg_temp.kept_before to hq_app;
+grant execute on function pg_temp.probe_kept() to hq_app;
+select pg_temp.same('p799 a run and its steps are seen with their customer named and by no sign-in session, not in HQ''s own jobs either, and go into no other customer''s case, run, version or page',
+  pg_temp.probe_runs() || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select (select count(*) from case_run) || ':' || (select count(*) from case_step)$q$) || ' ' ||
+  pg_temp.cust('', $q$select (select count(*) from case_run) || ':' || (select count(*) from case_step)$q$) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select (select count(*) from case_run) || ':' || (select count(*) from case_step)$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd) values ('00000000-0000-0000-0000-0000000093b0', '00000000-0000-0000-0000-0000000093b4', '00000000-0000-0000-0000-0000000093b3', 'file', '{}', 3)$q$,
+    $q$insert into case_step (run_id, n, customer_id, part, kind) values ('00000000-0000-0000-0000-0000000093b9', 2, '00000000-0000-0000-0000-0000000093b0', 'gather', 'note')$q$]) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd, state, ended_at) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093b4', '00000000-0000-0000-0000-0000000093a3', 'file', '{}', 3, 'done', now())$q$,
+    $q$insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd, state, ended_at) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093b3', 'file', '{}', 3, 'done', now())$q$,
+    $q$insert into case_step (run_id, n, customer_id, part, kind) values ('00000000-0000-0000-0000-0000000093b9', 2, '00000000-0000-0000-0000-0000000093a0', 'gather', 'note')$q$,
+    $q$insert into case_step (run_id, n, customer_id, part, kind, page_id) select '00000000-0000-0000-0000-0000000093a9', 2, '00000000-0000-0000-0000-0000000093a0', 'gather', 'page', gen_random_uuid()$q$]) || ' ' ||
+  pg_temp.cust('', $q$select (select count(*) from task where id::text like '%93_9') + (select count(*) from run_step where task_id::text like '%93_9')$q$),
+  '2 1:1 0:0 0:0 42501 23503 0');
+select pg_temp.same('p800 a case has one open run; a done run never goes on; who ordered it, its version and its setup stay; a step is written once: of it only the words go, and only the erase right takes a row away',
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000000093a3', 'file', '{}', 3)$q$) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$update case_run set state = 'done', ended_at = now()$q$,
+    $q$do $d$ begin update case_run set state = 'running', lease_until = now(); update case_run set state = 'done', lease_until = null, ended_at = now();
+       update case_run set state = 'waiting', ended_at = null; end $d$$q$,
+    $q$update case_run set has_words = false$q$, $q$update case_run set limit_usd = 'Infinity'$q$, $q$update case_run set limit_usd = 0$q$,
+    $q$update case_run set state = 'stopped', reason = 'broken', ended_at = now()$q$]) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[
+    $q$update case_run set who = 'rule:x'$q$, $q$update case_run set setup = '{"x": 1}'$q$, $q$update case_run set version_id = version_id$q$, $q$update case_run set goal = 'card'$q$,
+    $q$delete from case_run$q$, $q$truncate case_run, case_step$q$,
+    $q$update case_step set message = '["Başka"]'$q$, $q$update case_step set cost_usd = 0$q$, $q$update case_step set state = 'failed'$q$, $q$delete from case_step$q$]) || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$update case_step set message = null$q$) || ' ' ||
+  pg_temp.cust('', $q$do $d$ begin perform set_config('hq.all_brains', 'on', true); update case_step set cost_usd = 0; end $d$$q$, current_user) || ' ' ||
+  pg_temp.cust('', $q$do $d$ begin perform set_config('hq.all_brains', 'on', true); delete from case_step; end $d$$q$, current_user) || ' ' ||
+  pg_temp.cust_each('00000000-0000-0000-0000-0000000093a0', array[$q$update case_run set limit_usd = 100$q$, $q$update case_run set who = 'rule:x'$q$, $q$update case_step set cost_usd = 0$q$], 'hq_maint') || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select string_agg(who || ' ' || act || ' ' || result, ',') from customer_log where object = 'run'$q$),
+  '23505 23514 42501 1 42501 42501 42501 ours:00000000-0000-0000-0000-000000009301 added waiting');
+select pg_temp.same('p801 HQ reads what a customer''s runs spent and hold as amounts without a name, and a sign-in session reads and writes none of it; an erase of the customer leaves what was spent, and what a call on its way may still cost',
+  (select (sum(k.cost_usd) - (select usd from pg_temp.kept_before)) || ':' || (count(*) - (select n from pg_temp.kept_before)) from spend_kept k) || ' ' ||
+  pg_temp.cust('', $q$select sum(usd) || ':' || count(*) from spend_held$q$) || ' ' ||
+  pg_temp.cust('', $q$select count(*) from spend_held$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust('', $q$insert into spend_held (run_id, usd) values (gen_random_uuid(), 1)$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('', array[$q$update spend_held set usd = 0.01$q$, $q$insert into spend_kept (at, cost_usd) values (now(), 1)$q$, $q$delete from spend_kept$q$]) || ' ' ||
+  (select string_agg(table_name || '.' || column_name, ', ' order by table_name, ordinal_position) from information_schema.columns where table_schema = 'public' and table_name in ('spend_held', 'spend_kept')) || ' ' ||
+  (has_any_column_privilege('hq_ingest', 'spend_held', 'select, insert, update') or has_any_column_privilege('hq_share', 'spend_held', 'select, insert, update') or has_any_column_privilege('hq_maint', 'spend_held', 'select, insert, update'))::text || ' ' ||
+  pg_temp.cust('', $q$do $d$ begin
+     delete from case_step where customer_id = '00000000-0000-0000-0000-0000000093a0'; delete from case_run where customer_id = '00000000-0000-0000-0000-0000000093a0';
+     set local role hq_app;
+     if (select count(*) from spend_held) <> 0 then raise exception 'still held' using errcode = 'P0001'; end if;
+     if pg_temp.probe_kept() <> (select (usd + 2.75) || ':' || (n + 3) from pg_temp.kept_before) then raise exception 'the money moved' using errcode = 'P0001'; end if;
+   end $d$$q$, 'hq_maint'),
+  '0.75:2 2:1 0 42501 42501 spend_held.id, spend_held.run_id, spend_held.usd, spend_held.at, spend_kept.id, spend_kept.at, spend_kept.cost_usd false 0');
 rollback to savepoint probe_customer;
 
 rollback;

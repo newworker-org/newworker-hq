@@ -33,7 +33,9 @@ Ids are fixed in the file, so a case finds its people and its team on every mach
 
 **A file lets nobody into HQ.** `ours` names people HQ knows already, each with their id there. Someone HQ doesn't know is refused in one sentence, and nothing of the file is saved. Our people are added in HQ, by HQ's own way (`pnpm people:add`). The file gives such a person their name as it is written on a screen, never a role and never another e-mail.
 
-`site` is the customer's own site, a host without "www." such as `ornek-mutfak.example`. Its team may read it for every case, so it needs no line in the list of sites. May be left out.
+`site` is the customer's own site, a host without "www." such as `ornek-mutfak.example`. Its team may read it for every case, so it needs no line in the list of sites, and is refused while it has one. May be left out.
+
+`month_usd` on a product is the most its runs may cost in a month, in dollars, by the customer's calendar. Without it no run starts, so nothing is spent on a team nobody gave a number to. It is our own number, not a price.
 
 A person or a product that is no longer in the file stays in the database: end it with a date. A topic that is left out ends, because the list says who answers today.
 

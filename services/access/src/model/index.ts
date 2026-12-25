@@ -150,8 +150,18 @@ export const MONTH_LOCK_WAIT_MS = 10_000;
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
+/**
+ * What the wrapper needs of the database. For HQ's own tasks that is createData (src/data/index.ts). A run of a customer's
+ * team has a side of its own (src/data/customer/run-money.ts), under the same lock: there "task" is the run.
+ */
+export type ModelData = Pick<
+  Data,
+  "moneyPlan" | "priceOn" | "reserve" | "writeStep" | "writeNote" | "refuseCall" | "markUnrecorded"
+> & { modelBatch?: Data["modelBatch"] };
+
 export type Ask = {
-  job: RoutingJob;
+  /** Which route the model comes from. Left out by a customer's run, whose order names its models. */
+  job?: RoutingJob;
   task: {
     id: string;
     brainId: string | null;
@@ -184,6 +194,8 @@ export type Ask = {
    * level 3 back, a call that states no level, or 3 or 4, is not sent (events.md, "Hold back level 3").
    */
   level?: 1 | 2 | 3 | 4;
+  /** What of the answer stays in the step, with its personal values put back. Left out: what the worker's card says. */
+  keep?: (reply: ModelReply) => unknown;
 };
 
 /**
@@ -202,6 +214,8 @@ export type PricedAsk<T> = {
   /** What the call is named in a refused call's Queue item: "A search on serper". */
   what: string;
   send: () => Promise<T>;
+  /** What of the answer stays in the step. Left out: nothing. */
+  keep?: (result: T) => unknown;
 };
 
 /** The answer to a priced call: the result, or a refusal as for a model call. */
@@ -235,7 +249,7 @@ export type Answer =
   | { ok: false; why: "task_not_running"; reason: string; step: null };
 
 export type ModelDeps = {
-  data: Data;
+  data: ModelData;
   provider: ModelProvider;
   cards: Cards;
   clock: Clock;
@@ -634,7 +648,9 @@ export function createModel(deps: ModelDeps) {
       verb: input.verb,
       what: input.what,
     };
-    return (await guarded(input.task.id, () => askOnce(asked, input))) as PricedAnswer<T>;
+    return (await guarded(input.task.id, () =>
+      askOnce(asked, input as PricedAsk<unknown>),
+    )) as PricedAnswer<T>;
   }
 
   /**
@@ -665,7 +681,7 @@ export function createModel(deps: ModelDeps) {
     const lane = deps.lane;
     const target = cut(input.target ?? null);
     if (lane === undefined || target === null || target === "") return null;
-    const latest = () => data.modelBatch.latestOf(input.task.id, target);
+    const latest = () => batches().latestOf(input.task.id, target);
     let row = await latest();
     if (row !== null && OUT.has(row.state)) {
       await lane
@@ -685,7 +701,7 @@ export function createModel(deps: ModelDeps) {
    * and a Brain that holds level 3 back now gets its held-back answer, not the reply.
    */
   async function endedAnswer(input: Ask, row: BatchRow): Promise<Answer | Queued | null> {
-    const gate = await data.modelBatch.gateOf(row.task_id);
+    const gate = await batches().gateOf(row.task_id);
     if (gate === null) throw new Error(`there is no task ${row.task_id}`);
     if (gate.state !== "running") {
       return {
@@ -703,7 +719,7 @@ export function createModel(deps: ModelDeps) {
         step: null,
       };
     }
-    const written = await data.modelBatch.stepOfRequest(row);
+    const written = await batches().stepOfRequest(row);
     if (written === null) throw new Error(`request ${row.id} ended with no step`);
     // The Brain holds level 3 back now: a reply that came back is kept at the provider, untold, and the task waits.
     // When the switch is lifted, the task reads it, so nothing is sent and paid again.
@@ -712,7 +728,7 @@ export function createModel(deps: ModelDeps) {
       return { queued: true, callId: row.id };
     }
     const failed = async (words: string, billed: boolean): Promise<Answer | null> => {
-      if (!(await data.modelBatch.markTold(row.id))) return null;
+      if (!(await batches().markTold(row.id))) return null;
       log(`batch request for task ${row.task_id} ended ${row.state}: ${words}`);
       return {
         ok: false,
@@ -769,7 +785,7 @@ export function createModel(deps: ModelDeps) {
     }
     // A reply is handed to its task once and marked told: a reply the task cannot use (not the form it wants) is not
     // handed again on every take, each followed by a paid second try.
-    if (!(await data.modelBatch.markTold(row.id))) return null;
+    if (!(await batches().markTold(row.id))) return null;
     return {
       ok: true,
       message: unmaskReply(reply, back),
@@ -801,12 +817,19 @@ export function createModel(deps: ModelDeps) {
     while (going.size > 0) await Promise.allSettled([...going]);
   }
 
+  /** The rows of the batch door. Only HQ's own side has them, and only it is given a lane. */
+  function batches(): Data["modelBatch"] {
+    if (data.modelBatch === undefined)
+      throw new Error("this side of the wrapper has no batch door");
+    return data.modelBatch;
+  }
+
   async function askOnce(
     input: Ask,
     priced?: PricedAsk<unknown>,
     lane?: BatchLane,
   ): Promise<Answer | PricedAnswer<unknown> | Queued> {
-    if (!(ROUTING_JOBS as readonly string[]).includes(input.job)) {
+    if (input.job !== undefined && !(ROUTING_JOBS as readonly string[]).includes(input.job)) {
       throw new Error(`"${input.job}" is not a job (events.md, "Routing")`);
     }
     if (!Number.isInteger(input.maxTokens) || input.maxTokens < 1) {
@@ -830,7 +853,7 @@ export function createModel(deps: ModelDeps) {
     };
     const plan = await data.moneyPlan({
       taskId: input.task.id,
-      job: input.job,
+      job: input.job ?? "",
       day,
       month,
       ...known,
@@ -908,7 +931,7 @@ export function createModel(deps: ModelDeps) {
         ),
         payload: {
           why,
-          job: priced === undefined ? input.job : "search",
+          job: priced === undefined ? (input.job ?? null) : "search",
           model: priced === undefined ? plan.model : null,
           ...payload,
         },
@@ -937,7 +960,7 @@ export function createModel(deps: ModelDeps) {
 
     // A priced call that is not a model call has no route and no model price: its own price is held.
     if (priced === undefined && plan.model === null) {
-      return refuse("no_route", `no model is routed for the job "${input.job}"`, {});
+      return refuse("no_route", `no model is routed for the job "${input.job ?? ""}"`, {});
     }
     const routed: PriceRow | null = plan.price;
     if (priced === undefined && routed === null) {
@@ -997,6 +1020,15 @@ export function createModel(deps: ModelDeps) {
           name: "the total",
           limit: usdToAtto(spend.total.capUsd, "down"),
           spent: usdToAtto(spend.total.spentUsd, "up"),
+        });
+      }
+      // What a customer's product may spend in a month, over all its runs.
+      if (spend.product !== undefined) {
+        caps.push({
+          cap: "product",
+          name: "the product's month",
+          limit: usdToAtto(spend.product.capUsd, "down"),
+          spent: usdToAtto(spend.product.spentUsd, "up"),
         });
       }
       // The worker's cap is per run, and a task is one worker's run: both count the task's money.
@@ -1309,7 +1341,11 @@ export function createModel(deps: ModelDeps) {
 
     if (reserved.warned !== null) log(`model call for task ${task.id}: ${reserved.warned}`);
     // What this call holds, for its step to take back (unless the sweep took it already).
-    const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
+    const hold: Hold = {
+      usd: held,
+      sweptUpTo: reserved.sweptUpTo,
+      ...(reserved.id === undefined ? {} : { id: reserved.id }),
+    };
     // This call's id. Its step carries it, so a step written again after a lost answer to its
     // COMMIT is skipped, not written twice (writeStep).
     const callId = crypto.randomUUID();
@@ -1365,7 +1401,7 @@ export function createModel(deps: ModelDeps) {
     async function toBatch(door: BatchLane): Promise<Answer | Queued> {
       let added: boolean;
       try {
-        added = await data.modelBatch.addRequest({
+        added = await batches().addRequest({
           id: callId,
           taskId,
           target: cut(input.target ?? null) ?? "",
@@ -1417,7 +1453,7 @@ export function createModel(deps: ModelDeps) {
           hold,
           `nothing: ${reason}`,
         );
-        const out = await data.modelBatch.latestOf(taskId, target);
+        const out = await batches().latestOf(taskId, target);
         return { queued: true, callId: out?.id ?? callId };
       }
       door.add(callId, request, plan.model ?? "");
@@ -1499,7 +1535,7 @@ export function createModel(deps: ModelDeps) {
           costUsd: held,
           ms: ended.getTime() - started.getTime(),
           error: null,
-          message: null,
+          message: call.keep?.(result) ?? null,
           at: ended,
         },
         hold,
@@ -1591,6 +1627,8 @@ export function createModel(deps: ModelDeps) {
       if (flag) log(`model call for task ${taskId}: ${flag}`);
       const costUsd = attoToUsd(cost.atto);
       log(`model call for task ${taskId} cost $${costUsd}`);
+      // A copy: what the step keeps of the request and the reply as they went is never changed.
+      const message = unmaskReply(reply, back);
       trying();
       const step = await record(
         {
@@ -1611,14 +1649,17 @@ export function createModel(deps: ModelDeps) {
           costUsd,
           ms: ended.getTime() - started.getTime(),
           error: cut(flag),
-          message: card?.keepMessages ? { request, reply } : null,
+          message: input.keep
+            ? input.keep(message)
+            : card?.keepMessages
+              ? { request, reply }
+              : null,
           at: ended,
         },
         hold,
         `${said}, $${costUsd}`,
       );
-      // After the step is written, from a copy: what was written is never changed.
-      return { ok: true, message: unmaskReply(reply, back), costUsd, step };
+      return { ok: true, message, costUsd, step };
     }
   }
 

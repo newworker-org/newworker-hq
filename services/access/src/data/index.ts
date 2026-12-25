@@ -106,6 +106,7 @@ import {
 } from "./close.js";
 import { copiesOf, makeCopy } from "./copies.js";
 import { forgetPages } from "./customer/pages.js";
+import { anyRun } from "./customer/runs.js";
 import {
   askDanger,
   cancelDanger,
@@ -2083,7 +2084,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** Alarm 1 by the database's clock, with the alarm log kept in step (GET /api/health). Codes only. */
     houseCheck: (judge: boolean) => work(pool, (tx) => houseCheck(tx, judge)),
     /** Whether the loop and the file reader have work due or running now (the wake timer, task G7E). */
-    dueWork: () => work(pool, (tx) => dueWork(tx)),
+    dueWork: async () => {
+      const due = await work(pool, (tx) => dueWork(tx));
+      return { ...due, loop: due.loop || (await anyRun(pool)) };
+    },
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,

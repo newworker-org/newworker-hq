@@ -26,22 +26,25 @@ export const refuse = (...lines: string[]): never => {
 
 /**
  * Runs "run" in one transaction with this customer named, and "who" as the one who writes ("ours:<id>", "theirs:<id>",
- * "agent:<key>", "rule:<key>"). For a read "who" is null: then the database refuses every write.
+ * "agent:<key>", "rule:<key>"). For a read "who" is null: then the database refuses every write. "waitMs" ends the wait
+ * for a free connection, as in work().
  */
 export function inCustomer<T>(
   pool: DbPool,
   customerId: string,
   who: string | null,
   run: (tx: CustomerTx) => Promise<T>,
+  waitMs?: number,
 ): Promise<T> {
-  return workAgain(pool, async (tx) => {
+  const inside = async (tx: Tx) => {
     const as = async (name: string) => {
       await tx.query("select set_config('hq.customer_who', $1, true)", [name]);
     };
     await tx.query("select set_config('hq.customer', $1, true)", [customerId]);
     await as(who ?? "");
     return run({ query: (sql, values) => tx.query(sql, values), customerId, as });
-  });
+  };
+  return workAgain(pool, inside, 3, waitMs);
 }
 
 /** Runs "run" in one transaction with "who" as the one who writes, for a row that belongs to no customer. */
@@ -76,10 +79,11 @@ export async function everyCustomer(pool: DbPool): Promise<string[]> {
 const HOLDS = {
   product: "select 1 from customer_product where id = $1",
   case: "select 1 from customer_case where id = $1",
+  run: "select 1 from case_run where id = $1",
 };
 
 /**
- * The customer that has this product or case. The seal lets nobody look across customers, so this asks each one in turn,
+ * The customer that has this product, case or run. The seal lets nobody look across customers, so this asks each one in turn,
  * each in a transaction of its own.
  */
 export async function customerWith(
