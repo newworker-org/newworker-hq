@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   HUB_ACTS,
   hubAnswerApprovalBody,
+  hubAnswerDateBody,
   hubDocuments,
   hubFrame,
   hubHome,
@@ -71,9 +72,14 @@ describe.each(["ornek-ajans", "ornek-uretim"])("the sample answers of %s", (name
   });
 
   it("show no word of a meeting before its notes are shared", () => {
-    for (const m of Object.values(s.meeting))
+    for (const m of Object.values(s.meeting)) {
       if (m.notes.state !== "shared")
-        expect([m.notes.items, m.decisions, m.tasks]).toEqual([[], [], []]);
+        expect([m.about, m.notes.items, m.decisions, m.tasks]).toEqual([null, [], [], []]);
+      const open = m.last_time;
+      for (const from of [...(open?.points ?? []), ...(open?.tasks ?? [])])
+        expect(s.meeting[String(from.meeting)]?.notes.state).toBe("shared");
+      if (open) expect(open.notes).toBe(s.meeting[String(open.no)]?.notes.state);
+    }
   });
 });
 
@@ -84,6 +90,14 @@ describe("what a customer can do", () => {
     expect(hubAnswerApprovalBody.safeParse({ approval_id, answer: "sent_back" }).success).toBe(
       false,
     );
+  });
+  it("a new day is refused only with why", () => {
+    const date_id = "00000000-0000-4000-8000-000000000001";
+    expect(hubAnswerDateBody.safeParse({ date_id, answer: "accepted" }).success).toBe(true);
+    expect(hubAnswerDateBody.safeParse({ date_id, answer: "declined" }).success).toBe(false);
+    expect(
+      hubAnswerDateBody.safeParse({ date_id, answer: "declined", note: "Örnek" }).success,
+    ).toBe(true);
   });
   it("no body says who does it or for which customer: both come from the sign-in", () => {
     for (const { body } of Object.values(HUB_ACTS)) {

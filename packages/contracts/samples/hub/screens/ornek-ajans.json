@@ -19,7 +19,7 @@
         "waits": 3
       },
       "panel": {
-        "waits": 0
+        "waits": 2
       }
     }
   },
@@ -324,6 +324,7 @@
       "state": "planned",
       "moved_from": null,
       "notes": "none",
+      "about": null,
       "people": [
         {
           "person": {
@@ -2737,6 +2738,7 @@
         "state": "planned",
         "moved_from": null,
         "notes": "none",
+        "about": null,
         "people": [
           {
             "person": {
@@ -2788,6 +2790,7 @@
         "state": "planned",
         "moved_from": null,
         "notes": "none",
+        "about": null,
         "people": [
           {
             "person": {
@@ -2845,6 +2848,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "draft",
+        "about": null,
         "people": [
           {
             "person": {
@@ -2926,6 +2930,7 @@
         "state": "held",
         "moved_from": "2026-12-07T10:00:00+03:00",
         "notes": "shared",
+        "about": "Telefon görünümü teslim edildi. Üç aylık değerlendirme planlandı.",
         "people": [
           {
             "person": {
@@ -2987,6 +2992,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "Fiyat sınavı her ay tekrarlanacak. Raporun telefonda okunması istendi.",
         "people": [
           {
             "person": {
@@ -3038,6 +3044,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "Fiyat bölümünün yeni günü kabul edildi. Eğitim planlandı.",
         "people": [
           {
             "person": {
@@ -3099,6 +3106,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "İlk iki rapor değerlendirildi. Fiyat bölümü istendi.",
         "people": [
           {
             "person": {
@@ -3150,6 +3158,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "Rapor taslağı onaylandı. Her bilgi kaynağıyla verilecek.",
         "people": [
           {
             "person": {
@@ -3191,6 +3200,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "Örnek klasör incelendi. Klasör düzeni kararlaştırıldı.",
         "people": [
           {
             "person": {
@@ -3248,6 +3258,7 @@
         "state": "held",
         "moved_from": null,
         "notes": "shared",
+        "about": "Kapsam ve sorumlular belirlendi. İşe arşivle başlanacak.",
         "people": [
           {
             "person": {
@@ -3327,6 +3338,7 @@
       "link": null,
       "state": "held",
       "moved_from": null,
+      "about": "Kapsam ve sorumlular belirlendi. İşe arşivle başlanacak.",
       "people": [
         {
           "person": {
@@ -3557,6 +3569,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": "Örnek klasör incelendi. Klasör düzeni kararlaştırıldı.",
       "people": [
         {
           "person": {
@@ -3725,6 +3738,7 @@
         "no": 1,
         "title": "Başlangıç görüşmesi",
         "starts_at": "2026-09-14T10:00:00+03:00",
+        "notes": "shared",
         "points": [],
         "tasks": [
           {
@@ -3774,6 +3788,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": "Rapor taslağı onaylandı. Her bilgi kaynağıyla verilecek.",
       "people": [
         {
           "person": {
@@ -3922,6 +3937,7 @@
         "no": 2,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-09-29T10:00:00+03:00",
+        "notes": "shared",
         "points": [],
         "tasks": []
       },
@@ -3949,6 +3965,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": "İlk iki rapor değerlendirildi. Fiyat bölümü istendi.",
       "people": [
         {
           "person": {
@@ -4086,6 +4103,7 @@
         "no": 3,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-10-13T10:00:00+03:00",
+        "notes": "shared",
         "points": [],
         "tasks": []
       },
@@ -4113,6 +4131,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": "Fiyat bölümünün yeni günü kabul edildi. Eğitim planlandı.",
       "people": [
         {
           "person": {
@@ -4301,6 +4320,7 @@
         "no": 4,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-10-27T10:00:00+03:00",
+        "notes": "shared",
         "points": [],
         "tasks": [
           {
@@ -4350,6 +4370,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": "Fiyat sınavı her ay tekrarlanacak. Raporun telefonda okunması istendi.",
       "people": [
         {
           "person": {
@@ -4508,6 +4529,7 @@
         "no": 5,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-11-10T10:00:00+03:00",
+        "notes": "shared",
         "points": [
           {
             "id": "0092d737-4050-5e4f-8c77-ed97d8c5444d",
@@ -4523,7 +4545,8 @@
               "no": 6,
               "starts_at": "2026-11-24T10:00:00+03:00"
             },
-            "file": null
+            "file": null,
+            "meeting": 5
           }
         ],
         "tasks": []
@@ -4552,6 +4575,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": "2026-12-07T10:00:00+03:00",
+      "about": "Telefon görünümü teslim edildi. Üç aylık değerlendirme planlandı.",
       "people": [
         {
           "person": {
@@ -4803,6 +4827,7 @@
         "no": 6,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-11-24T10:00:00+03:00",
+        "notes": "shared",
         "points": [],
         "tasks": [
           {
@@ -4869,6 +4894,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "held",
       "moved_from": null,
+      "about": null,
       "people": [
         {
           "person": {
@@ -4987,6 +5013,7 @@
         "no": 7,
         "title": "İki haftalık görüşme",
         "starts_at": "2026-12-08T10:00:00+03:00",
+        "notes": "shared",
         "points": [
           {
             "id": "53086105-f81e-577c-8e17-e3ba33bdc737",
@@ -5002,7 +5029,8 @@
               "no": 9,
               "starts_at": "2027-01-05T10:00:00+03:00"
             },
-            "file": null
+            "file": null,
+            "meeting": 7
           }
         ],
         "tasks": [
@@ -5064,6 +5092,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "planned",
       "moved_from": null,
+      "about": null,
       "people": [
         {
           "person": {
@@ -5162,8 +5191,60 @@
         "no": 8,
         "title": "Üç aylık değerlendirme",
         "starts_at": "2026-12-22T10:00:00+03:00",
-        "points": [],
-        "tasks": []
+        "notes": "draft",
+        "points": [
+          {
+            "id": "53086105-f81e-577c-8e17-e3ba33bdc737",
+            "text": "Rapor için sunum şablonu",
+            "by": {
+              "id": "a54e8b94-8ac9-5af6-8e23-a6f34615d13f",
+              "name": "Örnek Kerem",
+              "title": "Strateji direktörü",
+              "side": "theirs"
+            },
+            "state": "moved",
+            "moved_to": {
+              "no": 9,
+              "starts_at": "2027-01-05T10:00:00+03:00"
+            },
+            "file": null,
+            "meeting": 7
+          }
+        ],
+        "tasks": [
+          {
+            "id": "cdf0e8fd-af68-5141-8626-70eb0db1e273",
+            "no": 15,
+            "text": "Yeni çalışanların listesi",
+            "owner": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "due": "2026-12-28",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          },
+          {
+            "id": "ef21da82-0aac-5ff3-85c0-2e2e84b7242b",
+            "no": 16,
+            "text": "Kozmetik için sekiz kaynak",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2027-01-08",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          }
+        ]
       },
       "next": {
         "no": 10,
@@ -5189,6 +5270,7 @@
       "link": "https://meet.google.com/ornek-baglanti",
       "state": "planned",
       "moved_from": null,
+      "about": null,
       "people": [
         {
           "person": {
@@ -5251,8 +5333,42 @@
         "no": 8,
         "title": "Üç aylık değerlendirme",
         "starts_at": "2026-12-22T10:00:00+03:00",
+        "notes": "draft",
         "points": [],
-        "tasks": []
+        "tasks": [
+          {
+            "id": "cdf0e8fd-af68-5141-8626-70eb0db1e273",
+            "no": 15,
+            "text": "Yeni çalışanların listesi",
+            "owner": {
+              "id": "482db973-9ceb-5343-8f12-4ca12579ec2f",
+              "name": "Örnek Nil",
+              "title": "Bilgi işlem sorumlusu",
+              "side": "theirs"
+            },
+            "due": "2026-12-28",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          },
+          {
+            "id": "ef21da82-0aac-5ff3-85c0-2e2e84b7242b",
+            "no": 16,
+            "text": "Kozmetik için sekiz kaynak",
+            "owner": {
+              "id": "d1180368-40f4-59a9-8448-c9fcb3b43c3a",
+              "name": "Örnek Can",
+              "title": "Mühendis",
+              "side": "ours"
+            },
+            "due": "2027-01-08",
+            "done_at": null,
+            "done_by": null,
+            "meeting": 7,
+            "request": null
+          }
+        ]
       },
       "next": null,
       "can": {
