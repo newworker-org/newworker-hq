@@ -7,6 +7,7 @@
 //   GET  /api/c/hub/plan               every product with its stages, and the tasks of both sides
 //   GET  /api/c/hub/meetings           the list
 //   GET  /api/c/hub/meetings/<no>      one meeting whole
+//   GET  /api/c/hub/meetings/search    a word or a decision in the shared notes (?q=)
 //   GET  /api/c/hub/stages/<no>        one stage whole
 //   GET  /api/c/hub/people             the people of both sides
 //   GET  /api/c/hub/requests           the list, and how soon we answer
@@ -26,6 +27,7 @@ import {
   hubFrame,
   hubHome,
   hubMeeting,
+  hubMeetingSearch,
   hubMeetings,
   hubPeople,
   hubPlan,
@@ -66,6 +68,17 @@ export const meetingQuery = (no: number) =>
   queryOptions({
     queryKey: [KEY, "meeting", no],
     queryFn: ({ signal }) => ask(hubMeeting, `/hub/meetings/${no}`, undefined, signal),
+  });
+export const searchQuery = (words: string) =>
+  queryOptions({
+    queryKey: [KEY, "search", words],
+    queryFn: ({ signal }) =>
+      ask(
+        hubMeetingSearch,
+        `/hub/meetings/search?q=${encodeURIComponent(words)}`,
+        undefined,
+        signal,
+      ),
   });
 export const stageQuery = (no: number) =>
   queryOptions({

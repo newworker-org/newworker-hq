@@ -136,11 +136,39 @@ describe("searching the notes", () => {
     expect(await find("gizli")).toEqual([]);
   });
 
-  it("takes capitals the Turkish way, and a sign as a sign", async () => {
-    // "I" is the capital of "ı", "İ" the capital of "i".
-    expect(await find("AÇIK")).toHaveLength(3);
-    expect(await find("AÇİK")).toEqual([]);
-    expect(await find("%%")).toEqual([]);
+  it("finds a word with and without its Turkish letters, and takes a sign as a letter", async () => {
+    for (const words of ["açık", "AÇIK", "AÇİK", "acik"]) {
+      expect([words, (await find(words)).length]).toEqual([words, 3]);
+    }
+    for (const words of ["%%", "__", "\\\\", "a%k", "a_ık"]) {
+      expect([words, await find(words)]).toEqual([words, []]);
+    }
+  });
+
+  it("answers for a word of a draft, of a corrected note and of a stranger as for one that is nowhere", async () => {
+    await a.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting_note (customer_id, meeting_id, topic, text, corrects)
+         select customer_id, meeting_id, topic, 'Örnek düzeltilmiş', id from hub_meeting_note
+          where meeting_id = $1 and topic is not null`,
+        [a.shared],
+      ),
+    );
+    await b.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting_note (customer_id, meeting_id, topic, text, corrects)
+         select customer_id, meeting_id, topic, 'Örnek yabancıkelime', id from hub_meeting_note
+          where meeting_id = $1 and topic is not null`,
+        [b.shared],
+      ),
+    );
+    const nowhere = await get(a.cookie, "meetings/search?q=hiçyok");
+    expect(nowhere.text).toBe('{"found":[]}');
+    for (const words of ["gizli", "not açık", "yabancıkelime"]) {
+      const reply = await get(a.cookie, `meetings/search?q=${encodeURIComponent(words)}`);
+      expect([words, reply.status, reply.text]).toEqual([words, 200, nowhere.text]);
+    }
+    expect(await find("düzeltilmiş")).toEqual([["note", "Örnek düzeltilmiş"]]);
   });
 
   it("asks for two letters, and for a sign-in", async () => {

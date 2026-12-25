@@ -218,8 +218,12 @@ export async function meeting(tx: Tx, no: number): Promise<HubMeeting | null> {
   };
 }
 
-/** Capitals to small letters the Turkish way, whatever the database's own collation says: "İ" is "i", "I" is "ı". */
-const fold = (text: string) => `lower(translate(${text}, 'İIŞĞÜÖÇ', 'iışğüöç'))`;
+/**
+ * The rule of the HQ's bar (apps/hq/src/ui/fold.ts) in SQL: capitals are small letters, and a Turkish letter is found by
+ * its plain one, so "istanbul", "İstanbul" and "ISTANBUL" are the same word. It does not lean on the database's collation.
+ */
+const fold = (text: string) =>
+  `lower(translate(normalize(${text}, NFC), 'İIıŞşĞğÜüÖöÇçÂâÎîÛû', 'iiissgguuooccaaiiuu'))`;
 
 /**
  * A word in what was said and decided. Only shared notes: the database shows a customer no other. A decision's reason
