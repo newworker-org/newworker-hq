@@ -44,9 +44,16 @@ function need(name: (typeof KEYS)[number]): string {
 }
 
 /** Builds the image and puts the Worker online. Neither tool sees a key it does not need. */
-async function online(door: Door, token: string, accessUrl: string, log: string): Promise<void> {
+async function online(
+  door: Door,
+  token: string,
+  urls: { access: string; hub: string },
+  log: string,
+): Promise<void> {
   const secrets = join(folder, "secrets.json");
-  writeFileSync(secrets, JSON.stringify(workerSecrets(door, accessUrl)), { mode: 0o600 });
+  writeFileSync(secrets, JSON.stringify(workerSecrets(door, urls.access, urls.hub)), {
+    mode: 0o600,
+  });
   const own = Object.entries(process.env).filter(([k]) => !k.startsWith("TEST_"));
   // One name for each run, so a container that is awake is replaced after it, when no job runs (infra/test/keep.ts).
   const { GITHUB_SHA = "local", GITHUB_RUN_ID = "0", GITHUB_RUN_ATTEMPT = "0" } = process.env;
@@ -88,22 +95,23 @@ async function main(): Promise<void> {
   const token = need("TEST_CLOUDFLARE_API_TOKEN");
   const owner = need("TEST_DATABASE_URL");
   const person = need("TEST_PERSON_EMAIL");
-  const three = passwords(owner);
+  const four = passwords(owner);
   const url = new URL(owner);
   hide(owner, url.hostname, url.password, decodeURIComponent(url.password), person);
-  hide(...Object.values(three));
+  hide(...Object.values(four));
 
   const door = await setUpDoor({ token, fetch }, person);
   hide(...Object.values(door));
   say("ok    The sign-in stands in front: one person, and the robots of this account");
 
   const added = await fillDatabase(owner, person);
-  say(`ok    The database is ready: ${added} new changes to its tables, 3 logins, 2 people`);
+  say(`ok    The database is ready: ${added} new changes to its tables, 4 logins, 2 people`);
   say(`ok    The money limit is in it: ${moneyLimit()} dollars in all, over every month`);
 
-  const accessUrl = loginUrls(owner, three).ACCESS_DATABASE_URL;
-  hide(accessUrl);
-  await online(door, token, accessUrl, join(folder, "wrangler.log"));
+  const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, four);
+  if (!hub) throw new Stop("The customer's hub has no login");
+  hide(access, hub);
+  await online(door, token, { access, hub }, join(folder, "wrangler.log"));
   say("ok    The image is built and the Worker hq-test is online");
 
   await behindTheDoor(door.host, door.team);

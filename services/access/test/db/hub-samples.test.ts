@@ -276,7 +276,7 @@ describe("the invented customers of the hub", () => {
       expect(await one("select hub_seen() as since")).toEqual([{ since: home.news.since }]);
       expect(
         await one(
-          `select n.at, n.kind, split_part(n.who, ':', 2) as by, n.thing, n.no, n.name from hub_news n, hub_visit v where n.at > v.since_at order by n.seq desc`,
+          `select n.at, n.kind, split_part(n.who, ':', 2) as by, n.thing, n.no, n.name from hub_news n, hub_visit v where n.at > v.since_at and n.who <> 'theirs:' || hub_person() order by n.seq desc`,
         ),
       ).toEqual(
         home.news.lines.map((l) => ({

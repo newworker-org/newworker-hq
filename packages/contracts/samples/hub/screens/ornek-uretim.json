@@ -272,6 +272,21 @@
       "since": null,
       "lines": [
         {
+          "at": "2026-12-24T08:30:00+03:00",
+          "kind": "meeting_planned",
+          "by": {
+            "id": "7c316560-4e54-5ddd-89d2-45b3886d816c",
+            "name": "Örnek Mert",
+            "title": "Müşteri sorumlusu",
+            "side": "ours"
+          },
+          "on": {
+            "kind": "meeting",
+            "no": 1,
+            "name": "Başlangıç görüşmesi"
+          }
+        },
+        {
           "at": "2026-12-24T08:22:00+03:00",
           "kind": "document_added",
           "by": {
