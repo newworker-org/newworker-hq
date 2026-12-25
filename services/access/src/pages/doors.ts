@@ -46,14 +46,17 @@ export const bareHost = (host: string) =>
 /** Whether a host is this one or stands below it. */
 const under = (host: string, top: string) => host === top || host.endsWith(`.${top}`);
 
+/** Of these, the one that speaks of a host: its own before that of the site it stands under. */
+export const lineFor = <L extends { host: string }>(hostname: string, all: readonly L[]) =>
+  all
+    .filter((s) => under(bareHost(hostname), bareHost(s.host)))
+    .toSorted((a, b) => bareHost(b.host).length - bareHost(a.host).length)[0];
+
 /** "unread": it has no line and is not the brand's own, so only the first brand may open it. */
 export function doorOf(hostname: string, lines: Lines): "open" | "closed" | "ask" | "unread" {
   const host = bareHost(hostname);
   if (lines.closed.some((h) => under(host, bareHost(h)))) return "closed";
-  const lineIn = (all: readonly SiteLine[]) =>
-    all
-      .filter((s) => under(host, bareHost(s.host)))
-      .toSorted((a, b) => bareHost(b.host).length - bareHost(a.host).length)[0]?.verdict;
+  const lineIn = (all: readonly SiteLine[]) => lineFor(host, all)?.verdict;
   const said = lineIn(lines.sites);
   if (said) return said;
   if (lines.own.some((h) => under(host, bareHost(h)))) return "open";

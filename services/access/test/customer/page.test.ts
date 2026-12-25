@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClaimsFile } from "../../src/customer/forms.js";
 import { casePage } from "../../src/customer/page.js";
+import type { ShutSite } from "../../src/customer/shut-sites.js";
 import { inOrder, words } from "../support/html-words.js";
 import { customer, sampleCase, write } from "./sample-case.js";
 
@@ -151,6 +152,45 @@ describe("before anything is opened", () => {
     expect(closed(withFilms(1))).toMatch(/kodunda bir film duruyor/);
     expect(closed(withFilms(1))).not.toContain("daha.");
     expect(words(withFilms(0))).not.toContain("siz bakın");
+  });
+
+  it("the sites we stayed out of are named with the reason, the sentence and its page", () => {
+    const shut = (more: object): ShutSite => ({
+      ...{ host: "ornek-gazete.example", own: false, why: "ask", address: null, sentence: null },
+      ...{ day: null, ...more },
+    });
+    const withSites = (...sites: ShutSite[]) =>
+      casePage(sampleCase(), { ...customer(), sites }, { tokens: "", fonts: "" });
+    const copying = shut({
+      ...{ why: "copying", sentence: "Yazılar izinsiz alıntılanamaz.", day: "2026-12-24" },
+      address: "https://ornek-gazete.example/kosullar",
+    });
+    const html = withSites(copying, shut({ host: "ornek-pazar.example" }));
+    expect(closed(html)).toMatch(/Girmediğimiz siteler\n2 site\n/);
+    expect(closed(html)).not.toMatch(/ornek-gazete|kendi sitesine/);
+    inOrder(
+      opened(html, "2 site"),
+      "Orada yazanı okumadık. Kendiniz bakabilirsiniz.",
+      "ornek-gazete.example",
+      "şartları izinsiz alıntıyı yasaklıyor",
+      "Yazılar izinsiz alıntılanamaz.",
+      "Sitenin şartları",
+      ", 24.12.2026",
+      "ornek-pazar.example",
+      "önce izin istiyor",
+    );
+    expect(html).toContain('href="https://ornek-gazete.example/kosullar"');
+    // The brand's own site is what a reader has to know before the file, so it takes no click.
+    const own = withSites({ ...copying, host: "ornek-ambalaj.example", own: true });
+    inOrder(
+      closed(own),
+      "Dosya\n",
+      "Kendi sitesine girmedik (ornek-ambalaj.example): şartları izinsiz alıntıyı yasaklıyor.",
+      "Yazılar izinsiz alıntılanamaz.",
+      "Bu dosya başka kaynaklara dayanıyor.",
+    );
+    expect(closed(own)).not.toMatch(/Girmediğimiz siteler/);
+    expect(words(withSites())).not.toMatch(/girmedik|Girmediğimiz/);
   });
 
   it.each([

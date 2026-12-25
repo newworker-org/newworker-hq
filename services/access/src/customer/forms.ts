@@ -125,6 +125,8 @@ export const sourcesFile = z.strictObject({
         /** The page of the terms. None: it has none, and "says" tells what stands instead. */
         terms: web().nullable(),
         says: line(1000),
+        /** The sentence of the terms it rests on, letter by letter. The page of a case shows it. */
+        quote: line(600).optional(),
       }),
     )
     .min(1),
@@ -141,6 +143,9 @@ export function sourcesFaults(file: SourcesFile, customers: readonly string[]): 
       : [];
   const each = hosts.flatMap((host, i) => [
     ...(hosts.indexOf(host) < i ? [`sources.${i}: this site stands twice`] : []),
+    ...(file.sources[i]?.quote !== undefined && file.sources[i]?.terms === null
+      ? [`sources.${i}.quote: a sentence needs the page it stands on (terms)`]
+      : []),
     ...(customers.includes(host)
       ? [`sources.${i}: this is a customer's own site. It stands in their customer.yaml`]
       : []),

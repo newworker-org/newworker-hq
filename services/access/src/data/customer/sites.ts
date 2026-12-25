@@ -2,6 +2,7 @@
 // no customer. Never changed: each load is a row, and the newest counts.
 
 import { type SourcesFile, sourcesFaults } from "../../customer/forms.js";
+import type { ReadLine } from "../../customer/shut-sites.js";
 import type { TermsLine } from "../../pages/types.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
@@ -58,6 +59,15 @@ export const termsLines = (tx: Tx, days: number) =>
     `select distinct on (host) host, verdict from site_terms
       where at > clock_timestamp() - make_interval(days => $1) order by host, at desc, id`,
     [days],
+  );
+
+/** The newest line a program wrote on each of these hosts or a site above it, however old: the page of a case tells of it. */
+export const termsOf = (tx: Tx, hosts: readonly string[]) =>
+  tx.query<ReadLine>(
+    `select distinct on (host) host, verdict, why, address, sentence, to_char(at at time zone 'UTC', 'YYYY-MM-DD') as day
+       from site_terms where host = any($1) or exists (select 1 from unnest($1::text[]) h where right(h, length(host) + 1) = '.' || host)
+      order by host, at desc, id`,
+    [hosts],
   );
 
 export type NewTerms = {

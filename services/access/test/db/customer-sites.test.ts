@@ -72,6 +72,11 @@ describe("the list of sites", () => {
 
   it.each<[string, (text: string) => string, RegExp]>([
     [
+      "a sentence without the page it stands on",
+      (t) => t.replace('"says": "Programlara kapalı."', '"says": "x", "quote": "Robot giremez."'),
+      /sources\.2\.quote: a sentence needs the page/,
+    ],
+    [
       "a site twice",
       (t) => t.replace("ornek-pazar.example", "ornek-dergi.example"),
       /sources\.1: .*twice/,
