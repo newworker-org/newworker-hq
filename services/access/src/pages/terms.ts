@@ -7,6 +7,7 @@
 import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { onNeverList } from "../search/address.js";
 import { even } from "./even.js";
+import { wordsIn } from "./look.js";
 import type { Forbids, Look, TermsLine, TermsSeen } from "./types.js";
 
 /** Small letters without their marks, so "KOŞULLARI", "koşulları" and "kosullari" are one word. */
@@ -85,7 +86,7 @@ export function termsLinksIn(html: string, at: URL): TermsLink[] {
       if (node.tagName === "base" && to) base = to;
       if (node.tagName === "a" && to && /^https?:$/.test(to.protocol)) {
         to.hash = "";
-        const rank = termsRank(textIn(node).slice(0, 200), to);
+        const rank = termsRank(wordsIn(node, { most: 200 }).slice(0, 200), to);
         const there = found.get(to.href);
         if (rank !== 0 && to.href !== at.href && !isProvider(to) && (!there || rank < there.rank))
           found.set(to.href, { address: to.href, rank });
@@ -104,16 +105,6 @@ const plainest = (all: Iterable<TermsLink>) => {
     ...sorted.filter(isPrivacy).slice(0, 2),
   ];
 };
-function textIn(from: Tree.ParentNode): string {
-  const stack: Tree.Node[] = [from];
-  let out = "";
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    if ("value" in node) out += ` ${node.value}`;
-    else if ("childNodes" in node) for (const n of node.childNodes.toReversed()) stack.push(n);
-  }
-  return out.replace(/\s+/g, " ").trim();
-}
-
 // ---------- the site map ----------
 /** Maps that hold a site's goods, its news or its pictures. No page of terms stands there. */
 const GOODS =

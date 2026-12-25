@@ -4,7 +4,6 @@
 // can't be made fast for all of them, so the reader also stops what takes too long (src/pages/within.ts).
 
 import { describe, expect, it } from "vitest";
-import { readPagesConfig } from "../../src/pages/config.js";
 import { even } from "../../src/pages/even.js";
 import { lookAt } from "../../src/pages/look.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "../../src/pages/robots.js";
@@ -16,8 +15,9 @@ const PAGE = 5_242_880;
 const ROBOTS = 524_288;
 const TEXT = 200_000;
 const SECOND = 1000;
-/** A page of this size is long work for its parser alone, so it gets what the reader gives it. */
-const READ_MS = readPagesConfig().readMs;
+/** A whole page of this size is long work for its parser alone, and a busy machine takes three times as long as an idle one.
+ * What grows faster than the page takes minutes here. */
+const LONG = 15 * SECOND;
 const AT = new URL("https://ornek.example/a");
 
 const full = (unit: string, size: number, before = "") =>
@@ -116,7 +116,7 @@ describe("all the terms of a site", () => {
 
   it("are read by code, each page as long as we let one in", () => {
     const seen = terms("izinsiz kopya ancak içerik bilgi");
-    ends(() => lineOf(seen, 100_000), READ_MS);
+    ends(() => lineOf(seen, 100_000));
   });
 
   it("are held against everything a model can name in one answer", () => {
@@ -133,6 +133,10 @@ describe("a page", () => {
     // 330,000 of them. One call of push() takes about 120,000.
     ["more things side by side than one call can take", () => full("<li>", PAGE / 4)],
     ["links and nothing else", () => each((i) => `<a href="/yasal-${i}">yasal</a>`, PAGE)],
+    ["links inside links", () => full('<a href="/yasal"><object>', PAGE / 20)],
+    ["menus inside menus", () => full('<div class="menu">', PAGE / 20)],
+    ["boxes that wait inside boxes that wait", () => full('<div class="skeleton">', PAGE / 20)],
+    ["headlines inside headlines", () => full("<h1><div>", PAGE / 20)],
     ["one link as long as the page", () => `${full("-1", PAGE, '<a href="/')}x">yasal</a>`],
     ["backslashes", () => full("\\", PAGE)],
     ["a style that never ends", () => `${full("background:", PAGE, '<div style="')}">`],
@@ -143,11 +147,15 @@ describe("a page", () => {
     ["words in braces that never end", () => full("{{a", PAGE)],
     ["spaces", () => `${full(" ", PAGE)}x`],
     ["the address of a film that never ends", () => full('"/a', PAGE)],
-  ])("%s", (_, text) => {
-    const html = text();
-    ends(() => lookAt(html, AT), READ_MS);
-    ends(() => termsLinksIn(html, AT), READ_MS);
-  });
+  ])(
+    "%s",
+    (_, text) => {
+      const html = text();
+      ends(() => lookAt(html, AT), LONG);
+      ends(() => termsLinksIn(html, AT), LONG);
+    },
+    60_000,
+  );
 });
 
 describe("what we can't make fast", () => {

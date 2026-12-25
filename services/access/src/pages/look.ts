@@ -85,14 +85,45 @@ const SHOWS = /^(img|picture|video|iframe|canvas|input)$/;
 const isElement = (n: Tree.Node | null | undefined): n is Tree.Element => !!n && "tagName" in n;
 const attribute = (n: Tree.Element, name: string) => n.attrs.find((a) => a.name === name)?.value;
 
-/** Whether one of these stands anywhere inside. Without recursion: a page may be nested very deep. */
-function holds(from: Tree.ParentNode, tags: RegExp): boolean {
-  const stack: Tree.ChildNode[] = [...from.childNodes];
+/** How many things inside an element are looked at for its first words. */
+const THINGS_MOST = 2_000;
+/**
+ * The words inside an element: all of them, or as many as say its first `most` letters. Boxes inside boxes would each be
+ * read to the end again, so a name is looked for in the first things only. Without recursion: a page may be nested very deep.
+ */
+export function wordsIn(
+  from: Tree.ParentNode,
+  o: { most?: number; picture?: string; skips?: (tag: string) => boolean } = {},
+): string {
+  const stack: Tree.Node[] = [from];
+  let out = "";
+  let letters = 0;
+  let things = 0;
   for (let n = stack.pop(); n; n = stack.pop()) {
-    if (isElement(n) && tags.test(n.tagName)) return true;
+    things += 1;
+    if (o.most !== undefined && (letters > o.most || things > THINGS_MOST)) break;
+    const words = "value" in n ? n.value : isElement(n) && SHOWS.test(n.tagName) ? o.picture : "";
+    if (words) {
+      out += ` ${words}`;
+      if (o.most !== undefined) letters += one(words).length;
+    }
+    if ("childNodes" in n && !(isElement(n) && n !== from && o.skips?.(n.tagName)))
+      for (const child of n.childNodes.toReversed()) stack.push(child);
+  }
+  return one(out);
+}
+
+/** Every element with one of these somewhere inside. Found in one walk, however many boxes ask. */
+function around(root: Tree.ParentNode, tags: RegExp): ReadonlySet<Tree.Node> {
+  const all = new Set<Tree.Node>();
+  const stack: Tree.Node[] = [root];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    if (isElement(n) && tags.test(n.tagName))
+      for (let up = n.parentNode; up && !all.has(up); up = isElement(up) ? up.parentNode : null)
+        all.add(up);
     if ("childNodes" in n) for (const child of n.childNodes) stack.push(child);
   }
-  return false;
+  return all;
 }
 
 /**
@@ -142,18 +173,8 @@ export function lookAt(html: string, at: URL): Page {
     return url && /^https?:$/.test(url.protocol) ? url : null;
   };
 
-  /** Everything inside an element, as text. Without recursion: a page may be nested very deep. */
-  const wordsOf = (from: Tree.ParentNode, picture = "") => {
-    const stack: Tree.Node[] = [from];
-    let out = "";
-    for (let n = stack.pop(); n; n = stack.pop()) {
-      if (isElement(n) && SHOWS.test(n.tagName)) out += picture;
-      if ("value" in n) out += ` ${n.value}`;
-      else if ("childNodes" in n && !(isElement(n) && n !== from && HIDDEN.has(n.tagName)))
-        for (const child of n.childNodes.toReversed()) stack.push(child);
-    }
-    return one(out);
-  };
+  const skips = (tag: string) => HIDDEN.has(tag);
+  const wordsOf = (from: Tree.ParentNode, most?: number) => wordsIn(from, { most, skips });
 
   /** `beside`: a link stands right before it. */
   type Step =
@@ -171,7 +192,9 @@ export function lookAt(html: string, at: URL): Page {
   const nowhere = { inMenu: false, inFrame: false, inPage: false, inMain: false, inText: false };
   const own = { inMain: 0, around: 0 };
   let hasMain = false;
-  const stack: Step[] = [{ node: parse(html), ...nowhere, beside: false }];
+  const page = parse(html);
+  const wraps = around(page, /^(main|article|h1)$/);
+  const stack: Step[] = [{ node: page, ...nowhere, beside: false }];
   for (let step = stack.pop(); step; step = stack.pop()) {
     if (step === "line") {
       text += "\n";
@@ -194,7 +217,7 @@ export function lookAt(html: string, at: URL): Page {
         else seen.scripts = true;
       } else if (tag === "base") base = address(has.href) ?? base;
       else if (tag === "title") {
-        seen.title ||= wordsOf(node).slice(0, 300);
+        seen.title ||= wordsOf(node, 300).slice(0, 300);
         continue;
       } else if (tag === "meta") {
         const name = has.property ?? has.name ?? has.itemprop;
@@ -226,13 +249,13 @@ export function lookAt(html: string, at: URL): Page {
       inPage ||= isPage;
       inMain ||= tag === "main";
       hasMain ||= inMain;
-      const isCalled = (name: RegExp) =>
-        name.test(has.class ?? "") && !holds(node, /^(main|article|h1)$/);
+      const isCalled = (name: RegExp) => name.test(has.class ?? "") && !wraps.has(node);
       inFrame ||=
         tag === "nav" || (/^(header|footer)$/.test(tag) && !inPage) || isCalled(/nav-?bar/i);
       inMenu ||= inFrame || isCalled(/menu|footer/i);
-      seen.waits ||= !inFrame && isWaiting(has) && wordsOf(node, "picture") === "";
-      if (/^h[1-6]$/.test(tag)) heading = wordsOf(node).slice(0, 90);
+      seen.waits ||=
+        !inFrame && isWaiting(has) && wordsIn(node, { most: 0, picture: "picture", skips }) === "";
+      if (/^h[1-6]$/.test(tag)) heading = wordsOf(node, 90).slice(0, 90);
       inText ||= TEXT.test(tag);
       if (tag === "img" && !inMenu && !isSmall(has)) {
         const words = one(has.alt ?? "")
@@ -246,7 +269,7 @@ export function lookAt(html: string, at: URL): Page {
       if (to) {
         if (CHANNEL.test(to.href) && !/share|intent/i.test(to.href)) channels.add(to.href);
         to.hash = "";
-        const words = wordsOf(node) || one(has["aria-label"] ?? "");
+        const words = wordsOf(node, 200) || one(has["aria-label"] ?? "");
         const stays = bareHost(to.hostname) === bareHost(at.hostname) && to.href !== at.href;
         if (inMenu && stays && words && !menu.has(to.href)) menu.set(to.href, words.slice(0, 60));
         // Of two links to one place, a picture and its headline, the one that says more names it.
