@@ -102,3 +102,8 @@ export function robotsPauseFor(text: string, names: readonly string[]): number {
   });
   return Math.max(0, ...asked);
 }
+
+/** Where it says that the site keeps its maps. */
+export const robotsMaps = (text: string): string[] => [
+  ...new Set([...text.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1] ?? "")),
+];

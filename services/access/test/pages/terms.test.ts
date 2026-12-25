@@ -1,0 +1,320 @@
+// What the terms step finds on a site and in its words, without a network and without a model (src/pages/terms.ts).
+
+import { describe, expect, it } from "vitest";
+import {
+  type Finding,
+  forbidsIn,
+  lineOf,
+  lineWith,
+  mapIn,
+  termsLinksIn,
+  termsRank,
+  textsOf,
+} from "../../src/pages/terms.js";
+import type { Look, TermsSeen } from "../../src/pages/types.js";
+
+/** How many letters a model is asked about at most. */
+const MOST = 100_000;
+
+const HOME = new URL("https://www.ornek-marka.example/");
+const found = (body: string) => termsLinksIn(`<body>${body}</body>`, HOME).map((l) => l.address);
+
+describe("a link that speaks of a site's terms", () => {
+  it.each([
+    ["Kullanım Koşulları", "/a"],
+    ["KULLANIM ŞARTLARI", "/a"],
+    ["", "/kullanimkosullari"],
+    ["", "/tr/Kullan%C4%B1m-Ko%C5%9Fullar%C4%B1"],
+    ["Yasal Uyarı", "/a"],
+    ["", "/kurumsal/kullanici-sozlesmesi_182"],
+    ["Terms of Service", "/policies/terms-of-service"],
+    ["", "/legal/document/?name=general-terms-of-use"],
+    ["Telif Hakları", "/a"],
+  ])("comes first: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(1);
+  });
+  it.each([
+    ["Üyelik Sözleşmesi", "/a"],
+    ["", "/sozlesme-ve-formlar.html"],
+    ["", "/sozlesmeler?tab=uyelik-sozlesmesi"],
+    ["Yasal", "/a"],
+    ["Legal", "/a"],
+  ])("comes second: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(2);
+  });
+  it.each([
+    ["Mesafeli Satış Sözleşmesi", "/a"],
+    ["Künye", "/a"],
+    ["", "/kunye-pg6"],
+  ])("comes last: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(3);
+  });
+  it.each([
+    ["Gizlilik Politikası", "/gizlilik"],
+    ["Çerez Politikası", "/a"],
+    ["KVKK Aydınlatma Metni", "/a"],
+    ["İade Koşulları", "/iade-kosullari"],
+    ["Kampanya Koşulları", "/a"],
+    [
+      "Yasal düzenleme sonrası sabun fiyatları yeniden yükseldi",
+      "/haber/yasal-duzenleme-sonrasi-sabun-fiyatlari-yeniden-yukseldi",
+    ],
+    ["Yeni sözleşme imzalandı, fabrika büyüyor", "/haber/yeni-sozlesme-imzalandi-fabrika-buyuyor"],
+    ["Hakkımızda", "/hakkimizda"],
+    ["", "/yukleme/2020/12/copyright-865x541.jpg"],
+    ["Telif", "/yukleme/telif.webp"],
+  ])("is none of these: %s %s", (words, path) => {
+    expect(termsRank(words, new URL(path, HOME))).toBe(0);
+  });
+
+  it("is found wherever it stands: at the end of a long menu, in a closed box of the foot, and on another site", () => {
+    const menu = Array.from(
+      { length: 300 },
+      (_, i) => `<li><a href="/urun/${i}">Ürün ${i}</a></li>`,
+    );
+    expect(
+      found(`<nav><ul>${menu.join("")}</ul></nav>
+        <footer><a href="/kunye">Künye</a>
+          <div style="display:none"><a href="/uyelik-sozlesmesi">Üyelik</a></div>
+          <a href="https://ornek-grup.example/yasal-uyari">Yasal uyarı</a>
+          <a href="/kullanim-kosullari#madde-3">Kullanım koşulları</a><a href="/kullanim-kosullari">Koşullar</a>
+        </footer>`),
+    ).toEqual([
+      "https://ornek-grup.example/yasal-uyari",
+      "https://www.ornek-marka.example/kullanim-kosullari",
+      "https://www.ornek-marka.example/uyelik-sozlesmesi",
+      "https://www.ornek-marka.example/kunye",
+    ]);
+  });
+  it("has to be an address somebody can open", () => {
+    expect(
+      found(
+        `<a href="javascript:ac()">Kullanım koşulları</a><a href="mailto:a@b.example">Yasal uyarı</a><a>Künye</a>`,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("a site map", () => {
+  const map = (kind: string, ...all: string[]) =>
+    `<?xml version="1.0"?><${kind} xmlns="x">${all.map((a) => `<x><loc>${a}</loc></x>`).join("")}</${kind}>`;
+  it("names the pages that speak of terms, and nothing else of the site", () => {
+    const text = map(
+      "urlset",
+      "https://www.ornek-marka.example/urun/1",
+      "https://www.ornek-marka.example/pages/uyelik-sozlesmesi",
+      "<![CDATA[https://www.ornek-marka.example/satis-sozlesmesi/?a=1&amp;b=2]]>",
+      "https://www.ornek-marka.example/blog/kunye-nasil-okunur-anlatiyoruz",
+    );
+    const read = mapIn(text);
+    expect(read?.kind === "pages" && read.terms.map((t) => t.address)).toEqual([
+      "https://www.ornek-marka.example/pages/uyelik-sozlesmesi",
+      "https://www.ornek-marka.example/satis-sozlesmesi/?a=1&b=2",
+    ]);
+  });
+  it("of maps names those that may hold such a page first, and says which hold only goods, news and pictures", () => {
+    const at = (name: string) => `https://www.ornek-marka.example/${name}`;
+    expect(
+      mapIn(
+        map(
+          "sitemapindex",
+          at("sitemap_products_1.xml"),
+          at("urunler.xml"),
+          at("sitemap-misc.xml"),
+          at("sitemap_pages_1.xml"),
+          at("haber-2026-01.xml"),
+        ),
+      ),
+    ).toEqual({
+      ...{ kind: "maps", first: [at("sitemap_pages_1.xml")], maybe: [at("sitemap-misc.xml")] },
+    });
+  });
+  it("is no map when it is something else", () => {
+    expect(mapIn("<html><body>The requested URL was rejected.</body></html>")).toBeNull();
+    expect(mapIn("")).toBeNull();
+  });
+});
+
+describe("words that forbid, as code finds them", () => {
+  const kinds = (text: string) => forbidsIn(text).map((f) => f.kind);
+  it.each([
+    ["Siteye robot, örümcek ya da başka otomatik araçlarla erişilemez.", "programs"],
+    ["You may not use any spider, crawler or scraping tool on this site.", "programs"],
+    ["Veri madenciliği yapılması yasaktır.", "programs"],
+    ["SİTEDEKİ HİÇBİR YAZI İZİNSİZ KOPYALANAMAZ, ÇOĞALTILAMAZ.", "copying"],
+    ["Haberler kaynak gösterilerek dahi iktibas edilemez.", "copying"],
+    ["İçerik, yazılı izin alınmadan başka yerde yayınlanamaz.", "copying"],
+    ["No part may be reproduced without our prior written permission.", "copying"],
+    ["Sitedeki bilgiler yalnız kişisel kullanım içindir.", "private"],
+    ["Üye, siteyi ticari amaçla kullanamaz.", "private"],
+    ["For your personal, non-commercial use only.", "private"],
+    ["Bilgiler ticari amaçla kullanılamaz, doğacak zarardan üye sorumludur.", "private"],
+    ["robot, örümcek ya da benzeri yazılımlarla siteye erişmek;", "programs"],
+    ["Otomatik yollarla içerik toplamak.", "programs"],
+  ])("%s", (text, kind) => {
+    expect(kinds(`Hoş geldiniz.\n${text} Bizi arayın.`)).toContain(kind);
+  });
+  it("gives the sentence as it stands there", () => {
+    expect(forbidsIn("Hoş geldiniz. Yazılar İZİNSİZ kopyalanamaz. Bizi arayın.")).toEqual([
+      { kind: "copying", sentence: "Yazılar İZİNSİZ kopyalanamaz." },
+    ]);
+  });
+  it.each([
+    "Tüm hakları saklıdır.",
+    "© 2026 Örnek Marka. All rights reserved.",
+    "Kaynak gösterilerek alıntı yapılabilir.",
+    "Ürün, kargoya verildikten sonra iade edilebilir. Üyelik ücretsizdir.",
+    "Kişisel verileriniz yalnız siparişiniz için kullanılır.",
+    "İşlenen verilerin münhasıran otomatik sistemler vasıtasıyla analiz edilmesi suretiyle aleyhinize bir sonucun ortaya çıkmasına itiraz etme,",
+    "Üye, izinsiz işlenen verinin silinmesini, otomatik sistemler ile analiz edilmesi sureti ile aleyhine bir sonucun çıkmasına itiraz etmeyi isteyebilir.",
+    "Kişisel verileriniz çağrı merkezi kaydı gibi otomatik yöntemlerle toplanmaktadır.",
+    "Sitedeki bilgilerin ticari amaçlı işlemlerde kullanılmasından doğabilecek zararlardan sorumlu tutulamayız.",
+    "Your data is never used without your consent.",
+    // The exchange's own words on its index, on every page of finance news.
+    "BIST isim ve logosu koruma marka belgesi altında korunmakta olup izinsiz kullanılamaz, iktibas edilemez, değiştirilemez.",
+    "BİST ismi altında açıklanan tüm bilgilerin telif hakları tamamen BİST'e ait olup, tekrar yayınlanamaz.",
+    "Mutfak Robotu",
+    "Örnek fabrikanın yeni robotu devrede",
+  ])("finds nothing in: %s", (text) => {
+    expect(forbidsIn(text)).toEqual([]);
+  });
+  it("takes a line that the home page has too for a headline, unless it speaks of reading the site", () => {
+    const home =
+      "Yeni robotu kullanmak kolay\nOkullarda robot oyuncak yasaklandı\nBu site robotlarla taranamaz.";
+    expect(forbidsIn(`${home}\nRobot kullanmak`, home)).toEqual([
+      { kind: "programs", sentence: "Bu site robotlarla taranamaz." },
+      { kind: "programs", sentence: "Robot kullanmak" },
+    ]);
+  });
+});
+
+describe("what a site's terms mean for us", () => {
+  const AT = "2026-12-25T09:00:00.000Z";
+  const home = "https://www.ornek-marka.example/";
+  const look = (address: string, more: Partial<Look> | string): Look =>
+    ({
+      ...{
+        address,
+        at: AT,
+        final: address,
+        status: 200,
+        title: "Örnek",
+        date: null,
+        changed: null,
+      },
+      ...{ menu: [], channels: [], films: [], unseen: [], links: [], own: 500 },
+      pictures: { silent: 0, said: [] },
+      ...(typeof more === "string" ? { opened: "content", text: more } : more),
+    }) as Look;
+  const seen = (pages: Record<string, Partial<Look> | string>, more: Partial<TermsSeen> = {}) => ({
+    ...{ home: look(home, "Örnek Marka\nTüm hakları saklıdır."), map: "read" as const },
+    pages: Object.entries(pages).map(([path, p]) => look(new URL(path, home).href, p)),
+    ...more,
+  });
+  const QUIET = "Siparişler üç günde yola çıkar. Uyuşmazlıkta İstanbul mahkemeleri yetkilidir.";
+  const says = (line: ReturnType<typeof lineOf>) =>
+    line === null || line === "ask_model" ? line : `${line.verdict} ${line.why}`;
+
+  it("is decided by code alone where code sees a sentence that forbids, with the sentence and its page", () => {
+    const line = lineOf(
+      seen({ "/a": QUIET, "/b": `${QUIET} Yazılar izinsiz kopyalanamaz.` }),
+      MOST,
+    );
+    expect(line).toEqual({
+      ...{ verdict: "ask", why: "copying", address: `${home}b` },
+      sentence: "Yazılar izinsiz kopyalanamaz.",
+    });
+    expect(says(lineOf(seen({ "/a": "Siteye robotla erişilemez." }), MOST))).toBe(
+      "closed programs",
+    );
+    expect(says(lineOf(seen({ "/a": "Site yalnız kişisel kullanım içindir." }), MOST))).toBe(
+      "ask private",
+    );
+    // Programs are the strictest, wherever the sentence stands.
+    expect(
+      says(
+        lineOf(seen({ "/a": "Yazılar kopyalanamaz.", "/b": "Robot kullanmak yasaktır." }), MOST),
+      ),
+    ).toBe("closed programs");
+  });
+
+  it("is never open where we didn't see the terms whole", () => {
+    const shut = { opened: "shut", why: "robots" } as Partial<Look>;
+    expect(says(lineOf(seen({ "/a": QUIET, "/b": shut }), MOST))).toBe("ask not_seen");
+    expect(says(lineOf(seen({ "/a": { opened: "empty", why: "not_a_page" } }), MOST))).toBe(
+      "ask not_seen",
+    );
+    expect(says(lineOf(seen({ "/a": { opened: "part", why: "script", text: QUIET } }), MOST))).toBe(
+      "ask not_seen",
+    );
+    expect(says(lineOf(seen({ "/a": { opened: "refused", status: 404 } }), MOST))).toBe(
+      "ask not_seen",
+    );
+    expect(says(lineOf(seen({}, { map: "part" }), MOST))).toBe("ask not_seen");
+    expect(says(lineOf(seen({ "/a": `${QUIET}\n`.repeat(2) + "a".repeat(MOST) }), MOST))).toBe(
+      "ask not_seen",
+    );
+  });
+
+  it("is a question for a model only where code found nothing against us", () => {
+    expect(lineOf(seen({ "/a": QUIET }), MOST)).toBe("ask_model");
+    expect(lineOf(seen({}), MOST)).toBe("ask_model");
+    // One page of terms was read whole, so a site map that broke off changes nothing.
+    expect(lineOf(seen({ "/a": QUIET }, { map: "part" }), MOST)).toBe("ask_model");
+  });
+
+  it("is closed where robots.txt refuses us, and has to be asked for where the site itself does", () => {
+    const at = (more: Partial<Look>) => says(lineOf(seen({}, { home: look(home, more) }), MOST));
+    expect(at({ opened: "shut", why: "robots" })).toBe("closed robots");
+    expect(at({ opened: "refused", status: 403 })).toBe("ask not_seen");
+    expect(at({ opened: "empty", why: "needs_browser" })).toBe("ask not_seen");
+  });
+
+  it("is not written down where the site had an error of its own, or the line broke", () => {
+    const at = (more: Partial<Look>) => lineOf(seen({}, { home: look(home, more) }), MOST);
+    expect(at({ opened: "refused", status: 503 })).toBeNull();
+    expect(at({ opened: "refused", status: 429 })).toBeNull();
+    expect(at({ opened: "failed", why: "time" })).toBeNull();
+    expect(at({ opened: "shut", why: "robots_unread" })).toBeNull();
+    expect(at({ opened: "shut", why: "ask" })).toBeNull();
+    expect(lineOf(seen({ "/a": { opened: "failed", why: "network" } }), MOST)).toBeNull();
+    // What another page forbids stands all the same.
+    expect(
+      says(
+        lineOf(
+          seen({ "/a": { opened: "failed", why: "network" }, "/b": "Yazılar kopyalanamaz." }),
+          MOST,
+        ),
+      ),
+    ).toBe("ask copying");
+  });
+
+  describe("with the answer of a model", () => {
+    const told = (pages: Record<string, string>, ...found: Finding[]) =>
+      says(lineWith(seen(pages), found));
+    it("opens only when it found nothing", () => {
+      expect(told({ "/a": QUIET })).toBe("open nothing_said");
+      expect(told({})).toBe("open no_terms");
+    });
+    it("shuts on a sentence that stands there, whatever its spaces and quotation marks", () => {
+      const text = "Üye, “site”deki yazıları\nbaşka yere taşımayacağını kabul eder.";
+      const sentence = 'Üye, "site"deki yazıları  başka yere taşımayacağını kabul eder.';
+      expect(told({ "/a": text }, { kind: "copying", sentence })).toBe("ask copying");
+      expect(told({ "/a": text }, { kind: "programs", sentence })).toBe("closed programs");
+    });
+    it("shuts too when a sentence can't be proven: nobody knows what it read", () => {
+      expect(told({ "/a": QUIET }, { kind: "programs", sentence: "Robotlar giremez." })).toBe(
+        "ask not_proven",
+      );
+      expect(told({ "/a": QUIET }, { kind: "copying", sentence: " " })).toBe("ask not_proven");
+    });
+  });
+
+  it("is asked with each line once, though every page of a site carries its menu", () => {
+    const texts = textsOf(seen({ "/a": `Örnek Marka\n${QUIET}`, "/b": `Örnek Marka\n${QUIET}` }));
+    expect(texts).toEqual([
+      { address: home, text: "Örnek Marka\nTüm hakları saklıdır." },
+      { address: `${home}a`, text: QUIET },
+    ]);
+  });
+});

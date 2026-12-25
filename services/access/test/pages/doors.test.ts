@@ -45,6 +45,24 @@ describe("which sites are opened", () => {
     expect(doorOf("ornek-pazar.example", doors({ own: ["ornek-pazar.example"] }))).toBe("ask");
   });
 
+  it("goes by what a program read only where no line of a person and no own site says something", () => {
+    const read = [
+      { host: "ornek-yeni.example", verdict: "ask" as const },
+      { host: "blog.ornek-yeni.example", verdict: "open" as const },
+      { host: "ornek-dergi.example", verdict: "closed" as const },
+      { host: "ornek-pazar.example", verdict: "open" as const },
+      { host: "ornek-marka.example", verdict: "ask" as const },
+      { host: "ornek-kanal.example", verdict: "open" as const },
+    ];
+    const lines = doors({ read });
+    expect(doorOf("www.ornek-yeni.example", lines)).toBe("ask");
+    expect(doorOf("blog.ornek-yeni.example", lines)).toBe("open");
+    expect(doorOf("ornek-dergi.example", lines)).toBe("open");
+    expect(doorOf("ornek-pazar.example", lines)).toBe("ask");
+    expect(doorOf("ornek-marka.example", lines)).toBe("open");
+    expect(doorOf("ornek-kanal.example", lines)).toBe("closed");
+  });
+
   it("a closed host stays closed, whatever a line or the brand says", () => {
     const same = "ornek-kanal.example";
     expect(doorOf(same, doors({ own: [same], sites: [{ host: same, verdict: "open" }] }))).toBe(

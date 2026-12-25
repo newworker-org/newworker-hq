@@ -676,3 +676,121 @@ describe("the page reader", () => {
     expect(again.opened === "content" && again.text).toContain("iz yok");
   });
 });
+
+describe("the terms of a site, before anything else is read on it", () => {
+  const FOOT = '<footer><a href="/kullanim-kosullari">Kullanım koşulları</a></footer>';
+  const TERMS = `<h1>Koşullar</h1><p>${LONG}</p><p>Yazılar izinsiz kopyalanamaz.</p>`;
+  const map = (...all: string[]): Answer =>
+    text(`<urlset>${all.map((a) => `<url><loc>${a}</loc></url>`).join("")}</urlset>`);
+  const seen = async (address = "http://www.ornek-marka.example/urun/1?a=2") => {
+    const terms = await start().terms(address, doors());
+    return {
+      ...{ home: terms.home.opened, map: terms.map },
+      pages: terms.pages.map((p) => [p.address, p.opened]),
+    };
+  };
+
+  it("are looked for on its home page, whatever page was wanted, and read whole", async () => {
+    sites = {
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${FOOT}`),
+      "www.ornek-marka.example/kullanim-kosullari": page(TERMS),
+    };
+    const terms = await start().terms("http://www.ornek-marka.example/urun/1", doors());
+    expect(terms.home).toMatchObject({
+      opened: "content",
+      final: "http://www.ornek-marka.example/",
+    });
+    expect(terms.pages).toMatchObject([
+      { opened: "content", text: expect.stringContaining("Yazılar izinsiz kopyalanamaz.") },
+    ]);
+    expect(terms.map).toBe("none");
+    expect(askedAt()).toEqual([
+      "www.ornek-marka.example/robots.txt",
+      "www.ornek-marka.example/",
+      "www.ornek-marka.example/sitemap.xml",
+      "www.ornek-marka.example/kullanim-kosullari",
+    ]);
+  });
+
+  it("are left alone when robots.txt doesn't let us in: nothing else is asked of the site", async () => {
+    sites = {
+      "www.ornek-marka.example/robots.txt": text("User-agent: *\nDisallow: /"),
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${FOOT}`),
+    };
+    expect(await seen()).toEqual({ home: "shut", map: "part", pages: [] });
+    expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt"]);
+  });
+
+  it("are not looked for behind a home page that refused us", async () => {
+    sites = { "www.ornek-marka.example/": page("Yasak", "", 403) };
+    expect(await seen()).toEqual({ home: "refused", map: "part", pages: [] });
+    expect(askedAt()).toHaveLength(2);
+  });
+
+  it("are found when only the site map names them, in a map of maps and packed", async () => {
+    sites = {
+      "www.ornek-marka.example/robots.txt": text(
+        "User-agent: *\nAllow: /\nSitemap: http://www.ornek-marka.example/urunler.xml\nSitemap: http://www.ornek-marka.example/hepsi.xml",
+      ),
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>`),
+      "www.ornek-marka.example/hepsi.xml": text(
+        "<sitemapindex><sitemap><loc>http://www.ornek-marka.example/urun-1.xml</loc></sitemap><sitemap><loc>http://www.ornek-marka.example/sayfalar.xml.gz</loc></sitemap></sitemapindex>",
+      ),
+      "www.ornek-marka.example/sayfalar.xml.gz": (_req, res) =>
+        res
+          .writeHead(200, { "content-type": "application/x-gzip" })
+          .end(
+            gzipSync(
+              "<urlset><url><loc>http://www.ornek-marka.example/uyelik-sozlesmesi</loc></url></urlset>",
+            ),
+          ),
+      "www.ornek-marka.example/uyelik-sozlesmesi": page(TERMS),
+    };
+    expect(await seen()).toEqual({
+      ...{ home: "content", map: "read" },
+      pages: [["http://www.ornek-marka.example/uyelik-sozlesmesi", "content"]],
+    });
+    expect(askedAt()).not.toContain("www.ornek-marka.example/urunler.xml");
+    expect(askedAt()).not.toContain("www.ornek-marka.example/urun-1.xml");
+  });
+
+  it("say so when a page of terms is closed to us, or the site map could not be read", async () => {
+    sites = {
+      "www.ornek-marka.example/robots.txt": text("User-agent: *\nDisallow: /kullanim-kosullari"),
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${FOOT}`),
+      "www.ornek-marka.example/sitemap.xml": page("Bakımdayız", "", 503),
+    };
+    expect(await seen()).toEqual({
+      ...{ home: "content", map: "part" },
+      pages: [["http://www.ornek-marka.example/kullanim-kosullari", "shut"]],
+    });
+  });
+
+  it("are asked for on four pages at most, the site's own before another's", async () => {
+    const foot = [
+      "http://ornek-grup.example/yasal-uyari",
+      ...["/a", "/b", "/c", "/d"].map((a) => `http://www.ornek-marka.example${a}`),
+    ].map((a) => `<a href="${a}">Kullanım koşulları</a>`);
+    sites = {
+      "www.ornek-marka.example/": page(`<p>${LONG}</p>${foot.join("")}`),
+      "www.ornek-marka.example*": page(TERMS),
+      "www.ornek-marka.example/sitemap.xml": map(),
+    };
+    expect((await seen()).pages.map(([a]) => a)).toEqual(
+      ["/a", "/b", "/c", "/d"].map((a) => `http://www.ornek-marka.example${a}`),
+    );
+  });
+
+  it("are not read on when the run was stopped", async () => {
+    const stop = new AbortController();
+    sites = {
+      "www.ornek-marka.example/": (req, res) => {
+        stop.abort();
+        page(`<p>${LONG}</p>${FOOT}`)(req, res);
+      },
+    };
+    const terms = await start().terms("http://www.ornek-marka.example/", doors(), stop.signal);
+    expect(terms.home).toMatchObject({ opened: "failed", why: "stopped" });
+    expect(terms.pages).toEqual([]);
+  });
+});

@@ -17,6 +17,7 @@ import {
   type VersionFile,
 } from "../customer/forms.js";
 import { type Known as Named, unlabelled } from "../customer/labels.js";
+import { even } from "../pages/even.js";
 import type { Look } from "../pages/types.js";
 import type { LeftOut, PageSeen } from "./talk.js";
 import {
@@ -104,18 +105,6 @@ const DESCRIPTION = `Hands in your work, a few claims at a time, as soon as you 
 - With "done": true your work is finished, and nothing can be added.`;
 
 // ---------- words on a page ----------
-/** Spaces, line breaks and kinds of quotation marks and dashes don't count. Every letter does. */
-export const even = (text: string) =>
-  text
-    .normalize("NFC")
-    .replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "")
-    .replace(/[“”„‟«»＂]/g, '"')
-    .replace(/[‘’‚‛`´′]/g, "'")
-    .replace(/[‐‑‒–—―−]/g, "-")
-    .replaceAll("…", "...")
-    .replace(/\s+/g, " ")
-    .trim();
-
 /** How a page counts in a claim: one we stayed out of refused, and one the line broke on showed nothing. */
 const openedAs = (opened: Look["opened"]) =>
   opened === "shut" ? "refused" : opened === "failed" ? "empty" : opened;
