@@ -37,7 +37,7 @@ describe("the sign-in session reaches an act only through a person's press", () 
     // C2.2: an invitation is a person's own press too, and names its session to the database (0063). So is one to the
     // customer's hub (0108).
     expect(where(/\.get\(\s*"session"\s*\)/)).toEqual([
-      "routes/hub-ours.ts",
+      "routes/hub-ours-access.ts",
       "routes/invitations.ts",
       "routes/sheets.ts",
     ]);

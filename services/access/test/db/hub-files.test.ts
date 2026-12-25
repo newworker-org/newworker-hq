@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HUB_FILE_MAX_BYTES } from "@hq/contracts";
+import { HUB_FILE_MAX_BYTES, HUB_FILES_AN_HOUR } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCustomer } from "../../src/data/customer/tx.js";
 import { folderStore, hubPool } from "../../src/platform/node.js";
@@ -302,6 +302,15 @@ describe("what is not taken", () => {
       [{ bytes: HUB_FILE_MAX_BYTES + 1 }, 413, "too_large"],
       [{ name: "kurulum.EXE" }, 415, "type_not_taken"],
       [{ name: "teklif.pdf.lnk " }, 415, "type_not_taken"],
+      // Windows drops a dot and a space at the end. The others are letters nobody sees.
+      [{ name: "fatura.exe." }, 415, "type_not_taken"],
+      [{ name: "fatura.exe . ." }, 415, "type_not_taken"],
+      [{ name: "fatura.exe\u200b" }, 415, "type_not_taken"],
+      [{ name: "fatura.exe\u202e.\u00a0" }, 415, "type_not_taken"],
+      [{ name: "yedek.iso" }, 415, "type_not_taken"],
+      [{ name: "yedek.VHDX" }, 415, "type_not_taken"],
+      [{ name: ". . ." }, 400, "bad_request"],
+      [{ name: "\u200b" }, 400, "bad_request"],
       [{ type: "pdf" }, 415, "type_not_taken"],
       [{ bytes: 0 }, 400, "bad_request"],
       [{ sha256: "x" }, 400, "bad_request"],
@@ -315,6 +324,46 @@ describe("what is not taken", () => {
     expect((await act(a.one, "add_file", about(bytes, { bytes: HUB_FILE_MAX_BYTES }))).status).toBe(
       200,
     );
+  });
+
+  it("an Office file with macros is taken, and a name loses what nobody sees at its end", async () => {
+    const bytes = randomBytes(10);
+    await announce(a.one, bytes, { name: "Örnek tablo.xlsm" });
+    const id = await announce(a.one, bytes, { name: "Örnek tablo.docm. \u200b" });
+    const { json } = await put(a.one, id, bytes);
+    const name = (await open(a.one, json.no)).headers.get("content-disposition");
+    expect(decodeURIComponent(name ?? "")).toBe("attachment; filename*=UTF-8''Örnek tablo.docm");
+  });
+
+  it("more than sixty in an hour, sent or only announced, of one person", async () => {
+    const c = await h.customer("Örnek Çok", 2);
+    const [one, two] = (await Promise.all(c.people.map((p) => h.walkIn(c.short, p)))) as [
+      string,
+      string,
+    ];
+    const bytes = randomBytes(10);
+    await put(one, await announce(one, bytes), bytes);
+    // All at once: whoever comes sixty-first is told, whatever the order.
+    const all = await Promise.all(
+      Array.from({ length: HUB_FILES_AN_HOUR + 1 }, () => act(one, "add_file", about(bytes))),
+    );
+    expect(all.filter((r) => r.status === 200)).toHaveLength(HUB_FILES_AN_HOUR - 1);
+    expect(all.filter((r) => r.status !== 200)).toEqual([
+      said(429, "too_many"),
+      said(429, "too_many"),
+    ]);
+    await announce(two, bytes);
+    // Announced more than an hour ago: they count no more.
+    await asOwner(
+      `do $$ begin
+         alter table hub_upload disable trigger user;
+         update hub_upload set at = at - interval '61 minutes' where customer_id = '${c.id}';
+         alter table hub_upload enable trigger user;
+       end $$`,
+      [],
+      true,
+    );
+    await announce(one, bytes);
   });
 
   it("a place of another customer answers as one that is not there. A meeting that is over takes none", async () => {
