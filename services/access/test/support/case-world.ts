@@ -4,7 +4,7 @@
 import type { ModelReply, ModelRequest } from "../../src/model/provider.js";
 import { doorOf } from "../../src/pages/doors.js";
 import type { PageReader } from "../../src/pages/reader.js";
-import type { Look, Seen } from "../../src/pages/types.js";
+import type { Look, Seen, TermsSeen } from "../../src/pages/types.js";
 import { FakeModel, reply } from "./model.js";
 import { TestClock } from "./platform.js";
 
@@ -40,6 +40,9 @@ export type World = {
   /** The status the search service answers with, in place of what it found. */
   searchFails: number | null;
   finds: string[];
+  /** What a site says of its terms, by host. Of any other the line breaks. "asked": which sites were asked for them. */
+  terms: Record<string, TermsSeen>;
+  termsAsked: string[];
   /** Opens what the doors let it open, as the real one does. */
   reader: PageReader;
   fetch: typeof fetch;
@@ -55,6 +58,7 @@ export function makeWorld(...pages: Look[]): World {
     fake,
     web: Object.fromEntries(pages.map((p) => [p.address, p])),
     ...{ opened: [], asked: [], searchFails: null },
+    ...{ terms: {}, termsAsked: [] },
     finds: ["https://ornek-dergi.example/zam", "https://instagram.com/ornek"],
 
     reader: {
@@ -67,13 +71,24 @@ export function makeWorld(...pages: Look[]): World {
             why: door === "unread" ? "terms" : door,
           };
         world.opened.push(address);
-        return (
-          world.web[new URL(address).href] ?? {
-            ...{ address, at: AT },
-            opened: "failed",
-            why: "network",
-          }
-        );
+        const look = world.web[new URL(address).href];
+        if (!look) return { ...{ address, at: AT }, opened: "failed", why: "network" };
+        // Where it leads somewhere else, that site is asked too.
+        const final = "final" in look ? look.final : null;
+        const there = final ? doorOf(new URL(final).hostname, doors) : "open";
+        if (final && there !== "open")
+          return {
+            ...{ address, at: AT, final },
+            opened: "shut",
+            why: there === "unread" ? "terms" : there,
+          };
+        return look;
+      },
+      async terms(address) {
+        const { hostname } = new URL(address);
+        world.termsAsked.push(hostname);
+        const home: Look = { address, at: AT, opened: "failed", why: "network" };
+        return world.terms[hostname] ?? { home, map: "part", pages: [] };
       },
     },
 

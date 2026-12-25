@@ -1,7 +1,7 @@
 // What a person reads on the page of a run (src/customer/run-page.ts), and what the page of its case says of its runs.
 
 import { describe, expect, it } from "vitest";
-import type { Said } from "../../src/case-run/talk.js";
+import type { Said, SiteSaid } from "../../src/case-run/talk.js";
 import { type RunsHere, runPage, runsOnCase } from "../../src/customer/run-page.js";
 import type { RunShown, StepShown } from "../../src/data/customer/run-look.js";
 import type { RunStands } from "../../src/data/customer/runs.js";
@@ -237,7 +237,7 @@ describe("what a person has to know", () => {
     const text = words(page);
     inOrder(
       text,
-      ...["Şartları okununca açılabilecek siteler", "ornek-kanal.example: şartlarını kimse"],
+      ...["Şartları okunamadığı için", "ornek-kanal.example: şartları bu kez okunamadı"],
       ...["Girmediğimiz siteler", "ornek-kayit.example: robots.txt programlara kapatıyor"],
       "ornek-yavas.example: iki sayfa arasında bekleyebileceğimizden uzun bir ara istiyor",
       ...["Okunamayan sayfalar", "okunamadı: site izin vermedi (403)"],
@@ -246,6 +246,33 @@ describe("what a person has to know", () => {
     expect(text).not.toMatch(/bulunamadı|yok\b/);
     expect(page).toContain('href="https://ornek-dergi.example/a"');
     expect(page).not.toMatch(/href="https:\/\/ornek-(kanal|kayit)/);
+  });
+
+  it("a site whose terms a program read stands there with the verdict, the sentence and its page", () => {
+    const site = (host: string, line: SiteSaid["line"]): Step => ({
+      ...{ part: "terms", kind: "note", said: { site: { host, line } } },
+    });
+    const at = "https://ornek-dergi.example/kosullar";
+    const page = html({
+      steps: steps(
+        site("ornek-dergi.example", {
+          ...{ verdict: "ask", why: "copying", address: at },
+          sentence: "Yazılar <b>izinsiz</b> kopyalanamaz.",
+        }),
+        site("ornek-gunluk.example", {
+          ...{ verdict: "open", why: "no_terms", address: null, sentence: null },
+        }),
+        site("ornek-bozuk.example", null),
+      ),
+    });
+    inOrder(
+      words(page),
+      ...["Şartlarını programın okuduğu siteler", "ornek-dergi.example: önce sormak gerek"],
+      ...["“Yazılar <b>izinsiz</b> kopyalanamaz.”", "ornek-gunluk.example: açık"],
+      ...["Sitelerin şartları", "ornek-bozuk.example: şartları bu kez okunamadı"],
+    );
+    expect(page).toContain(`href="${at}"`);
+    expect(page).not.toContain("<b>izinsiz");
   });
 
   it("a page that gave orders stands there once, with who said so", () => {

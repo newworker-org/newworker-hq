@@ -403,6 +403,7 @@ export async function anyRun(pool: DbPool): Promise<boolean> {
 // ---------- its steps ----------
 export type RunPart =
   | "door"
+  | "terms"
   | "quick"
   | "gather"
   | "check"

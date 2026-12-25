@@ -11,7 +11,7 @@ In this order, before the page is asked for:
 1. **Is it an address?** http or https, a name and not a number, no password, no port.
 2. **Is the site closed?** Closed for good are the hosts in `config/pages.yaml`, those in the team's own file (`closed_hosts`), and every site whose line says `closed`.
 3. **Has somebody read its terms?** `ask` means nobody opens it until we asked and got a yes, not for the first brand either. A site without a line may be opened for one brand, across all customers. Before the second one somebody has to read its terms and write the line. The brand's own site and the customer's need none.
-   **A customer's run is stricter:** it opens no site without a line, the brand's own included, and doesn't even ask for its robots.txt. Such a page is kept as `shut`, `terms`, costs no lookup, and stands on the run's page for a person.
+   **A customer's run is stricter:** it opens no site without a line, the brand's own included. It reads the terms of such a site first, and nothing else there ("The terms of a site" below). Then the site is open or shut, like any other.
 4. **What does its robots.txt say?** It is read first, once for a site, and every name in `robots_names` has to be let in. When it can't be read, the site stays shut. When there is none, it is open.
    **It may ask for a pause** between two pages (`Crawl-delay`, in seconds). We keep it up to 60 seconds (`site_pause_most_s`), and the longest that any of our names is asked for counts. A site that asks for more stays shut. A page that leads on within its site is one page.
 
@@ -20,6 +20,40 @@ Whether a brand is the first on a site without a line is asked last, right befor
 When the address leads somewhere else, 1 to 4 are asked again for that place. If the answer is no, nothing of the page is kept.
 
 After a refusal it never tries another name or another way in. Between two requests to one host it waits a second, and between two pages of a site as long as the site asks. Two pages that wait for the same site go one after the other. The pause doesn't count against the 45 seconds a page may take, and a run keeps its hold while it waits.
+
+## The terms of a site
+
+The first time a run wants a page of a site without a line, a program reads the site's terms before anything else there. For the brand's own site that happens before the researcher begins. Code: `src/pages/site-terms.ts` (which pages), `src/pages/terms.ts` (what stands in them), `src/case-run/terms.ts` (the question to a model). Settings: `terms` in `config/case-run.yaml`, `case_terms` in `config/models.yaml`.
+
+1. **robots.txt**, and its answer is awaited. A site that refuses us there is `closed`, and nothing else is asked.
+2. **Its pages of terms.** The home page, and up to four pages whose link speaks of terms: terms of use, legal notice, copyright, imprint, the agreements for members and buyers. Then the site map, because some sites link their terms nowhere else. A page that stands there in several languages is read once.
+   **Its page on privacy is always read too**, beside these four and to its last line: some sites forbid copying there and nowhere else. It is no page of terms, so a site that has only this one has "no terms found". What it says of the data of its visitors ("we use it for data mining", "it is not passed on without your consent") is not against us.
+3. **Code looks for the usual sentences** that forbid programs, forbid copying or quoting, or allow private use only. Where it finds one, the site is shut and no model is asked.
+4. **One question to a model**, only where code read the terms whole and found nothing: which sentences stand against us? It gets these texts, this question, and no other tool.
+
+**Code decides, not the model.** What a model says can shut a site. It can never open one that code keeps shut.
+
+| What was found | Line | `why` |
+| --- | --- | --- |
+| robots.txt lets no program in | `closed` | `robots` |
+| a sentence forbids programs | `closed` | `programs` |
+| a sentence forbids copying or quoting | `ask` | `copying` |
+| a sentence allows private use only | `ask` | `private` |
+| a page of terms or the page on privacy didn't open whole, or the terms are longer than we send. Where no page of terms was found: the site map didn't open whole, or the home page has less than 600 letters | `ask` | `not_seen` |
+| the model names a sentence that doesn't stand in the text | `ask` | `not_proven` |
+| the terms were read whole, and nothing stands against us | `open` | `nothing_said` |
+| the home page and the site map were both read, and neither names a page of terms | `open` | `no_terms` |
+
+- **A line holds** the site, the day, the address, the sentence word for word, every page that was asked for and how it opened, and the model (table `site_terms`, 0105). It counts for every team and names no customer.
+- **A person's line always wins.** So do the hosts that are closed for good, and the customer's own site.
+- **It counts for 180 days** (`days`). Then the next run that wants the site reads its terms again. Nothing is changed or deleted: the newest line counts.
+- **A link that leads to nothing** (404 or 410) is passed over when another page of terms was read.
+- **An error of the site gives no line.** The line broke, it took too long, or the model gave no answer that code can read. The site stays shut for this run, the run's page says so, and the next run tries again. One run asks a site once, and reads the terms of `sites_most` sites at most.
+- **It costs the agent no lookup.** What the model costs stands in the run, in a part of its own ("Sitelerin şartları"). The run's page shows each site with its line, the sentence and its page.
+- **No text of a stranger can hold up the program.** While our code works on a text nothing else runs, and the time limit of a page can't cut it. So such work takes about as long as the text is, never many times that: an address in a map ends after 2,100 letters, a map holds up to 50,000 of them, and a text without a full stop is read in pieces of 1,500 letters that overlap by 400. What takes longer than 3 seconds all the same (`read_ms` in `config/pages.yaml`) is stopped, and the page counts as `failed`, `time`. `test/pages/ugly.test.ts` holds the ugliest texts we know of, for every page, map and robots.txt.
+- **The terms are data.** Orders in them change nothing: the answer is a list of sentences, and each has to stand in the text.
+
+What it can't do: a forbidding sentence in words that neither code nor the model knows for one stays unseen. So a person may look at each line that says `open`, and writes a line of their own where it is wrong.
 
 ## What it says
 
@@ -30,7 +64,7 @@ After a refusal it never tries another name or another way in. Between two reque
 | `refused` | The site said no: an error, or a wall that asks for a person | `refused` |
 | `empty` | It opened and showed less than 80 characters. `needs_browser`: a script would write them. `not_a_page`: it is a file, such as a PDF. `no_words`: there are none | `empty` |
 | `shut` | We did not open it, and `why` says for which of the reasons above | `refused` |
-| `failed` | Nobody refused: the line broke, it took longer than 45 seconds, or our run was stopped. It may be tried again | not opened |
+| `failed` | Nobody refused: the line broke, it took longer than 45 seconds, our own work on its text took longer than 3, or our run was stopped. It may be tried again | not opened |
 
 A page that can't be read is never "there is nothing". Nor is one we saw in part: a claim that something is not there needs pages that all opened with `content`.
 

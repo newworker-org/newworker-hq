@@ -14,7 +14,7 @@ import { door, runCase } from "./run-case.js";
 import { runShown, runsOf } from "./run-look.js";
 import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
-import { loadSites, type NewSites } from "./sites.js";
+import { keepTerms, loadSites, type NewSites, type NewTerms, TERMS_READER } from "./sites.js";
 import {
   type CustomerTx,
   customerWith,
@@ -81,9 +81,9 @@ export function customers(pool: DbPool, clock: Clock) {
     /** Saves the list of sites whose terms somebody read. One for every customer. The same content twice is one list. */
     loadSites: (l: NewSites) => loadSites(pool, l),
     /** Which sites a case may open, and the list of sites that stands (docs/page-reader.md). */
-    doors: async (caseId: string) =>
+    doors: async (caseId: string, termsDays?: number) =>
       ({
-        ...(await inCase(caseId, null, (tx) => linesOf(tx, caseId))),
+        ...(await inCase(caseId, null, (tx) => linesOf(tx, caseId, termsDays))),
         first: (host: string) => firstOn(pool, caseId, host),
       }) satisfies Doors,
     /** Sites that wait for somebody to read their terms: each was opened for one brand. */
@@ -197,6 +197,18 @@ export function customers(pool: DbPool, clock: Clock) {
         const id = await keepPage(tx, { ...p, caseId: run.caseId, run });
         if ((await runs.caseOfMine(tx, run)) === null) return false;
         await runs.writeCaseStep(tx, run.id, step(id));
+        return true;
+      }),
+    /**
+     * Keeps what a program read in the terms of a site, and the step that says so: both or neither. "terms" null: the
+     * site had an error of its own, so there is nothing to keep. False: the run is no longer this runner's. What was read
+     * is true all the same, so it stays.
+     */
+    termsRead: (run: runs.RunHeld, terms: NewTerms | null, step: runs.RunStep): Promise<boolean> =>
+      inRun(run, TERMS_READER, async (tx) => {
+        if (terms) await keepTerms(tx, terms);
+        if ((await runs.caseOfMine(tx, run)) === null) return false;
+        await runs.writeCaseStep(tx, run.id, step);
         return true;
       }),
     pageWords: (run: runs.RunHeld, pageId: string) =>

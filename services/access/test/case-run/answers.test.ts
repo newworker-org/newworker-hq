@@ -73,12 +73,12 @@ describe("what a search tells", () => {
   it("says when nothing was found", () => {
     expect(foundAnswer([], door).text).toBe("The search found nothing.");
   });
-  it("marks a site nobody has read the terms of, and lets it be asked for once", () => {
+  it("marks a site whose terms nobody has read, and says that they are read first", () => {
     const { text, knows } = foundAnswer(found, door);
     expect(text).toContain(
-      "Not open yet: nobody of ours has read the terms of this site.\n</results>\n",
+      "Its terms are not read yet. That happens first, when you open it.\n</results>\n",
     );
-    expect(text).toMatch(/open it once: then a person hears of it\.$/);
+    expect(text).toMatch(/Finding that out costs you no lookup\.$/);
     expect(Object.keys(knows)).toEqual(["https://a.example/1", "https://yeni.example/3"]);
   });
 });
@@ -176,7 +176,7 @@ describe("what a page tells", () => {
     ],
     [
       { opened: "shut", why: "terms" },
-      "Page 3: we didn't open it. Nobody of ours has read the terms of this site yet.",
+      "Page 3: we didn't open it. The terms of this site could not be read this time, so we stay out.",
     ],
     [
       { opened: "shut", why: "robots" },

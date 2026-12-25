@@ -6,11 +6,12 @@
 
 import { type Customers, Refused, type RunEnd } from "../data/customer/index.js";
 import { NOT_MINE, type RunStep, type StepSaid } from "../data/customer/runs.js";
-import type { Answer, Model, ModelData } from "../model/index.js";
-import { failureOf, modelWaitSeconds } from "../work/fail.js";
+import type { Model, ModelData } from "../model/index.js";
+import { modelWaitSeconds } from "../work/fail.js";
 import type { CaseRunConfig } from "./config.js";
 import { type Call, readTalk, requestOf, type Said, type Talk } from "./talk.js";
-import { type Next, type Speaker, type Tool, type Web, webTools } from "./tools.js";
+import { siteTerms, TERMS_PART } from "./terms.js";
+import { afterRefusal, type Next, type Speaker, type Tool, type Web, webTools } from "./tools.js";
 import type { Work } from "./work.js";
 
 /** What every talk of a runner shares. */
@@ -30,6 +31,8 @@ export type Talking = Speaker & {
   /** The web, and how often this talk may search or open a page. Null: it has only what its order says. */
   web: Web | null;
   lookups: number;
+  /** The site it is about: its terms are read before the talk begins. */
+  about?: string | null;
   work: Work;
   /**
    * Written once, before the first call. "system" counts for the first order of a talk only. "knows": addresses the agent
@@ -48,9 +51,15 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
     await db.addStep(run, { part, talk: no, kind, who, message });
     return "on" as const;
   };
+  const terms = t.web
+    ? siteTerms({
+        ...{ run, db, config, cut, web: t.web },
+        model: r.modelOf(db.moneyOf(run, { ...TERMS_PART, model: config.terms.model }), cut),
+      })
+    : null;
   const tools: Record<string, Tool> = {
-    ...(t.web
-      ? webTools({ ...t, ...r, web: t.web, model, still: (talk) => work.still(talk) })
+    ...(t.web && terms
+      ? webTools({ ...t, ...r, web: t.web, model, terms, still: (talk) => work.still(talk) })
       : {}),
     hand_in: { tool: work.tool, run: handIn },
   };
@@ -82,7 +91,7 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
       ...{ maxTokens: talk.cut ? config.answerTokensCut : config.answerTokens, effort: t.effort },
       keep: (reply): Said => ({ reply: JSON.stringify(reply.content), stop: reply.stop_reason }),
     });
-    if (!answer.ok) return refusedCall(answer);
+    if (!answer.ok) return afterRefusal(answer, cut);
     switch (answer.message.stop_reason) {
       case "tool_use":
       case "end_turn":
@@ -95,16 +104,6 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
         return { fail: "stopped_short" };
     }
   }
-  function refusedCall(answer: Exclude<Answer, { ok: true }>): Next {
-    // These three have ended the run where a limit or a price stands, and the fourth means that it is not ours.
-    const { why } = answer;
-    if (cut.aborted || why === "cap" || why === "no_route" || why === "no_price") return "left";
-    if (why === "task_not_running") return "left";
-    const failure = failureOf(answer);
-    if (!failure.passing) return { fail: failure.code };
-    return { wait: "model_down", ...(failure.tries === undefined ? {} : { tries: failure.tries }) };
-  }
-
   /** How it ends or waits, written on the run. A run that is not ours any more stays as it is. */
   async function over(next: Exclude<Next, "on">, steps: readonly StepSaid[]): Promise<TalkEnd> {
     if (next === "left") {
@@ -129,6 +128,8 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
     const mine = steps.filter((s) => s.talk === no);
     const talk = readTalk(mine);
     if (!mine.some((s) => s.kind === "order" && s.part === part)) {
+      const next = t.about && terms ? await terms(t.about) : "on";
+      if (next !== "on") return next;
       const { system, text, knows, about } = t.order();
       const first =
         talk.system === "" ? { system, tools: Object.values(tools).map((x) => x.tool) } : {};

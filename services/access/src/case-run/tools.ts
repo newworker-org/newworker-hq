@@ -7,10 +7,11 @@
 import { z } from "zod";
 import type { Customers, RunPart, TakenRun } from "../data/customer/index.js";
 import { findIdentifiers } from "../model/finders.js";
-import type { Model } from "../model/index.js";
+import type { Answer, Model } from "../model/index.js";
 import type { ModelTool } from "../model/provider.js";
 import { doorOf, type Lines } from "../pages/doors.js";
 import type { PageReader } from "../pages/reader.js";
+import { failureOf } from "../work/fail.js";
 import {
   type DoorOf,
   foundAnswer,
@@ -40,13 +41,23 @@ export type Next =
   | { fail: string };
 export type Tool = { tool: ModelTool; run(call: Call, talk: Talk): Promise<Next> };
 
+/** What a refused call means for the run. A limit, a missing price and a run that is not ours have ended it already. */
+export function afterRefusal(answer: Exclude<Answer, { ok: true }>, cut: AbortSignal): Next {
+  const { why } = answer;
+  if (cut.aborted || why === "cap" || why === "no_route" || why === "no_price") return "left";
+  if (why === "task_not_running") return "left";
+  const failure = failureOf(answer);
+  if (!failure.passing) return { fail: failure.code };
+  return { wait: "model_down", ...(failure.tries === undefined ? {} : { tries: failure.tries }) };
+}
+
 /** One talk of a run: which part of it, who speaks, and what they may use. */
 export type Speaker = { run: TakenRun; part: RunPart; talk: number; who: string };
 export type Web = {
   reader: PageReader;
   /**
    * What is known of the sites. A run opens none that has no line, the brand's own included: "own" is the customer's own
-   * site, whose terms are theirs to give.
+   * site, whose terms are theirs to give. Where the terms of a site are read on the way, "read" gets its line.
    */
   doors: Lines & { listId: string | null };
   /** The brand this is about, and the customer, whose name goes to nobody. */
@@ -61,6 +72,8 @@ type Needs = Speaker & {
   db: Customers;
   model: Model;
   web: Web;
+  /** Reads the terms of a site nobody has a line of. After it the site is open, shut, or still without a line. */
+  terms(address: string): Promise<Next>;
   config: CaseRunConfig;
   /** How often this talk may search or open a page. */
   lookups: number;
@@ -205,8 +218,17 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
       );
     if (isEmpty(talk)) return no_(call, talk, "none_left", NONE_LEFT);
 
-    const began = performance.now();
-    const look = await web.reader.open(to, { ...web.doors, first: null }, n.cut);
+    let began = performance.now();
+    let look = await web.reader.open(to, { ...web.doors, first: null }, n.cut);
+    // Nobody has read the terms of this site, or of the one the page leads to. A page leads to two such sites at most.
+    for (let sites = 0; sites < 2 && look.opened === "shut" && look.why === "terms"; sites += 1) {
+      const site = look.final ?? look.address;
+      const next = await n.terms(site);
+      if (next !== "on") return next;
+      if (door(site) === "unread") break;
+      began = performance.now();
+      look = await web.reader.open(to, { ...web.doors, first: null }, n.cut);
+    }
     const ms = Math.round(performance.now() - began);
     if (n.cut.aborted) return "left";
     const number = talk.pages.size + 1;

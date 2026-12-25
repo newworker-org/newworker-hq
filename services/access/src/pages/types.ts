@@ -46,3 +46,30 @@ export type Look = Asked &
     /** Nobody refused: the line broke, it took too long, or our run was stopped. It may be tried again. */
     | { opened: "failed"; why: "network" | "time" | "stopped" }
   );
+
+/** What a site says of its terms, before anybody judged it. */
+export type TermsSeen = {
+  home: Look;
+  /** Its site map: read, or it has none, or we saw it in part only, or not at all. */
+  map: "read" | "none" | "part";
+  /** Its pages of terms that were asked for, those that say it plainest first. */
+  pages: Look[];
+  /** Its page on privacy, where it has one. It is no page of terms, and some sites forbid there what they forbid. */
+  privacy?: Look;
+};
+
+/** "programs": no program may read the site. "copying": nothing may be copied or quoted. "private": for private use only. */
+export type Forbids = "programs" | "copying" | "private";
+/**
+ * Why a site is open to us or not. "not_seen": it has terms, or may have some, and we didn't see all of them. "not_proven":
+ * a model named a sentence that doesn't stand there. "no_terms": its home page and its site map name none.
+ */
+export type TermsWhy = Forbids | "robots" | "not_seen" | "not_proven" | "nothing_said" | "no_terms";
+export type TermsLine = {
+  verdict: "open" | "ask" | "closed";
+  why: TermsWhy;
+  /** The page it rests on. Null: the site as a whole. */
+  address: string | null;
+  /** The sentence that forbids us something, as it stands on that page. */
+  sentence: string | null;
+};

@@ -57,6 +57,8 @@ After every step the run asks again what comes next (`steps.ts`), from the case 
 | `recheck` again | the checker | holds each of those lines against the claims and the lines of the profile it names. No web, one talk for all of them |
 | `file` | code | the last score moves the case |
 
+Between them stands `terms`, whenever a site has no line yet: a program reads the site's terms, for the brand's own site before the quick look begins ([page-reader.md](page-reader.md), "The terms of a site"). It is no talk, so nobody has these texts in theirs.
+
 - **The model that checks is never the one that gathered.** The three models stand in the order (`case_setups` in `config/models.yaml`).
 - **The researcher's one talk** holds up to three orders, so nothing is read or paid for twice.
 - **A line of the writer is shown only when it holds.** One that falls is left out of the page, and nobody writes it again. The case keeps it, with the reason. On the run's page this look is a part of its own, "Yazılanların denetimi".
@@ -94,7 +96,7 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 
 - **It opens only an address it was given** in this talk: in its order, by a search, or on a page it read. The one exception are the `search_pages` of its team, where it puts words of its own into the address. So a page can't make an agent carry our words out in an address somebody made up.
 - **A page is told between two marks,** and nothing of ours stands there. A page can't write those marks itself. It is data, and there is no tool a page could use.
-- **A site without a line stays shut,** also the brand's own, until somebody has read its terms. A search marks it, and an agent that wants it opens it once: that costs nothing, and the run's page lists it for a person.
+- **A site without a line stays shut,** also the brand's own, until its terms are read. A search marks it. When an agent wants it, a program reads its terms first, and then the page opens or stays shut ([page-reader.md](page-reader.md), "The terms of a site"). That costs the agent no lookup. Its cost stands in the run, in a part of its own, and no agent sees the terms.
 - **Lookups:** a search is one and a page is one, also when it fails. A site we stay out of is none, and neither is the next part of a long page. The answer to every call says how many are left and which must questions have no claim yet. At the end of its lookups an agent can still hand in.
 - **Several in one answer:** an agent may ask for two or three searches or pages at once, and is told so. Each is a lookup of its own. Before each answer the model reads its whole talk again, so this makes a long talk faster and cheaper.
 

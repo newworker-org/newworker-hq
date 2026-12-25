@@ -52,6 +52,12 @@ const shape = z
     wait_hours: z.number().int().min(1).max(72),
     runs_at_once: z.number().int().min(1).max(10),
     limit_usd_most: z.number().positive().max(100),
+    terms: z.strictObject({
+      effort: z.enum(EFFORTS),
+      chars_most: z.number().int().min(10_000).max(400_000),
+      days: z.number().int().min(1).max(365),
+      sites_most: z.number().int().min(1).max(100),
+    }),
     search: z.strictObject({
       url: z.url({ protocol: /^https$/ }),
       mode: z.enum(["turbo", "fast", "basic", "advanced"]),
@@ -82,6 +88,10 @@ const shape = z
       runsAtOnce: c.runs_at_once,
       limitUsdMost: c.limit_usd_most,
     },
+    terms: {
+      ...{ effort: c.terms.effort, charsMost: c.terms.chars_most },
+      ...{ days: c.terms.days, sitesMost: c.terms.sites_most },
+    },
     search: {
       ...{ url: c.search.url, mode: c.search.mode, results: c.search.results },
       ...{ chars: c.search.chars, country: c.search.country, timeoutMs: c.search.timeout_ms },
@@ -91,10 +101,16 @@ const shape = z
   }));
 const models = z.object({
   case_setups: caseSetups,
+  case_terms: z.string().min(1),
   prices: z.array(z.object({ model: z.string() })),
 });
 
-export type CaseRunConfig = z.output<typeof shape> & { setups: Record<string, SetupModels> };
+type Shape = z.output<typeof shape>;
+export type CaseRunConfig = Omit<Shape, "terms"> & {
+  setups: Record<string, SetupModels>;
+  /** How the terms of a site are read, and by which model. */
+  terms: Shape["terms"] & { model: string };
+};
 export type SearchConfig = CaseRunConfig["search"];
 
 export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
@@ -104,12 +120,15 @@ export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
     const what = file.error.issues.map((i) => `${i.path.join(".") || "the file"}: ${i.message}`);
     throw new Error(`config/${name}: ${what.join("; ")}`);
   };
-  const { case_setups: setups, prices } = read("models.yaml", models);
+  const { case_setups: setups, case_terms: model, prices } = read("models.yaml", models);
+  if (!prices.some((p) => p.model === model))
+    throw new Error(`config/models.yaml: case_terms: there is no price for ${model}`);
   for (const [name, setup] of Object.entries(setups))
     for (const model of Object.values(setup))
       if (!prices.some((p) => p.model === model))
         throw new Error(`config/models.yaml: case_setups.${name}: there is no price for ${model}`);
-  return { ...read("case-run.yaml", shape), setups };
+  const run = read("case-run.yaml", shape);
+  return { ...run, setups, terms: { ...run.terms, model } };
 }
 
 /** What an order may ask for here. */

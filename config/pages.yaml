@@ -21,6 +21,8 @@ host_pause_ms: 1000       # at most one request to one host in this time
 site_pause_most_s: 60     # a site may ask in its robots.txt (Crawl-delay) for a pause between two pages. We keep it up to
                           # this many seconds. A site that asks for more stays shut
 page_ms: 45000            # one page from start to end, its robots.txt included. The pause a site asks for doesn't count
+read_ms: 3000             # our own work on the text of one page, map or robots.txt. Nothing else runs meanwhile, so what takes
+                          # longer is stopped, and the page counts as too slow. Pages of 3 MB take about 0.15 seconds
 max_bytes: 5242880        # 5 MiB of one page, unpacked. What stands after that is left out
 max_chars: 200000         # the text kept of one page
 min_chars: 80             # a page with less text than this showed nothing

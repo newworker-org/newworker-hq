@@ -2,6 +2,7 @@
 // no customer. Never changed: each load is a row, and the newest counts.
 
 import { type SourcesFile, sourcesFaults } from "../../customer/forms.js";
+import type { TermsLine } from "../../pages/types.js";
 import type { DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
 import type { Tx } from "../tx.js";
@@ -45,4 +46,37 @@ export async function newestSites(tx: Tx) {
     "select id::text, n, sha256, file from site_list order by n desc limit 1",
   );
   return rows[0] ?? null;
+}
+
+// ---------- what a program read ----------
+/** The one who writes them. */
+export const TERMS_READER = "rule:site_terms";
+
+/** The lines a program wrote in the last so many days, the newest of each site. */
+export const termsLines = (tx: Tx, days: number) =>
+  tx.query<{ host: string; verdict: TermsLine["verdict"] }>(
+    `select distinct on (host) host, verdict from site_terms
+      where at > clock_timestamp() - make_interval(days => $1) order by host, at desc, id`,
+    [days],
+  );
+
+export type NewTerms = {
+  /** The site, and the one its home page leads to, when that has no line either. */
+  hosts: readonly string[];
+  line: TermsLine;
+  /** Each page that was asked for, and how it opened. */
+  looked: readonly { address: string; opened: string }[];
+  /** The model that was asked. Null: code alone decided. */
+  model: string | null;
+};
+export async function keepTerms(tx: Tx, t: NewTerms): Promise<void> {
+  for (const host of t.hosts)
+    await tx.query(
+      `insert into site_terms (host, verdict, why, address, sentence, looked, model)
+       values ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+      [
+        ...[host, t.line.verdict, t.line.why, t.line.address, t.line.sentence],
+        ...[JSON.stringify(t.looked), t.model],
+      ],
+    );
 }

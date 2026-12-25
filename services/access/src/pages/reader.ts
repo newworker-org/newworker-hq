@@ -17,13 +17,32 @@ import type { PagesConfig } from "./config.js";
 import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
 import { lookAt } from "./look.js";
-import { robotsClosedTo, robotsPauseFor } from "./robots.js";
-import type { Asked, Look } from "./types.js";
+import { robotsClosedTo, robotsMaps, robotsPauseFor } from "./robots.js";
+import { readTerms } from "./site-terms.js";
+import type { Asked, Look, TermsSeen } from "./types.js";
+import { TooLong, within } from "./within.js";
 
 /** Reads one page. Never throws: a page that can't be read says why. */
 export type PageReader = {
   open(address: string, doors: Doors, stopped?: AbortSignal): Promise<Look>;
+  /** What the site of this address says of its terms: its home page, its site map and its pages of terms. */
+  terms(address: string, doors: Doors, stopped?: AbortSignal): Promise<TermsSeen>;
 };
+
+/** What came of an address, and where it stands. An address in its place: the page sends its reader on. */
+export type See<T> = (
+  got: Got,
+  url: URL,
+  there: Asked & { final: string; status: number },
+) => T | URL;
+/** Nothing of it was seen. */
+export type NoLook = Extract<Look, { opened: "shut" | "refused" | "failed" }>;
+export type Bring = <T>(
+  address: string,
+  doors: Doors,
+  see: See<T>,
+  stopped?: AbortSignal,
+) => Promise<T | NoLook>;
 
 /** Runs a wait that doesn't count against the time of a page. */
 type Aside = (wait: Promise<void>) => Promise<void>;
@@ -49,7 +68,7 @@ function limitOf(ms: number, over: () => void): { aside: Aside; end(): void } {
 
 /** A wall that asks for a person, whatever status it comes with. */
 const WALL =
-  /^(just a moment|attention required|access denied|are you a robot|bir dakika lütfen|güvenlik doğrulaması)/i;
+  /^(just a moment|attention required|access denied|request rejected|are you a robot|bir dakika lütfen|güvenlik doğrulaması)/i;
 const HOPS_MOST = 5;
 const ROBOTS_BYTES = 524_288;
 
@@ -131,9 +150,12 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
   ): Promise<{ shut: "robots" | "robots_unread" | "pause" } | { shut: null; pauseMs: number }> {
     const text = await rulesOf(url, signal);
     if (text === null) return { shut: "robots_unread" };
-    if (robotsClosedTo(text, url.pathname + url.search, config.robotsNames) !== null)
-      return { shut: "robots" };
-    const pauseMs = robotsPauseFor(text, config.robotsNames) * 1000;
+    const rule = within(config.readMs, () => ({
+      isShut: robotsClosedTo(text, url.pathname + url.search, config.robotsNames) !== null,
+      pauseMs: robotsPauseFor(text, config.robotsNames) * 1000,
+    }));
+    if (rule.isShut) return { shut: "robots" };
+    const { pauseMs } = rule;
     return pauseMs > config.sitePauseMostMs ? { shut: "pause" } : { shut: null, pauseMs };
   }
 
@@ -151,19 +173,24 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     }
   }
 
-  async function read(
+  /**
+   * Brings one address, by all the rules and wherever it leads, and gives what came to "see". That may name an address the
+   * page sends its reader on to.
+   */
+  async function through<T>(
     first: URL,
     doors: Doors,
+    see: See<T>,
     asked: Asked,
     signal: AbortSignal,
     aside: Aside,
-  ): Promise<Look> {
+  ): Promise<T | NoLook> {
     let url = first;
     /** The sites this page led through. A page that leads on within its site is one page of it. */
     const been = new Set<string>();
     for (let hop = 0; hop <= HOPS_MOST; hop += 1) {
       const final = url.href;
-      const shut = (why: Extract<Look, { opened: "shut" }>["why"]): Look => ({
+      const shut = (why: Extract<Look, { opened: "shut" }>["why"]): NoLook => ({
         ...{ ...asked, opened: "shut", why },
         ...(url === first ? {} : { final }),
       });
@@ -195,64 +222,78 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
         url = led;
         continue;
       }
-      const type = headers["content-type"] ?? "text/html";
       if (status >= 400 || headers["cf-mitigated"] !== undefined)
         return { ...there, opened: "refused" };
-      if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
-      const html = textOf(got.body, type);
-      const { scripts, leads, waits, ...seen } = lookAt(html, url);
-      if (WALL.test(seen.title)) return { ...there, opened: "refused" };
-      if (seen.text.length < config.minChars) {
-        const led = leads === null ? null : readable(leads);
-        if (led !== null && led.href !== url.href) {
-          url = led;
-          continue;
-        }
-        return { ...there, opened: "empty", why: scripts ? "needs_browser" : "no_words" };
-      }
-      const all = { ...there, ...seen, text: seen.text.slice(0, config.maxChars) };
-      if (got.cut || seen.text.length > config.maxChars)
-        return { ...all, opened: "part", why: "cut" };
-      // Only the menu and the foot came: what the page is about, a script would write.
-      const isBare = scripts && seen.own < config.minChars;
-      return waits || isBare
-        ? { ...all, opened: "part", why: "script" }
-        : { ...all, opened: "content" };
+      const seen = within(config.readMs, () => see(got, url, there));
+      const led = seen instanceof URL ? readable(seen.href) : null;
+      if (led === null) return seen as T;
+      url = led;
     }
     throw new Error("it leads round in a circle");
   }
 
+  /** What stands on a page, or the address it sends its reader on to by itself. */
+  const page: See<Look> = (got, url, there) => {
+    const type = got.headers["content-type"] ?? "text/html";
+    if (!/html|^text\/plain/i.test(type)) return { ...there, opened: "empty", why: "not_a_page" };
+    const { scripts, leads, waits, ...seen } = lookAt(textOf(got.body, type), url);
+    if (WALL.test(seen.title)) return { ...there, opened: "refused" };
+    if (seen.text.length < config.minChars) {
+      const led = leads === null ? null : readable(leads);
+      if (led !== null && led.href !== url.href) return led;
+      return { ...there, opened: "empty", why: scripts ? "needs_browser" : "no_words" };
+    }
+    const all = { ...there, ...seen, text: seen.text.slice(0, config.maxChars) };
+    if (got.cut || seen.text.length > config.maxChars)
+      return { ...all, opened: "part", why: "cut" };
+    // Only the menu and the foot came: what the page is about, a script would write.
+    const isBare = scripts && seen.own < config.minChars;
+    return waits || isBare
+      ? { ...all, opened: "part", why: "script" }
+      : { ...all, opened: "content" };
+  };
+
+  const bring: Bring = async (raw, doors, see, stopped) => {
+    const asked: Asked = { address: raw, at: new Date().toISOString() };
+    const url = readable(raw);
+    if (url === null) return { ...asked, opened: "shut", why: "address" };
+    asked.address = url.href;
+    if (free > 0) free -= 1;
+    else await new Promise<void>((go) => waiting.push(go));
+    const late = new AbortController();
+    const limit = limitOf(config.pageMs, () => late.abort());
+    const signal = stopped ? AbortSignal.any([late.signal, stopped]) : late.signal;
+    const over = new Promise<never>((_, end) => {
+      if (signal.aborted) end(signal.reason);
+      signal.addEventListener("abort", () => end(signal.reason), { once: true });
+    });
+    over.catch(() => {});
+    try {
+      signal.throwIfAborted();
+      const work = through(url, doors, see, asked, signal, limit.aside);
+      work.catch(() => {});
+      // A name that is looked up can't be stopped, so the page doesn't wait for it.
+      return await Promise.race([work, over]);
+    } catch (cause) {
+      const isLate = late.signal.aborted || cause instanceof TooLong;
+      const why = stopped?.aborted ? "stopped" : isLate ? "time" : "network";
+      return { ...asked, opened: "failed", why };
+    } finally {
+      limit.end();
+      const go = waiting.shift();
+      if (go) go();
+      else free += 1;
+    }
+  };
+
   return {
-    async open(raw, doors, stopped) {
-      const asked: Asked = { address: raw, at: new Date().toISOString() };
-      const url = readable(raw);
-      if (url === null) return { ...asked, opened: "shut", why: "address" };
-      asked.address = url.href;
-      if (free > 0) free -= 1;
-      else await new Promise<void>((go) => waiting.push(go));
-      const late = new AbortController();
-      const limit = limitOf(config.pageMs, () => late.abort());
-      const signal = stopped ? AbortSignal.any([late.signal, stopped]) : late.signal;
-      const over = new Promise<never>((_, end) => {
-        if (signal.aborted) end(signal.reason);
-        signal.addEventListener("abort", () => end(signal.reason), { once: true });
-      });
-      over.catch(() => {});
-      try {
-        signal.throwIfAborted();
-        const work = read(url, doors, asked, signal, limit.aside);
-        work.catch(() => {});
-        // A name that is looked up can't be stopped, so the page doesn't wait for it.
-        return await Promise.race([work, over]);
-      } catch {
-        const why = stopped?.aborted ? "stopped" : late.signal.aborted ? "time" : "network";
-        return { ...asked, opened: "failed", why };
-      } finally {
-        limit.end();
-        const go = waiting.shift();
-        if (go) go();
-        else free += 1;
-      }
-    },
+    open: (address, doors, stopped) => bring(address, doors, page, stopped),
+    terms: (address, doors, stopped) =>
+      readTerms(
+        { bring, page, mapsOf: async (site) => robotsMaps((await rules.get(site)?.text) ?? "") },
+        address,
+        doors,
+        stopped,
+      ),
   };
 }

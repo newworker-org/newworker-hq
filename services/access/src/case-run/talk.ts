@@ -5,7 +5,7 @@
 
 import type { StepSaid } from "../data/customer/runs.js";
 import type { ModelMessage, ModelTool } from "../model/provider.js";
-import type { Look } from "../pages/types.js";
+import type { Look, TermsLine } from "../pages/types.js";
 
 /** A page the reader opened, or tried to, in this talk. An agent names it by its number. */
 export type PageSeen = {
@@ -57,9 +57,13 @@ export type Said = {
   note?: string;
   /** The addresses of pages that told the agent what to do, as it reported them. */
   gaveOrders?: string[];
+  /** What was read in the terms of a site. */
+  site?: SiteSaid;
   /** The work is handed in. */
   done?: true;
 };
+/** "line" null: the site had an error of its own, or no model answered. Another run tries it again. */
+export type SiteSaid = { host: string; line: TermsLine | null };
 
 /**
  * "secret": its words would have told somebody outside whom the customer looks at, or held a number of a person.

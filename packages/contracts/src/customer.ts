@@ -31,6 +31,11 @@ export const CASE_STATE_BECAUSE = ["opened", ...SCORE_OUTCOMES, "person"] as con
 export const CASE_CLAIM_MARKS = ["sourced", "guess", "unknown"] as const;
 /** What the terms of a site say to a program: "ask" allows none until somebody asked and got a yes. */
 export const SITE_VERDICTS = ["open", "ask", "closed"] as const;
+/** Why a program that read the terms of a site says so (site_terms). */
+export const SITE_TERMS_WHY = [
+  ...["programs", "copying", "private", "robots", "not_seen", "not_proven"],
+  ...["nothing_said", "no_terms"],
+] as const;
 export const CASE_TIE_KINDS = ["rests_on", "confirms", "conflicts", "corrects"] as const;
 export const CASE_CHECK_VERDICTS = ["holds", "does_not_hold", "cannot_open"] as const;
 /** The quick score is made for the card, the second one from the finished file. */
@@ -96,6 +101,7 @@ export const CASE_RUN_REASONS = [
 ] as const;
 export const CASE_STEP_PARTS = [
   "door",
+  "terms",
   "quick",
   "gather",
   "check",
@@ -495,6 +501,23 @@ export const caseStep = z.object({
 /** A site opened for one brand before anybody read its terms. Names no customer. */
 export const siteFirst = z.object({ host: text, case_id: uuid, at: timestamp, wanted: int });
 
+/**
+ * What a program read in the terms of a site before it read anything else there. One list for all teams beside the one people
+ * write (site_list), whose lines always win. The newest row of a site counts, for so many days. Names no customer.
+ */
+export const siteTerms = z.object({
+  id: uuid,
+  host: text,
+  verdict: z.enum(SITE_VERDICTS),
+  why: z.enum(SITE_TERMS_WHY),
+  address: text.nullable(),
+  sentence: text.nullable(),
+  looked: z.array(z.unknown()),
+  model: text.nullable(),
+  who,
+  at: timestamp,
+});
+
 /** One line for every act. Ids and fixed words only: no name, no quote, no address. */
 export const customerLog = z.object({
   id: uuid,
@@ -539,6 +562,7 @@ export const customerTables = {
   case_step: caseStep,
   site_list: siteList,
   site_first: siteFirst,
+  site_terms: siteTerms,
   customer_log: customerLog,
 } as const;
 
@@ -561,6 +585,7 @@ export type CaseRun = z.infer<typeof caseRun>;
 export type CaseStep = z.infer<typeof caseStep>;
 export type SiteList = z.infer<typeof siteList>;
 export type SiteFirst = z.infer<typeof siteFirst>;
+export type SiteTerms = z.infer<typeof siteTerms>;
 export type CustomerLog = z.infer<typeof customerLog>;
 
 export const CUSTOMER_CHECKED_VALUES = {
@@ -592,6 +617,8 @@ export const CUSTOMER_CHECKED_VALUES = {
   "case_state.asks_for": CASE_ASKS_FOR,
   "case_state.because": CASE_STATE_BECAUSE,
   "case_state.result_kind": CASE_RESULT_KINDS,
+  "site_terms.verdict": SITE_VERDICTS,
+  "site_terms.why": SITE_TERMS_WHY,
   "customer_log.act": CUSTOMER_LOG_ACTS,
   "customer_log.object": CUSTOMER_LOG_OBJECTS,
 } as const;
@@ -751,6 +778,15 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK ((n > 0))",
     "CHECK (COALESCE((jsonb_typeof((file -> 'sources'::text)) = 'array'::text), false))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+  ],
+  site_terms: [
+    "CHECK (((address ~ '^https?://'::text) AND (char_length(address) <= 2000)))",
+    "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
+    "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 600)))",
+    "CHECK (((host ~ '^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$'::text) AND (host !~ '^www\\.'::text) AND (char_length(host) <= 253)))",
+    "CHECK (COALESCE((jsonb_typeof(looked) = 'array'::text), false))",
+    "CHECK (\nCASE verdict\n    WHEN 'open'::text THEN ((why = ANY (ARRAY['nothing_said'::text, 'no_terms'::text])) AND (model IS NOT NULL))\n    WHEN 'closed'::text THEN (why = ANY (ARRAY['programs'::text, 'robots'::text]))\n    ELSE (why = ANY (ARRAY['copying'::text, 'private'::text, 'not_seen'::text, 'not_proven'::text]))\nEND)",
+    "CHECK ((((sentence IS NOT NULL) = (why = ANY (ARRAY['programs'::text, 'copying'::text, 'private'::text]))) AND ((sentence IS NULL) OR (address IS NOT NULL))))",
   ],
   team_version: [
     "CHECK (COALESCE(((jsonb_typeof(((file -> 'team'::text) -> 'states'::text)) = 'array'::text) AND (jsonb_typeof(((file -> 'team'::text) -> 'results'::text)) = 'array'::text)), false))",

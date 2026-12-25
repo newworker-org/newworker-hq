@@ -117,7 +117,11 @@ async function talkOf(
 
   const web: Web = {
     reader: r.reader,
-    doors: await db.doors(run.caseId),
+    // A run opens no site before somebody read its terms, the brand's own neither. The customer's own is theirs to give.
+    doors: {
+      ...(await db.doors(run.caseId, config.terms.days)),
+      own: c.customer.site === null ? [] : [c.customer.site],
+    },
     ...{ brand: { names: [c.name, ...c.otherNames], address: c.address }, customer: c.customer },
     searchPages: team.search_pages ?? [],
     ...{ searchKey: r.searchKey, ...(r.fetch ? { fetch: r.fetch } : {}) },
@@ -176,7 +180,7 @@ async function talkOf(
   });
   const known = c.address === null ? [] : [c.address];
   return {
-    ...{ ...base, web, lookups, work },
+    ...{ ...base, web, lookups, work, about: c.address },
     order: () => ({
       ...{ system, knows: known },
       text: isQuick

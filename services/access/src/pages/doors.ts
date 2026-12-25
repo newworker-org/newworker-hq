@@ -17,6 +17,8 @@ export type Lines = {
   sites: readonly SiteLine[];
   /** The brand's own sites. */
   own: readonly string[];
+  /** The sites whose terms a program read. A person's line wins over one of these, and so does an own site. */
+  read?: readonly SiteLine[];
 };
 export type Doors = Lines & {
   /**
@@ -48,9 +50,12 @@ const under = (host: string, top: string) => host === top || host.endsWith(`.${t
 export function doorOf(hostname: string, lines: Lines): "open" | "closed" | "ask" | "unread" {
   const host = bareHost(hostname);
   if (lines.closed.some((h) => under(host, bareHost(h)))) return "closed";
-  const line = lines.sites
-    .filter((s) => under(host, bareHost(s.host)))
-    .toSorted((a, b) => bareHost(b.host).length - bareHost(a.host).length)[0];
-  if (line) return line.verdict;
-  return lines.own.some((h) => under(host, bareHost(h))) ? "open" : "unread";
+  const lineIn = (all: readonly SiteLine[]) =>
+    all
+      .filter((s) => under(host, bareHost(s.host)))
+      .toSorted((a, b) => bareHost(b.host).length - bareHost(a.host).length)[0]?.verdict;
+  const said = lineIn(lines.sites);
+  if (said) return said;
+  if (lines.own.some((h) => under(host, bareHost(h)))) return "open";
+  return lineIn(lines.read ?? []) ?? "unread";
 }

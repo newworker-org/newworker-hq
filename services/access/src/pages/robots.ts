@@ -4,9 +4,11 @@
 
 type Rule = { allow: boolean; path: string };
 /** `pause`: how many seconds each of its names is asked to wait. */
-type Group = { names: string[]; rules: Rule[]; pause: Map<string, number> };
+type Group = { names: Set<string>; rules: Rule[]; pause: Map<string, number> };
 
-function groupsOf(text: string): Group[] {
+/** Only our own names and "*" are kept: a file may name any number of others. */
+function groupsOf(text: string, ours: readonly string[]): Group[] {
+  const known = new Set(["*", ...ours.map((name) => name.toLowerCase())]);
   const groups: Group[] = [];
   let group: Group | null = null;
   let naming = false;
@@ -17,10 +19,10 @@ function groupsOf(text: string): Group[] {
     const value = (m[2] as string).trim();
     if (key === "user-agent") {
       if (group === null || !naming) {
-        group = { names: [], rules: [], pause: new Map() };
+        group = { names: new Set(), rules: [], pause: new Map() };
         groups.push(group);
       }
-      group.names.push(value.toLowerCase());
+      if (known.has(value.toLowerCase())) group.names.add(value.toLowerCase());
       naming = true;
     } else if (key === "allow" || key === "disallow") {
       naming = false;
@@ -38,10 +40,10 @@ function groupsOf(text: string): Group[] {
 
 /** The groups that speak to a robot: those that name it, or those for every robot ("*") when none does. */
 function speakingTo(name: string, groups: readonly Group[]) {
-  const own = groups.filter((g) => g.names.includes(name.toLowerCase()));
+  const own = groups.filter((g) => g.names.has(name.toLowerCase()));
   return own.length > 0
     ? { as: name, groups: own }
-    : { as: "*", groups: groups.filter((g) => g.names.includes("*")) };
+    : { as: "*", groups: groups.filter((g) => g.names.has("*")) };
 }
 
 /** One way of writing a path: letters outside ASCII as %XX, in capitals. */
@@ -77,7 +79,7 @@ export function robotsClosedTo(
   path: string,
   names: readonly string[],
 ): string | null {
-  const groups = groupsOf(text);
+  const groups = groupsOf(text, names);
   const asked = written(path);
   for (const name of names) {
     const to = speakingTo(name, groups);
@@ -95,10 +97,15 @@ export function robotsClosedTo(
 
 /** How many seconds the site asks us to leave between two of its pages: the most that any of our names is asked for. */
 export function robotsPauseFor(text: string, names: readonly string[]): number {
-  const groups = groupsOf(text);
+  const groups = groupsOf(text, names);
   const asked = names.flatMap((name) => {
     const to = speakingTo(name, groups);
     return to.groups.map((g) => g.pause.get(to.as.toLowerCase()) ?? 0);
   });
   return Math.max(0, ...asked);
 }
+
+/** Where it says that the site keeps its maps. */
+export const robotsMaps = (text: string): string[] => [
+  ...new Set(text.split(/[\r\n]+/).flatMap((l) => /^\s*sitemap\s*:\s*(\S+)/i.exec(l)?.[1] ?? [])),
+];

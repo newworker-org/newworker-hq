@@ -150,6 +150,7 @@ describe("the program", () => {
     w.plays(...ALL);
     const reader = {
       open: () => Promise.reject(new Error("Örnek Ambalaj: ornek-ambalaj.example")),
+      terms: () => Promise.reject(new Error("Örnek Ambalaj: ornek-ambalaj.example")),
     };
     const { status, out } = await works(KEYS, { reader });
     expect(status).toBe(0);

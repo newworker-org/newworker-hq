@@ -5881,7 +5881,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, job_note, look, looked, mark, mark_undo, measure_result, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, site_terms, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6440,6 +6440,32 @@ select pg_temp.same('p801 HQ reads what a customer''s runs spent and hold as amo
      if pg_temp.probe_kept() <> (select (usd + 2.75) || ':' || (n + 3) from pg_temp.kept_before) then raise exception 'the money moved' using errcode = 'P0001'; end if;
    end $d$$q$, 'hq_maint'),
   '0.75:2 2:1 0 42501 42501 spend_held.id, spend_held.run_id, spend_held.usd, spend_held.at, spend_kept.id, spend_kept.at, spend_kept.cost_usd false 0');
+-- 0105: what a program read in the terms of a site. One row that stays for the probe.
+create function pg_temp.probe_terms() returns text language plpgsql as $$
+begin
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'rule:site_terms', true);
+  insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model');
+  perform set_config('hq.all_brains', 'off', true), set_config('hq.customer_who', '', true);
+  return '1';
+end $$;
+select pg_temp.same('p802 what a program read in the terms of a site is every team''s and names no customer: only that program adds a row, no agent, no person of ours and no writer nobody named, a customer''s session reads and adds none, no one changes or deletes it, a site is open only when a model was asked and never beside a sentence against us, and the file reader and a share link have no right on it',
+  pg_temp.probe_terms() || ' ' ||
+  pg_temp.cust('', $q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model')$q$, who => 'rule:site_terms') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model')$q$], who => 'agent:researcher') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model')$q$], who => 'ours:00000000-0000-0000-0000-000000009301') || ' ' ||
+  pg_temp.cust_each('', array[$q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model')$q$], who => '') || ' ' ||
+  pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$select count(*) from site_terms$q$) || ' ' ||
+  pg_temp.cust('', $q$select count(*) from site_terms$q$, session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust('', $q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'no_terms', '[]', 'ornek-model')$q$, who => 'rule:site_terms', session => '00000000-0000-0000-0000-0000000c1101') || ' ' ||
+  pg_temp.cust_each('', array[$q$update site_terms set verdict = 'ask'$q$, $q$delete from site_terms$q$, $q$truncate site_terms$q$]) || ' ' ||
+  pg_temp.cust_each('', array[$q$update site_terms set verdict = 'ask'$q$, $q$delete from site_terms$q$], 'hq_maint') || ' ' ||
+  pg_temp.cust_each('', array[
+    $q$insert into site_terms (host, verdict, why, looked) values ('ornek-dergi.example', 'open', 'no_terms', '[]')$q$,
+    $q$insert into site_terms (host, verdict, why, address, sentence, looked, model) values ('ornek-dergi.example', 'open', 'nothing_said', 'https://ornek-dergi.example/', 'Yazılar kopyalanamaz.', '[]', 'ornek-model')$q$,
+    $q$insert into site_terms (host, verdict, why, looked, model) values ('ornek-dergi.example', 'open', 'copying', '[]', 'ornek-model')$q$], who => 'rule:site_terms') || ' ' ||
+  (has_any_column_privilege('hq_ingest', 'site_terms', 'select, insert, update') or has_any_column_privilege('hq_share', 'site_terms', 'select, insert, update'))::text || ' ' ||
+  (select count(*) from pg_attribute where attrelid = 'site_terms'::regclass and attname ~ 'customer|run|case' and not attisdropped),
+  '1 1 42501 42501 23502 1 0 42501 42501 42501 23514 false 0');
 rollback to savepoint probe_customer;
 
 rollback;

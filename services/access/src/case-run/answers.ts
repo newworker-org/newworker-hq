@@ -69,12 +69,12 @@ function wordsOf(typed: string): string | null {
 }
 
 // ---------- a search ----------
-/** Whether a site is open to us. "unread": nobody of ours has read its terms, so it stays shut until somebody has. */
+/** Whether a site is open to us. "unread": nobody has read its terms yet. They are read first when an agent opens it. */
 export type DoorOf = (address: string) => "open" | "shut" | "unread";
 const MARK = {
   open: [],
   shut: ["We may not open this site."],
-  unread: ["Not open yet: nobody of ours has read the terms of this site."],
+  unread: ["Its terms are not read yet. That happens first, when you open it."],
 };
 export function foundAnswer(found: readonly Found[], door: DoorOf): Told {
   if (found.length === 0) return { text: "The search found nothing.", knows: {} };
@@ -93,7 +93,7 @@ export function foundAnswer(found: readonly Found[], door: DoorOf): Told {
       ...framed("results", [lines.join("\n\n")]),
       ...(isAny
         ? [
-            "A site that is not open yet shows you nothing. When you would need it, open it once: then a person hears of it.",
+            "A site whose terms are not read yet may turn out to be closed to us. Finding that out costs you no lookup.",
           ]
         : []),
     ].join("\n"),
@@ -135,7 +135,7 @@ const SHUT = {
   address: "It is no public web address",
   closed: "This site is closed to us",
   ask: "The terms of this site want somebody to ask them first",
-  terms: "Nobody of ours has read the terms of this site yet",
+  terms: "The terms of this site could not be read this time, so we stay out",
   robots: "The site's robots.txt closes this page to programs",
   robots_unread: "The site's robots.txt could not be read, so we stay out",
   pause: "The site asks programs for a longer pause between two pages than we can wait",
