@@ -200,6 +200,7 @@
       "state": "planned",
       "moved_from": null,
       "notes": "none",
+      "about": null,
       "people": [
         {
           "person": {
@@ -1076,6 +1077,7 @@
         "state": "planned",
         "moved_from": null,
         "notes": "none",
+        "about": null,
         "people": [
           {
             "person": {
@@ -1155,6 +1157,7 @@
       "link": null,
       "state": "planned",
       "moved_from": null,
+      "about": null,
       "people": [
         {
           "person": {

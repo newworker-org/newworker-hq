@@ -264,6 +264,8 @@ export const hubMeetingShort = z.object({
   /** The start before the last move, or null when it never moved. */
   moved_from: moment.nullable(),
   notes: z.enum(HUB_NOTE_STATES),
+  /** The summary of its notes, once they are shared. Most meetings have the same title: this tells them apart. */
+  about: z.string().nullable(),
   people: z.array(hubMeetingPerson),
   /** What the list shows beside it. The decisions of notes that are not shared are not counted. */
   points: count,
@@ -313,13 +315,19 @@ export const hubMeeting = hubMeetingShort
     decisions: z.array(hubDecision),
     tasks: z.array(hubTask),
     files: z.array(hubFile),
-    /** The meeting before this one, with what was still open after it. Null: this is the first. */
+    /**
+     * The meeting before this one, and what was still open when this one began: from every earlier meeting with shared
+     * notes, the oldest first. Null: this is the first.
+     */
     last_time: z
       .object({
         no,
         title: z.string(),
         starts_at: moment,
-        points: z.array(hubMeetingPoint),
+        /** Of the meeting before. "draft": its own points and tasks are still missing below. */
+        notes: z.enum(HUB_NOTE_STATES),
+        /** Each with the meeting it comes from, by `no`. A task says that itself. */
+        points: z.array(hubMeetingPoint.extend({ meeting: no })),
         tasks: z.array(hubTask),
       })
       .nullable(),
@@ -532,11 +540,16 @@ export const HUB_FILE_MAX_BYTES = 100 * 1024 * 1024;
 const files = z.array(id).max(10).optional();
 
 /** Yes or no to a new day. A no takes a note, so that we know what to offer next. */
-export const hubAnswerDateBody = z.strictObject({
-  date_id: id,
-  answer: z.enum(["accepted", "declined"]),
-  note: line(1000).optional(),
-});
+export const hubAnswerDateBody = z
+  .strictObject({
+    date_id: id,
+    answer: z.enum(["accepted", "declined"]),
+    note: line(1000).optional(),
+  })
+  .refine((b) => b.answer !== "declined" || b.note !== undefined, {
+    message: "why not",
+    path: ["note"],
+  });
 export const hubAnswerApprovalBody = z
   .strictObject({
     approval_id: id,
