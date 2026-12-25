@@ -35,8 +35,8 @@
 -- Probes 733 to 736 came with migration 0077 (a Brain's colour) after 0053's team pauses.
 -- Probes 758 to 766 came with migration 0083 (a prospect's question through a share link) and stand in part 6z5.
 -- Probe 780 came with migration 0090 (a report sheet and its topic) and stands at the end, after p779.
--- Probes 781 to 794 came with migration 0093 (a customer above its products, and its cases) and stand at the end. The answers
--- of migration 0097 are in them.
+-- Probes 781 to 795 came with migration 0093 (a customer above its products, and its cases) and stand at the end. The answers
+-- of migration 0097 and the points of 0098 are in them.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
