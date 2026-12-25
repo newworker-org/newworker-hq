@@ -157,12 +157,12 @@ describe("the sign-in, before anything is online", () => {
   });
 });
 
-describe("the three logins", () => {
+describe("the four logins", () => {
   const url = "postgresql://ornek:parola@ep-ornek.eu-central-1.aws.neon.tech/db";
-  it("have the same passwords at each deploy, three different ones, and not the owner's", () => {
+  it("have the same passwords at each deploy, four different ones, and not the owner's", () => {
     const first = Object.values(passwords(url));
     expect(Object.values(passwords(url))).toEqual(first);
-    expect(new Set([...first, "parola"]).size).toBe(4);
+    expect(new Set([...first, "parola"]).size).toBe(5);
     for (const p of first) expect(p).toMatch(/^[\w-]{40,}$/);
     expect(Object.values(passwords(url.replace("parola", "baska")))).not.toEqual(first);
   });
