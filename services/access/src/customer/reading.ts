@@ -2,6 +2,7 @@
 // line for a part of the file. It is saved as a guess that rests on claims, so it brings no fact of its own, gives no point
 // and falls with the claims it names. Pure.
 
+import { isSeen } from "./current.js";
 import { type ReadingFile, type VersionFile, workFaults } from "./forms.js";
 import { hasName, namesIn } from "./person-name.js";
 
@@ -38,8 +39,8 @@ export function whyNot(c: Omit<Carrier, "no" | "value" | "aboutPerson" | "words"
   if (isReading(c.question)) return "it is the writer's own";
   if (!c.current) return "a later claim took its place";
   if (c.verdict === "does_not_hold") return "it fell in its check";
-  if (!c.grounded) return "what it rests on doesn't stand any more";
-  if (c.mark !== "sourced" || /^(ours|theirs):/.test(c.who) || c.verdict === "holds") return null;
+  if (!c.grounded) return "something it rests on doesn't stand";
+  if (isSeen(c)) return null;
   return c.verdict === "cannot_open"
     ? "the checker could not open its page"
     : "nobody has checked it";

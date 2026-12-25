@@ -44,6 +44,14 @@ export function inCustomer<T>(
   });
 }
 
+/** Runs "run" in one transaction with "who" as the one who writes, for a row that belongs to no customer. */
+export function asWriter<T>(pool: DbPool, who: string, run: (tx: Tx) => Promise<T>): Promise<T> {
+  return workAgain(pool, async (tx) => {
+    await tx.query("select set_config('hq.customer_who', $1, true)", [who]);
+    return run(tx);
+  });
+}
+
 /** The customer of a short name, also of one it no longer uses. Short names are readable before a customer is named. */
 export async function idOfShort(pool: DbPool, short: string): Promise<string | null> {
   const rows = await work(pool, (tx) =>

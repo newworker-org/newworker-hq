@@ -4,8 +4,10 @@
 // its terms and what they allow. Without that line it stays shut from the second brand on.
 // "ask" and "closed" hold for the first brand too, and for the brand's own site.
 
+import type { SITE_VERDICTS } from "@hq/contracts";
+
 /** What the line of a site says: "ask" allows no program until somebody asked and got a yes. */
-export type SiteLine = { host: string; verdict: "open" | "ask" | "closed" };
+export type SiteLine = { host: string; verdict: (typeof SITE_VERDICTS)[number] };
 
 export type Doors = {
   /** Hosts nobody opens: the house's and the team's (closed_hosts). */

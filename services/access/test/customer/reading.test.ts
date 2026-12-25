@@ -95,7 +95,7 @@ describe("a writer's file", () => {
     [
       "rests on something that fell",
       { mark: "guess", grounded: false },
-      /claim 2 does not stand: what it rests on doesn't stand any more/,
+      /claim 2 does not stand: something it rests on doesn't stand/,
     ],
     ["is the writer's own", { question: "reading_who", mark: "guess" }, /claim 2 .*writer's own/],
   ])("a claim that %s carries no line", (_, change, fault) => {

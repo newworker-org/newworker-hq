@@ -648,6 +648,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `record_part` | reads, adds and changes them in the Brain it named | reads them in the Brain it named. The record service cuts a long file into ranges and writes each range's state, text key and size. A range is read by its own `parser` task: the record service may queue exactly that task and no other (see "Follow-up tasks from the record service") |
 | `passage.pii`, `page_last`, `page_char`, `part` | the record service writes them when it cuts passages | reads and writes them. A share link reads none of them |
 | the 16 tables of a customer and its cases (0093, 0097) | nothing. It cannot read them | reads and adds them for the customer it named. Changes only what "A customer and its cases" allows. Never deletes |
+| `site_list` (0099) | nothing. It cannot read it | reads it and adds a new list, in our own work only (no customer's session). Never changes or deletes one |
 | `record.summary` | no grant: it neither reads nor writes it | writes it once the file is read (one line, 240 characters at most). Its level is the record's. A share link does not read it |
 | `grade` | nothing. It cannot read it | reads and adds it in the Brain it named. Never changes or deletes. The `grader` writes it through the access service |
 | `gold_case` | nothing. It cannot read it | reads and adds it, and changes `state` only. Never deletes. The decide call writes it from a rejection |
@@ -858,7 +859,7 @@ A **customer** is a company that bought from us. It stands above its products an
 
 | Table | One row is | Change allowed |
 |---|---|---|
-| `customer` | the company: name, state, language, time zone, first day | yes, each change is a line in the log |
+| `customer` | the company: name, state, language, time zone, first day, its own site (0099) | yes, each change is a line in the log |
 | `customer_short_name` | a short name it has or had. The name is the key, so nobody else can ever take it | only its end |
 | `customer_person` | a person on their side: name, how to address them, job title, from, until. Not a sign-in | yes. An erase empties it and keeps the row |
 | `customer_duty` | who answers for `direction`, `daily`, `access` or `contract`, on their side or on ours, with a deputy | only its end. A change is a new row |
@@ -871,6 +872,7 @@ A **customer** is a company that bought from us. It stands above its products an
 | `case_answer` (0097) | one answer to a signal or a stop rule, as it was handed in, with its claims. Which one counts is the score's to say | never |
 | `case_score`, `case_score_answer`, `case_score_claim` | a score; each signal and each stop rule in it; the claims behind each | never |
 | `customer_log` | one line for every act | never |
+| `site_list` (0099) | the sites whose terms somebody read, whole. One list for all teams: it names no customer | never. Each load is a row, the newest counts |
 
 - **The seal.** Work names one customer with `set_config('hq.customer', id, true)`, through `inCustomer` in the access service's data module, and sees and writes only its rows. Nobody named, or a customer's sign-in session named (`hq.session`): no rows. The one door before that is `customer_short_name`, which our own work may read to find a customer: short names and ids, nothing else. Once a customer is named, it shows only that one's (0096). The record service and a share link have no right on any of these tables.
 - **Who and when are the database's.** The transaction names its writer once (`hq.customer_who`): `ours:<person>`, `theirs:<customer_person>`, `agent:<key>` or `rule:<key>`. A trigger puts it and the clock's time on every row, whatever the writer sent. A transaction that names no writer writes nothing.
@@ -881,4 +883,5 @@ A **customer** is a company that bought from us. It stands above its products an
 - **What was written stays.** When its transaction ends a score is finished: it takes no answer and no claim any more. A state's end is written by the next state, and by nothing else.
 - **Reading a written-out case back** is the owner's alone (`hq.customer_read_back`): rows keep their times and writers, and no new line is written for them. A score must fit its version there too. The setting does nothing for a service.
 - **The erase right** (`hq_maint`), which no service login holds, empties the words of a claim about a person, a check's `saw`, an answer's `why` (as handed in and under each score), a state's `next_step` and `reason`, and a person's name. It may delete a whole customer, table by table. The two commands that use it are in [customer-files.md](customer-files.md), "The two erases".
-- Probes p781 to p795.
+- **The list of sites has no customer, so it is not sealed by one.** Our own work reads it whichever customer is named. A customer's sign-in session (`hq.session`) reads and adds none. One of us adds a new list; an agent, a rule and a customer's person do not. No role changes or deletes one.
+- Probes p781 to p796.

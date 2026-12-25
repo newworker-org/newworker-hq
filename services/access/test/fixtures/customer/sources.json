@@ -1,0 +1,32 @@
+{
+  "format": "sources/1",
+  "what": "Every site opened for more than one supplier, and what its terms allow.",
+  "verdicts": {
+    "open": "Nothing in its terms is against a program that reads single pages.",
+    "ask": "Its terms want a permission first.",
+    "closed": "Its terms forbid programs."
+  },
+  "sources": [
+    {
+      "host": "ornek-dergi.example",
+      "verdict": "open",
+      "read_on": "2026-12-20",
+      "terms": "https://ornek-dergi.example/kosullar",
+      "says": "Alıntıya kaynakla izin veriyor."
+    },
+    {
+      "host": "ornek-pazar.example",
+      "verdict": "ask",
+      "read_on": "2026-12-20",
+      "terms": "https://ornek-pazar.example/kosullar",
+      "says": "Yazılı izin istiyor."
+    },
+    {
+      "host": "ornek-kapali.example",
+      "verdict": "closed",
+      "read_on": "2026-12-21",
+      "terms": null,
+      "says": "Programlara kapalı."
+    }
+  ]
+}

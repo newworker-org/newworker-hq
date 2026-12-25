@@ -90,6 +90,15 @@ describe("what rests on other claims", () => {
     expect(lost({}, on(["line", "guess"], ["guess", "nobody"]))).toEqual(["guess", "line"]);
   });
 
+  it("loses it when nobody saw that one below holds: its page didn't open, or no one has checked it", () => {
+    expect(lost({ fact: { verdict: "cannot_open" } })).toEqual(["guess", "line"]);
+    expect(lost({ fact: { verdict: null } })).toEqual(["guess", "line"]);
+    // A guess, what nobody found and a person's word are taken without a check, here as right under a line.
+    expect(lost({ guess: { verdict: null, mark: "guess" } })).toEqual([]);
+    expect(lost({ fact: { verdict: null, mark: "unknown" } })).toEqual([]);
+    expect(lost({ fact: { verdict: null, who: "theirs:1" } })).toEqual([]);
+  });
+
   it("loses it when a later claim took, or may take, the place of one below", () => {
     const claims = [
       { ...c("a", first, "holds"), erased: false },

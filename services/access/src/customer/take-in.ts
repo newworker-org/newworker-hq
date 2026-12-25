@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { type After, type Customers, Refused } from "../data/customer/index.js";
 import { sha256 } from "../sha256.js";
-import { checksFile, claimsFile, type Read, readingFile } from "./forms.js";
+import { checksFile, claimsFile, type Read, readingFile, sourcesFile } from "./forms.js";
 import { customerFrom, type Files, readText, teamFrom } from "./read.js";
 
 export const need = <T>(r: Read<T>): T => {
@@ -88,6 +88,21 @@ export async function teamIn(db: Customers, files: Files, v: Version): Promise<s
   return [
     `version ${saved.n}, ${saved.id}${saved.added ? "" : ": it was here already, nothing written"}`,
     NO_NAMES,
+  ];
+}
+
+/** The list of sites whose terms somebody read. */
+export async function sitesIn(
+  db: Customers,
+  name: string,
+  text: string | undefined,
+  who: string,
+): Promise<string[]> {
+  const file = need(readText(name, text, sourcesFile));
+  const { n, id, added } = await db.loadSites({ file, who });
+  const of = (verdict: string) => file.sources.filter((s) => s.verdict === verdict).length;
+  return [
+    `list of sites ${n}, ${id}: ${added ? `${of("open")} open, ${of("ask")} that want${of("ask") === 1 ? "s" : ""} to be asked first, ${of("closed")} closed` : "it was here already, nothing written"}`,
   ];
 }
 

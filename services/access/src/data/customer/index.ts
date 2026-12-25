@@ -7,6 +7,7 @@ import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
 import { names, type Shelf, shelf } from "./look.js";
 import { addReading } from "./reading.js";
+import { loadSites, type NewSites } from "./sites.js";
 import { type CustomerTx, customerWith, everyCustomer, idOfShort, inCustomer } from "./tx.js";
 import { writeOut } from "./written.js";
 
@@ -40,6 +41,8 @@ export function customers(pool: DbPool, clock: Clock) {
     /** Saves a team's settings as the product's next version. The same content twice is one version. */
     loadTeam: async (v: NewVersion) =>
       loadTeam(pool, await customerWith(pool, "product", v.productId), v),
+    /** Saves the list of sites whose terms somebody read. One for every customer. The same content twice is one list. */
+    loadSites: (l: NewSites) => loadSites(pool, l),
     openCase: async (c: cases.NewCase) =>
       inCustomer(pool, await customerWith(pool, "product", c.productId), c.who, async (tx) =>
         cases.openCase(tx, c, await today(tx)),

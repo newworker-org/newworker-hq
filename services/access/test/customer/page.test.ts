@@ -491,7 +491,7 @@ describe("a claim", () => {
     inOrder(closed(html), "genel müdür yürütüyor olabilir.", "tahmin", "denetlenmedi");
     const inside = opened(html, "Satın alma görüşmelerini", "first");
     expect(inside).toContain(
-      "Denetçi uygun bulmuştu, ama dayandığı bir bilgi artık geçerli değil. Yeniden denetlenmedi.",
+      "Denetçi uygun bulmuştu, ama dayandığı bir bilgi bugün doğrulanmış değil. Yeniden denetlenmedi.",
     );
     expect(inside).not.toContain("destekliyor");
     expect(closed(after("does_not_hold", "holds"))).not.toMatch(/denetlenmedi|denetlemedi/);
@@ -888,33 +888,45 @@ describe("what the writer says", () => {
     });
     const text = closed(html);
     expect(text).not.toMatch(/Karşınızda küçük|Yıllık fiyatı şimdi|Yeni kavanoz fiyatınızı/);
-    inOrder(text, "Önerimiz", "Geri çekildi: dayandığı bir bilgi artık geçerli değil.", "Puan\n");
+    inOrder(
+      text,
+      "Önerimiz",
+      "Geri çekildi: dayandığı bir bilgi bugün doğrulanmış değil.",
+      "Puan\n",
+    );
     inOrder(text, "Kim\n", "genel müdür yürütüyor olabilir.", "tahmin");
     inOrder(words(html.slice(html.indexOf("Kim</h3>"))), "Önceki yorumumuz", "Karşınızda küçük");
   });
 
-  it("is taken back too when the ground falls two steps below it, and the guess between says so", () => {
-    const onGuess: Change = {
-      reading: (f) => {
-        for (const l of f.lines) if (l.about === "idea") l.claims = [2, 5];
-      },
-    };
-    expect(closed(page(onGuess))).toContain("Yıllık fiyatı şimdi bağlayalım");
-    // The guess about who buys (5) rests on the owner's own page (1). That one falls.
-    const html = page({
-      ...onGuess,
-      written: (w) => {
-        w.checks.push({ ...w.checks[0], claim_id: "a", verdict: "does_not_hold" } as never);
-      },
-    });
-    expect(closed(html)).not.toContain("Yıllık fiyatı şimdi bağlayalım");
-    inOrder(closed(html), "Önerimiz", "Geri çekildi: dayandığı bir bilgi artık geçerli değil.");
-    expect(closed(html)).toContain("Yeni kavanoz fiyatınızı");
-    inOrder(
-      opened(html, "Satın alma görüşmelerini", "first"),
-      "dayandığı bir bilgi artık geçerli değil",
-    );
-  });
+  it.each(["does_not_hold", "cannot_open"])(
+    "is taken back too when the ground two steps below it %s, and the guess between says so",
+    (verdict) => {
+      const onGuess: Change = {
+        reading: (f) => {
+          for (const l of f.lines) if (l.about === "idea") l.claims = [2, 5];
+        },
+      };
+      expect(closed(page(onGuess))).toContain("Yıllık fiyatı şimdi bağlayalım");
+      // The guess about who buys (5) rests on the owner's own page (1). That one falls.
+      const html = page({
+        ...onGuess,
+        written: (w) => {
+          w.checks.push({ ...w.checks[0], claim_id: "a", verdict } as never);
+        },
+      });
+      expect(closed(html)).not.toContain("Yıllık fiyatı şimdi bağlayalım");
+      inOrder(
+        closed(html),
+        "Önerimiz",
+        "Geri çekildi: dayandığı bir bilgi bugün doğrulanmış değil.",
+      );
+      expect(closed(html)).toContain("Yeni kavanoz fiyatınızı");
+      inOrder(
+        opened(html, "Satın alma görüşmelerini", "first"),
+        "dayandığı bir bilgi bugün doğrulanmış değil",
+      );
+    },
+  );
 
   it("a line that fell in its own check is taken back, and says why inside", () => {
     const html = page({

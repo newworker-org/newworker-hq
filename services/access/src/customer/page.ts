@@ -295,7 +295,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
       .map((t) => claims.get(t.to_claim) ?? null);
   /** A guess was held against the claims under it: when anything below them goes, its "holds" is gone too. */
   const lostCheck = (c: Claim) =>
-    c.mark === "guess" && checkOf(c)?.verdict === "holds" && lost.has(c.id);
+    c.mark === "guess" && checkOf(c)?.verdict === "holds" && lostSince.has(c.id);
   /** Somebody else should look at it, and nobody has. A person's word and what nobody found need no second look. */
   const unchecked = (c: Claim) =>
     c.mark !== "unknown" && !isPersons(c) && c.erased_at === null && (!checkOf(c) || lostCheck(c));
@@ -311,6 +311,12 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
   /** The claims no later one took the place of, or may take it of. */
   const current = new Set(w.claims.filter((c) => places.get(c.id) === "stands").map((c) => c.id));
   const lost = lostGround(looked, w.ties, places);
+  /** The same without what nobody has checked yet: that takes no check back, only what changed after it does. */
+  const lostSince = lostGround(
+    looked.map((c) => ({ ...c, verdict: c.verdict ?? "holds" })),
+    w.ties,
+    places,
+  );
 
   const marksOf = (c: Claim): Part[] => [
     c.mark === "guess" && tag(isReading(c.question) ? "yorumumuz" : "tahmin"),
@@ -407,7 +413,7 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
           row(
             "Denetim",
             lostCheck(c)
-              ? "Denetçi uygun bulmuştu, ama dayandığı bir bilgi artık geçerli değil. Yeniden denetlenmedi."
+              ? "Denetçi uygun bulmuştu, ama dayandığı bir bilgi bugün doğrulanmış değil. Yeniden denetlenmedi."
               : c.mark === "guess"
                 ? "Bunu henüz kimse denetlemedi."
                 : "Bu sayfayı henüz kimse ikinci kez açmadı.",
@@ -803,7 +809,9 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     if (line) return label(o.name, html`<div class="says">${claim(line)}</div>`);
     const newest = saysOn(o.key).at(-1);
     const why =
-      newest && fell(newest) ? "denetçi doğrulamadı" : "dayandığı bir bilgi artık geçerli değil";
+      newest && fell(newest)
+        ? "denetçi doğrulamadı"
+        : "dayandığı bir bilgi bugün doğrulanmış değil";
     return newest && label(o.name, html`<p class="gone">Geri çekildi: ${why}.</p>`);
   });
   const people = w.claims.filter(

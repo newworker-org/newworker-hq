@@ -8,6 +8,7 @@ state: active                  # preparing, active, paused or ended
 language: tr
 time_zone: Europe/Istanbul
 first_day: 2026-12-28
+site: ornek-mutfak.example      # its own site, without www. May be left out
 
 ours:                          # our side. The e-mail is the one the person has in HQ
   - {id: 5f0f3c52-6f0e-4b0a-9a55-0f6f5a3f1c10, name: Örnek Kurucu, email: kurucu@ornek.example}

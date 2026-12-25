@@ -1,5 +1,6 @@
 // The files a person or an agent hands in, and what must hold inside them (docs/contracts/customer-files.md):
 //   customer/1  the customer itself: people, who answers, products
+//   sources/1   the sites whose terms somebody read, one list for all teams
 //   team/1      a team's settings: questions, signals, points, stop rules, states, flow
 //   profile/1   the customer's own values, saved in the same version as team/1
 //   claims/1    what a researcher found
@@ -22,8 +23,11 @@ import {
   RESERVED_SHORT_NAMES,
   SCORE_STAGES,
   SHORT_NAME,
+  SITE_HOST,
+  SITE_VERDICTS,
 } from "@hq/contracts";
 import { z } from "zod";
+import { type SiteLine, shutTo } from "../pages/doors.js";
 import { READING } from "./reading.js";
 
 const key = z.string().regex(FILE_KEY, "small letters, digits and _, starting with a letter");
@@ -40,6 +44,7 @@ const web = (max = 2000) =>
 const count = z.number().int().min(0);
 
 // ---------- customer/1 ----------
+const site = z.string().regex(SITE_HOST, 'a site such as "ornek.example", without www.').max(253);
 export const customerFile = z.strictObject({
   format: z.literal("customer/1"),
   id,
@@ -54,6 +59,8 @@ export const customerFile = z.strictObject({
   language: z.string().regex(/^[a-z]{2}$/),
   time_zone: z.string().refine(isTimeZone, "no such time zone"),
   first_day: day.nullable().default(null),
+  /** Its own site: its team may read it for every case. */
+  site: site.nullable().default(null),
   ours: z.array(z.strictObject({ id, name: line(200), email: z.email() })).min(1),
   people: z
     .array(
@@ -98,6 +105,38 @@ function isTimeZone(name: string): boolean {
   } catch {
     return false;
   }
+}
+
+// ---------- sources/1 ----------
+/** The sites whose terms somebody read. One list for all teams. */
+export const sourcesFile = z.strictObject({
+  format: z.literal("sources/1"),
+  what: line(500).optional(),
+  verdicts: z.partialRecord(z.enum(SITE_VERDICTS), line(500)).optional(),
+  sources: z
+    .array(
+      z.strictObject({
+        host: site,
+        verdict: z.enum(SITE_VERDICTS),
+        read_on: day,
+        /** The page of the terms. None: it has none, and "says" tells what stands instead. */
+        terms: web().nullable(),
+        says: line(1000),
+      }),
+    )
+    .min(1),
+});
+export type SourcesFile = z.infer<typeof sourcesFile>;
+
+/** `customers`: the sites of the customers themselves. Each stands in its customer's file, and a list names no customer. */
+export function sourcesFaults(file: SourcesFile, customers: readonly string[]): string[] {
+  const hosts = file.sources.map((s) => s.host);
+  return hosts.flatMap((host, i) => [
+    ...(hosts.indexOf(host) < i ? [`sources.${i}: this site stands twice`] : []),
+    ...(customers.includes(host)
+      ? [`sources.${i}: this is a customer's own site. It stands in their customer.yaml`]
+      : []),
+  ]);
 }
 
 // ---------- team/1 ----------
@@ -628,6 +667,26 @@ const hostOf = (address: string) => {
 /** What must hold inside the times of any agent's work. They are moments: two time zones can stand in one file. */
 export const workFaults = ({ started_at, ended_at }: ClaimsFile["work"]): string[] =>
   Date.parse(ended_at) < Date.parse(started_at) ? ["work: it ended before it started"] : [];
+
+/** Nothing read on a site that lets no program in is taken. That we stayed out of it may be said. */
+export function siteFaults(file: ClaimsFile, sites: readonly SiteLine[]): string[] {
+  const shut = (address: string | undefined) =>
+    address === undefined
+      ? null
+      : shutTo(hostOf(address), { sites, closed: [], own: [], elsewhere: [] });
+  return file.claims.flatMap((c) => {
+    const read = (c.looked_at ?? []).filter((l) => l.opened !== "refused").map((l) => l.address);
+    const why = new Set([c.source?.address, ...read].map(shut));
+    return [
+      ...(why.has("ask")
+        ? [`claim ${c.key}: its page is on a site whose terms want to be asked first`]
+        : []),
+      ...(why.has("closed")
+        ? [`claim ${c.key}: its page is on a site that is closed to programs`]
+        : []),
+    ];
+  });
+}
 
 /**
  * What must hold between a researcher's file and the team's version. "answered" holds the questions the case has a claim
