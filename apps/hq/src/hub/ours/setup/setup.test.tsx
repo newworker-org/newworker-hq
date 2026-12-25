@@ -88,16 +88,20 @@ describe("the page of the templates", () => {
     const save = within(box).getByRole("button", { name: /Yeni sürüm olarak kaydet/ });
     expect(save.getAttribute("aria-disabled")).toBe("true");
 
-    const stage = within(box).getByRole("listitem", { name: "İlk bölüm" });
+    const stage = within(box).getByRole("listitem", { name: "İlk departman" });
     const days = within(stage).getByRole("textbox", { name: "İş günü" });
     await user.clear(days);
-    await user.type(days, "2");
+    await user.type(days, "1");
     await user.tab();
     // It stands first now, in the list and on the line.
     await waitFor(() =>
-      expect(within(box).getAllByRole("listitem")[0]?.getAttribute("aria-label")).toBe("İlk bölüm"),
+      expect(within(box).getAllByRole("listitem")[0]?.getAttribute("aria-label")).toBe(
+        "İlk departman",
+      ),
     );
-    expect(screen.getByRole("img", { name: /^newengine: İlk bölüm, 2\. iş günü/ })).toBeTruthy();
+    expect(
+      screen.getByRole("img", { name: /^newengine: İlk departman, 1\. iş günü/ }),
+    ).toBeTruthy();
     await user.click(within(stage).getByRole("button", { name: "Teslim ekle" }));
     await user.type(within(stage).getByRole("textbox", { name: "Teslim 3" }), "Örnek liste");
     await user.click(save);

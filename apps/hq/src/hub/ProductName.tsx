@@ -47,6 +47,9 @@ const MARK: Record<string, { word: string; ink: ReactNode; part: string }> = {
   },
 };
 
+/** The products that have a mark, in the order of our list. */
+export const PRODUCTS = Object.keys(MARK);
+
 export function ProductMark({
   product,
   className = "size-4",
