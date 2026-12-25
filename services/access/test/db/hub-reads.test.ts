@@ -144,10 +144,7 @@ describe.each(["ajans", "uretim"] as const)(
       for (const [no, sample] of Object.entries(screens(name).meeting)) {
         const reply = await get(cookies[name], `meetings/${no}`);
         expect(reply.status, `meeting ${no}: ${reply.text}`).toBe(200);
-        const expected = hubMeeting.parse(sample);
-        // The sample still offers a file to a meeting that is over. The database refuses it, so the server says no.
-        if (expected.state !== "planned") expected.can.add_file = false;
-        expect(hubMeeting.parse(reply.json), `meeting ${no}`).toEqual(expected);
+        expect(hubMeeting.parse(reply.json), `meeting ${no}`).toEqual(hubMeeting.parse(sample));
       }
     });
 

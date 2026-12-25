@@ -2,7 +2,7 @@
 // an agenda, and what the meetings before left open. Örnek data only.
 
 import { randomUUID } from "node:crypto";
-import { type HubMeeting, hubMeeting, hubMeetings } from "@hq/contracts";
+import { type HubMeeting, hubMeeting, hubMeetingSearch, hubMeetings } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCustomer } from "../../src/data/customer/tx.js";
 import { hubPool } from "../../src/platform/node.js";
@@ -120,6 +120,68 @@ describe("a note that is not shared", () => {
     ]);
     expect(whole.decisions.map((d) => d.text)).toEqual(["Örnek karar açık"]);
     expect(whole.tasks).toHaveLength(2);
+  });
+});
+
+describe("searching the notes", () => {
+  const find = async (words: string, cookie = a.cookie) => {
+    const reply = await get(cookie, `meetings/search?q=${encodeURIComponent(words)}`);
+    expect(reply.status, reply.text).toBe(200);
+    return hubMeetingSearch.parse(reply.json).found.map((f) => [f.kind, f.text]);
+  };
+
+  it("finds a decision, a note by its topic, and never a word of a draft", async () => {
+    expect(await find("KARAR")).toEqual([["decision", "Örnek karar açık"]]);
+    expect(await find("konu")).toEqual([["note", "Örnek not açık"]]);
+    expect(await find("gizli")).toEqual([]);
+  });
+
+  it("finds a word with and without its Turkish letters, and takes a sign as a letter", async () => {
+    for (const words of ["açık", "AÇIK", "AÇİK", "acik"]) {
+      expect([words, (await find(words)).length]).toEqual([words, 3]);
+    }
+    for (const words of ["%%", "__", "\\\\", "a%k", "a_ık"]) {
+      expect([words, await find(words)]).toEqual([words, []]);
+    }
+  });
+
+  it("answers for a word of a draft, of a corrected note and of a stranger as for one that is nowhere", async () => {
+    await a.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting_note (customer_id, meeting_id, topic, text, corrects)
+         select customer_id, meeting_id, topic, 'Örnek düzeltilmiş', id from hub_meeting_note
+          where meeting_id = $1 and topic is not null`,
+        [a.shared],
+      ),
+    );
+    await b.ours((tx) =>
+      tx.query(
+        `insert into hub_meeting_note (customer_id, meeting_id, topic, text, corrects)
+         select customer_id, meeting_id, topic, 'Örnek yabancıkelime', id from hub_meeting_note
+          where meeting_id = $1 and topic is not null`,
+        [b.shared],
+      ),
+    );
+    const nowhere = await get(a.cookie, "meetings/search?q=hiçyok");
+    expect(nowhere.text).toBe('{"found":[]}');
+    for (const words of ["gizli", "not açık", "yabancıkelime"]) {
+      const reply = await get(a.cookie, `meetings/search?q=${encodeURIComponent(words)}`);
+      expect([words, reply.status, reply.text]).toEqual([words, 200, nowhere.text]);
+    }
+    expect(await find("düzeltilmiş")).toEqual([["note", "Örnek düzeltilmiş"]]);
+  });
+
+  it("asks for two letters, and for a sign-in", async () => {
+    expect((await get(a.cookie, "meetings/search?q=a")).status).toBe(400);
+    expect((await get(a.cookie, "meetings/search")).status).toBe(400);
+    expect((await get(undefined, "meetings/search?q=karar")).status).toBe(401);
+  });
+
+  it("finds nothing of another customer", async () => {
+    const theirs = await find("karar", b.cookie);
+    expect(theirs).toEqual([["decision", "Örnek karar açık"]]);
+    const all = await get(b.cookie, "meetings/search?q=%C3%B6rnek");
+    expect(all.text).not.toContain("Örnek Bir");
   });
 });
 

@@ -20,6 +20,8 @@ body {
 }
 #strip fieldset {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 10px;
   margin: 0;

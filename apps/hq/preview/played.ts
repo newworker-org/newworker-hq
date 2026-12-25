@@ -8,6 +8,7 @@ import {
   type HubFrame,
   type HubHome,
   type HubMeeting,
+  type HubMeetingFound,
   type HubMeetings,
   type HubPeople,
   type HubPlan,
@@ -21,7 +22,8 @@ import agency from "@hq/contracts/samples/hub/screens/ornek-ajans.json";
 import maker from "@hq/contracts/samples/hub/screens/ornek-uretim.json";
 import type { z } from "zod";
 import { addWorking } from "../src/hub/dates.js";
-import { many, none } from "./more.js";
+import { foldName } from "../src/ui/fold.js";
+import { many, none, sixty } from "./more.js";
 
 export type Customer = {
   frame: HubFrame;
@@ -48,6 +50,7 @@ export const CUSTOMERS = {
   },
   many: { name: many.name, days: ["2026-12-24"], first: "/is-birligi" },
   none: { name: none.name, days: ["2026-12-24"], first: "/is-birligi" },
+  sixty: { name: sixty.name, days: ["2026-12-24"], first: "/is-birligi/gorusmeler" },
 } as const;
 export type Who = keyof typeof CUSTOMERS;
 const SAMPLES = { agency, maker } as unknown as Record<"agency" | "maker", Customer>;
@@ -56,6 +59,7 @@ const DATA: Record<Who, () => Customer> = {
   maker: () => structuredClone(SAMPLES.maker),
   many: () => many.from(structuredClone(SAMPLES.agency)),
   none: () => none.from(structuredClone(SAMPLES.maker)),
+  sixty: () => sixty.from(structuredClone(SAMPLES.agency)),
 };
 
 const id = () => crypto.randomUUID();
@@ -216,7 +220,34 @@ export function play(who: Who, day: string, wait = 120) {
     },
   };
 
+  /** The lines of the shared notes and decisions that hold these words, the newest meeting first. */
+  const search = (words: string): { found: HubMeetingFound[] } => {
+    const needle = foldName(words);
+    const found = meetings()
+      .sort((a, b) => b.starts_at.localeCompare(a.starts_at))
+      .flatMap((m) => {
+        const meeting = { no: m.no, title: m.title, starts_at: m.starts_at };
+        const said = m.decisions.map((d) => ({
+          ...{ meeting, kind: "decision" as const, topic: null, text: d.text },
+          words: `${d.text} ${d.reason ?? ""}`,
+        }));
+        const noted = m.notes.items.map((n) => ({
+          meeting,
+          kind: n.topic === null ? ("summary" as const) : ("note" as const),
+          topic: n.topic,
+          text: n.text,
+          words: `${n.topic ?? ""} ${n.text}`,
+        }));
+        return [...said, ...noted];
+      })
+      .filter((one) => foldName(one.words).includes(needle))
+      .slice(0, 30);
+    return { found: found.map(({ words: _, ...line }) => line) };
+  };
+
   const read = (path: string): unknown => {
+    if (path.startsWith("/meetings/search?"))
+      return search(new URLSearchParams(path.slice(path.indexOf("?"))).get("q") ?? "");
     const [, what, no = ""] = /^\/([a-z]+)(?:\/(\d+))?$/.exec(path) ?? [];
     if (what === "frame") return data.frame;
     if (what === "home") return data.home;
