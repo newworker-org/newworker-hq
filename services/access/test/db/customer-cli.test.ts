@@ -178,10 +178,10 @@ describe("the whole way of one case", () => {
     said.push(...lines);
     const html = readFileSync(page, "utf8");
     expect(html).toContain("<h1>Örnek Ambalaj</h1>");
-    expect(html).toContain("Kanıtlayabildiğimiz puan 65");
+    expect(html).toContain("Puan 65, sınır 60.");
     // The file says when the work was done, and the page shows that hour.
     expect(html).toMatch(/<time>25\.12\.2026 10:12<\/time>/);
-    expect(html).toMatch(/Önerimiz<.*Yıllık fiyatı şimdi bağlayalım.*Neden şimdi</s);
+    expect(html).toMatch(/Neden şimdi<.*Önerimiz<.*Yıllık fiyatı şimdi bağlayalım/s);
     // HQ's own colours and fonts stand in it, and nothing is fetched.
     expect(html).toMatch(/--nw-paper: #/);
     expect(html).toContain("@font-face");
