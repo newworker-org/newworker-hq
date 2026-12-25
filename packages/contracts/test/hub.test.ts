@@ -71,6 +71,17 @@ describe.each(["ornek-ajans", "ornek-uretim"])("the sample answers of %s", (name
     for (const p of s.plan.products) expect(p.end).toBe(p.stages.at(-1)?.date);
   });
 
+  it("say the same of a stage in the plan, on the main page and in its window", () => {
+    for (const [i, p] of s.plan.products.entries()) {
+      for (const x of p.stages)
+        expect(x.deliveries).toEqual(
+          s.stage[String(x.no)]?.deliveries.map(({ name, state }) => ({ name, state })),
+        );
+      const short = p.stages.map(({ deliveries: _, ...rest }) => rest);
+      expect({ ...p, stages: short }).toEqual(s.home.products[i]);
+    }
+  });
+
   it("show no word of a meeting before its notes are shared", () => {
     for (const m of Object.values(s.meeting)) {
       if (m.notes.state !== "shared")
@@ -98,6 +109,15 @@ describe("what a customer can do", () => {
     expect(
       hubAnswerDateBody.safeParse({ date_id, answer: "declined", note: "Örnek" }).success,
     ).toBe(true);
+  });
+  it("what becomes a request says its number, and a file says where its bytes go", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    for (const act of ["send_request", "ask_meeting"] as const) {
+      expect(HUB_ACTS[act].answer.safeParse({ ok: true, no: 6 }).success).toBe(true);
+      expect(HUB_ACTS[act].answer.safeParse({ ok: true }).success).toBe(false);
+    }
+    expect(HUB_ACTS.add_file.answer.safeParse({ ok: true, id }).success).toBe(true);
+    expect(HUB_ACTS.add_file.answer.safeParse({ ok: true }).success).toBe(false);
   });
   it("no body says who does it or for which customer: both come from the sign-in", () => {
     for (const { body } of Object.values(HUB_ACTS)) {
