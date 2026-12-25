@@ -2,7 +2,7 @@
 // an agenda, and what the meetings before left open. Örnek data only.
 
 import { randomUUID } from "node:crypto";
-import { type HubMeeting, hubMeeting, hubMeetings } from "@hq/contracts";
+import { type HubMeeting, hubMeeting, hubMeetingSearch, hubMeetings } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCustomer } from "../../src/data/customer/tx.js";
 import { hubPool } from "../../src/platform/node.js";
@@ -120,6 +120,40 @@ describe("a note that is not shared", () => {
     ]);
     expect(whole.decisions.map((d) => d.text)).toEqual(["Örnek karar açık"]);
     expect(whole.tasks).toHaveLength(2);
+  });
+});
+
+describe("searching the notes", () => {
+  const find = async (words: string, cookie = a.cookie) => {
+    const reply = await get(cookie, `meetings/search?q=${encodeURIComponent(words)}`);
+    expect(reply.status, reply.text).toBe(200);
+    return hubMeetingSearch.parse(reply.json).found.map((f) => [f.kind, f.text]);
+  };
+
+  it("finds a decision, a note by its topic, and never a word of a draft", async () => {
+    expect(await find("KARAR")).toEqual([["decision", "Örnek karar açık"]]);
+    expect(await find("konu")).toEqual([["note", "Örnek not açık"]]);
+    expect(await find("gizli")).toEqual([]);
+  });
+
+  it("takes capitals the Turkish way, and a sign as a sign", async () => {
+    // "I" is the capital of "ı", "İ" the capital of "i".
+    expect(await find("AÇIK")).toHaveLength(3);
+    expect(await find("AÇİK")).toEqual([]);
+    expect(await find("%%")).toEqual([]);
+  });
+
+  it("asks for two letters, and for a sign-in", async () => {
+    expect((await get(a.cookie, "meetings/search?q=a")).status).toBe(400);
+    expect((await get(a.cookie, "meetings/search")).status).toBe(400);
+    expect((await get(undefined, "meetings/search?q=karar")).status).toBe(401);
+  });
+
+  it("finds nothing of another customer", async () => {
+    const theirs = await find("karar", b.cookie);
+    expect(theirs).toEqual([["decision", "Örnek karar açık"]]);
+    const all = await get(b.cookie, "meetings/search?q=%C3%B6rnek");
+    expect(all.text).not.toContain("Örnek Bir");
   });
 });
 
