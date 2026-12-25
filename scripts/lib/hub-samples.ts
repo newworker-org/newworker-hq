@@ -423,8 +423,8 @@ async function loadCustomer(client: pg.Client, c: CustomerFile) {
       ...{ id: id("sign-in", a.person), email: c.people[a.person]?.email },
       ...{ name: c.people[a.person]?.name, role: "customer", created_at: opened },
     })),
-    // An erase of the customer leaves its sign-ins, without a way in.
-    "on conflict do nothing",
+    // An erase of the customer leaves its sign-ins, switched off.
+    "on conflict (id) do update set disabled_at = null",
   );
   await into(
     "customer_access",

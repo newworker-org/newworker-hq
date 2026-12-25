@@ -16,6 +16,7 @@ import {
   hubRequests,
   hubResults,
 } from "@hq/contracts";
+import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT } from "../../../../scripts/lib/config.js";
 import { eraseCommand } from "../../../../scripts/lib/customer-erase.js";
@@ -314,6 +315,54 @@ describe("the invented customers of the hub", () => {
       [id],
     );
     expect(row?.no).toBe(6);
+  });
+
+  it("get one file from two finishing calls at once", async () => {
+    const id = await idOf("Örnek Ajans");
+    const [session] = await owner(
+      `insert into session (token_sha256, person_id, expires_at)
+       select $1, person_id, now() + interval '1 hour' from customer_access where customer_id = $2 and until is null and hub limit 1 returning id`,
+      [randomBytes(32).toString("hex"), id],
+    );
+    const as = async (client: Client) => {
+      await client.query("begin");
+      await client.query("set local role hq_hub");
+      await client.query("select set_config('hq.session', $1, true)", [session?.id]);
+    };
+    const announce = async (client: Client, name: string) =>
+      (
+        await client.query<{ id: string }>(
+          `insert into hub_upload (customer_id, name, type, bytes, sha256) values ($1, $2, 'text/plain', 1, $3) returning id`,
+          [id, name, "a".repeat(64)],
+        )
+      ).rows[0]?.id;
+    const done = async (client: Client, upload: string | undefined, key: string) =>
+      (
+        await client.query<{ no: number | null }>("select hub_upload_done($1, $2) as no", [
+          upload,
+          `${id}/${key}`,
+        ])
+      ).rows[0]?.no;
+    await withClient(OWNER_URL, (one) =>
+      withClient(OWNER_URL, async (two) => {
+        await as(one);
+        const upload = await announce(one, "ornek-iki-kez.txt");
+        // This one never arrives, so the erase below has an announcement to take along.
+        await announce(one, "ornek-gelmeyen.txt");
+        await one.query("commit");
+        await as(one);
+        await as(two);
+        const first = await done(one, upload, "bir");
+        const second = done(two, upload, "iki");
+        await one.query("commit");
+        expect(first).toBeGreaterThan(0);
+        expect(await second).toBeNull();
+        await two.query("commit");
+        expect(await owner("select no, storage_key from hub_file where id = $1", [upload])).toEqual(
+          [{ no: first, storage_key: `${id}/bir` }],
+        );
+      }),
+    );
   });
 
   it("are erased whole, and can be loaded afresh", async () => {

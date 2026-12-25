@@ -4272,8 +4272,8 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
   -- 0063 adds the two doors of the sign-in code (p679 to p690 hold them).
   -- 0067 adds danger_clear, the door of Boşalt and Yeniden kur (p704 to p709 hold it).
   -- 0086 adds ask_room, a customer's Ask reserve weighed under the Brain's Ask lock (p772 to p774 hold it).
-  -- 0108 adds customer_door, which sides a session opens, and hub_invitation_find, what an invitation's link says (p806, p817).
-  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
+  -- 0108 adds customer_door, which sides a session opens, and hub_invitation_find, what an invitation's link says (p806, p817). 0112 adds customer_panel_open (p836).
+  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, customer_panel_open, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
@@ -5883,7 +5883,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, hub_approval, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_guide, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_template, hub_test, hub_test_result, hub_visit, job_note, look, looked, mark, mark_undo, measure_result, our_card, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, site_terms, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, conversation, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, hub_approval, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_guide, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_template, hub_test, hub_test_result, hub_upload, hub_visit, job_note, look, looked, mark, mark_undo, measure_result, our_card, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, site_terms, tally, tally_delta, team_message, team_version, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6100,7 +6100,7 @@ select pg_temp.same('p781 every table that belongs to a customer is sealed by th
            or exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and 'hq_app' = any (p.roles) and p.cmd <> 'ALL' and p.policyname <> 'customer_short_name_find')
            or has_any_column_privilege('hq_ingest', c.oid, 'select, insert, update') or has_any_column_privilege('hq_share', c.oid, 'select, insert, update')
            or has_table_privilege('hq_app', c.oid, 'delete, truncate') or not has_table_privilege('hq_maint', c.oid, 'delete'))), 'none open'),
-  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, hub_approval, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_test, hub_test_result, hub_visit, team_version|none open');
+  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, hub_approval, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_test, hub_test_result, hub_upload, hub_visit, team_version|none open');
 
 -- Every table's rows seen, as one number. A has 1 customer, 1 short name, 1 person, 1 duty, 1 product, 1 version, 1 case,
 -- 1 state, 2 claims, 1 tie, 1 answer handed in, 1 score, 2 answers in it, 1 score claim, 1 check. Without the short name, which
@@ -6469,10 +6469,10 @@ select pg_temp.same('p802 what a program read in the terms of a site is every te
   (select count(*) from pg_attribute where attrelid = 'site_terms'::regclass and attname ~ 'customer|run|case' and not attisdropped),
   '1 1 42501 42501 23502 1 0 42501 42501 42501 23514 false 0');
 
--- ---------- 0108 to 0111: the customer's hub. Two customers with a hub each, and every way in that must stay shut ----------
+-- ---------- 0108 to 0112: the customer's hub. Two customers with a hub each, and every way in that must stay shut ----------
 -- pg_temp.steps runs its lines one after another as the one named before ">", each on what the ones before it left, and
 -- undoes them all. It answers with one word a line: what a select gave, how many rows a change touched, or the error's
--- constraint (or its code). a1, a2 ... are sign-ins of A, b1 of B; "ours" is one of us in A, "oursb" in B.
+-- constraint (or its code). a1, a2 ... are sign-ins of A, b1 of B, and app-a1 is a1 in the panel (hq_app); "ours" is one of us in A, "oursb" in B.
 create function pg_temp.steps(lines text[]) returns text language plpgsql as $$
 declare
   l text; as_who text; stmt text; got text; said text[] := '{}'; broke text;
@@ -6485,7 +6485,7 @@ begin
         perform set_config('hq.customer', case as_who when 'ours' then '00000000-0000-0000-0000-0000000093a0' when 'agent' then '00000000-0000-0000-0000-0000000093a0'
                                                       when 'oursb' then '00000000-0000-0000-0000-0000000093b0' else '' end, true),
                 set_config('hq.customer_who', case as_who when 'agent' then 'agent:researcher' when 'nobody' then '' else 'ours:00000000-0000-0000-0000-000000009301' end, true),
-                set_config('hq.session', case when as_who ~ '^[ab][0-9]$' then '00000000-0000-0000-0000-00000108' || as_who || '00' when as_who = 'unknown' then '00000000-0000-0000-0000-0000deadbeef' else '' end, true),
+                set_config('hq.session', case when as_who ~ '^(app-)?[ab][0-9]$' then '00000000-0000-0000-0000-00000108' || right(as_who, 2) || '00' when as_who = 'unknown' then '00000000-0000-0000-0000-0000deadbeef' else '' end, true),
                 set_config('hq.all_brains', case as_who when 'owner' then 'on' else '' end, true);
         if as_who <> 'owner' then
           execute format('set local role %I', case when as_who ~ '^[ab][0-9]$' or as_who = 'unknown' or as_who = 'nosession' then 'hq_hub' when as_who = 'maint' then 'hq_maint' else 'hq_app' end);
@@ -6579,7 +6579,7 @@ begin
       all_lines[i] := replace(all_lines[i], k[1], k[2]);
     end loop;
     foreach k slice 1 in array array[['m', '0000011001'], ['w', '0000011002'], ['p', '0000011003'], ['n', '0000011004'], ['d', '0000011005'], ['t', '0000011006'], ['r', '0000011007'], ['l', '0000011008'], ['o', '0000011011'],
-      ['e', '0000011012'], ['v', '0000011013'], ['y', '0000011014'], ['s', '0000011015'], ['f', '0000010940'], ['g', '0000010910'], ['q', '0000010920']] loop
+      ['e', '0000011012'], ['v', '0000011013'], ['y', '0000011014'], ['s', '0000011015'], ['u', '0000011016'], ['f', '0000010940'], ['g', '0000010910'], ['q', '0000010920']] loop
       all_lines[i] := regexp_replace(all_lines[i], '#' || k[1] || '\.([ab][0-9])#', '''00000000-0000-0000-0000-' || k[2] || '\1''', 'g');
     end loop;
   end loop;
@@ -6610,6 +6610,8 @@ begin
     insert into hub_system_access (id, customer_id, our_person, system, may, since) values ((base || '14' || x || '1')::uuid, c, '00000000-0000-0000-0000-000000009301', 'Örnek arşiv', 'okur', '2026-12-01');
     insert into hub_letter (id, customer_id, text, signed_by) values ((base || '15' || x || '1')::uuid, c, 'Örnek mektup', '00000000-0000-0000-0000-000000009301');
     insert into hub_visit (customer_id, their_person, seen_at) select c, p, now() - interval '2 hours' from unnest(array[('00000000-0000-0000-0000-0000000093' || x || '1')::uuid, own]) p group by p;
+    insert into hub_upload (id, customer_id, session_id, name, type, bytes, sha256)
+      values ((base || '16' || x || '1')::uuid, c, ('00000000-0000-0000-0000-00000108' || x || '100')::uuid, 'ornek.txt', 'text/plain', 1, repeat('a', 64));
   end loop;
 end $$;
 insert into hub_guide (no, n, shelf, title) values (1, 1, 'guide', 'Örnek kılavuz'), (1, 2, 'guide', 'Örnek kılavuz, yeni'), (2, 1, 'question', 'Örnek soru');
@@ -6640,7 +6642,7 @@ select pg_temp.same('p803 the hub''s role reads these tables and no other, never
      from information_schema.column_privileges where grantee = 'hq_hub' and table_schema = 'public' and privilege_type <> 'SELECT' group by table_name, privilege_type) y) || '|' ||
   (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and has_table_privilege('hq_hub', c.oid, 'delete, truncate, trigger, references')) || '|' ||
   (select string_agg(p.proname, ', ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('hq_hub', p.oid, 'execute')),
-  'customer, customer_duty, customer_person, customer_product, hub_approval, hub_decision, hub_delivery, hub_document, hub_file, hub_guide, hub_guide_now, hub_letter, hub_measure, hub_measure_reading, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_news, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_stage_day, hub_system_access, hub_task, hub_test, hub_test_result, hub_visit, hub_waits, our_card|none open|hub_approval update answer note, hub_file insert bytes customer_id meeting_id name request_id sha256 stage_id storage_key type, hub_file update request_id, hub_meeting_point insert customer_id file_id meeting_id text, hub_request insert after_meeting customer_id instead_of kind page people product_id text times title, hub_request_line insert customer_id file_id request_id text, hub_stage_date update note state, hub_task update done_at, hub_visit update letter_away_at|0|customer_door, hub_customer, hub_news_lines, hub_person, hub_seen');
+  'customer, customer_duty, customer_person, customer_product, hub_approval, hub_decision, hub_delivery, hub_document, hub_file, hub_guide, hub_guide_now, hub_letter, hub_measure, hub_measure_reading, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_news, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_stage_day, hub_system_access, hub_task, hub_test, hub_test_result, hub_upload, hub_visit, hub_waits, our_card|none open|hub_approval update answer note, hub_file update request_id, hub_meeting_point insert customer_id file_id meeting_id text, hub_request insert after_meeting customer_id instead_of kind page people product_id text times title, hub_request_line insert customer_id file_id request_id text, hub_stage_date update note state, hub_task update done_at, hub_upload insert bytes customer_id meeting_id name request_id sha256 stage_id type, hub_visit update letter_away_at|0|customer_door, hub_customer, hub_news_lines, hub_person, hub_seen, hub_upload_done');
 select pg_temp.same('p804 a sign-in reads its own company in every one of them, and not one row of another',
   pg_temp.hub_counts('a1', '00000000-0000-0000-0000-0000000093a0') || '|' || pg_temp.hub_counts('b1', '00000000-0000-0000-0000-0000000093b0') || '|' ||
   pg_temp.steps(array['a1>select string_agg(id::text, '','') from customer', 'b1>select string_agg(id::text, '','') from customer']),
@@ -6672,7 +6674,7 @@ select pg_temp.same('p808 a file not shown yet, a delivery and a test that were 
 select pg_temp.same('p809 with a customer''s sign-in named, our own role reads and writes nothing of the hub either',
   (select string_agg(distinct pg_temp.cust('00000000-0000-0000-0000-0000000093a0', format('select count(*) from %I', t), session => '00000000-0000-0000-0000-00000108a100'), ',')
      from unnest(array['customer_access', 'hub_invitation', 'hub_settings', 'hub_count', 'hub_file', 'hub_stage', 'hub_stage_date', 'hub_approval', 'hub_delivery', 'hub_test', 'hub_test_result', 'hub_template', 'hub_draft', 'hub_private_note', 'our_card',
-                       'hub_request', 'hub_request_line', 'hub_meeting', 'hub_meeting_person', 'hub_meeting_point', 'hub_meeting_note', 'hub_decision', 'hub_task', 'hub_document', 'hub_guide', 'hub_measure', 'hub_measure_value', 'hub_system_access', 'hub_letter', 'hub_visit']) t) || ' ' ||
+                       'hub_request', 'hub_request_line', 'hub_meeting', 'hub_meeting_person', 'hub_meeting_point', 'hub_meeting_note', 'hub_decision', 'hub_task', 'hub_document', 'hub_guide', 'hub_measure', 'hub_measure_value', 'hub_system_access', 'hub_letter', 'hub_visit', 'hub_upload']) t) || ' ' ||
   pg_temp.cust('00000000-0000-0000-0000-0000000093a0', $q$insert into hub_private_note (customer_id, text) values ('00000000-0000-0000-0000-0000000093a0', 'Örnek')$q$, session => '00000000-0000-0000-0000-00000108a100'),
   '0 42501');
 select pg_temp.same('p810 a new day: no customer writes one or changes its day, one who is not the approver does not answer, a no without its note is refused, the approver answers once; the agreed day moves, the first stays, and the answer names the one signed in',
@@ -6733,15 +6735,15 @@ select pg_temp.same('p814 no row of A points at one of B: a stage at B''s produc
     $q$ours>insert into hub_approval (customer_id, stage_id) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000010910b3')$q$,
     $q$ours>update hub_delivery set file_id = '00000000-0000-0000-0000-0000010940b1' where id = '00000000-0000-0000-0000-0000010950a1'$q$,
     $q$ours>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key, stage_id) values ('00000000-0000-0000-0000-0000000093a0', 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093a0/9', '00000000-0000-0000-0000-0000010910b1')$q$,
-    $q$a1>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key, stage_id) values ('00000000-0000-0000-0000-0000000093a0', 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093a0/9', '00000000-0000-0000-0000-0000010910b1')$q$,
-    $q$a1>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key) values ('00000000-0000-0000-0000-0000000093a0', 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093b0/9')$q$,
-    $q$a1>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key) values ('00000000-0000-0000-0000-0000000093b0', 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093b0/9')$q$,
+    $q$a1>insert into hub_upload (customer_id, name, type, bytes, sha256, stage_id) values ('00000000-0000-0000-0000-0000000093a0', 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000010910b1')$q$,
+    $q$a1>select hub_upload_done(id, '00000000-0000-0000-0000-0000000093b0/9') from hub_upload$q$,
+    $q$a1>insert into hub_upload (customer_id, name, type, bytes, sha256) values ('00000000-0000-0000-0000-0000000093b0', 'x', 'text/plain', 1, repeat('a', 64))$q$,
     $q$ours>insert into hub_test_result (customer_id, test_id, day, passed) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000010960b1', '2026-12-01', true)$q$,
     $q$ours>insert into customer_access (customer_id, person_id, their_person, hub, panel) values ('00000000-0000-0000-0000-0000000093a0', '00000000-0000-0000-0000-0000010800a5', '00000000-0000-0000-0000-0000000093b1', true, true)$q$,
     $q$ours>insert into hub_draft (customer_id, object, object_id, change, was) values ('00000000-0000-0000-0000-0000000093a0', 'stage', '00000000-0000-0000-0000-0000010910b2', '{}', '{}')$q$,
     $q$ours>insert into hub_private_note (customer_id, text, stage_id) values ('00000000-0000-0000-0000-0000000093a0', 'x', '00000000-0000-0000-0000-0000010910b2')$q$,
     $q$ours>insert into hub_private_note (customer_id, text, their_person) values ('00000000-0000-0000-0000-0000000093a0', 'x', '00000000-0000-0000-0000-0000000093b1')$q$]) q),
-  '42501 customer_access_person_same_customer hub_approval_stage_same_customer hub_delivery_file_same_customer hub_draft_same_customer hub_file_stage_same_customer hub_file_storage_key hub_private_note_person_same_customer hub_private_note_stage_same_customer hub_stage_approver_same_customer hub_stage_date_stage_same_customer hub_stage_product_same_customer hub_test_result_test_same_customer');
+  '42501 customer_access_person_same_customer hub_approval_stage_same_customer hub_delivery_file_same_customer hub_draft_same_customer hub_file_stage_same_customer hub_file_storage_key hub_private_note_person_same_customer hub_private_note_stage_same_customer hub_stage_approver_same_customer hub_stage_date_stage_same_customer hub_stage_product_same_customer hub_test_result_test_same_customer hub_upload_stage_same_customer');
 select pg_temp.same('p815 a try of a test is never changed or deleted, a test that was tried keeps its words and its limit, and what was removed stays so',
   pg_temp.steps(array[
     $q$ours>update hub_test_result set passed = true$q$, $q$owner>update hub_test_result set passed = true$q$, $q$owner>delete from hub_test_result$q$,
@@ -6795,20 +6797,20 @@ select pg_temp.same('p819 a draft: one open for a row, it starts waiting, and on
 select pg_temp.same('p820 each change writes its own line, in the name of who is signed in, with ids and fixed words only; numbers go up by one inside a customer, and nobody chooses them',
   pg_temp.steps(array[
     $q$a2>update hub_approval set answer = 'approved' where id = '00000000-0000-0000-0000-0000010930a2'$q$,
-    $q$a1>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key) values ('00000000-0000-0000-0000-0000000093a0', 'ornek.txt', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093a0/9')$q$,
+    $q$a1>select hub_upload_done(id, '00000000-0000-0000-0000-0000000093a0/9') from hub_upload$q$,
     $q$ours>update hub_stage set ready = 40 where id = '00000000-0000-0000-0000-0000010910a1'$q$,
     $q$ours>select string_agg(concat_ws(' ', right(who, 4), act, object, result), ', ' order by seq) from (select * from customer_log order by seq desc limit 4) l$q$,
     $q$ours>select count(*) from customer_log l where object in ('file', 'stage', 'stage_date', 'approval', 'delivery', 'test', 'test_result', 'draft', 'private_note', 'access', 'invitation', 'settings') and l::text ~* 'örnek|ornek|@|pdf'$q$,
     $q$a1>select string_agg(no::text, '-' order by no) from hub_file$q$, $q$b1>select string_agg(no::text, '-' order by no) from hub_stage$q$]),
-  '1 1 1 01a2 changed approval approved, 01a2 changed stage done, 93a1 added file shown, 9301 changed stage 0 1-3 1-2-3');
-select pg_temp.same('p821 the erase right alone empties how a person is reached and deletes a customer''s hub, and leaves the other one whole; nobody else deletes a row',
+  '1 3 1 01a2 changed approval approved, 01a2 changed stage done, 93a1 added file shown, 9301 changed stage 0 1-3 1-2-3');
+select pg_temp.same('p821 the erase right alone empties how a person is reached and deletes a customer''s hub, and leaves the other one whole; nobody else deletes a row of record (an announced file is none)',
   pg_temp.steps(array[
     $q$maint>update customer_person set name = null, address_as = null, job_title = null, erased_at = now() where id = '00000000-0000-0000-0000-0000010801a2'$q$,
     $q$maint>update customer_person set name = null, address_as = null, job_title = null, email = null, erased_at = now() where id = '00000000-0000-0000-0000-0000010801a2'$q$,
     $q$maint>update hub_invitation set email = null$q$, $q$maint>update hub_stage set name = 'x'$q$]) || ' ' ||
-  (select string_agg(distinct pg_temp.steps(array['ours>delete from ' || c.relname, 'owner>delete from ' || c.relname]), ',') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'hub\_%') || ' ' ||
+  (select string_agg(distinct pg_temp.steps(array['ours>delete from ' || c.relname, 'owner>delete from ' || c.relname]), ',') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'hub\_%' and c.relname <> 'hub_upload') || ' ' ||
   pg_temp.cust('', $q$do $d$ declare t text; n int; begin
-     foreach t in array array['hub_private_note', 'hub_draft', 'hub_visit', 'hub_letter', 'hub_system_access', 'hub_measure_value', 'hub_measure', 'hub_document', 'hub_task', 'hub_decision', 'hub_meeting_note', 'hub_meeting_point', 'hub_meeting_person',
+     foreach t in array array['hub_private_note', 'hub_draft', 'hub_upload', 'hub_visit', 'hub_letter', 'hub_system_access', 'hub_measure_value', 'hub_measure', 'hub_document', 'hub_task', 'hub_decision', 'hub_meeting_note', 'hub_meeting_point', 'hub_meeting_person',
                             'hub_request_line', 'hub_test_result', 'hub_test', 'hub_delivery', 'hub_approval', 'hub_stage_date', 'hub_file', 'hub_meeting', 'hub_request', 'hub_stage', 'hub_invitation', 'customer_access', 'hub_count', 'hub_settings'] loop
        execute format('delete from %I where customer_id = %L', t, '00000000-0000-0000-0000-0000000093a0');
      end loop;
@@ -6850,8 +6852,8 @@ select pg_temp.same('p825 a customer writes six things of a meeting and a reques
     $q$insert into hub_decision (customer_id, text) values (#A#, 'x')$q$, $q$insert into hub_task (customer_id, text, their_person) values (#A#, 'x', #a2#)$q$, $q$update hub_task set due = '2027-01-01'$q$, $q$update hub_meeting_person set coming = 'yes'$q$,
     $q$insert into hub_request (customer_id, kind, title, owner) values (#A#, 'ask', 'x', #us#)$q$, $q$insert into hub_request (customer_id, kind, title, answer_due) values (#A#, 'ask', 'x', now())$q$, $q$insert into hub_request (customer_id, kind, title, from_person) values (#A#, 'ask', 'x', #a1#)$q$,
     $q$update hub_request set state = 'done'$q$, $q$insert into hub_document (customer_id, shelf, title, state, day) values (#A#, 'legal', 'x', 'signed', '2027-01-01')$q$, $q$update hub_document set state = 'signed'$q$, $q$update hub_visit set since_at = null$q$, $q$insert into hub_guide (no, n, shelf, title) values (9, 1, 'guide', 'x')$q$]) q) || '|' ||
-  pg_temp.hub(array[$q$a2>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key, request_id) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093a0/9', #r.a1#)$q$, $q$a2>update hub_file set request_id = null where name = 'x'$q$, $q$a2>update hub_file set request_id = #r.a1# where id = #f.a1#$q$, $q$a1>update hub_file set request_id = #r.a1# where name = 'x'$q$]),
-  '1 2/theirs:00000000-0000-0000-0000-0000010801a2 hub_meeting_over 1 true/theirs:00000000-0000-0000-0000-0000010801a2 42501 0|42501|1 hub_file_place_stays 0 0');
+  pg_temp.hub(array[$q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, request_id) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), #r.a1#)$q$, $q$a2>select hub_upload_done(id, '00000000-0000-0000-0000-0000000093a0/9') from hub_upload$q$, $q$a2>update hub_file set request_id = null where name = 'x'$q$, $q$a2>update hub_file set request_id = #r.a1# where id = #f.a1#$q$, $q$a1>update hub_file set request_id = #r.a1# where name = 'x'$q$]),
+  '1 2/theirs:00000000-0000-0000-0000-0000010801a2 hub_meeting_over 1 true/theirs:00000000-0000-0000-0000-0000010801a2 42501 0|42501|1 3 hub_file_place_stays 0 0');
 select pg_temp.same('p826 a request: it is from the one signed in, starts sent, and the hour an answer is due skips the night and the weekend; our first line is the answer, theirs takes a finished one up again, and nobody writes the first answer by hand',
   pg_temp.hub(array[
     $q$a2>insert into hub_request (customer_id, kind, title) values (#A#, 'problem', 'x')$q$, $q$a2>select state || '/' || (from_person = #a2#) || '/' || (first_answer_at is null) || '/' || (answer_due > at) from hub_request where title = 'x'$q$,
@@ -6918,6 +6920,62 @@ select pg_temp.same('p832 the main page is one query for each part, in one sign-
     $q$a1>select count(*) > 0 from hub_news n where n.at > now() - interval '1 day'$q$,
     $q$owner>update session set ended_at = now() where id = '00000000-0000-0000-0000-00000108a200'$q$, $q$a2>select count(*) from hub_waits$q$]),
   '1 answer 1,approval 2,date 1,task 1,task 3 approval 2,date 1 2027-01-11/2027-02-01/Örnek neden Örnek toplantı 3/1 1 Örnek ölçü 1 2026-12-07 18 30 true 1 0');
+select pg_temp.same('p833 a customer''s file is there when its bytes are and not before: the announcement shows nobody a file, the second call makes it once, with the same id, place and sender; no file goes in past that, and none to a meeting that is over, by now or before',
+  pg_temp.hub(array[
+    $q$a2>insert into hub_file (customer_id, name, type, bytes, sha256, storage_key) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), '00000000-0000-0000-0000-0000000093a0/9')$q$,
+    $q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, meeting_id) values (#A#, 'x', 'text/plain', 7, repeat('b', 64), #m.a3#)$q$, $q$a2>select count(*) from hub_file$q$,
+    $q$owner>select set_config('hq.probe_upload', id::text, true) is null from hub_upload where name = 'x'$q$,
+    $q$a2>select hub_upload_done(current_setting('hq.probe_upload')::uuid, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$a2>select hub_upload_done(current_setting('hq.probe_upload')::uuid, '00000000-0000-0000-0000-0000000093a0/10')$q$,
+    $q$a1>select concat_ws('/', no, name, bytes, left(sha256, 1), meeting_id = #m.a3#, id::text = current_setting('hq.probe_upload'), who = 'theirs:' || #a2#) from hub_file where name = 'x'$q$, $q$a2>select count(*) from hub_upload$q$]) || '|' ||
+  pg_temp.hub(array[
+    $q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, meeting_id) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), #m.a1#)$q$, $q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, meeting_id) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), #m.b3#)$q$,
+    $q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, meeting_id) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), #m.a3#)$q$, $q$ours>update hub_meeting set state = 'cancelled' where id = #m.a3#$q$,
+    $q$a2>select hub_upload_done(id, '00000000-0000-0000-0000-0000000093a0/9') from hub_upload$q$, $q$a2>select count(*) from hub_file$q$]),
+  '42501 1 1 false 3 - 3/x/7/b/t/t/t 0|hub_meeting_over hub_meeting_over 1 1 - 1');
+select pg_temp.same('p834 an announcement is its own sign-in''s for an hour: one that is unknown, a colleague''s, another company''s or older gets the same empty answer and writes nothing; nobody says whose it is or when it came, or changes one; under another company''s key it is refused, and can still be used',
+  pg_temp.hub(array[
+    $q$a2>select count(*) from hub_upload$q$, $q$a2>select hub_upload_done(#a2#, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$a2>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$b1>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093b0/9')$q$,
+    $q$owner>insert into hub_upload (id, customer_id, session_id, name, type, bytes, sha256, at) values (#u.a2#, #A#, '00000000-0000-0000-0000-00000108a200', 'x', 'text/plain', 1, repeat('a', 64), now() - interval '61 minutes')$q$,
+    $q$a2>select hub_upload_done(#u.a2#, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$owner>select count(*) from hub_file where name in ('x', 'ornek.txt')$q$,
+    $q$a3>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$nosession>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093a0/9')$q$, $q$ours>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093a0/9')$q$,
+    $q$a2>insert into hub_upload (customer_id, session_id, name, type, bytes, sha256) values (#A#, '00000000-0000-0000-0000-00000108a100', 'x', 'text/plain', 1, repeat('a', 64))$q$, $q$a2>insert into hub_upload (customer_id, name, type, bytes, sha256, at) values (#A#, 'x', 'text/plain', 1, repeat('a', 64), now())$q$,
+    $q$a1>update hub_upload set name = 'x'$q$, $q$a1>delete from hub_upload$q$, $q$owner>update hub_upload set name = 'x'$q$,
+    $q$a1>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093b0/9')$q$, $q$a1>select hub_upload_done(#u.a1#, '00000000-0000-0000-0000-0000000093a0/9')$q$]),
+  '0 - - - 1 - 0 42501 42501 42501 42501 42501 42501 42501 42501 hub_file_storage_key 3');
+select pg_temp.same('p835 the next announcement of anybody deletes those older than a day, and a sign-in that ends takes its own along, and no other''s',
+  pg_temp.hub(array[
+    $q$owner>insert into hub_upload (id, customer_id, session_id, name, type, bytes, sha256, at) values (#u.a2#, #A#, '00000000-0000-0000-0000-00000108a200', 'x', 'text/plain', 1, repeat('a', 64), now() - interval '25 hours'), (#u.a3#, #A#, '00000000-0000-0000-0000-00000108a200', 'x', 'text/plain', 1, repeat('a', 64), now() - interval '23 hours')$q$,
+    $q$b1>insert into hub_upload (customer_id, name, type, bytes, sha256) values (#B#, 'y', 'text/plain', 1, repeat('a', 64))$q$, $q$owner>select string_agg(right(id::text, 2), ',' order by id) from hub_upload where name <> 'y'$q$,
+    $q$owner>update session set ended_at = now() where id = '00000000-0000-0000-0000-00000108a200'$q$, $q$owner>select string_agg(right(id::text, 2), ',' order by id) from hub_upload where name <> 'y'$q$]),
+  '2 1 a1,a3,b1 1 a1,b1');
+-- Somebody (a1, a2, or a8 who never had an access) is a member of a Brain, then something happens, then: may a new session of
+-- theirs open the panel, and do they get a code.
+create function pg_temp.panel(who text, change text) returns text language sql as $$
+  select pg_temp.hub(array[
+    'owner>insert into person (id, email, name, role) values (''00000000-0000-0000-0000-0000010800a8'', ''ornek-a8@example.com'', ''Örnek'', ''customer'')',
+    format('owner>insert into member (brain_id, person_id, role) values (''00000000-0000-0000-0000-00000000000a'', ''00000000-0000-0000-0000-0000010800%s'', ''member'')', who), change,
+    format('owner>insert into session (id, token_sha256, person_id, expires_at) values (''00000000-0000-0000-0000-00000108a900'', repeat(''a9'', 32), ''00000000-0000-0000-0000-0000010800%s'', now() + interval ''1 day'')', who),
+    'app-a9>select customer_panel_open()', format('nobody>select sign_in_code_new(''ornek-%s@example.com'', repeat(''7'', 64), null) is not null', who)])
+$$;
+select pg_temp.same('p836 an end never opens the panel: with no access ever it stays open, as before the hub; a live access says it itself; for one that ended, whose person left, is not there yet or was erased, or whose customer was erased, it is shut and no code comes through the membership',
+  (select string_agg(regexp_replace(pg_temp.panel(x[1], x[2]), '^1 1 (\S+) 1 ', '\1 '), ',' order by n) from (values
+    (1, array['a8', 'owner>select 1']), (2, array['a1', 'owner>select 1']), (3, array['a2', 'owner>select 1']),
+    (4, array['a1', $q$ours>update customer_access set until = clock_timestamp() where id = '00000000-0000-0000-0000-0000010802a1'$q$]),
+    (5, array['a2', $q$ours>update customer_access set until = clock_timestamp() where id = '00000000-0000-0000-0000-0000010802a2'$q$]),
+    (6, array['a1', $q$ours>update customer_person set active_from = current_date - 9, active_until = current_date - 1 where id = #a1#$q$]),
+    (7, array['a1', $q$ours>update customer_person set active_from = current_date + 1 where id = #a1#$q$]),
+    (8, array['a1', $q$maint>update customer_person set name = null, address_as = null, job_title = null, email = null, erased_at = now() where id = #a1#$q$]),
+    (9, array['a1', $q$maint>delete from customer_access where customer_id = #A#$q$])) c(n, x)),
+  '1 true true,1 true true,1 false true,1 false false,1 false false,1 false false,1 false false,1 false false,3 false false');
+select pg_temp.same('p837 a code sent before the end opens nothing after it; a session that ended or was never there has no panel; and the erase of one customer leaves a sign-in that is open at another',
+  pg_temp.hub(array[
+    $q$owner>insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000010800a1', 'member')$q$, $q$nobody>select sign_in_code_new('ornek-a1@example.com', repeat('7', 64), null) is not null$q$,
+    $q$app-a1>select customer_panel_open()$q$, $q$ours>update customer_access set until = clock_timestamp() where id = '00000000-0000-0000-0000-0000010802a1'$q$,
+    $q$nobody>select answer from sign_in_code_try('ornek-a1@example.com', repeat('7', 64))$q$, $q$app-a1>select customer_panel_open()$q$, $q$app-a7>select customer_panel_open()$q$, $q$ours>select customer_panel_open()$q$, $q$a2>select customer_panel_open()$q$,
+    $q$owner>insert into customer_person (id, customer_id, name) values ('00000000-0000-0000-0000-0000010801b9', #B#, 'Örnek')$q$,
+    $q$oursb>insert into customer_access (customer_id, person_id, their_person, hub, panel) values (#B#, '00000000-0000-0000-0000-0000010800a1', '00000000-0000-0000-0000-0000010801b9', true, false)$q$,
+    $q$maint>delete from customer_access where customer_id = #A#$q$, $q$owner>select string_agg(right(id::text, 2), ',' order by id) from person where id::text like '%0000010800a_' and disabled_at is not null$q$]),
+  '1 true true 1 closed false false false 42501 1 1 3 a2,a3');
 
 rollback to savepoint probe_customer;
 
