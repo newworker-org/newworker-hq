@@ -641,7 +641,11 @@ export const HUB_ACTS = {
     answer: ok,
   },
   add_point: { body: hubAddPointBody, refusals: ["meeting_over"], answer: ok },
-  add_file: { body: hubAddFileBody, refusals: ["too_large", "type_not_taken"], answer: okId },
+  add_file: {
+    body: hubAddFileBody,
+    refusals: ["too_large", "type_not_taken", "meeting_over"],
+    answer: okId,
+  },
   tick_task: { body: hubTickTaskBody, refusals: ["not_yours", "already_done"], answer: ok },
   send_request: { body: hubSendRequestBody, refusals: [], answer: okNo },
   write_line: { body: hubWriteLineBody, refusals: [], answer: ok },
