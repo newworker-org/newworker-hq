@@ -50,14 +50,43 @@ async function answered(tx: Tx, sql: string, values: unknown[]): Promise<{ ok: t
   }
 }
 
+type Seen = "customer_product" | "hub_meeting" | "hub_request" | "hub_stage";
 /** The thing is there for this customer. Asked before the row is written, so that a foreign id says "not_found". */
-async function mustSee(tx: Tx, table: "customer_product" | "hub_meeting", id: string | undefined) {
+async function mustSee(tx: Tx, table: Seen, id: string | undefined) {
   if (id === undefined) return;
   const sql = {
     customer_product: "select 1 from customer_product where id = $1",
     hub_meeting: "select 1 from hub_meeting where id = $1",
+    hub_request: "select 1 from hub_request where id = $1",
+    hub_stage: "select 1 from hub_stage where id = $1",
   }[table];
   if ((await tx.query(sql, [id])).length === 0) no("not_found");
+}
+
+/** Programs and scripts: nobody of ours should be able to start one by opening a customer's file. */
+const PROGRAMS =
+  /\.(apk|app|bat|cmd|com|cpl|dll|dmg|exe|hta|jar|js|jse|lnk|msi|msix|pif|pkg|ps1|reg|scr|sh|vbe|vbs|wsf)$/i;
+const TYPE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
+
+/** Says what file is coming. The row lives for an hour, for this sign-in, and becomes the file when the bytes are there. */
+async function announce(tx: Tx, b: Body<"add_file">): Promise<{ ok: true; id: string }> {
+  // "text/plain; charset=utf-8" is a text: what follows the type says how to read it, not what it is.
+  const type = (b.type.split(";", 1)[0] ?? "").trim().toLowerCase();
+  if (!TYPE.test(type) || PROGRAMS.test(b.name.trim())) no("type_not_taken");
+  const at = (kind: "stage" | "meeting" | "request") => (b.to?.kind === kind ? b.to.id : undefined);
+  await mustSee(tx, "hub_stage", at("stage"));
+  await mustSee(tx, "hub_meeting", at("meeting"));
+  await mustSee(tx, "hub_request", at("request"));
+  const [row] = await tx.query<{ id: string }>(
+    `insert into hub_upload (customer_id, name, type, bytes, sha256, stage_id, meeting_id, request_id)
+     values (hub_customer(), $1, $2, $3, $4, $5, $6, $7) returning id`,
+    [
+      ...[b.name, type, b.bytes, b.sha256],
+      ...[at("stage") ?? null, at("meeting") ?? null, at("request") ?? null],
+    ],
+  );
+  if (!row) throw new Error("the file was not announced");
+  return { ok: true, id: row.id };
 }
 
 type NewRequest = {
@@ -132,6 +161,7 @@ export const acts: Pick<
   Acts,
   | "answer_date"
   | "answer_approval"
+  | "add_file"
   | "tick_task"
   | "put_letter_away"
   | "send_request"
@@ -150,6 +180,8 @@ export const acts: Pick<
       b.answer,
       b.note ?? null,
     ]),
+
+  add_file: announce,
 
   tick_task: async (tx, b) => {
     // The row rules let a person tick their own tasks only, and the database keeps the moment of the first tick.

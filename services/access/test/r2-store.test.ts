@@ -196,6 +196,18 @@ describe("r2Store, on the local R2 that wrangler runs", () => {
     expect(await put(textKey(BRAIN, RECORD, SHA), TEXT, BYTES)).toEqual({ put: "ok", kept: TEXT });
   });
 
+  it("opens a kept file as a stream, with its size. One that is not there is null", async () => {
+    const ask = async (key: string, body?: string) => {
+      const query = new URLSearchParams({ key, bytes: String(BYTES) });
+      const answer = await worker.fetch(`http://local/open?${query}`, {
+        ...(body === undefined ? {} : { method: "POST", body }),
+      });
+      return answer.json();
+    };
+    expect(await ask("ornek/hub/dosya", TEXT)).toEqual({ bytes: BYTES, sha256: SHA });
+    expect(await ask("ornek/hub/yok")).toBeNull();
+  });
+
   it("keeps a raw copy whose body is the file its key names", async () => {
     expect(await put(rawKey(BRAIN, SHA), TEXT, BYTES)).toEqual({ put: "ok", kept: TEXT });
   });

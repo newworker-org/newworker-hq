@@ -107,6 +107,11 @@ export interface FileStore {
    * none. Left out by a store that cannot read back (the file gate): then nothing kept is read.
    */
   read?(key: string, maxBytes: number): Promise<Uint8Array | null>;
+  /**
+   * The object under `key` as a stream with its size, never held whole, or null when there is none. Who asks reads the
+   * body to its end or cancels it. Left out by the loop's stores, which hand no file to a browser.
+   */
+  open?(key: string): Promise<{ body: ReadableStream<Uint8Array>; bytes: number } | null>;
 }
 
 /** The first `maxBytes` bytes of a body; the rest is never read. */
