@@ -504,21 +504,6 @@
           }
         },
         {
-          "at": "2026-12-23T09:40:00+03:00",
-          "kind": "request_sent",
-          "by": {
-            "id": "0751a5ee-3f6d-57ed-8986-7cd42890cba1",
-            "name": "Örnek Derya",
-            "title": "Genel müdür",
-            "side": "theirs"
-          },
-          "on": {
-            "kind": "request",
-            "no": 5,
-            "name": "Yeni çalışanımız raporu görebilsin"
-          }
-        },
-        {
           "at": "2026-12-21T17:30:00+03:00",
           "kind": "task_done",
           "by": {

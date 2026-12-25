@@ -114,20 +114,7 @@ describe.each(["ajans", "uretim"] as const)(
 
     it("the home page, whole", () => {
       const sample = hubHome.parse(screens(name).home);
-      const { news, ...rest } = homes[name];
-      const { news: expected, ...others } = sample;
-      expect(rest).toEqual(others);
-      expect(news.since).toBe(expected.since);
-      if (name === "ajans") {
-        // The sample also shows the reader what they did themself. The brief leaves that out, so the sample is behind.
-        const others = expected.lines.filter((l) => l.by?.name !== "Örnek Derya");
-        expect(others.length).toBe(expected.lines.length - 1);
-        expect(news.lines).toEqual(others);
-      } else {
-        // The database knows one thing more than the sample: the first meeting was planned.
-        expect(news.lines.filter((l) => l.kind !== "meeting_planned")).toEqual(expected.lines);
-        expect(news.lines).toHaveLength(expected.lines.length + 1);
-      }
+      expect(homes[name]).toEqual(sample);
     });
 
     it("the plan with every stage in short, what it hands over, and the tasks", async () => {
