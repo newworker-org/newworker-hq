@@ -4,8 +4,9 @@
 import type { HubOursEdit, HubStageShort } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { BareButton } from "../../ui/parts/Bare.js";
 import { Menu, type MenuItem, wordTrigger } from "../../ui/parts/Menu.js";
-import { press } from "../../ui/parts/state.js";
+import { WriteLine } from "../../ui/parts/WriteLine.js";
 import { peopleQuery } from "../api.js";
 import { useHubNav } from "../nav.js";
 import { nameOf } from "../People.js";
@@ -202,13 +203,13 @@ function TextEdit({
   if (text !== null)
     return (
       <span className="block w-full">
-        <Line
+        <WriteLine
           {...{ label, value: text, max, wrong }}
           onChange={setText}
           onEnter={() => save(true)}
           onLeave={() => save(false)}
           onEsc={() => leave(true)}
-          className={number ? "w-20" : "relative w-full max-rail:z-10 max-rail:min-w-60"}
+          className={number ? "w-20" : "w-full"}
         />
         {wrong && (
           <span role="alert" className="block text-(--nw-late-word)">
@@ -220,77 +221,18 @@ function TextEdit({
   const nothing = value === "" && !sent;
   return (
     <>
-      <button
+      <BareButton
         ref={button}
-        type="button"
         title={label}
-        onPointerDown={press.onPointerDown}
-        onClick={() => setText(value)}
+        onPress={() => setText(value)}
         className={`${wordTrigger} ${nothing ? "text-grey-5" : ""}`}
       >
         <span className="min-w-0 wrap-anywhere">
           {sent !== null && !number ? sent : nothing ? empty : children}
         </span>
-      </button>
+      </BareButton>
       <Failed error={act.error} />
     </>
-  );
-}
-
-/** The bare line to write in, as large as the words it stands for. */
-export function Line({
-  label,
-  value,
-  example,
-  max,
-  wrong = false,
-  focus = true,
-  onChange,
-  onEnter,
-  onLeave,
-  onEsc,
-  className = "w-full",
-}: {
-  label: string;
-  value: string;
-  example?: string;
-  max?: number;
-  wrong?: boolean;
-  /** The hand goes on writing here at once. */
-  focus?: boolean;
-  onChange: (value: string) => void;
-  onEnter?: () => void;
-  onLeave?: () => void;
-  onEsc?: () => void;
-  className?: string;
-}) {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!focus) return;
-    // Not every browser moves the hand into the line with select() alone.
-    box.current?.focus();
-    box.current?.select();
-  }, [focus]);
-  return (
-    <input
-      ref={box}
-      type="text"
-      aria-label={label}
-      aria-invalid={wrong || undefined}
-      placeholder={example}
-      value={value}
-      maxLength={max}
-      onChange={(event) => onChange(event.target.value)}
-      onBlur={onLeave}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" && !(event.key === "Escape" && onEsc)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.key === "Enter") onEnter?.();
-        else onEsc?.();
-      }}
-      className={`min-w-0 border bg-grey-1 px-1.5 py-0.5 text-paper outline-none focus:border-paper ${wrong ? "border-risk" : "border-grey-3"} ${className}`}
-    />
   );
 }
 
@@ -354,15 +296,13 @@ function StateEdit({ stage, children }: { stage: HubStageShort; children: ReactN
 function DayEdit({ stage, children }: { stage: HubStageShort; children: ReactNode }) {
   const nav = useHubNav();
   return (
-    <button
-      type="button"
+    <BareButton
       title={O.newDay}
-      onPointerDown={press.onPointerDown}
-      onClick={() => nav.open({ kind: "ours", name: "tarih", about: stage.id })}
+      onPress={() => nav.open({ kind: "ours", name: "tarih", about: stage.id })}
       className={`${wordTrigger} whitespace-nowrap`}
     >
       {children}
-    </button>
+    </BareButton>
   );
 }
 

@@ -79,7 +79,6 @@ export const O = {
   remove: "Kaldır",
   undo: "Geri al",
   link: "Bağlantı",
-  openLink: "Bağlantıyı aç",
   badLink: "Bağlantı https:// ile başlar.",
   day: "Gün",
   badDay: "Günü 14 Ocak gibi yazın.",
@@ -87,7 +86,7 @@ export const O = {
   save: "Kaydet",
   writeResult: "Sonuç yaz",
   result: "Sonuç",
-  outOf: "Kaçta",
+  outOf: "Toplam",
   badNumber: "Bir sayı yazın.",
 
   // Asking the customer
@@ -115,7 +114,6 @@ export const O = {
   measure: "Ölçüm",
   lastValue: (value: string, day: string) => `Son değer ${value}, ${day}`,
   noValue: "Henüz değer yok",
-  writeLetter: "Notu değiştir",
   access: "Sistem erişimi",
   whoOpens: "Kim",
   pickWho: "Seçin",
@@ -133,7 +131,7 @@ export const O = {
     stage_closed: "Bu aşama kapandı, değiştirilemez.",
     waits_for_answer: "Bu aşama müşterinin yanıtını bekliyor. Önce isteği geri alın.",
     same_day: "Bu tarih zaten geçerli.",
-    test_tried: "Denenmiş bir testin sözleri değişmez. Yeni bir test ekleyin.",
+    test_tried: "Denenmiş bir testin metni değişmez. Yeni bir test ekleyin.",
     reason_missing: "Nedeni yazın.",
     bad_request: "Bu şekilde kaydedilemedi. Yazdıklarınızı kontrol edin.",
   } as Partial<Record<string, string>>,

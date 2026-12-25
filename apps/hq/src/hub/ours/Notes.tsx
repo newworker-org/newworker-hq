@@ -2,6 +2,7 @@
 
 import type { HubOursNote } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { BareButton } from "../../ui/parts/Bare.js";
 import { Button } from "../../ui/parts/Button.js";
 import { peopleQuery } from "../api.js";
 import { dayMonth, placeInTime } from "../dates.js";
@@ -40,10 +41,9 @@ export function Notes({
           const person = people?.theirs.find((p) => p.id === one.person);
           return (
             <li key={one.id}>
-              <button
-                type="button"
+              <BareButton
                 title={O.editNote}
-                onClick={() => nav.open({ kind: "ours", name: "not", about: one.id })}
+                onPress={() => nav.open({ kind: "ours", name: "not", about: one.id })}
                 className="-mx-2 grid w-full cursor-pointer px-2 py-1 text-left hov:bg-grey-2 prs:bg-grey-3"
               >
                 <span className="text-pretty whitespace-pre-wrap">{one.text}</span>
@@ -57,7 +57,7 @@ export function Notes({
                     .filter(Boolean)
                     .join(", ")}
                 </span>
-              </button>
+              </BareButton>
             </li>
           );
         })}

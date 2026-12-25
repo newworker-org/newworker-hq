@@ -1,9 +1,8 @@
 // The order of rows: a handle that is dragged, or moved with the arrow keys while it has the focus. The row's menu moves
 // it too, so nothing needs a drag.
 
-import { GripVertical } from "lucide-react";
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
-import { look } from "../../ui/parts/state.js";
+import { Handle } from "../../ui/parts/Handle.js";
 import { behind } from "./drafts.js";
 import { O } from "./words.js";
 
@@ -51,33 +50,21 @@ export function useOrder(ids: string[], save: (id: string, after: string | null)
         : {}),
     }),
     handle: (id, name) => (
-      <button
-        type="button"
-        aria-label={O.move(name)}
-        title={O.move(name)}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
+      <Handle
+        label={O.move(name)}
+        onHold={() => {
           held.current = id;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
         }}
-        onPointerMove={(event) => {
+        onMove={(event) => {
           if (held.current) setOver(find(event));
         }}
-        onPointerUp={drop}
-        onPointerCancel={() => {
+        onDrop={drop}
+        onLost={() => {
           held.current = null;
           setOver(null);
         }}
-        onKeyDown={(event) => {
-          const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
-          if (by === null) return;
-          event.preventDefault();
-          step(id, by)?.();
-        }}
-        className={`grid cursor-grab touch-none place-items-center text-grey-4 hov:text-paper active:cursor-grabbing ${look.motion} ${look.focus}`}
-      >
-        <GripVertical aria-hidden="true" size={16} strokeWidth={1.6} />
-      </button>
+        onStep={(by) => step(id, by)?.()}
+      />
     ),
   };
 }

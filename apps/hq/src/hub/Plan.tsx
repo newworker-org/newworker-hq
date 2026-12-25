@@ -226,7 +226,7 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
   const grid = `grid grid-cols-[34px_minmax(0,1fr)_fit-content(50%)] items-center gap-x-4 gap-y-1 px-2 py-2.5 ${COLUMNS} ${closed ? "text-grey-6" : ""}`;
   const cells = (
     <>
-      <span className={`min-w-0 wrap-anywhere ${closed ? "" : "font-medium"}`}>
+      <span className={`min-w-0 wrap-anywhere max-side:col-span-2 ${closed ? "" : "font-medium"}`}>
         <Edit what={{ of: "stage", row: stage, field: "name" }}>{stage.name}</Edit>
       </span>
       <span className="max-side:col-start-2 max-side:row-start-2">
@@ -234,7 +234,7 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
           <StageTag stage={stage} />
         </Edit>
       </span>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-side:col-start-3 max-side:row-start-1 max-side:justify-end">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-side:col-start-3 max-side:row-start-2 max-side:justify-end">
         <Edit what={{ of: "stage", row: stage, field: "day" }}>
           <StageDay stage={stage} />
         </Edit>

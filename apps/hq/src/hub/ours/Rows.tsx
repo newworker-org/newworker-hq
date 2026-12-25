@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "../../ui/parts/Button.js";
 import { Menu, type MenuItem } from "../../ui/parts/Menu.js";
 import { Pick } from "../../ui/parts/Pick.js";
+import { WriteLine } from "../../ui/parts/WriteLine.js";
 import { stageWindow } from "../address.js";
 import { fileHref } from "../api.js";
 import { useHubNav } from "../nav.js";
@@ -19,7 +20,7 @@ import { W } from "../words.js";
 import { useDrafts, useOursAct } from "./api.js";
 import { dayFrom, written } from "./days.js";
 import { draftOf } from "./drafts.js";
-import { Edit, Failed, Line, numberFrom, useChange } from "./Edit.js";
+import { Edit, Failed, numberFrom, useChange } from "./Edit.js";
 import { DROP, type Order, useOrder } from "./order.js";
 import { O } from "./words.js";
 
@@ -169,14 +170,14 @@ function NewStage({
   return (
     <div className="grid gap-1 border-b border-grey-2 bg-grey-1 px-2 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Line
+        <WriteLine
           {...{ label: O.name, example: O.addStage, value: name, max: 200 }}
           onChange={setName}
           onEnter={send}
           onEsc={onEnd}
           className="flex-1"
         />
-        <Line
+        <WriteLine
           {...{ label: O.day, example: "14 Ocak", value: said, focus: false }}
           wrong={asked && !day}
           onChange={setSaid}
@@ -273,7 +274,7 @@ function AddLine({
   return (
     <div className="grid gap-1">
       <div className="flex gap-2">
-        <Line
+        <WriteLine
           {...{ label, example: label, value: text, max: 200 }}
           onChange={setText}
           onEnter={add}
@@ -388,7 +389,7 @@ function LinkLine({
   };
   return (
     <span className="grid w-full gap-1">
-      <Line
+      <WriteLine
         {...{ label: O.link, example: "https://", value: text, max: 2000, wrong }}
         onChange={setText}
         onEnter={save}
@@ -541,7 +542,7 @@ function ResultForm({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Line
+        <WriteLine
           {...keys}
           label={O.result}
           example={O.result}
@@ -550,7 +551,7 @@ function ResultForm({
           className="w-20"
         />
         <span className="text-grey-5">/</span>
-        <Line
+        <WriteLine
           {...keys}
           label={O.outOf}
           example={O.outOf}
@@ -558,7 +559,7 @@ function ResultForm({
           onChange={setOf}
           className="w-20"
         />
-        <Line {...keys} label={O.day} value={said} onChange={setSaid} className="w-32" />
+        <WriteLine {...keys} label={O.day} value={said} onChange={setSaid} className="w-32" />
       </div>
       {wrong && (
         <span role="alert" className="text-(--nw-late-word)">
