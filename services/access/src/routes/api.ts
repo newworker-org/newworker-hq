@@ -120,6 +120,7 @@ import { cardRoutes } from "./card.js";
 import { changeRoutes } from "./changes.js";
 import { copyRoutes } from "./copies.js";
 import { dangerRoutes } from "./danger.js";
+import { fileRoutes } from "./files.js";
 import { historyRoutes } from "./history.js";
 import { invitationRoutes } from "./invitations.js";
 import { jobRoutes, jobView } from "./jobs.js";
@@ -731,6 +732,7 @@ export function apiRoutes(
   api.route("/", jobRoutes(platform, data));
   api.route("/", archiveRoutes(platform, data));
   api.route("/", copyRoutes(platform, data));
+  api.route("/", fileRoutes(data));
   api.route("/", dangerRoutes(platform, data));
   api.route("/", packageRoutes(platform, data));
   api.route("/", rulesRoutes(platform, data));
