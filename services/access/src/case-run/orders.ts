@@ -10,6 +10,7 @@ import { isPerson } from "../customer/current.js";
 import { isAsked, type Signal, type TeamFile } from "../customer/forms.js";
 import { blankName, namesIn } from "../customer/person-name.js";
 import { isReading, whyNot } from "../customer/reading.js";
+import { onlyWarns } from "../customer/score.js";
 import type { RunCase, RunClaim, RunSetup } from "../data/customer/index.js";
 import type { ToRepair } from "./steps.js";
 
@@ -288,6 +289,12 @@ export function writeOrder(c: RunCase): string {
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));
   const claims = c.claims.filter((k) => whyNot(k) === null);
   const opening = team.front?.opening ?? [];
+  // What the page warns of stands above every line, so an idea or a first sentence must not run against it.
+  const warningOf = (no: number) =>
+    team.stop_rules.find((r) => {
+      const last = c.answers.findLast((a) => a.key === r.key && a.said !== "unknown");
+      return onlyWarns(r, c.mode) && last?.said === "yes" && last.claims.includes(no);
+    })?.name;
   return [
     "# Your order",
     yaml(
@@ -307,6 +314,7 @@ export function writeOrder(c: RunCase): string {
           text: clean(k.text, k.aboutPerson !== null),
           because: clean(k.basis, k.aboutPerson !== null),
           ...(k.event === null ? {} : { event: nameOf(team.events, k.event), day: k.happenedOn }),
+          warning: warningOf(k.no),
         }),
       ),
     ),

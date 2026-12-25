@@ -204,6 +204,31 @@ describe("an order for the checker", () => {
 });
 
 describe("an order for the writer", () => {
+  it("says of which claims the page warns above its lines", () => {
+    const c = runCase({
+      claims: [1, 2, 3].map((no) => claim(no, { verdict: no === 3 ? "does_not_hold" : "holds" })),
+      answers: [
+        { kind: "rule", key: "bankrupt", said: "unknown", claims: [1] },
+        { kind: "rule", key: "bankrupt", said: "yes", claims: [2, 3] },
+      ],
+    });
+    const warned = (modes: "warn" | "stop") => {
+      for (const r of c.version.team.stop_rules)
+        if (r.key === "bankrupt") r.modes = { list: modes };
+      return listed(writeOrder(c)).map((k) => [k.claim, k.warning]);
+    };
+    expect(warned("warn")).toEqual([
+      [1, undefined],
+      [2, "İflas etmiş"],
+    ]);
+    expect(warned("stop")).toEqual([
+      [1, undefined],
+      [2, undefined],
+    ]);
+    c.answers.push({ kind: "rule", key: "bankrupt", said: "no", claims: [1] });
+    expect(warned("warn").flat()).not.toContain("İflas etmiş");
+  });
+
   it("gives what stands, without a source and without a person's name", () => {
     const person = { aboutPerson: "p1", verdict: "holds", question: "buyer" };
     const c = runCase({
