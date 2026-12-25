@@ -2,6 +2,7 @@
 // The drift test compares those with the database, so a change here without a migration fails.
 
 import { CUSTOMER_CHECKED_VALUES } from "./customer.js";
+import { HUB_CHECKED_VALUES } from "./hub-tables.js";
 
 /** 0052 adds "customer": a customer's person. Not one of us: sees no money, never enters through our door. */
 export const PERSON_ROLES = ["founder", "engineer", "guest", "customer"] as const;
@@ -940,6 +941,7 @@ export const CARD_HISTORY_MAX = 50;
 
 export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   ...CUSTOMER_CHECKED_VALUES,
+  ...HUB_CHECKED_VALUES,
   "person.role": PERSON_ROLES,
   "brain.kind": BRAIN_KINDS,
   "brain.state": BRAIN_STATES,

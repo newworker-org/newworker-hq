@@ -724,13 +724,14 @@ Follow-ups made before 0006 have `made_by = 'unknown'`, so the loop never funds 
 
 ## Accounts in the database
 
-There are four sets of rights. Nobody can sign in as one of them.
+There are five sets of rights. Nobody can sign in as one of them.
 
 | Rights | For | May |
 |---|---|---|
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
+| `hq_hub` (0108) | a request of a customer's person in the hub | read the hub's published rows of the one company its sign-in belongs to, and do the few things "The hub" below lists. It has no account yet: the program that serves the hub brings it |
 | `hq_maint` | erasing knowledge rows and whole Brains, by a named job | read and delete rows of the knowledge tables (the sealed list above), and since 0041 a Brain's tasks, Queue items, share links and their opens, and a Brain to be deleted. It adds only its `erased` line in `danger_act` and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
@@ -750,11 +751,11 @@ For the developer, the exact words. One piece of work is one transaction, and it
 
 ```sql
 begin;
-set local role hq_app;                                -- or hq_ingest, or hq_share
+set local role hq_app;                                -- or hq_ingest, hq_share or hq_hub
 select set_config('hq.brain', $1, true);              -- the Brain's id. hq_app and hq_ingest
 select set_config('hq.share_token_sha256', $1, true); -- the SHA-256 of the link's token, never the token. hq_share
 select set_config('hq.share_code_sha256', $1, true);  -- the SHA-256 of the code the visitor typed. hq_share, since 0017
-select set_config('hq.session', $1, true);            -- a customer's sign-in session, first, before any Brain. hq_app, since 0052
+select set_config('hq.session', $1, true);            -- a customer's sign-in session, first, before any Brain. hq_app, since 0052. The only thing hq_hub names, since 0108
 -- the work
 commit;
 ```
@@ -923,3 +924,37 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
+## The hub (migrations 0108, 0109)
+
+The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
+
+| Table | One row is | A customer | Change allowed |
+|---|---|---|---|
+| `customer_access` | which sign-in (`person`) is which of their people, and which sides it opens: `hub`, `panel` | no | only its end |
+| `hub_invitation` | an invitation by e-mail to one of their people, 7 days, used once | no | used or taken back, once |
+| `our_card` | how one of us is shown to customers. No customer in it | reads the cards of people who hold or held a duty for it | yes |
+| `hub_settings` | the times to a first answer, the working day, the mark, the day it opened | reads | yes |
+| `hub_count` | the last `no` given out for each kind of thing | no | the database counts |
+| `hub_file` | a file: name, type, size, hash, where it is stored | reads the shown ones, adds its own | only `shown` |
+| `hub_stage` | a stage of a product's plan | reads | yes, until it is closed |
+| `hub_stage_date` | a day a stage had or was asked for | reads, answers | only its answer |
+| `hub_approval` | one question for approval, and the answer | reads, answers | only its answer |
+| `hub_delivery`, `hub_test` | what a stage hands over; a sentence that must hold | reads | yes. Removed ones stay here and are hidden |
+| `hub_test_result` | one try of a test | reads | never |
+| `hub_template` | what the plan of a product starts from. No customer in it | no | never. A change is a new version |
+| `hub_draft` | a change we have not published | no | until it is published or dropped |
+| `hub_private_note` | a note among us | no | never. A correction is a new note |
+
+`customer_person` also says how a person can be reached (0108). An erase empties that too.
+
+- **The company comes from the sign-in.** A request of a customer's person works as `hq_hub` and names one thing, its session (`hq.session`). The database looks up the open row in `customer_access` and shows that company's rows. An address, a word of the program or a customer named beside it change nothing. No rows for a session that ended, ran out or is unknown, a person switched off, erased or no longer active, an access that ended, and one without the side `hub`. `customer_door()` answers which company, which person and which sides; our own role may ask it too.
+- **What is ours is out of reach by right, not by rule.** `hq_hub` has no right at all on the last three tables, on `customer_access`, the invitations, the cases, the scores and the log, and none on `customer_product.month_usd`. It deletes nothing. It changes `state` and `note` of a date, `answer` and `note` of an approval, and adds a file.
+- **An agreed day moves only with the customer's yes.** `first` is written once with the stage. A new day is `asked`, one at a time, with its reason. The stage's approver, or the person or deputy of the duty `direction`, answers it once, from their own sign-in; a no says why. We can take a question back, never answer it. The view `hub_stage_day` gives the first, the agreed and the asked day of each stage. A product starts at `customer_product.since` and ends at the agreed day of its last stage: worked out, stored nowhere.
+- **A stage is done when the customer approved it.** Asking puts it to `asked`, a yes to `done`, a no with what to correct back to `working`. We may drop a stage, with a reason. A closed stage stays as it is, and what was still asked about it is taken back with it.
+- **A try of a test is never changed**, so a test that failed once can always be read. A test that was tried keeps its words and its limit: remove it and write a new one.
+- **Who and when.** With a session named the database writes `theirs:<person>`, whatever the program says. Without one, `hq.customer_who` as for the cases, and it may not be a person of theirs. Each change writes its line into `customer_log`, with the state it came to and no words.
+- **Draft and published.** The rows above are what both sides see. A stage, a date, an approval, a delivery or a test that we change and have not published waits in `hub_draft`: `change` holds the new values, `was` the values those columns had. Publishing is one transaction of the program: it writes every waiting draft or none, and one whose row says something else than `was` becomes `clashed` and writes nothing. A file uploaded for a draft has `shown` false until a published row points at it.
+- **Signing in.** The codes and sessions of 0063 stay. A code stands for one door: an invitation or a membership of a Brain, or an invitation to the hub or an access. `sign_in_code_try` says which. An invitation to the hub is a founder's own press and goes to the address of its person. The program that uses it up writes the `customer_access` row and then marks the invitation. When an access ends, every session of that sign-in ends in the same statement, so a change of what somebody may open signs them out once.
+- **A new table of the hub** gets the seal, the erase right, its log line and its list of columns that may change from one call, `hub_table(...)`. Then it needs its rules for `hq_hub`, if a customer sees it, its line in `scripts/lib/customer-erase.ts`, and its probes.
+- Probes p803 to p822.
+

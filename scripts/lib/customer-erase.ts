@@ -380,6 +380,10 @@ const TABLES = [
     "customer_case",
   ],
   "team_version",
+  // The hub (0108, 0109).
+  ...["hub_private_note", "hub_draft", "hub_test_result", "hub_test", "hub_delivery"],
+  ...["hub_approval", "hub_stage_date", "hub_file", "hub_stage"],
+  ...["hub_invitation", "customer_access", "hub_settings", "hub_count"],
   ...["customer_duty", "customer_product", "customer_person", "customer_short_name", "customer"],
 ];
 

@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 802;
+const PROBES = 822;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -803,7 +803,7 @@ try {
   );
   const addresses = loginUrls(scratch.url);
   const owner = decodeURIComponent(new URL(scratch.url).username);
-  const everyRole = ["hq_app", "hq_ingest", "hq_share", "hq_maint", owner];
+  const everyRole = ["hq_app", "hq_ingest", "hq_share", "hq_maint", "hq_hub", owner];
   for (const login of LOGINS) {
     await withClient(addresses[login.urlEnv], async (c) => {
       const refused = async (sql: string, values: unknown[] = []) => {

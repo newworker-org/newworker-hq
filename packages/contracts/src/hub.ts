@@ -11,12 +11,12 @@
 // every window of the customer under its `no`.
 
 import { z } from "zod";
-import { CUSTOMER_STATES, DUTY_SIDES, DUTY_TOPICS } from "./customer.js";
+import { CONTACT_WAYS, CUSTOMER_STATES, DUTY_SIDES, DUTY_TOPICS } from "./customer.js";
 
 // ---------- the fixed words. What a person reads on screen comes from the words file, never from here ----------
 /** The two sides a customer's person may open: this hub, and the dashboard of the products. */
 export const HUB_RIGHTS = ["hub", "panel"] as const;
-export const HUB_CONTACT_WAYS = ["email", "phone", "hub"] as const;
+export const HUB_CONTACT_WAYS = CONTACT_WAYS;
 /** "asked": it waits for the customer's approval. "dropped": given up, with a reason. It is never taken away. */
 export const HUB_STAGE_STATES = ["planned", "working", "asked", "done", "dropped"] as const;
 /** "first" is the day of the plan, written once. "asked" is an open question. The agreed day is the newest first or accepted. */
