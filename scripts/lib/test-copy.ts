@@ -144,7 +144,7 @@ export const PEOPLE = {
 } as const;
 
 /**
- * The passwords of the three logins, worked out from the owner's. So they are the same at each deploy, and a container
+ * The passwords of the four logins, worked out from the owner's. So they are the same at each deploy, and a container
  * that is in the middle of a job keeps its way in.
  */
 export function passwords(ownerUrl: string): Record<string, string> {
@@ -209,8 +209,9 @@ export async function fillDatabase(
  * What the Worker is given. The owner's address stays here. The two research keys come with the counter that holds the
  * money limit: until then nothing in the test copy can spend.
  */
-export const workerSecrets = (door: Door, accessUrl: string) => ({
+export const workerSecrets = (door: Door, accessUrl: string, hubUrl: string) => ({
   ACCESS_DATABASE_URL: accessUrl,
+  HUB_DATABASE_URL: hubUrl,
   CF_ACCESS_AUD: door.aud,
   CF_ACCESS_TEAM_DOMAIN: door.team,
 });
