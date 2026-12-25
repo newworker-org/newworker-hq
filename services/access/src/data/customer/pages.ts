@@ -125,6 +125,23 @@ export async function keepPage(tx: CustomerTx, p: ReadPage): Promise<string | nu
   return rows[0]?.id ?? refuse("The page was not kept");
 }
 
+/** All words we kept of a page: its text first, then its title and what stands beside it. Null when they are gone. */
+export async function wordsOf(tx: CustomerTx, pageId: string): Promise<string[] | null> {
+  const rows = await tx.query<{ text: string | null; title: string | null; beside: unknown }>(
+    "select text, title, beside from case_page where id = $1",
+    [pageId],
+  );
+  const p = rows[0];
+  if (!p || p.text === null) return null;
+  const all = (value: unknown): string[] =>
+    typeof value === "string"
+      ? [value]
+      : value !== null && typeof value === "object"
+        ? Object.values(value).flatMap(all)
+        : [];
+  return [p.text, ...all([p.title, p.beside])];
+}
+
 /**
  * Deletes the words of every page read that many days ago or earlier, and what was said in every run then, because a page
  * may stand in it. One line in the log for each case. Answers how many pages.

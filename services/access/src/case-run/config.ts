@@ -29,7 +29,7 @@ const shape = z
     answer_tokens: tokens,
     answer_tokens_cut: tokens,
     page_chars: z.number().int().min(1000).max(100_000),
-    links: z.number().int().min(0).max(200),
+    menu_elsewhere: z.number().int().min(0).max(200),
     turns_over_lookups: z.number().int().min(5).max(200),
     search: z.strictObject({
       url: z.url({ protocol: /^https$/ }),
@@ -49,7 +49,11 @@ const shape = z
   })
   .transform((c) => ({
     ...{ effort: c.effort, answerTokens: c.answer_tokens, answerTokensCut: c.answer_tokens_cut },
-    ...{ pageChars: c.page_chars, links: c.links, turnsOverLookups: c.turns_over_lookups },
+    ...{
+      pageChars: c.page_chars,
+      menuElsewhere: c.menu_elsewhere,
+      turnsOverLookups: c.turns_over_lookups,
+    },
     search: {
       ...{ url: c.search.url, mode: c.search.mode, results: c.search.results },
       ...{ chars: c.search.chars, country: c.search.country, timeoutMs: c.search.timeout_ms },

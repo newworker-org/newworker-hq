@@ -11,7 +11,7 @@ answer_tokens: 6000
 answer_tokens_cut: 16000
 
 page_chars: 12000         # how much of a page an agent sees at once. The next part is one more "open", and no lookup
-links: 40                 # how many addresses it is told with a page
+menu_elsewhere: 10        # the links of a site's menu it is told, where the site isn't the brand's own. There it is told all
 turns_over_lookups: 30    # an agent that asks more often than its lookups and this many times more goes round in circles
 
 # Parallel's search. One request can hold two or three ways to say the same thing, and is one lookup.

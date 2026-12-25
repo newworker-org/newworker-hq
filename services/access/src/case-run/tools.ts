@@ -1,0 +1,230 @@
+// The two ways an agent sees the web: a search, and one page. Each answer is written as a step before the agent gets it, so
+// a run that goes on never searches or opens the same thing twice for one call.
+//
+// Code decides here what an agent can't: which addresses exist for it (answers.ts), which sites are open (../pages/doors.ts),
+// how often it may look, and which sites "ours" are. A search is paid like a model call, through the money wrapper.
+
+import { z } from "zod";
+import type { Customers, RunPart, TakenRun } from "../data/customer/index.js";
+import { findIdentifiers } from "../model/finders.js";
+import type { Model } from "../model/index.js";
+import type { ModelTool } from "../model/provider.js";
+import { type Doors, doorOf } from "../pages/doors.js";
+import type { PageReader } from "../pages/reader.js";
+import {
+  foundAnswer,
+  framedPart,
+  pageAnswer,
+  partLine,
+  partOf,
+  type SearchPage,
+  whereTo,
+} from "./answers.js";
+import type { CaseRunConfig } from "./config.js";
+import { ParallelError, parallelSearch } from "./parallel.js";
+import type { Call, PageSeen, Said, Talk } from "./talk.js";
+
+/**
+ * How a step went. "on": the next one. "left": the run has ended or is no longer ours, or the program stops. "wait": a
+ * service doesn't answer now, so the run goes on later.
+ */
+export type Next =
+  | "on"
+  | "left"
+  /** "tries": nobody knows what is wrong, so it is tried so often and no more. */
+  | { wait: "model" | "search" | "busy"; tries?: number }
+  | { fail: string };
+export type Tool = { tool: ModelTool; run(call: Call, talk: Talk): Promise<Next> };
+
+/** One talk of a run: which part of it, who speaks, and what they may use. */
+export type Speaker = { run: TakenRun; part: RunPart; talk: number; who: string };
+export type Web = {
+  reader: PageReader;
+  doors: Doors & { listId: string | null };
+  /** Pages of the team where an agent may put words of its own into the address. */
+  searchPages: readonly SearchPage[];
+  searchKey: string;
+  fetch?: typeof fetch;
+};
+type Needs = Speaker & {
+  db: Customers;
+  model: Model;
+  web: Web;
+  config: CaseRunConfig;
+  /** How often this talk may search or open a page. */
+  lookups: number;
+  signal: AbortSignal;
+  /** What is still open in its work, said after every answer. */
+  still(talk: Talk): string;
+};
+
+const searchForm = z.strictObject({
+  words: z
+    .array(z.string().trim().min(2).max(200))
+    .min(1)
+    .max(3)
+    .describe("One to three ways to say the same thing"),
+  where: z
+    .enum(["our_sites", "web"])
+    .describe("our_sites: only sites whose terms allow us to open them. web: the whole web"),
+});
+const openForm = z.strictObject({
+  address: z.string().min(1).max(2000).optional(),
+  page: z.number().int().min(1).optional().describe("the number of a page you opened"),
+  part: z.number().int().min(1).optional().describe("which part of that page"),
+});
+const schemaOf = (type: z.ZodType) => {
+  const { $schema, ...schema } = z.toJSONSchema(type, { io: "input" });
+  return schema as ModelTool["input_schema"];
+};
+
+const SEARCH = `Searches the web and gives addresses with a few words of each. One search is one lookup. What a search shows is no proof: open the page.
+"our_sites" finds more that you can open. "web" finds more, and some of it is closed to us.`;
+const OPEN = `Opens one public page and gives its words, its links and its day. One page is one lookup.
+- "address": one you were given in this talk, in full or short as it was shown.
+- "page" and "part": the next part of a long page you opened already. That is no lookup.`;
+
+export function webTools(n: Needs): { search: Tool; open: Tool } {
+  const { run, part, talk: no, who, db, web, config } = n;
+  const write = async (kind: "note" | "page", message: Said, pageId: string | null = null) => {
+    await db.addStep(run, { part, talk: no, kind, pageId, who, message });
+    return "on" as const;
+  };
+  const status = (talk: Talk, used: 0 | 1) =>
+    `Lookups left: ${Math.max(0, n.lookups - talk.lookups - used)}. ${n.still(talk)}`;
+  /** An answer that found out nothing. */
+  const no_ = (call: Call, talk: Talk, text: string) =>
+    write("note", { tool: call.id, text: `${text}\n${status(talk, 0)}`, failed: true });
+  const isEmpty = (talk: Talk) => talk.lookups >= n.lookups;
+  const NONE_LEFT = "There are no lookups left. Hand in what you have.";
+
+  const ours = () =>
+    web.doors.sites.map((s) => s.host).filter((host) => doorOf(host, web.doors) === "open");
+  const isShut = (address: string) => {
+    const door = doorOf(new URL(address).hostname, web.doors);
+    return door === "closed" || door === "ask";
+  };
+
+  async function search(call: Call, talk: Talk): Promise<Next> {
+    const read = searchForm.safeParse(call.input);
+    if (!read.success)
+      return no_(call, talk, `Nothing was searched. ${z.prettifyError(read.error)}`);
+    const { words, where } = read.data;
+    if (words.some((w) => findIdentifiers(w).length > 0))
+      return no_(
+        call,
+        talk,
+        "Nothing was searched. Leave out telephone numbers, e-mail addresses and the like.",
+      );
+    if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
+    const sites = where === "our_sites" ? ours() : undefined;
+    if (sites?.length === 0)
+      return no_(
+        call,
+        talk,
+        'Nothing was searched. There is no list of open sites. Search the "web".',
+      );
+
+    let cause: unknown;
+    const answer = await n.model.callPriced({
+      task: { id: run.id, brainId: null, worker: who },
+      ...{ target: where, usd: config.search.usd, verb: "found", what: "A search" },
+      send: () =>
+        parallelSearch({
+          ...{ config: config.search, key: web.searchKey, queries: words },
+          ...(sites ? { sites } : {}),
+          ...(web.fetch ? { fetch: web.fetch } : {}),
+        }).catch((error) => {
+          cause = error;
+          throw error;
+        }),
+      keep: (found): Said => {
+        const { text, knows } = foundAnswer(found, isShut);
+        return { tool: call.id, text: `${text}\n${status(talk, 1)}`, lookup: 1, knows };
+      },
+    });
+    if (answer.ok) return "on";
+    if (n.signal.aborted || answer.why !== "failed")
+      return answer.why === "busy" ? { wait: "busy" } : "left";
+    // Refused for its words: the agent can choose others. Anything else is no fault of its own.
+    if (cause instanceof ParallelError && (cause.status === 400 || cause.status === 422))
+      return no_(call, talk, "The search service did not take these words. Say it in another way.");
+    return { wait: "search" };
+  }
+
+  async function open(call: Call, talk: Talk): Promise<Next> {
+    const read = openForm.safeParse(call.input);
+    if (!read.success) return no_(call, talk, `Nothing was opened. ${z.prettifyError(read.error)}`);
+    const { address, page, part: wanted = 1 } = read.data;
+    if (page !== undefined) return nextPart(call, talk, page, wanted);
+    if (address === undefined)
+      return no_(call, talk, "Nothing was opened. Give an address or a page.");
+    const to = whereTo(address, talk.knows, web.searchPages);
+    if (to === null)
+      return no_(
+        call,
+        talk,
+        "Nothing was opened. You were not given this address. Open one from a search or from a page.",
+      );
+    const had = [...talk.pages.values()].find((p) => p.address === to && isRead(p));
+    if (had)
+      return no_(call, talk, `Nothing was opened. You have it already: it is page ${had.n}.`);
+    if (isEmpty(talk)) return no_(call, talk, NONE_LEFT);
+
+    const look = await web.reader.open(to, web.doors, n.signal);
+    if (n.signal.aborted) return "left";
+    const number = talk.pages.size + 1;
+    const { text, knows } = pageAnswer(look, {
+      ...{ n: number, chars: config.pageChars, knows: talk.knows },
+      menu: ownSite(to) ? Number.POSITIVE_INFINITY : config.menuElsewhere,
+    });
+    // A page we stayed out of cost nobody anything.
+    const used = look.opened === "shut" ? 0 : 1;
+    const seen = "title" in look ? look : null;
+    const mine = await db.pageRead(run, { who, look, listId: web.doors.listId }, (id) => ({
+      ...{ part, talk: no, kind: id === null ? "note" : "page", pageId: id },
+      message: {
+        ...{ tool: call.id, text: `${text}\n${status(talk, used)}` },
+        ...(used ? { lookup: 1 } : {}),
+        ...(id === null ? {} : { knows }),
+        ...(id === null
+          ? {}
+          : {
+              page: {
+                ...{ n: number, id, address: look.address, opened: look.opened },
+                ...{
+                  title: seen?.title || null,
+                  day: /^\d{4}-\d\d-\d\d/.exec(seen?.date ?? "")?.[0] ?? null,
+                },
+                at: look.at,
+              },
+            }),
+      } satisfies Said,
+    }));
+    return mine ? "on" : "left";
+  }
+  const isRead = (p: PageSeen) => p.opened === "content" || p.opened === "part";
+  const ownSite = (address: string) =>
+    doorOf(new URL(address).hostname, { closed: [], sites: [], own: web.doors.own }) === "open";
+
+  async function nextPart(call: Call, talk: Talk, page: number, wanted: number): Promise<Next> {
+    const seen = talk.pages.get(page);
+    if (!seen || !isRead(seen)) return no_(call, talk, `There is no page ${page} with words.`);
+    const text = (await db.pageWords(run, seen.id))?.[0];
+    const piece = text === undefined ? null : partOf(text, config.pageChars, wanted);
+    if (piece === null) return no_(call, talk, `Page ${page} has no part ${wanted}.`);
+    const answer = [`Page ${page}:`, framedPart(piece.text), partLine(page, wanted, piece.of)];
+    return write("page", { tool: call.id, text: [...answer, status(talk, 0)].join("\n") }, seen.id);
+  }
+
+  return {
+    search: {
+      tool: { name: "search", description: SEARCH, input_schema: schemaOf(searchForm) },
+      run: search,
+    },
+    open: {
+      tool: { name: "open", description: OPEN, input_schema: schemaOf(openForm) },
+      run: open,
+    },
+  };
+}
