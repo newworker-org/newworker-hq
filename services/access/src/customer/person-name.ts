@@ -134,6 +134,36 @@ export function partOf(text: string, name: string, except = ""): "name" | "word"
   return found.some((w) => /^\p{Lu}/u.test(w)) ? "name" : "word";
 }
 
+/**
+ * The words of a name that partOf leaves out: those the company's name has too, and those of one or two letters. Too much
+ * else reads the same, so nobody looks for them unasked. But a person has to be told where they stand. Null when no word
+ * was left out. Counted are a large first letter, an e-mail, an account and a page's address. Not counted are the
+ * company's whole name, when it has more than one word, and the name of a site.
+ */
+export function leftOut(name: string, company: string) {
+  const common = nameWords(company);
+  const own = nameWords(name).filter((w) => w.length > 2 && common.includes(w));
+  const short = nameWords(name).filter((w) => w.length <= 2);
+  if (own.length + short.length === 0) return null;
+  const is = (word: string) => short.includes(word) || own.some((w) => endsAs(w, word));
+  const isInside = (word: string) => own.some((w) => w.length >= INSIDE && word.includes(w));
+  const less = (text: string, whole: (name: string) => RegExp) =>
+    common.length > 1 ? text.replace(whole(company), " ") : text;
+  const standsIn = (text: string): boolean => {
+    const all = text.normalize("NFC");
+    const inWeb = [
+      ...(all.match(WEB) ?? []).map((a) => a.replace(/^(?:https?:\/\/)?[^/?#]*/u, "")),
+      ...(all.replace(WEB, " ").match(MAIL) ?? []).map((m) => m.replace(/(?<=.)@.*$/u, "")),
+    ].flatMap((a) => nameWords(less(decoded(a), inAddress)));
+    const words = less(all.replace(WEB, " ").replace(MAIL, " "), inText).match(/[\p{L}\p{N}]+/gu);
+    return (
+      inWeb.some((w) => is(w) || isInside(w)) ||
+      (words ?? []).some((w) => /^\p{Lu}/u.test(w) && is(nameWords(w)[0] ?? ""))
+    );
+  };
+  return { own: own.length > 0, short: short.length > 0, standsIn };
+}
+
 /** The address without what names the person: the site alone, or no site at all when its own name is theirs. */
 export function blankAddress(address: string, name: string): string {
   const url = URL.parse(address);

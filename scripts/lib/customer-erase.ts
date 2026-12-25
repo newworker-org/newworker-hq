@@ -12,6 +12,7 @@ import {
   blankName,
   contactsIn,
   hasName,
+  leftOut,
   namesIn,
   partOf,
 } from "../../services/access/src/customer/person-name.js";
@@ -204,6 +205,8 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
     const found = { claims: [] as number[], others: 0 };
     const parts = { claims: [] as number[], others: 0 };
     const words = { claims: [] as number[], others: 0 };
+    const leftAlone = people.flatMap((n) => leftOut(n, c.name) ?? []);
+    const left = { claims: [] as number[], others: 0 };
     for (const { object, columns, read, write } of PLACES)
       for (const row of await rows<Row>(read, [caseId])) {
         const before = columns.map((k) => written(row[k]));
@@ -221,6 +224,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
         const close = people.map((n) => partOf(text, n, c.name));
         if (close.includes("name")) add(parts);
         else if (close.includes("word")) add(words);
+        if (leftAlone.some((l) => l.standsIn(text))) add(left);
       }
     for (const [object, all] of changed) for (const id of all) await line(object, id);
 
@@ -241,6 +245,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
     return {
       ...{ no: c.no, label, emptied: emptied.map((e) => e.no).toSorted((a, b) => a - b) },
       ...{ looked: people.length > 0, found, parts, words, others },
+      left: { ...left, own: leftAlone.some((l) => l.own), short: leftAlone.some((l) => l.short) },
       own: names.some((n) => hasName(c.own, n)),
       versions: versions.filter((v) => names.some((n) => hasName(v.file, n))).map((v) => v.n),
     };
@@ -274,7 +279,7 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
     );
   else {
     if (found) lines.push(`the name was also taken out of ${found}`);
-    if (!parts && !words && !p.own)
+    if (!parts && !words && !p.own && !p.left.own && !p.left.short)
       lines.push("The name and its parts stand nowhere else in this case");
   }
   if (parts)
@@ -285,6 +290,16 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
     lines.push(
       `a part of the name stands with a small letter, so perhaps as a plain word, in ${words}. If it is the person, run this again with --name`,
     );
+  if (p.left.own || p.left.short) {
+    const which = [
+      p.left.own && "a word of the name that the brand's own name has too",
+      p.left.short && "a word of the name with one or two letters",
+    ].filter(Boolean);
+    const left = placesOf(p.left, " and in ");
+    lines.push(
+      `NOT TAKEN OUT BY ITSELF: ${which.join(", and ")}. Beside the brand's whole name and the names of sites it stands ${left ? `in ${left}` : "nowhere"}${left ? ". Read them. Where it means the person, run this again with --name and the words that stand there, such as the title after the name" : ""}`,
+    );
+  }
   if (p.others.length > 0)
     lines.push(
       `STILL THERE: ${p.others.length} other case${p.others.length === 1 ? "" : "s"} of this customer hold${p.others.length === 1 ? "s" : ""} the name: ${p.others.join(", ")}. Each has labels of its own, so run this for each`,
