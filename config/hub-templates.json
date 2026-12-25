@@ -51,7 +51,7 @@
       "stages": [
         {
           "name": "Kapsam ve kaynaklar",
-          "working_days": 4,
+          "working_days": 2,
           "deliveries": ["Kaynak listesi", "Yetki tablosu"],
           "tests": [
             {
@@ -60,9 +60,9 @@
           ]
         },
         {
-          "name": "İlk bölüm",
-          "working_days": 14,
-          "deliveries": ["İlk bölümün beyni", "100 soruluk sınav"],
+          "name": "İlk departman",
+          "working_days": 10,
+          "deliveries": ["İlk departmanın beyni", "100 soruluk sınav"],
           "tests": [
             {
               "sentence": "100 sorudan en az 80 doğru",
@@ -71,9 +71,9 @@
           ]
         },
         {
-          "name": "İkinci bölüm",
-          "working_days": 39,
-          "deliveries": ["İkinci bölümün beyni"],
+          "name": "İkinci departman",
+          "working_days": 35,
+          "deliveries": ["İkinci departmanın beyni"],
           "tests": [
             {
               "sentence": "100 sorudan en az 80 doğru",
@@ -83,7 +83,7 @@
         },
         {
           "name": "Kabul",
-          "working_days": 59,
+          "working_days": 55,
           "deliveries": ["Kabul tutanağı"],
           "tests": [
             {

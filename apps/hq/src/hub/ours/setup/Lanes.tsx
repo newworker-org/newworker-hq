@@ -2,6 +2,7 @@
 // customer over real ones. The hub's own line (../../Timeline.tsx) opens stages that are there. These are not yet.
 
 import { type ReactNode, useState } from "react";
+import { Pick } from "../../../ui/parts/Pick.js";
 import { MarkShape } from "../../Mark.js";
 import { ProductName } from "../../ProductName.js";
 import { spread } from "../../stages.js";
@@ -75,15 +76,15 @@ export function Lanes({
             className={`col-span-2 grid grid-cols-subgrid border-t border-grey-2 ${on ? "bg-night" : ""}`}
           >
             {onChoose ? (
-              <button
-                type="button"
-                aria-pressed={on}
-                aria-label={onChoose.label(lane)}
-                onClick={() => onChoose.pick(lane.key)}
-                className={`${box} cursor-pointer border-l-3 pl-3 ${on ? "border-paper" : "border-transparent hov:border-grey-3"}`}
+              <Pick
+                row
+                on={on}
+                label={onChoose.label(lane)}
+                onPress={() => onChoose.pick(lane.key)}
+                className={`${box} pl-3`}
               >
                 {name}
-              </button>
+              </Pick>
             ) : (
               <div className={box}>{name}</div>
             )}
