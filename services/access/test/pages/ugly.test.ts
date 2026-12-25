@@ -2,16 +2,20 @@
 // walked once for each of its lines, holds everything else up while it works, and no time limit of a page can cut it. So
 // each piece of code that reads such text gets the ugliest input we know of, as large as we let one in. A page's own parser
 // can't be made fast for all of them, so the reader also stops what takes too long (src/pages/within.ts). A PDF is opened by
-// a program of its own, and its ugliest inputs stand in pdf.test.ts.
+// a program of its own, which has its time and its memory, and then its words go through our code like any other text.
 
 import { describe, expect, it } from "vitest";
+import { readPagesConfig } from "../../src/pages/config.js";
 import { even } from "../../src/pages/even.js";
 import { lookAt } from "../../src/pages/look.js";
+import { hasIdentity, withoutNumbers } from "../../src/pages/numbers.js";
+import { pdfReader } from "../../src/pages/pdf.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "../../src/pages/robots.js";
 import { numbered, SHEET, sheetOf } from "../../src/pages/sheets.js";
 import { forbidsIn, lineOf, lineWith, mapIn, termsLinksIn } from "../../src/pages/terms.js";
 import type { Look } from "../../src/pages/types.js";
 import { TooLong, within } from "../../src/pages/within.js";
+import { bomb, fileOf, nested, round } from "./sample-pdf.js";
 
 const PAGE = 5_242_880;
 const ROBOTS = 524_288;
@@ -103,6 +107,26 @@ describe("a text without one full stop", () => {
   });
 });
 
+describe("the numbers in a file", () => {
+  it.each<[string, () => string]>([
+    ["digits and nothing else", () => full("1", TEXT)],
+    ["digits in groups", () => full("123 ", TEXT)],
+    ["stars", () => full("*", TEXT)],
+    ["stars in groups", () => full("1** ", TEXT)],
+    ["numbers that are covered in part", () => each((i) => `${i % 90}*******${i % 90} `, TEXT)],
+    ["the word for such a number", () => full("kimlik no ", TEXT)],
+    ["the word, and spaces", () => full(" ", TEXT, "T.C. Kimlik No")],
+    ["whole numbers side by side", () => full("10000000146", TEXT)],
+    ["telephones side by side", () => full("05321234567", TEXT)],
+    ["an address that never ends", () => full("a.", TEXT, "ornek@")],
+    ["signs of an address", () => full("@", TEXT)],
+  ])("%s", (_, text) => {
+    const words = text();
+    ends(() => withoutNumbers(words));
+    ends(() => hasIdentity(words));
+  });
+});
+
 describe("the text of a file", () => {
   it.each([SHEET, `a${SHEET}`, ` ${SHEET}`, "a "])("%j", (unit) => {
     const text = full(unit, TEXT);
@@ -110,6 +134,47 @@ describe("the text of a file", () => {
     ends(() => sheetOf(text, "Örnek cümle burada durmaz."));
     ends(() => sheetOf(text, `${full(unit, TEXT / 2)}x`));
   });
+});
+
+describe("a PDF", () => {
+  const { pdf } = readPagesConfig();
+  const ms = 2 * SECOND;
+  const text = (inside: string) => `BT /F1 12 Tf ${inside} ET`;
+  const lines = (n: number, words: string) =>
+    text(each((i) => `1 0 0 1 50 ${i % 2 ? 100 : 700} Tm (${words}) Tj `, n * 30));
+  /** What our own code makes of a page has no part that grows faster than the page. */
+  it("of 100,000 short lines is read in its time", async () => {
+    const seen = await pdfReader(pdf)(fileOf([lines(100_000, "aaaa")]));
+    expect("fault" in seen ? seen : seen.pages.map((p) => p.length)).toEqual([pdf.charsMost]);
+  }, 30_000);
+
+  // What we can't make fast is another program's work. It ends with its time, and ours goes on all the while.
+  it.each<[string, () => Buffer | Promise<Buffer>]>([
+    ["words that never end", () => fileOf([text("(a) Tj ".repeat(6_000_000))])],
+    ["lines that never end", () => fileOf([lines(1_000_000, "a")])],
+    ["spaces that unpack for ever", () => bomb(1)],
+    ["pages inside pages", () => nested(50_000)],
+    ["nothing but the beginning", () => Buffer.from(full("%PDF-1.7\n1 0 obj\n<<", PAGE))],
+    ["a list of its parts that leads round", () => round()],
+  ])(
+    "with %s doesn't hold us up",
+    async (_, make) => {
+      const file = await make();
+      let last = performance.now();
+      let longest = 0;
+      const beat = setInterval(() => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }, 20);
+      const began = performance.now();
+      await pdfReader({ ...pdf, ms })(file);
+      clearInterval(beat);
+      expect(performance.now() - began).toBeLessThan(ms + 5 * SECOND);
+      expect(longest).toBeLessThan(SECOND);
+    },
+    60_000,
+  );
 });
 
 describe("all the terms of a site", () => {

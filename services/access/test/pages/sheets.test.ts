@@ -1,7 +1,7 @@
 // The pages inside one file (src/pages/sheets.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { atSheet, numbered, sheetIn, sheetOf } from "../../src/pages/sheets.js";
+import { atSheet, isSilent, numbered, sheetIn, sheetOf } from "../../src/pages/sheets.js";
 
 const FILE = "Birinci sayfa.\nFilmin adı\f“Örnek Film” oldu.\f\fDördüncü sayfa.";
 
@@ -16,6 +16,14 @@ describe("the pages of a file", () => {
       ].join("\n"),
     );
     expect(numbered("Bir sayfa\niki satır")).toBe("Bir sayfa\niki satır");
+  });
+
+  it("that carry nothing but their number may be a picture too", () => {
+    expect(numbered("Sayfa 1\fYönetim kurulu toplandı.")).toBe(
+      "[page 1 of the file shows no words, so it may be a picture]\nSayfa 1\n[page 2 of the file]\nYönetim kurulu toplandı.",
+    );
+    expect(["", " 12 / 45 ", "Sayfa 3"].map(isSilent)).toEqual([true, true, true]);
+    expect(["Saygılarımızla", "Örnek Saat oldu."].map(isSilent)).toEqual([false, false]);
   });
 
   it("say on which of them a quote begins, also one that runs over to the next", () => {

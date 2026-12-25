@@ -173,6 +173,7 @@ const SHUT: Record<string, string> = {
 const NOTHING: Record<string, string> = {
   needs_browser: "sayfayı bir betik yazıyor, okunamadı",
   not_a_page: "okuyamadığımız bir dosya",
+  picture: "yazısını göremedik, taranmış bir resim olabilir",
   no_words: "yazı yok, belki bir resim",
   network: "bağlantı koptu",
   time: "çok uzun sürdü",
@@ -181,7 +182,10 @@ const NOTHING: Record<string, string> = {
 /** How a page opened. A page we couldn't read is never one that isn't there. */
 function opened({ opened: how, why, status }: NonNullable<StepShown["page"]>): string {
   if (how === "content") return "açıldı";
-  if (how === "part") return "bir kısmı açıldı";
+  if (how === "part")
+    return why === "picture"
+      ? "bir kısmı açıldı, bazı sayfalarında yazı göremedik, resim olabilirler"
+      : "bir kısmı açıldı";
   if (how === "refused") return `okunamadı: site izin vermedi (${status})`;
   if (how === "shut") return `girmedik: ${SHUT[why ?? ""] ?? why}`;
   return `okunamadı: ${NOTHING[why ?? ""] ?? why}`;
@@ -382,8 +386,11 @@ function toKnow(r: RunShown): Html[] {
       ([host, p]) => `${host}: ${SHUT[p.why ?? ""] ?? p.why}`,
     );
   const shut = pages.filter((p) => p.opened === "shut");
-  const unread = [...new Map(pages.map((p) => [p.address, p])).values()].filter((p) =>
-    ["refused", "empty", "failed"].includes(p.opened),
+  const each = [...new Map(pages.map((p) => [p.address, p])).values()];
+  /** A person can read what no program of ours could. */
+  const toLookAt = each.filter((p) => p.why === "picture" || p.why === "not_a_page");
+  const unread = each.filter(
+    (p) => ["refused", "empty", "failed"].includes(p.opened) && !toLookAt.includes(p),
   );
   const isChecks = (s: StepShown) => s.part === "check" || s.part === "recheck";
   const agent = (s: StepShown) => {
@@ -432,6 +439,10 @@ function toKnow(r: RunShown): Html[] {
       hosts(shut.filter((p) => p.why === "terms")),
     ),
     list("Girmediğimiz siteler", hosts(shut.filter((p) => p.why !== "terms"))),
+    list(
+      "Bir kişinin bakması gereken dosyalar",
+      toLookAt.map((p) => [link(p.address), ` ${opened(p)}`]),
+    ),
     list(
       "Okunamayan sayfalar",
       unread.map((p) => [link(p.address), ` ${opened(p)}`]),

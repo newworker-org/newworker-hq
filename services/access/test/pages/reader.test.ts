@@ -657,13 +657,29 @@ describe("the page reader", () => {
       }
     });
 
-    it("that shows no words says so, and one that can't be read is a file", async () => {
+    it("whose pages are pictures says so, and one that can't be read is a file", async () => {
       sites = { [at]: pdf(pictureFile()) };
-      const none = { opened: "empty", why: "no_words" };
+      const none = { opened: "empty", why: "picture" };
       expect(await start().open(AT, doors())).toMatchObject(none);
+      // One page of it has words. What stands on the others nobody saw.
+      sites = { [at]: pdf(wordsFile([wrapped(FIRST), [], ["3"]])) };
+      expect(await start().open(AT, doors())).toMatchObject({
+        ...{ opened: "part", why: "picture", pictures: { silent: 2, said: [] } },
+        text: `${FIRST}\f\f3`,
+      });
       sites = { [at]: pdf(Buffer.from(`%PDF-1.7\n${"kırık ".repeat(5_000)}`)) };
       const broken = { opened: "empty", why: "not_a_page" };
       expect(await start().open(AT, doors())).toMatchObject(broken);
+    });
+
+    it("gives no number of a person: not a telephone, not an identity number, not a part of one", async () => {
+      const person = "Örnek Kişi (10000000146), Örnek Biri 12*******46, 0532 123 45 67.";
+      const info = { Title: "Örnek Kişi 10000000146" };
+      sites = { [at]: pdf(wordsFile([[...wrapped(FIRST), person]], { info })) };
+      const look = await start().open(AT, doors());
+      expect(look).toMatchObject({ opened: "content", title: "Örnek Kişi •••" });
+      expect("text" in look && look.text).toContain("Örnek Kişi (•••), Örnek Biri •••, •••.");
+      expect(JSON.stringify(look)).not.toMatch(/10000000146|\*46|123 45/);
     });
 
     it("with 2,000 pages is read in part", async () => {

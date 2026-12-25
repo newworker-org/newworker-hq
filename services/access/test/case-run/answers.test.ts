@@ -184,6 +184,10 @@ describe("what a page tells", () => {
       "Page 3: it opened and showed no words. A script would write them.",
     ],
     [
+      { opened: "empty", why: "picture" },
+      "Page 3: it opened and showed no words. Its pages may be pictures, which we can't read. So what stands there is unknown, not missing, and a person is asked to look at this file.",
+    ],
+    [
       { opened: "shut", why: "terms" },
       "Page 3: we didn't open it. The terms of this site could not be read this time, so we stay out.",
     ],
@@ -205,5 +209,11 @@ describe("what a page tells", () => {
     expect(text).toContain(
       "Page 3: only a part of it opened. The rest waits for a script, so what we don't see may still be there.",
     );
+    const file = { ...{ text: "Bir sayfa.\f", pictures: { silent: 1, said: [] } } };
+    const half = { ...file, opened: "part", why: "picture" } as Partial<Look>;
+    expect(say(look(half)).text).toMatch(
+      /^Page 3: only a part of it opened\. 1 of its pages shows no words and may be a picture, which we can't read\. So .+ unknown, not missing/,
+    );
+    expect(say(look(half)).text).not.toContain("large picture");
   });
 });

@@ -18,6 +18,7 @@ import {
 } from "../customer/forms.js";
 import { type Known as Named, unlabelled } from "../customer/labels.js";
 import { even } from "../pages/even.js";
+import { hasIdentity } from "../pages/numbers.js";
 import { atSheet, sheetOf } from "../pages/sheets.js";
 import type { Look } from "../pages/types.js";
 import type { LeftOut, PageSeen } from "./talk.js";
@@ -182,6 +183,7 @@ export function claimsWork(job: ClaimsJob): Work {
     const read = claim.safeParse(raw);
     if (!read.success) return why(read.error);
     const { page: n, looked_at: numbers, ...c } = read.data;
+    if (hasIdentity(Object.values(c).join("\n"))) return "leave the identity number out";
     const no = [n, ...(numbers ?? [])].find((x) => x !== undefined && !talk.pages.has(x));
     if (no !== undefined) return `there is no page ${no}`;
     const isQuoted = c.mark === "sourced" && !c.absent;

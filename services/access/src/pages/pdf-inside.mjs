@@ -33,27 +33,29 @@ function textOf(items) {
     line = { text: "", y: null, size: 0 };
   }
   lines.push(line);
-  let out = "";
+  // Pieces, put together at the end: to look at the end of one long text at every line takes longer with every line.
+  const out = [];
   let last = null;
   for (const l of lines) {
     const text = clean(l.text).replace(/ +/g, " ").trim();
     if (text === "") continue;
     if (last !== null) {
+      const before = last.text;
       const down = last.y - l.y;
       const isNew =
-        /[.:;!?…]["”’)]?$/.test(out) ||
+        /[.:;!?…]["”’)]?$/.test(before) ||
         /^([•·▪◦–—*-]|\d+[.)]) /.test(text) ||
         // The next column, a wider gap, or letters of another size.
         down <= 0 ||
         down > 1.7 * last.size ||
         Math.abs(l.size - last.size) > 0.15 * last.size;
       // A word that is cut at the end of its line goes on without a space.
-      out += isNew ? "\n" : /\p{L}-$/u.test(out) ? "" : " ";
+      out.push(isNew ? "\n" : /\p{L}-$/u.test(before) ? "" : " ");
     }
-    out += text;
-    last = l;
+    out.push(text);
+    last = { ...l, text };
   }
-  return out;
+  return out.join("");
 }
 
 /** "D:20260703…" as a day. Null: there is no such day. */

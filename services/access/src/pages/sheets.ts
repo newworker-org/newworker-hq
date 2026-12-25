@@ -6,16 +6,18 @@ import { even } from "./even.js";
 /** Ends a page of a file (a "form feed", what a printer is told). */
 export const SHEET = "\f";
 
+/** A page of a file that shows no words, or its own number at most ("Sayfa 3 / 12"). What it shows may be a picture. */
+export const isSilent = (words: string) => (words.match(/\p{L}/gu)?.length ?? 0) < 10;
+
 /** The text with the number of each page in a line of its own, as an agent reads it. One page has no number. */
 export function numbered(text: string): string {
   const sheets = text.split(SHEET);
   if (sheets.length === 1) return text;
   return sheets
-    .map((words, i) =>
-      words.trim() === ""
-        ? `[page ${i + 1} of the file shows no words, so it may be a picture]`
-        : `[page ${i + 1} of the file]\n${words}`,
-    )
+    .map((words, i) => {
+      const may = isSilent(words) ? " shows no words, so it may be a picture" : "";
+      return `[page ${i + 1} of the file${may}]${words.trim() === "" ? "" : `\n${words}`}`;
+    })
     .join("\n");
 }
 

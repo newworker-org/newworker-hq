@@ -17,9 +17,10 @@ import type { PagesConfig } from "./config.js";
 import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
 import { lookAt } from "./look.js";
+import { withoutNumbers } from "./numbers.js";
 import { type Pdf, pdfReader } from "./pdf.js";
 import { robotsClosedTo, robotsMaps, robotsPauseFor } from "./robots.js";
-import { SHEET } from "./sheets.js";
+import { isSilent, SHEET } from "./sheets.js";
 import { readTerms } from "./site-terms.js";
 import type { Asked, Look, TermsSeen } from "./types.js";
 import { TooLong, within } from "./within.js";
@@ -261,22 +262,26 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
     throw new Error("it leads round in a circle");
   }
 
-  /** What a file says: words, and nothing that leads on. */
+  /** What a file says: words, and nothing that leads on. The numbers of people in it stay out. */
   function fileSeen(
     { cut, file }: Came & { file: Pdf },
     url: URL,
     there: Parameters<See<Look>>[2],
   ): Look {
-    const text = file.pages.join(SHEET);
-    const own = file.pages.reduce((n, words) => n + words.length, 0);
-    if (own < config.minChars) return { ...there, opened: "empty", why: "no_words" };
+    const pages = file.pages.map(withoutNumbers);
+    const text = pages.join(SHEET);
+    const own = pages.reduce((n, words) => n + words.length, 0);
+    if (own < config.minChars) return { ...there, opened: "empty", why: "picture" };
+    const silent = pages.filter(isSilent).length;
+    const title = withoutNumbers(file.title ?? fileName(url));
     const all = {
-      ...{ ...there, title: file.title ?? fileName(url), date: null, changed: file.changed },
-      ...{ text: text.slice(0, config.maxChars), own, pictures: { silent: 0, said: [] } },
+      ...{ ...there, title, date: null, changed: file.changed },
+      ...{ text: text.slice(0, config.maxChars), own, pictures: { silent, said: [] } },
       ...{ menu: [], channels: [], films: [], unseen: [], links: [] },
     };
     const isHalf = cut || file.pages.length < file.of || text.length > config.maxChars;
-    return isHalf ? { ...all, opened: "part", why: "cut" } : { ...all, opened: "content" };
+    if (isHalf) return { ...all, opened: "part", why: "cut" };
+    return silent > 0 ? { ...all, opened: "part", why: "picture" } : { ...all, opened: "content" };
   }
 
   /** What stands on a page, or the address it sends its reader on to by itself. */

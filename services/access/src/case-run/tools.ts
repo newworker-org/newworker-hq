@@ -108,7 +108,7 @@ ${TOGETHER}`;
 const OPEN = `Opens one public page and gives its words, its links and its day. One page is one lookup.
 - "address": one you were given in this talk, in full or short as it was shown.
 - "page" and "part": the next part of a long page you opened already. That is no lookup.
-- A PDF opens too. Quote it like a page: code writes down on which of its pages your quote stands.
+- A PDF opens too. Quote it like a page: code writes down on which of its pages your quote stands. Where ••• stands in it, we left out a telephone number, an identity number or an e-mail address.
 ${TOGETHER}`;
 
 export function webTools(n: Needs): { search: Tool; open: Tool } {

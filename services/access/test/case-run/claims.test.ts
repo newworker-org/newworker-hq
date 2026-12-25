@@ -195,6 +195,14 @@ describe("a piece of a researcher's work", () => {
     expect(said.refused).toEqual(["claim d"]);
     expect((await t.hand({ claims: [TROUBLE] })).text).toMatch(/^Taken: d\./);
   });
+  it("takes no identity number, also not a part of one, wherever it was read", async () => {
+    for (const text of ["Sahibi Örnek Kişi, 12*******46.", "Sahibi Örnek Kişi (10000000146)."]) {
+      const { said, text: told } = await talk().hand({ claims: [{ ...OWNER, text }] });
+      expect(said.took).toBeUndefined();
+      expect(told).toMatch(/a: leave the identity number out/);
+    }
+  });
+
   it("says it when it can't read a piece at all", async () => {
     const { said, text } = await talk().hand({ claims: "a, b" });
     expect(text).toMatch(/^Nothing was taken\./);

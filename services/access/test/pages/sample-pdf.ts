@@ -127,3 +127,18 @@ export async function bomb(gigabytes: number): Promise<Buffer> {
   await new Promise<void>((go) => out.end(() => go()));
   return fileWith([framed(Buffer.concat(parts))]);
 }
+
+/** Lists of pages inside lists of pages, so many deep, and one page at the end. */
+export const nested = (deep: number) =>
+  pdfOf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    ...Array.from({ length: deep }, (_, i) => `<< /Type /Pages /Count 1 /Kids [${i + 3} 0 R] >>`),
+    `<< /Type /Page /Parent ${deep + 1} 0 R /MediaBox [0 0 595 842] >>`,
+  ]);
+
+/** A file whose list of parts names itself as the one before. */
+export const round = () => {
+  const file = wordsFile([["Örnek"]]).toString("latin1");
+  const from = /startxref\n(\d+)/.exec(file)?.[1];
+  return Buffer.from(file.replace("/Root 1 0 R", `/Root 1 0 R /Prev ${from}`), "latin1");
+};
