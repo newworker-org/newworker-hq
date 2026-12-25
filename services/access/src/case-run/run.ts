@@ -123,9 +123,16 @@ async function talkOf(
   };
   if (role === "check") {
     const claims = c.claims.filter((k) => about?.includes(k.no));
-    const lookups = config.checkLookups;
+    // A conclusion is held against the claims under it. It has no page, so there is nothing to look up.
+    const isInside = claims.every((k) => k.mark === "guess");
+    const lookups = isInside ? 0 : config.checkLookups;
     return {
-      ...{ ...base, web, lookups, work: checksWork({ ...author, claims, absentNeeds }) },
+      ...{
+        ...base,
+        web: isInside ? null : web,
+        lookups,
+        work: checksWork({ ...author, claims, absentNeeds }),
+      },
       order: () => ({ system, ...checkOrder(c, claims, lookups), about: claims.map((k) => k.no) }),
     };
   }

@@ -48,14 +48,16 @@ After every step the run asks again what comes next (`steps.ts`), from the case 
 | `door` | code | looks the brand up in the customer's lists. On one of them the run ends before a model costs anything |
 | `quick` | the researcher | the quick look, up to the team's `lookups.quick`. Under the line, or with one question only the customer can answer, the run ends here |
 | `gather` | the researcher, same talk | the finished file, to the depth and the lookups of the order |
-| `check` | the checker | opens the pages again, `check_claims` at a time, each time in an empty talk. The claims of one page go together. A conclusion comes once what it rests on was seen |
+| `check` | the checker | opens the pages again, `check_claims` at a time, each time in an empty talk. The claims of one page go together. A conclusion comes once what it rests on was seen, in a talk without web: it has no page |
 | `repair` | the researcher, same talk | once: what fell, with what the checker saw, and the answers that stood on it. `repair_lookups` more |
 | `recheck` | the checker | looks at what the repair brought |
 | `write` | the writer | the opening lines and a line for each part. No web. A team without a writer skips it |
+| `recheck` again | the checker | holds each of those lines against the claims and the lines of the profile it names. No web, one talk for all of them |
 | `file` | code | the last score moves the case |
 
 - **The model that checks is never the one that gathered.** The three models stand in the order (`case_setups` in `config/models.yaml`).
 - **The researcher's one talk** holds up to three orders, so nothing is read or paid for twice.
+- **A line of the writer is shown only when it holds.** One that falls is left out of the page, and nobody writes it again. The case keeps it, with the reason. On the run's page this look is a part of its own, "Yazılanların denetimi".
 - **While a run works on a case, the case stays in work.** Its scores are made and kept. Only a stop rule, the quick look and the end of the run move it. A person who takes the case in hand stops the run.
 - **While a runner holds a run** it says so every 45 seconds. When the answer is no, because a person stopped it or another runner has it, the call on its way is broken off and counts at its highest cost.
 
@@ -64,7 +66,7 @@ After every step the run asks again what comes next (`steps.ts`), from the case 
 | | Never changes in its talk | Its order |
 | --- | --- | --- |
 | researcher | its instructions, the questions up to the depth, the signals they feed, the stop rules of the mode, the profile and the customer's own clients | brand, mode, day, lookups, and the claims of the case by number |
-| checker | its instructions | the claims with their pages and quotes, and nothing of what they are good for: no question, no signal, no reason |
+| checker | its instructions | the claims with their pages and quotes, and nothing of what they are good for: no question, no signal, no reason. For a conclusion and for a line of the writer: the claims it names with their quotes, the lines of the profile it names, and how it was drawn from them |
 | writer | its instructions and the profile | the claims that stand, without a source. Names of people stand as `[ad]` |
 
 No agent sees points, the line, where a case goes, or the list of whom never to contact. Whatever came from a page stands in an order between two marks, as data.

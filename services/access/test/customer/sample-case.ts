@@ -179,7 +179,10 @@ export function sampleCase(change: Change = {}): WrittenCase {
   return w;
 }
 
-/** The writer's lines in the written case, as the database keeps them: guesses that rest on claims. */
+/**
+ * The writer's lines in the written case, as the database keeps them: guesses that rest on claims. Half a minute later the
+ * checker says of each that it holds.
+ */
 export function write(w: WrittenCase, { lines, work }: ReadingFile, at: string): void {
   const by = { who: "agent:writer", at };
   const like = w.claims.find((c) => c.mark === "guess");
@@ -202,4 +205,14 @@ export function write(w: WrittenCase, { lines, work }: ReadingFile, at: string):
     for (const no of l.claims)
       w.ties.push({ from_claim: id, to_claim: ids[no - 1] ?? "", kind: "rests_on" });
   }
+  const checker = { who: "agent:checker", at: at.replace(":00.", ":30.") };
+  const took = { ms: 60_000, cost_usd: 0, ended_at: work?.ended_at ?? null };
+  w.log.push({ ...checker, ...took, act: "handed_in", result: "checks/1" });
+  for (const { id } of w.claims.slice(none))
+    w.checks.push({
+      ...checker,
+      claim_id: id,
+      verdict: "holds",
+      saw: "Dayandığı cümleden çıkıyor.",
+    });
 }

@@ -169,13 +169,26 @@ describe("what a person has to know", () => {
     const text = words(page);
     inOrder(
       text,
-      ...["Yapılmayan adımlar", "Bilgi toplama, Denetim, Yazım", "Bakılmayan sorular: 2"],
+      ...["Yapılmayan adımlar", "Bilgi toplama, Denetim, Yazım, Yazılanların denetimi"],
+      ...["Bakılmayan sorular: 2"],
       ...["Konkordato ya da iflas kaydı var mı?", "Kaç üretim tesisi var?"],
       ...["3 bilgiyi henüz kimse denetlemedi", "Kaldığı yerden sürdür"],
     );
     expect(text).not.toContain("Son altı ayda ne değişti?");
     expect(page).toContain('action="/api/cases/run/go-on"');
     expect(page).toContain('max="10" value="2.5000"');
+  });
+
+  it("stopped after the writer: what is missing is the look at the writer's lines", () => {
+    const parts = ["gather", "check", "repair", "recheck", "write"] as const;
+    const done = parts.map((part) => ({ part, kind: "hand_in", said: { done: true } }) as const);
+    const cut = stands({ state: "stopped", reason: "money", detail: "run" });
+    const text = (more: Step[]) => seen({ stands: cut, steps: steps(...done, ...more) });
+    inOrder(text([]), "Yapılmayan adımlar", "Yazılanların denetimi", "Kaldığı yerden sürdür");
+    expect(text([])).not.toMatch(/Yapılmayan adımlar\s+(Denetim|Yazım)/);
+    expect(text([{ part: "recheck", kind: "hand_in", said: { done: true } }])).not.toContain(
+      "Yapılmayan adımlar",
+    );
   });
 
   it("a run that is over, or whose words are gone, can't go on", () => {
@@ -286,6 +299,21 @@ describe("the steps", () => {
       ...["Teslim etti: 2 bilgi, 1 cevap, 1 parça geri çevrildi, işini bitirdi"],
       ...["Toplam", "6 sn", "0,0450", "Sipariş", "Örnek Kurucu", "Bitmiş dosya"],
       ...["standart: 5 soru, en çok 40 bakış", "arama 25.12.2026"],
+    );
+  });
+
+  it("the check of what was repaired and the one of the writer's lines are two parts, each in its place", () => {
+    const order = (part: StepShown["part"], usd: string): Step => ({ part, kind: "order", usd });
+    const all = [order("repair", "0.01"), order("recheck", "0.02"), order("write", "0.03")];
+    const text = seen({
+      stands: stands({ state: "running" }),
+      steps: steps(...all, order("recheck", "0.04")),
+    });
+    inOrder(
+      text,
+      ...["Çalışıyor: Yazılanların denetimi", "Düzeltme", "0,0100"],
+      ...["Düzeltilenin denetimi", "0,0200", "Yazım", "0,0300"],
+      ...["Yazılanların denetimi", "sürüyor", "0,0400", "Toplam", "0,1000"],
     );
   });
 

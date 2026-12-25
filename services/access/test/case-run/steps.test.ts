@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { whatNext } from "../../src/case-run/steps.js";
-import { claim, DOOR, did, guess, runCase, SITE, steps } from "./sample-run.js";
+import { claim, DOOR, did, guess, line, runCase, SITE, steps } from "./sample-run.js";
 
 const next = (
   c: Parameters<typeof runCase>[0],
@@ -117,6 +117,24 @@ describe("the end", () => {
     const before = [...GATHERED, ...did("check", 2, [1])];
     expect(next({ claims: [held(1)] }, before)).toEqual({ do: "talk", part: "write", talk: 3 });
     expect(next({ claims: [held(1)] }, [...before, ...did("write", 3)])).toEqual({ do: "finish" });
+  });
+  const WRITTEN = [...GATHERED, ...did("check", 2, [1]), ...did("write", 3)];
+  it("comes after the checker looked at the writer's lines, all of them in one talk", () => {
+    const claims = [held(1), line(2, [1]), line(3, [1]), line(4, [1]), line(5, [1])];
+    const about = [2, 3, 4, 5];
+    expect(next({ claims }, WRITTEN)).toEqual({ do: "talk", part: "recheck", talk: 4, about });
+    // Left out by the checker or not: nobody is asked for a line a second time.
+    const looked = [...WRITTEN, ...did("recheck", 4, about)];
+    expect(next({ claims }, looked)).toEqual({ do: "finish" });
+  });
+  it("sends no line back to the writer, and none to the checker that counts no more", () => {
+    const at = (more: Parameters<typeof line>[2]) => ({ claims: [held(1), line(2, [1], more)] });
+    const looked = [...WRITTEN, ...did("recheck", 4, [2])];
+    expect(next(at({ verdict: "does_not_hold" }), looked)).toEqual({ do: "finish" });
+    expect(next(at({ erased: true }), WRITTEN)).toEqual({ do: "finish" });
+    expect(next(at({ grounded: false }), WRITTEN)).toEqual({ do: "finish" });
+    // It was written before this run, and this run's writer says nothing in its place.
+    expect(next(at({ mine: false }), WRITTEN)).toEqual({ do: "finish" });
   });
   it("comes without a writer's talk where the team has no writer", () => {
     const c = runCase({ claims: [held(1)] });

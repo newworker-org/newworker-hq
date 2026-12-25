@@ -170,6 +170,15 @@ describe("the whole way of one case", () => {
     expect(said).toMatch(/No line for: now, money/);
   });
 
+  it("takes the checker's file on the writer's lines with the command of every other check", async () => {
+    const looked = JSON.parse(readFileSync(join(FIXTURES, "checks.json"), "utf8"));
+    const saw = "Dayandığı cümlelerden çıkıyor.";
+    looked.checks = [11, 12, 13].map((claim) => ({ claim, verdict: "holds", saw }));
+    const checks = join(dir, "checks-on-lines.json");
+    writeFileSync(checks, JSON.stringify(looked));
+    expect(await good("case:check", id, checks)).toMatch(/state: with_supplier/);
+  });
+
   it("is written to a file, and again over its own older file, but never over another case's", async () => {
     expect(await good("case:write", id, file)).toMatch(/13 claims/);
     await good("case:write", id, file);

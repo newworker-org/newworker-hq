@@ -205,16 +205,21 @@ export function repairOrder(c: RunCase, r: ToRepair, lookups: number): string {
 /** A claim without a word of what it is good for: no question, no signal, no reason of the one who wrote it. */
 function toCheck(k: RunClaim, c: RunCase): object {
   const { events } = c.version.team;
-  if (k.mark === "guess")
+  if (k.mark === "guess") {
+    const claims = k.restsOn.flatMap((no) => {
+      const on = c.claims.find((x) => x.no === no);
+      if (!on) return [];
+      const { text, quote, mark } = on;
+      return [said({ claim: no, text, quote, mark, day: on.happenedOn ?? on.day })];
+    });
+    const profile = c.version.profile.lines
+      .filter((l) => k.profileLines.includes(l.key))
+      .map((l) => ({ profile: l.says }));
     return said({
       ...{ claim: k.no, text: k.text, value: k.value, about_person: k.aboutPerson, how: k.basis },
-      rests_on: k.restsOn.flatMap((no) => {
-        const on = c.claims.find((x) => x.no === no);
-        if (!on) return [];
-        const { text, quote, mark } = on;
-        return [said({ claim: no, text, quote, mark, day: on.happenedOn ?? on.day })];
-      }),
+      rests_on: [...claims, ...profile],
     });
+  }
   return said({
     ...{ claim: k.no, text: k.text, value: k.value, absent: k.absent },
     ...(k.event === null ? {} : { event: nameOf(events, k.event), happened_on: k.happenedOn }),
@@ -225,12 +230,13 @@ function toCheck(k: RunClaim, c: RunCase): object {
     ...{ quote: k.quote, looked_at: k.lookedAt?.map((l) => l.address), searched: k.searched },
   });
 }
+/** "lookups": 0 for conclusions alone. They have no page, so this talk opens nothing. */
 export function checkOrder(
   c: RunCase,
   claims: readonly RunClaim[],
   lookups: number,
 ): Pick<Order, "text" | "knows"> {
-  const { closed_hosts } = c.version.team;
+  const closed_hosts = lookups > 0 ? c.version.team.closed_hosts : null;
   const head = said({
     ...{ brand: c.name, other_names: c.otherNames, today: c.today, lookups, closed_hosts },
   });

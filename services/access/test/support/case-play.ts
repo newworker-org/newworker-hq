@@ -118,10 +118,15 @@ export const WRITE = [
     done: true,
   }),
 ];
-export const ALL: Turn[] = [...QUICK, ...GATHER, ...CHECK, ...REPAIR, ...RECHECK, ...WRITE];
+/** The checker on the writer's lines: the second one says more than its claim does. */
+export const READ = [
+  hand({ checks: [...says("holds", 8), ...says("does_not_hold", 9)], done: true }),
+];
+const TO_THE_LINES = [...QUICK, ...GATHER, ...CHECK, ...REPAIR, ...RECHECK, ...WRITE];
+export const ALL: Turn[] = [...TO_THE_LINES, ...READ];
 export const FOUND = [
   ...["1 owner sourced holds", "2 changed sourced holds", "3 buyer unknown "],
   ...["4 trouble sourced holds", "5 second_plant sourced does_not_hold", "6 owner guess holds"],
   "7 second_plant sourced holds",
 ];
-export const LINES = ["8 reading_idea guess ", "9 reading_first_words guess "];
+export const LINES = ["8 reading_idea guess holds", "9 reading_first_words guess does_not_hold"];
