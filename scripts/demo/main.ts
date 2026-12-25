@@ -44,6 +44,11 @@ import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 const NOTE = `<p style="position:sticky;top:0;z-index:1;margin:0;padding:8px 16px;background:var(--nw-yellow,#ffd400);color:var(--nw-night,#111);font:600 14px/1.4 var(--nw-sans,sans-serif)">Deneme: model, arama ve web uydurma. Buradaki hiçbir bilgi gerçek değil, para harcanmaz.</p>`;
 /** One person of each invented customer of the hub (packages/contracts/samples/hub/data). */
 const HUB_PEOPLE = ["derya@ornek-ajans.example", "orhan@ornek-uretim.example"];
+/** One who has the dashboard beside the hub: this company's Brain, empty, with this person in it. */
+const BOTH_SIDES = {
+  person: "kerem@ornek-ajans.example",
+  brain: { slug: "ornek-ajans", name: "Örnek Ajans" },
+};
 /** The run of this brand is ordered at the start, with so little money that it stops on its way. */
 const STOPS_FOR_MONEY = { brand: "Örnek Matbaa", limitUsd: "0.3" };
 
@@ -171,6 +176,24 @@ async function fill(owner: string, access: string) {
   return customer.ours[0]?.email ?? "";
 }
 
+/** The hub's invented customers, and the Brain that opens the dashboard for one of their people. */
+async function fillHub(owner: string) {
+  await loadHubSamples(owner);
+  const { person, brain } = BOTH_SIDES;
+  await withClient(owner, async (client) => {
+    await client.query("begin");
+    await client.query("set local hq.all_brains = 'on'");
+    const { rowCount } = await client.query(
+      `with b as (insert into brain (kind, slug, name, state, phase)
+                  values ('company', $1, $2, 'customer', 'P3') returning id)
+       insert into member (brain_id, person_id, role) select b.id, p.id, 'member' from b, person p where p.email = $3`,
+      [brain.slug, brain.name, person],
+    );
+    if (rowCount !== 1) throw new Error(`the hub's samples have no ${person}`);
+    await client.query("commit");
+  });
+}
+
 /** The access service's own app, on this machine only, with the note on every page. */
 async function web(
   access: string,
@@ -247,8 +270,7 @@ async function demo() {
     await ensureLogins(owner, {});
     const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, {});
     const email = await fill(owner, access);
-    // The hub's two customers too.
-    await loadHubSamples(owner);
+    await fillHub(owner);
     const [server, endPool] = await web(access, hub, email, files);
     const { port } = server.address() as { port: number };
     close = async () => {
@@ -265,6 +287,7 @@ async function demo() {
       `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
     );
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
+    say(`With the dashboard beside it: ${BOTH_SIDES.person}.`);
     say("The code of a sign-in is printed here. No mail leaves.");
     say("Ctrl-C ends it.\n");
 
