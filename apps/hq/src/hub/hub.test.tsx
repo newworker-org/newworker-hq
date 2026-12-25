@@ -246,6 +246,103 @@ describe("a meeting to come", () => {
   });
 });
 
+describe("the main page", () => {
+  const HOME = "/c/is-birligi";
+  it("says the state, and a waiting day is answered from its row", async () => {
+    const { router, user } = open(HOME);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Üç konu sizi bekliyor" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Birlikte 102. gün")).toBeTruthy();
+    const waits = screen.getByRole("region", { name: "Sizi bekleyenler" });
+    expect(within(waits).getAllByRole("link")).toHaveLength(3);
+    expect(within(waits).queryByRole("button")).toBeNull();
+    await user.click(within(waits).getByRole("link", { name: /^Yeni sektörler.*8 Ocak.*14 Ocak/ }));
+    expect(address(router)).toBe(`${HOME}?ac=asama-8.tarih`);
+    await user.click(await screen.findByRole("button", { name: "Kabul et" }));
+    await screen.findByRole("status");
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "İki konu sizi bekliyor" }),
+    ).toBeTruthy();
+    expect(within(waits).getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("opens the next meeting, a stage of the plan and a page behind a row", async () => {
+    const { router, user } = open(HOME);
+    const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
+    expect(await within(meeting).findByText("Kozmetik bölümünün taslağı")).toBeTruthy();
+    expect(within(meeting).getByText("Örnek Kerem")).toBeTruthy();
+    await user.click(within(meeting).getByRole("link", { name: "İki haftalık görüşme" }));
+    await window_();
+    expect(address(router)).toBe(`${HOME}?ac=gorusme-9`);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^3\. Rakip fiyatları/ }));
+    await window_();
+    expect(address(router)).toBe(`${HOME}?ac=asama-7`);
+    await user.keyboard("{Escape}");
+    await gone();
+    await user.click(screen.getByRole("link", { name: /^Yeni çalışanımız raporu/ }));
+    expect(address(router)).toBe(`${HOME}/talepler`);
+  });
+
+  it("reads the hours of a week with the arrow keys, and has them all in a table", async () => {
+    const { user } = open(HOME);
+    const week = await screen.findByRole("slider", { name: "Hafta" });
+    expect(week.getAttribute("aria-valuetext")).toBe(
+      "21 Aralık haftası, 25 saat: newmill 16, newshift 9",
+    );
+    act(() => week.focus());
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(week.getAttribute("aria-valuetext")).toBe(
+      "7 Aralık haftası, 24 saat: newmill 16, newshift 8",
+    );
+    await user.keyboard("{Home}");
+    expect(week.getAttribute("aria-valuetext")).toMatch(/^14 Eylül haftası, 0 saat/);
+    const table = screen.getByRole("table", { name: "saat kazanıldı" });
+    expect(within(table).getAllByRole("row")).toHaveLength(16);
+  });
+
+  it("tells the news without a link where no page is yet", async () => {
+    open(HOME);
+    const news = await screen.findByRole("region", { name: "Son ziyaretinizden beri" });
+    expect(within(news).getByText("Rapor kendi sunum şablonumuzla gelsin")).toBeTruthy();
+    expect(within(news).queryByRole("link")).toBeNull();
+  });
+
+  it("has the door of the meeting on its day only", async () => {
+    open(HOME, "agency", "2027-01-05");
+    const door = await screen.findByRole("link", { name: "Google Meet ile katıl" });
+    expect(door.getAttribute("href")).toMatch(/^https:\/\/meet\.google\.com\//);
+  });
+
+  it("is whole on the first day: the note, the meeting, the plan, and the note can be put away", async () => {
+    const { user, sent } = open(HOME, "maker");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Sizi bekleyen konu yok" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Birlikte ilk gün")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Plan" })).toBeTruthy();
+    for (const name of ["Sizi bekleyenler", "Son ziyaretinizden beri", "saat kazanıldı"])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Google Meet ile katıl" })).toBeNull();
+    await user.click(
+      within(screen.getByRole("region", { name: "Size not" })).getByRole("button", {
+        name: "Notu kaldır",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Size not" })).toBeNull());
+    expect(sent).toEqual([{ path: "/api/c/hub/acts/put_letter_away", body: {} }]);
+  });
+
+  it("has one quiet line before anything is planned", async () => {
+    open(HOME, "none");
+    expect(await screen.findByText("Plan hazırlanıyor.")).toBeTruthy();
+  });
+});
+
 describe("a stage", () => {
   const PLAN = "/c/is-birligi/plan";
   it("opens from its mark and from its row, and a link and a reload hold it", async () => {

@@ -1,7 +1,7 @@
 // Plan: all products on one line of time, then each product with its stages, then the open tasks of both sides. One
 // product can be picked alone; the address keeps it (?urun=newshift).
 
-import type { HubPlan, HubTask } from "@hq/contracts";
+import type { HubPlan, HubStageShort, HubTask } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
@@ -242,7 +242,7 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
 }
 
 /** The agreed day, the day of the plan struck out when it moved, and the day asked for behind an arrow. */
-function StageDay({ stage }: { stage: Stage }) {
+export function StageDay({ stage }: { stage: HubStageShort }) {
   const day = dayOf(stage);
   return (
     <span className="flex items-center gap-2">

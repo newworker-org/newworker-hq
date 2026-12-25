@@ -1,6 +1,6 @@
 // The parts of the hub without a screen: the address of a window, days in words, the calendar file, what was typed, the week.
 
-import type { HubStageShort } from "@hq/contracts";
+import type { HubNews, HubStageShort, HubWait } from "@hq/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type HubWindow, readWindow, searchOf, writeWindow } from "./address.js";
 import {
@@ -12,6 +12,7 @@ import {
   mondayOf,
   placeInTime,
 } from "./dates.js";
+import { headline, hoursByProduct, newsLines } from "./glance.js";
 import { calendarFile } from "./ics.js";
 import { forgetTyped, keep } from "./kept.js";
 import { isSoon, lookOf, monthsIn, nextOf, spanOf, spread } from "./stages.js";
@@ -130,6 +131,62 @@ describe("the plan", () => {
     expect(spread([10, 12, 300], 29, 0, 310)).toEqual([10, 39, 300]);
     expect(spread([280, 300, 305], 29, 0, 310)).toEqual([252, 281, 310]);
     expect(spread([], 29, 0, 310)).toEqual([]);
+  });
+});
+
+describe("the main page", () => {
+  const by = { id: "p1", name: "Örnek Can", title: null, side: "ours" as const };
+  const wait = (kind: HubWait["kind"], no: number): HubWait => ({
+    ...{ kind, on: { kind: "stage", no, name: "Kabul" }, product: null },
+    ...{ since: "2026-12-23T11:00:00+03:00", due: null, date: null },
+  });
+  const line = (kind: HubNews["kind"], on: HubNews["on"], who = by): HubNews => ({
+    ...{ at: "2026-12-23T11:00:00+03:00", kind, by: who, on },
+  });
+  const stage = (no: number) => ({ kind: "stage" as const, no, name: `Aşama ${no}` });
+  const since = "2026-12-21T09:00:00+03:00";
+  it("says in one sentence what waits", () => {
+    expect(headline([])).toBe("Sizi bekleyen konu yok");
+    expect(headline([wait("date", 1)])).toBe("Bir konu onayınızı bekliyor");
+    expect(headline([wait("date", 1), wait("approval", 2)])).toBe("İki konu onayınızı bekliyor");
+    expect(headline([wait("date", 1), wait("answer", 2)])).toBe("İki konu sizi bekliyor");
+    expect(headline(Array.from({ length: 12 }, (_, i) => wait("task", i + 1)))).toBe(
+      "12 konu sizi bekliyor",
+    );
+  });
+  it("tells each thing once, five at most, and not what waits or what I did", () => {
+    const lines = [
+      line("stage_done", stage(1)),
+      line("stage_asked", stage(1)),
+      line("stage_asked", stage(2)),
+      line("request_sent", { kind: "request", no: 1, name: "Talep" }, { ...by, id: "me" }),
+      line("task_done", { kind: "task", no: 3, name: "Sonuç sayfası" }),
+      line("document_added", { kind: "document", no: 1, name: "Sonuç sayfası" }),
+      ...[4, 5, 6, 7, 8].map((no) => line("stage_done", stage(no))),
+    ];
+    const told = newsLines({ news: { since, lines }, waits: [wait("approval", 2)] }, "me");
+    expect(told.map((one) => `${one.kind} ${one.on.no}`)).toEqual([
+      "stage_done 1",
+      "document_added 1",
+      "stage_done 4",
+      "stage_done 5",
+      "stage_done 6",
+    ]);
+  });
+  it("has no news on a first visit", () => {
+    const lines = [line("stage_done", stage(1))];
+    expect(newsLines({ news: { since: null, lines }, waits: [] }, "me")).toEqual([]);
+  });
+  it("adds the measures of one product up, and keeps one of no product by its name", () => {
+    const made = hoursByProduct([
+      { measure: 1, name: "Arama", product: "newmill", hours: [1, 2] },
+      { measure: 2, name: "Okuma", product: "newmill", hours: [3, 4] },
+      { measure: 3, name: "Toplantı", product: null, hours: [5, 6] },
+    ]);
+    expect(made.map((one) => [one.product ?? one.name, one.hours])).toEqual([
+      ["newmill", [4, 6]],
+      ["Toplantı", [5, 6]],
+    ]);
   });
 });
 
