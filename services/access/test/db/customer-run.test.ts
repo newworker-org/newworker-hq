@@ -27,6 +27,7 @@ import {
   plants,
   QUICK,
   QUICK_WORK,
+  READ,
   says,
   siteList,
   WRITE,
@@ -210,6 +211,7 @@ describe("a whole run", () => {
       ["repair", 1, MODELS.gather],
       ["recheck", 4, MODELS.check],
       ["write", 5, MODELS.write],
+      ["recheck", 6, MODELS.check],
     ]);
     expect(await owner("select tally from case_run where id = $1", [id])).toEqual([
       {
@@ -235,10 +237,30 @@ describe("a whole run", () => {
     }
     // Each talk of the checker begins with its order alone.
     const first = of(MODELS.check).filter((r) => wordsOf(r).length === 1);
-    expect(first).toHaveLength(3);
+    expect(first).toHaveLength(4);
     expect(of(MODELS.write).map((r) => JSON.stringify(r.system))).toEqual([
       expect.stringContaining("# Writer"),
     ]);
+  });
+
+  it("holds the writer's lines against what they name, without web, and nobody writes the fallen one again", async () => {
+    await ordered();
+    w.plays(...ALL);
+    await works();
+    const tools = (r: (typeof w.fake.sent)[number]) =>
+      ((r.tools ?? []) as { name: string }[]).map((t) => t.name);
+    const byChecker = w.fake.sent.filter((r) => r.model === MODELS.check);
+    expect(new Set(byChecker.map((r) => tools(r).join()))).toEqual(
+      new Set(["search,open,hand_in", "hand_in"]),
+    );
+    const last = w.fake.sent.at(-1);
+    if (!last) throw new Error("nothing was sent");
+    expect([last.model, tools(last)]).toEqual([MODELS.check, ["hand_in"]]);
+    const order = JSON.stringify(last.messages);
+    for (const words of ["Teslim süresini konuşun.", "fiyatlarını yüzde 12 artırdı"])
+      expect(order).toContain(words);
+    expect(order).toContain("Fiyattan önce teslim süresine bakıyor.");
+    expect(w.fake.sent.filter((r) => r.model === MODELS.write)).toHaveLength(1);
   });
 
   it("costs what its steps cost, and HQ's own count without a name says the same", async () => {
@@ -295,12 +317,12 @@ describe("a repair", () => {
   it("may find nothing: then the file says so, and the run goes on to its end", async () => {
     const { id, caseId } = await ordered();
     const done = hand({ done: true });
-    w.plays(...QUICK, ...GATHER, ...CHECK, done, done, ...WRITE);
+    w.plays(...QUICK, ...GATHER, ...CHECK, done, done, ...WRITE, ...READ);
     await works();
     expect((await state(id))?.state).toBe("done");
     expect(await claims(caseId)).toEqual([
       ...FOUND.slice(0, 6),
-      ...["7 second_plant unknown ", "8 reading_idea guess ", "9 reading_first_words guess "],
+      ...["7 second_plant unknown ", ...LINES],
     ]);
   });
   it("may have nothing to add where another claim answers the question already", async () => {
@@ -313,7 +335,7 @@ describe("a repair", () => {
     const done = hand({ done: true });
     w.plays(
       ...[...QUICK, search, news, hand(more), a, b, c, hand({ checks, done: true })],
-      ...[hand({ checks: says("holds", 6), done: true }), done, done, ...WRITE],
+      ...[hand({ checks: says("holds", 6), done: true }), done, done, ...WRITE, ...READ],
     );
     await works();
     expect((await state(id))?.state).toBe("done");

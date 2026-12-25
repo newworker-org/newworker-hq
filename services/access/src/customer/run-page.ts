@@ -52,7 +52,9 @@ const many = (n: number) => n.toLocaleString("tr-TR");
 const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
 
 // ---------- words ----------
-const PART: Record<StepShown["part"], string> = {
+/** A part of the run as its page names it. What the checker does after the writer is a part of its own. */
+type Shown = StepShown["part"] | "lines";
+const PART: Record<Shown, string> = {
   door: "Müşterinin listeleri",
   quick: "Hızlı bakış",
   gather: "Bilgi toplama",
@@ -60,6 +62,7 @@ const PART: Record<StepShown["part"], string> = {
   repair: "Düzeltme",
   recheck: "Düzeltilenin denetimi",
   write: "Yazım",
+  lines: "Yazılanların denetimi",
   file: "Kapanış",
 };
 const SERVICE: Record<string, string> = {
@@ -282,13 +285,21 @@ function did(s: StepShown, asked: Asked): Part {
   }
 }
 
+/** Which part of the page a step belongs to. */
+function partIn(steps: readonly StepShown[]): (s: StepShown) => Shown {
+  const written = steps.find((s) => s.part === "write")?.n ?? Number.POSITIVE_INFINITY;
+  return (s) => (s.part === "recheck" && s.n > written ? "lines" : s.part);
+}
+/** The part it works on, or worked on last. */
+const lastPart = (steps: readonly StepShown[]) => steps.slice(-1).map(partIn(steps))[0];
+
 /** One part of the run: its steps in their order, its time and its cost. */
 function partsOf(r: RunShown, time: (at: string) => string) {
   const asked = askedBy(r.steps);
-  const order = [...new Set(r.steps.map((s) => s.part))];
-  const last = r.steps.at(-1)?.part;
-  return order.map((part) => {
-    const mine = r.steps.filter((s) => s.part === part);
+  const of = partIn(r.steps);
+  const last = lastPart(r.steps);
+  return [...new Set(r.steps.map(of))].map((part) => {
+    const mine = r.steps.filter((s) => of(s) === part);
     const isNow = r.stands.state === "running" && part === last;
     return html`<details class="part"${raw(isNow ? " open" : "")}><summary><span><span>${PART[part]}${isNow && html`<span class="tag warn">sürüyor</span>`} <span class="label">${many(mine.length)} adım</span></span><b>${lasted(sum(mine.map((s) => s.ms ?? 0)))}</b><b>${usd(sum(mine.map((s) => Number(s.usd))))}</b></span></summary><div class="in"><ol class="steps">${mine.map(
       (s) =>
@@ -299,7 +310,7 @@ function partsOf(r: RunShown, time: (at: string) => string) {
 
 // ---------- what a person has to know ----------
 /** Every part of a finished file. A part that isn't done when a run stops is said. */
-const TO_THE_FILE = ["quick", "gather", "check", "write"] as const;
+const TO_THE_FILE: readonly Shown[] = ["quick", "gather", "check", "write", "lines"];
 /** The ends after which the rest is still to do. */
 const isCut = ({ state, reason }: RunStands) =>
   state === "failed" || (state === "stopped" && reason !== "rule" && reason !== "below_line");
@@ -323,8 +334,9 @@ function toKnow(r: RunShown): Html[] {
   ]);
   const depth = stands.goal === "card" ? "quick" : setup.depth;
   const open = team.questions.filter((q) => isAsked(q.depth, depth) && !has.has(q.key));
-  const isDone = (part: string) => steps.some((s) => s.part === part && saidIn(s).done);
-  const later = steps.reduce((at, s) => Math.max(at, TO_THE_FILE.indexOf(s.part as "quick")), -1);
+  const of = partIn(steps);
+  const isDone = (part: Shown) => steps.some((s) => of(s) === part && saidIn(s).done);
+  const later = steps.reduce((at, s) => Math.max(at, TO_THE_FILE.indexOf(of(s))), -1);
   const undone = TO_THE_FILE.filter(
     (part, i) =>
       (part !== "quick" || later < 0) &&
@@ -416,6 +428,7 @@ export function runPage(r: RunShown, here: RunsHere | null, style: string): stri
   const waited = stands.seconds === null ? 0 : stands.seconds * 1000 - worked;
   const { searches } = (r.tally ?? {}) as Partial<Tally>;
   const know = toKnow(r);
+  const now = lastPart(r.steps);
   const mayGoOn = isCut(stands) && r.hasWords && stands.reason !== "case_closed" && here !== null;
   const row = (name: string, value: Part) => html`<dt>${name}</dt><dd>${value}</dd>`;
   return write(html`<!doctype html>
@@ -427,7 +440,7 @@ ${again && html`<meta http-equiv="refresh" content="${AGAIN_SECONDS};url=/cases/
 <h1>${r.case.name}</h1>
 <p class="under"><a href="/cases/${r.case.id}">Dosyayı aç</a></p>
 <section class="answer">
-<h2>${says}${stands.state === "running" && r.steps.at(-1) && `: ${PART[(r.steps.at(-1) as StepShown).part]}`}</h2>
+<h2>${says}${stands.state === "running" && now && `: ${PART[now]}`}</h2>
 <p class="big">${stands.seconds !== null && `${lasted(stands.seconds * 1000)}, `}${many(stands.lookups)} bakış, ${dollars(stands.usd)}. Sınır ${dollars(stands.limitUsd)}.</p>
 ${(since || next) && html`<p>${since && `${minute(time(since))} tarihinden beri. `}${next}</p>`}
 ${Number(r.held) > 0 && html`<p class="label">Bunun ${dollars(r.held)}lık kısmı yoldaki çağrılar için ayrıldı, harcanmayanı geri gelir.</p>`}

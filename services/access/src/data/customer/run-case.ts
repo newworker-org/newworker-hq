@@ -38,6 +38,8 @@ export type RunClaim = Carrier & {
   searched: string[] | null;
   /** The numbers of the claims it rests on. */
   restsOn: number[];
+  /** The lines of the profile it rests on, by key. */
+  profileLines: string[];
   /** It was handed in by this run. */
   mine: boolean;
 };
@@ -107,6 +109,7 @@ async function claimsOf(tx: CustomerTx, caseId: string, runId: string): Promise<
   const rest = await tx.query<Rest>(
     `select c.id::text, c.text, c.absent, c.event, c.happened_on::text as "happenedOn", c.source_address as address,
             c.source_title as title, c.source_date::text as day, c.quote, c.basis, c.looked_at as "lookedAt", c.searched,
+            coalesce(c.profile_lines, '{}') as "profileLines",
             coalesce(c.run_id = $2, false) as mine,
             (select k.saw from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as saw
        from case_claim c where c.case_id = $1 order by c.no`,

@@ -832,7 +832,7 @@ describe("what the writer says", () => {
       "Örnek Ambalaj cam kavanoz üretiyor",
     );
     expect(seen(written)).not.toMatch(/Sizin söyledikleriniz|reading_/);
-    expect(seen(written)).toContain("3 yorum yazdı, 4 dakika");
+    inOrder(seen(written), "3 yorum yazdı, 4 dakika", "3 yorum denetledi, 1 dakika");
   });
 
   it("each reason leads to its claim, with the page behind it", () => {
@@ -954,6 +954,24 @@ describe("what the writer says", () => {
     inOrder(text, "Önerimiz", "Geri çekildi: denetçi doğrulamadı.", "Puan\n");
     inOrder(words(html.slice(html.indexOf("Kim</h3>"))), "Önceki yorumumuz", "Karşınızda küçük");
     expect(opened(html, "Karşınızda küçük")).toContain("Dayandığı cümlelerin hiçbirinde ay yok.");
+  });
+
+  it("a line the checker hasn't looked at yet isn't shown as ours, and the page says that it waits", () => {
+    const html = page({
+      ...written,
+      written: (w) => {
+        const lines = w.claims.filter((c) => c.question.startsWith("reading_")).map((c) => c.id);
+        w.checks = w.checks.filter((k) => !lines.includes(k.claim_id));
+      },
+    });
+    const text = closed(html);
+    expect(text).not.toMatch(/Karşınızda küçük|Yıllık fiyatı şimdi|Yeni kavanoz fiyatınızı/);
+    inOrder(text, "Önerimiz", "Yazıldı, ama denetçi henüz bakmadı.", "Telefonda ilk cümle");
+    expect(text).not.toContain("Geri çekildi");
+    // Its part begins with a fact, as if there were no line. The line itself waits inside, with its mark.
+    const part = words(html.slice(html.indexOf("Kim</h3>")));
+    inOrder(part, "Denetlenmemiş yorumumuz", "Karşınızda küçük", "denetlenmedi");
+    expect(part.slice(0, part.indexOf("Karşınızda"))).not.toContain("Önceki");
   });
 
   it("a later file of the writer takes the place of the earlier one", () => {

@@ -432,10 +432,10 @@ export function casePage(w: WrittenCase, customer: Names, look: Look): string {
 
   // ---- what the writer says ----
   const saysOn = (about: string) => w.claims.filter((c) => c.question === READING + about);
-  /** The newest line about this, while it and every claim it rests on still stand. */
+  /** The newest line about this, while the checker says that it holds and every claim it rests on still stands. */
   const lineOn = (about: string) => {
     const newest = saysOn(about).at(-1);
-    if (!newest || newest.erased_at !== null || fell(newest)) return null;
+    if (!newest || newest.erased_at !== null || checkOf(newest)?.verdict !== "holds") return null;
     const stands = under(newest).every((c) => {
       if (!c) return false;
       const verdict = checkOf(c)?.verdict ?? null;
@@ -605,7 +605,10 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       );
     const missing = fresh.filter((c) => c.mark === "unknown");
     const line = lineOn(key);
-    const older = saysOn(key).filter((c) => c !== line);
+    const unread = saysOn(key)
+      .slice(-1)
+      .filter((c) => !checkOf(c));
+    const older = saysOn(key).filter((c) => c !== line && !unread.includes(c));
     // A fact the answer above holds already would be a link here, and a guess is no first line while a fact is there.
     const sourced = known.filter((c) => c.mark === "sourced");
     const lead =
@@ -625,6 +628,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       facts.length > 0 ? some(`B${nothing}`, notFound) : notFound.map((c) => claim(c)),
       some(`Denetimi geçemeyen ${few(failed.length)} bilgi`, failed),
       some(`Yerine yenisi gelen ${few(old.length)} eski bilgi`, old),
+      some("Denetlenmemiş yorumumuz", unread),
       older.length > 0 &&
         fold(
           `Önceki ${older.length === 1 ? "" : `${older.length} `}yorumumuz`,
@@ -632,7 +636,7 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
           "rest",
         ),
     ];
-    return html`<section><h3>${name}</h3>${mine.length === 0 && html`<p class="gone">Henüz bakılmadı.</p>`}${lead && claim(lead)}${facts.length + notFound.length + failed.length + old.length + older.length > 0 && fold(title.join(", ") || "Eski bilgiler", all, "rest")}</section>`;
+    return html`<section><h3>${name}</h3>${mine.length === 0 && html`<p class="gone">Henüz bakılmadı.</p>`}${lead && claim(lead)}${facts.length + notFound.length + failed.length + old.length + older.length + unread.length > 0 && fold(title.join(", ") || (unread.length > 0 ? "Diğerleri" : "Eski bilgiler"), all, "rest")}</section>`;
   };
   /** What people said, by who said it. A question's key says nothing about that: the next version may name it anew. */
   const saidBy = (side: "theirs" | "ours") => w.claims.filter((c) => c.who.startsWith(`${side}:`));
@@ -646,8 +650,10 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
   const sayings = (title: string, these: Claim[]) =>
     these.length > 0 &&
     html`<section><h3>${title}</h3>${these.map((c) => html`<p class="asked">${asked(c.question)}</p>${claim(c)}`)}</section>`;
-  /** What a later look replaced needs no check any more. */
-  const waiting = w.claims.filter((c) => unchecked(c) && current.has(c.id)).length;
+  /** What a later look replaced needs no check any more. A line of the writer says it in its own place. */
+  const waiting = w.claims.filter(
+    (c) => unchecked(c) && current.has(c.id) && !isReading(c.question),
+  ).length;
 
   // ---- the history ----
   // What agents and people did, when they did it. What the system does by itself stands behind the work it follows.
@@ -661,8 +667,10 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
       x.at >= l.at && x.at < next && x.who === l.who;
     const checked = w.checks.filter(within);
     const bad = checked.filter((k) => k.verdict !== "holds").length;
+    const isOnLines =
+      checked.length > 0 && checked.every((k) => isReading(claims.get(k.claim_id)?.question ?? ""));
     const what = l.result?.startsWith("checks")
-      ? `${checked.length} bilgi denetledi${bad > 0 ? `, ${bad} tanesini doğrulayamadı` : ""}`
+      ? `${checked.length} ${isOnLines ? "yorum" : "bilgi"} denetledi${bad > 0 ? `, ${bad} tanesini doğrulayamadı` : ""}`
       : `${w.claims.filter(within).length} ${l.result?.startsWith("reading") ? "yorum" : "bilgi"} yazdı`;
     return {
       ...{ at: l.at, done: l.ended_at, who: l.who, what: what + minutes(l.ms) },
@@ -812,11 +820,11 @@ ${heldBack(a)}${second && html`<p>${second}</p>`}${canFall(a) > 0 && html`<p>${t
     const line = lineOn(o.key);
     if (line) return label(o.name, html`<div class="says">${claim(line)}</div>`);
     const newest = saysOn(o.key).at(-1);
-    const why =
-      newest && fell(newest)
-        ? "denetçi doğrulamadı"
-        : "dayandığı bir bilgi bugün doğrulanmış değil";
-    return newest && label(o.name, html`<p class="gone">Geri çekildi: ${why}.</p>`);
+    if (!newest) return undefined;
+    const why = !checkOf(newest)
+      ? "Yazıldı, ama denetçi henüz bakmadı."
+      : `Geri çekildi: ${fell(newest) ? "denetçi doğrulamadı" : "dayandığı bir bilgi bugün doğrulanmış değil"}.`;
+    return label(o.name, html`<p class="gone">${why}</p>`);
   });
   const people = w.claims.filter(
     (c) =>

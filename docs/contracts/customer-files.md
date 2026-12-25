@@ -177,6 +177,7 @@ A file full of true sentences doesn't say what they mean for the customer. So a 
 - **It is marked as our reading and gives no point.** It is saved as a guess about the question `reading_<key>`, tied to its claims with `rests_on`, so no question of a team may begin with `reading_`. The score and the state stay as they are.
 - **The page takes a line back by itself** when a claim it rests on falls, is replaced or is erased. The ground is followed all the way down: a line on a guess goes with the page under that guess, also when nobody has checked that page or the checker could not open it. The newest line about a thing counts, never an older one in its place.
 - **The lines of `profile.yaml` it names are kept with it,** by key (`case_claim.profile_lines`). The page shows their words as "Sizin hakkınızda", with the address the profile gives.
+- **The page shows a line only when the checker says that it holds.** So a line that was handed in by a command needs a `checks/1` too, with its number. Until then the page says that it waits, and a line that fell is taken back. A run does this look by itself ([case-run.md](../case-run.md)).
 - A part with nothing to say is left out. The command names the parts that have no line.
 
 ## A case as a file

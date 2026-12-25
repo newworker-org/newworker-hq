@@ -10,6 +10,7 @@ export const claim = (no: number, more: Partial<RunClaim> = {}): RunClaim => ({
   ...{ value: null, aboutPerson: null, words: "", text: `Cümle ${no}.`, absent: false },
   ...{ event: null, happenedOn: null, address: `${SITE}/${no}`, title: `Sayfa ${no}`, day: null },
   ...{ quote: `söz ${no}`, basis: null, lookedAt: null, searched: null, restsOn: [], mine: true },
+  profileLines: [],
   ...more,
 });
 export const guess = (no: number, restsOn: number[], more: Partial<RunClaim> = {}) =>
@@ -17,6 +18,9 @@ export const guess = (no: number, restsOn: number[], more: Partial<RunClaim> = {
     ...{ mark: "guess", address: null, title: null, quote: null, basis: "Öyle duruyor.", restsOn },
     ...more,
   });
+/** A line of the writer of this run. */
+export const line = (no: number, restsOn: number[], more: Partial<RunClaim> = {}) =>
+  guess(no, restsOn, { question: "reading_idea", who: "agent:writer", ...more });
 export const runCase = (more: Partial<RunCase> = {}): RunCase => ({
   ...{ name: "Örnek Ambalaj", address: SITE, otherNames: [], fields: {}, mode: "list" },
   ...{ today: "2026-12-25", state: "reading", kind: "working", asks: null },

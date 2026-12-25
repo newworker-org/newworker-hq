@@ -6,7 +6,7 @@
 //   gather   the finished file, in the same talk
 //   check    somebody else opens the pages again, a few claims at a time, each time in an empty talk
 //   repair   what fell goes back to the researcher, once, in their own talk. "recheck" looks at what they hand in
-//   write    what the claims that stand mean for the customer
+//   write    what the claims that stand mean for the customer. A last "recheck" holds those lines against them
 //   file     the end: the last score moves the case
 
 import { isPerson } from "../customer/current.js";
@@ -61,12 +61,15 @@ export function whatNext(
   }
 
   const nextTalk = Math.max(RESEARCH, ...steps.map((s) => s.talk ?? 0)) + 1;
-  const about = toCheck(c, steps, most);
+  const asked = new Set(steps.flatMap((s) => saidIn(s).about ?? []));
+  const about = toCheck(c, asked, most);
   if (about.length > 0)
     return { do: "talk", part: did("repair") ? "recheck" : "check", talk: nextTalk, about };
   if (!did("repair") && toRepair(c).claims.length > 0)
     return { do: "talk", part: "repair", talk: RESEARCH };
   if (!did("write") && agentOf(c, "write")) return { do: "talk", part: "write", talk: nextTalk };
+  const lines = writersLines(c, asked);
+  if (lines.length > 0) return { do: "talk", part: "recheck", talk: nextTalk, about: lines };
   return { do: "finish" };
 }
 
@@ -87,9 +90,8 @@ const counts = (k: RunClaim) =>
  * The next claims for the checker. Those of one page go together, so it is opened once. A conclusion opens no page and
  * waits for the claims it rests on. The checker may leave one out, and then nobody is asked again: it gives no point.
  */
-function toCheck(c: RunCase, steps: readonly StepSaid[], most: number): number[] {
+function toCheck(c: RunCase, asked: ReadonlySet<number>, most: number): number[] {
   const open = c.claims.filter((k) => counts(k) && k.verdict === null);
-  const asked = new Set(steps.flatMap((s) => saidIn(s).about ?? []));
   const facts = open.filter((k) => k.mark === "sourced");
   if (facts.length === 0)
     return open
@@ -106,6 +108,16 @@ function toCheck(c: RunCase, steps: readonly StepSaid[], most: number): number[]
     if (batch.length === 0 || batch.length + mine.length <= most) batch.push(...mine);
   return batch.slice(0, most).toSorted((a, b) => a - b);
 }
+
+/**
+ * What this run's writer wrote, for the checker. The page shows a line only when it holds (src/customer/page.ts). One that
+ * falls is left out: nobody writes it again.
+ */
+const writersLines = (c: RunCase, asked: ReadonlySet<number>) =>
+  c.claims
+    .filter((k) => k.mine && isReading(k.question) && !k.erased && k.grounded)
+    .filter((k) => k.verdict === null && !asked.has(k.no))
+    .map((k) => k.no);
 
 /** The last answer to each signal and each rule. */
 export const answersNow = (c: Pick<RunCase, "answers">) => [

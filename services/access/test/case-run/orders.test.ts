@@ -11,7 +11,7 @@ import {
   writeOrder,
 } from "../../src/case-run/orders.js";
 import { toRepair } from "../../src/case-run/steps.js";
-import { claim, guess, runCase, SITE } from "./sample-run.js";
+import { claim, guess, line, runCase, SITE } from "./sample-run.js";
 
 /** The things between two marks, read as whoever gets them reads them. */
 const listed = (text: string, mark = "claims", nth = 0): Record<string, unknown>[] => {
@@ -182,6 +182,24 @@ describe("an order for the checker", () => {
   });
   it("lets it open the pages of its claims", () => {
     expect(knows).toEqual([`${SITE}/1`, `${SITE}/x`]);
+  });
+  it("gives a line of the writer with its reason, its claims and the lines of the profile it names", () => {
+    const written = line(4, [1, 3], { basis: "Fiyat arttı.", profileLines: ["price-first"] });
+    const last = checkOrder({ ...c, claims: [...c.claims, written] }, [written], 0);
+    expect(listed(last.text)).toEqual([
+      {
+        ...{ claim: 4, text: "Cümle 4.", how: "Fiyat arttı." },
+        rests_on: [
+          { claim: 1, text: "Cümle 1.", quote: "söz 1", mark: "sourced", day: "2026-12-01" },
+          { claim: 3, text: "Cümle 3.", mark: "guess" },
+          { profile: "Fiyattan önce teslim süresine bakıyor." },
+        ],
+      },
+    ]);
+    // It opens nothing, so it isn't told which sites stay closed. What the line is for isn't said either.
+    expect(last.knows).toEqual([]);
+    expect(last.text).toContain("lookups: 0");
+    expect(last.text).not.toMatch(/closed_hosts|reading_|idea|writer|price-first/);
   });
 });
 
