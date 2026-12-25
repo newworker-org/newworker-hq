@@ -16,6 +16,10 @@ export type Seen = {
   channels: string[];
   /** The films that stand on it, its own files and those of a film site, each with the heading above it. */
   films: Link[];
+  /** The links inside the page, outside its menu, those in its text first. To any site. */
+  links: Link[];
+  /** Its large pictures: how many say nothing, and the words the others carry. What a picture shows is not read. */
+  pictures: { silent: number; said: string[] };
 };
 export type Asked = { address: string; at: string };
 /** Where the address led, and what its server answered. */

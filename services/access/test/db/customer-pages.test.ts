@@ -61,7 +61,15 @@ const WORDS = "Örnek Ambalaj ikinci fabrikasını açtı.";
 const page = (address: string, more: object = {}): Look => ({
   ...{ address, at: AT, opened: "content", final: address, status: 200 },
   ...{ title: "Örnek sayfa", date: "2026-11-03T09:00:00+03:00", changed: null },
-  ...{ text: WORDS, menu: [], channels: [], films: [], ...more },
+  ...{
+    text: WORDS,
+    menu: [],
+    channels: [],
+    films: [],
+    links: [],
+    pictures: { silent: 0, said: [] },
+    ...more,
+  },
 });
 const RESEARCHER = "agent:researcher";
 const kept = async (id: string | null) =>

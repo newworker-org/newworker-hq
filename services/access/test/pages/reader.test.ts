@@ -103,10 +103,61 @@ describe("the page reader", () => {
         { address: "http://www.ornek-marka.example/film.webm", words: "Ustamız anlatıyor" },
         { address: "https://www.youtube.com/embed/ornek", words: "Ustamız anlatıyor" },
       ],
+      ...{ links: [], pictures: { silent: 0, said: [] } },
     });
     // One page, and nothing that stands on it.
     expect(askedAt()).toEqual(["www.ornek-marka.example/robots.txt", "www.ornek-marka.example/tr"]);
     expect(asked.every((a) => a.agent === CONFIG.userAgent)).toBe(true);
+  });
+
+  it("names the links inside a page, those in its text first, each once and no more than so many", async () => {
+    const list = Array.from(
+      { length: 60 },
+      (_, i) => `<li><a href="/haber/${i}">Haber ${i}</a></li>`,
+    );
+    sites = {
+      "ornek-dergi.example/": page(
+        `<div class="has-menu"><nav><a href="/">Ana sayfa</a><a href="/reklam">Reklam</a></nav>
+         <div><a href="/yan">Yanda duran yazı</a></div>
+         <main><p>${LONG}</p>
+           <a href="/ornek-film"><img src="/k.jpg" width="80"></a>
+           <h2><a href="/ornek-film#ust">Örnek Marka'nın yeni filmi</a></h2>
+           <p>Marka <a href="https://ornek-marka.example/tr">kendi sitesinde</a> anlatıyor, <a href="/ornek-film">devamı</a>.
+             <a href="https://www.instagram.com/ornek">Kanal</a> <a href="mailto:a@ornek.example">Yazın</a> <a href="#ust">Yukarı</a></p>
+           <p><a href="/reklam">Reklam</a></p></main>
+         <ul>${list.join("")}</ul></div>`,
+      ),
+    };
+    const look = await start().open("http://ornek-dergi.example/", doors());
+    const links = look.opened === "content" ? look.links : [];
+    expect(links.slice(0, 5)).toEqual([
+      { words: "Örnek Marka'nın yeni filmi", address: "http://ornek-dergi.example/ornek-film" },
+      { words: "kendi sitesinde", address: "https://ornek-marka.example/tr" },
+      { words: "Yanda duran yazı", address: "http://ornek-dergi.example/yan" },
+      { words: "Haber 0", address: "http://ornek-dergi.example/haber/0" },
+      { words: "Haber 1", address: "http://ornek-dergi.example/haber/1" },
+    ]);
+    expect(links).toHaveLength(40);
+  });
+
+  it("counts the large pictures that say nothing, and gives the words of those that do", async () => {
+    sites = {
+      "ornek-marka.example/": page(
+        `<header><img src="/logo.png" width="600"></header><main><p>${LONG}</p>
+         <article><header><img src="/afis.jpg" width="1200" height="600"></header></article>
+         <picture><source srcset="/a-400.webp 400w, /a-1600.webp 1600w"><img src="/a.jpg" alt=""></picture>
+         <img src="/kampanya.jpg" srcset="/k.jpg 1600w" alt="Kış boyunca iki al bir öde">
+         <img src="/kampanya-2.jpg" srcset="/k.jpg 1600w" alt="Kış boyunca iki al bir öde">
+         <div style="background-image: url('/zemin.jpg')"></div>
+         <img src="/simge.svg" width="900"><img src="/kucuk.jpg" width="80"><img src="data:image/gif;base64,R0lGOD" width="900">
+         <div hidden><img src="/gizli.jpg" width="1200"></div></main>`,
+      ),
+    };
+    const look = await start().open("http://ornek-marka.example/", doors());
+    expect(look).toMatchObject({
+      opened: "content",
+      pictures: { silent: 3, said: ["Kış boyunca iki al bir öde"] },
+    });
   });
 
   it("reads a page in the letters and the packing its server chose", async () => {
