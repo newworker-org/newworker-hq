@@ -99,26 +99,24 @@ describe("before anything is opened", () => {
     expect(closed(page())).not.toMatch(/cevabını bulamadık/);
   });
 
+  /** The rule only a person may look up, as an agent answered it. */
+  const at = "https://ornek-ilan.example/ara";
+  const toLookUp = (...stops: ClaimsFile["stops"]): Change => ({
+    claims: (f) => {
+      f.stops = stops;
+    },
+    version: withLookUp,
+  });
+  const OURS = "adresinde arayın, bizim programlarımız oraya giremiyor.";
+
   it("a rule only a person may look up is one short step with its address, and no warning", () => {
-    const at = "https://ornek-ilan.example/ara";
-    const change: Change = {
-      claims: (f) => {
-        f.stops = [
-          { rule: "bankrupt", answer: "unknown", claims: [], why: "Site programlara kapalı." },
-        ];
-      },
-      version: (v) => {
-        for (const r of v.team.stop_rules) if (r.key === "bankrupt") r.look_up = at;
-      },
-    };
+    const why = "Site programlara kapalı.";
+    const change = toLookUp({ rule: "bankrupt", answer: "unknown", claims: [], why });
     const html = page(change);
     inOrder(
       closed(html),
       "Aramadan önce siz kontrol edin",
-      "İflas etmiş:",
-      "adını",
-      "ornek-ilan.example",
-      "adresinde arayın, bizim programlarımız oraya giremiyor.",
+      ...[`İflas etmiş. ${why} Bakılacak yer:`, "ornek-ilan.example/ara"],
       "Puan\n",
     );
     expect(html).toContain(`href="${at}"`);
@@ -126,6 +124,43 @@ describe("before anything is opened", () => {
     // A person looked: it is an answer like any other, and the step is gone.
     const looked = page({ ...change, told: { key: "bankrupt", answer: "no", text: "Kayıt yok." } });
     expect(words(looked)).not.toContain("siz kontrol edin");
+  });
+
+  it("that step says the answer's own words, with the name and the place to look for", () => {
+    const step = (why: string) =>
+      page(toLookUp({ rule: "bankrupt", answer: "unknown", claims: [], why }));
+    // The rule's own site is a link where the words name it.
+    const own = "“Örnek Ambalaj Sanayi A.Ş.” adını ornek-ilan.example’de arayın.";
+    inOrder(
+      closed(step(own)),
+      "İflas etmiş. “Örnek Ambalaj Sanayi A.Ş.” adını\nornek-ilan.example\n’de arayın.\n",
+    );
+    expect(step(own)).toContain(`href="${at}"`);
+    expect(words(step(own))).not.toContain("Bakılacak yer");
+    // Another site stands there as plain words: nobody checks what an "unknown" says.
+    const other = "“Örnek Ambalaj” adını ornek-banka.example’de arayın.";
+    expect(closed(step(other))).toContain(`İflas etmiş. ${other}\n`);
+    expect(step(other)).not.toMatch(/href="[^"]*(ornek-banka|ornek-ilan)/);
+    // Nobody answered: then the step has our own sentence.
+    inOrder(closed(page(toLookUp())), "İflas etmiş: “Örnek Ambalaj” adını", OURS);
+  });
+
+  it("a no that a page proves needs no look, and the look comes back when the check turns it down", () => {
+    const why = "Kamu kuruluşu, iflas edemez.";
+    const change = toLookUp({ rule: "bankrupt", answer: "no", claims: ["a"], why });
+    expect(words(page(change))).not.toContain("siz kontrol edin");
+    const fell = page({
+      ...change,
+      checks: (f) => {
+        for (const c of f.checks) if (c.claim === 1) c.verdict = "does_not_hold";
+      },
+    });
+    inOrder(
+      closed(fell),
+      "Aramadan önce siz kontrol edin",
+      "İflas etmiş: “Örnek Ambalaj” adını",
+      OURS,
+    );
   });
 
   it("films nobody saw are named with their page, for somebody to watch before the first call", () => {
@@ -471,6 +506,47 @@ describe("the score", () => {
     );
     // One question needs no word about which one is enough.
     expect(text).not.toContain("tek başına yeter");
+  });
+
+  /** The question is about people the reader may know, so it says whom it means. */
+  const withNames = (
+    more?: NonNullable<Change>["claims"],
+    checks?: NonNullable<Change>["checks"],
+  ): Change => ({
+    claims: (f) => {
+      for (const s of f.signals) if (s.signal === "steady") s.answer = "half";
+      more?.(f);
+    },
+    version: (v) => {
+      for (const s of v.team.score.flatMap((p) => p.signals))
+        if (s.key === "our_share") s.names_from = ["owner"];
+    },
+    ...(checks && { checks }),
+  });
+  const ASKED = "Bu tedarikçiden alımınız toplamın dörtte birinden fazla mı?";
+
+  it("under the question stand the names it is about: the brand's and what the claims found", () => {
+    expect(closed(page(withNames()))).toContain(`${ASKED}\nÖrnek Ambalaj, Örnek Holding\n`);
+    // The same company stands there once, with its form or without.
+    const more = withNames((f) => {
+      const [owner] = f.claims;
+      if (!owner) return;
+      for (const [i, value] of ["Örnek Holding A.Ş.", "Örnek Cam", null].entries())
+        f.claims.push({ ...owner, key: `n${i}`, value });
+    });
+    expect(closed(page(more))).toContain(`${ASKED}\nÖrnek Ambalaj, Örnek Holding, Örnek Cam\n`);
+  });
+
+  it("only a name with a page that nobody turned down stands there, and the brand's never alone", () => {
+    const none = `${ASKED}\n“Dörtte birden fazla”`;
+    const guessed = withNames((f) => {
+      if (f.claims[0]) f.claims[0].mark = "guess";
+    });
+    expect(closed(page(guessed))).toContain(none);
+    const fell = withNames(undefined, (f) => {
+      for (const c of f.checks) if (c.claim === 1) c.verdict = "does_not_hold";
+    });
+    expect(closed(page(fell))).toContain(none);
   });
 
   /** An agent proved half of "steady", and only the customer knows the rest. The other 15 open points wait on "our_share". */

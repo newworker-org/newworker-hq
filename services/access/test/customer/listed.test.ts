@@ -1,10 +1,22 @@
 // A stop rule that code answers from one of the customer's own lists (src/customer/listed.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { findListed, saysOf } from "../../src/customer/listed.js";
+import { eachOnce, findListed, saysOf } from "../../src/customer/listed.js";
 
 const entry = (name: string, address?: string) => ({ name, ...(address ? { address } : {}) });
 const brand = (names: string[], address: string | null = null) => ({ names, address });
+
+describe("names in a row", () => {
+  it("each company once, as it was first written, with its form or without", () => {
+    expect(
+      eachOnce([
+        ...["Örnek Saat", "Örnek Holding A.Ş.", "ÖRNEK HOLDİNG", "Örnek Holding"],
+        ...["Örnek Saat Sanayi ve Ticaret A.Ş.", "Örnek Holding Cam", " ", "A.Ş."],
+      ]),
+    ).toEqual(["Örnek Saat", "Örnek Holding A.Ş.", "Örnek Holding Cam", "A.Ş."]);
+    expect(eachOnce([])).toEqual([]);
+  });
+});
 
 describe("a brand on a list", () => {
   it.each<[string, string, string]>([

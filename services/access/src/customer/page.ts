@@ -14,7 +14,8 @@ import { isPerson, lostGround, placesOf } from "./current.js";
 import { flowOf } from "./flow.js";
 import { type Signal, type StopRule, teamFile, type VersionFile } from "./forms.js";
 import { Html, html, type Part, raw, write } from "./html.js";
-import { looksOf } from "./looks.js";
+import { eachOnce } from "./listed.js";
+import { looksOf, sitesIn } from "./looks.js";
 import { CSS, FORMS } from "./page-look.js";
 import { withPhones } from "./phone.js";
 import { isReading, READING, whyNot } from "./reading.js";
@@ -999,6 +1000,19 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     ? toAsk.toSorted((a, b) => Number(b.signal === asks) - Number(a.signal === asks))
     : [];
   const alone = tag("tek başına yeter");
+  /** Whom a question is about: the brand, and the names our claims found. The brand alone says nothing new. */
+  const namesFor = (s: Signal) => {
+    const found = w.claims.filter(
+      (c) =>
+        s.names_from?.includes(c.question) &&
+        c.mark === "sourced" &&
+        c.erased_at === null &&
+        current.has(c.id) &&
+        !fell(c),
+    );
+    const names = eachOnce([w.case.name, ...found.flatMap((c) => c.value ?? [])]);
+    return names.length > 1 && html`<p class="whom">${names.join(", ")}</p>`;
+  };
   const signalBox = (s: NonNullable<typeof score>, first: (typeof toAsk)[number]) => {
     const all = [first, ...askedToo];
     const enough = all.filter((q) => isEnough(q, s));
@@ -1009,9 +1023,14 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     return [
       html`<p class="label">Sizden ${few(all.length)} cevap bekliyoruz</p>`,
       html`<p class="big">${first.signal.customer_question}${askedToo.length > 0 && enough.includes(first) && alone}</p>`,
+      namesFor(first.signal),
       answersTo(first, s),
       askedToo.map((q) =>
-        fold([q.signal.customer_question, enough.includes(q) && alone], answersTo(q, s), "rest"),
+        fold(
+          [q.signal.customer_question, enough.includes(q) && alone],
+          [namesFor(q.signal), answersTo(q, s)],
+          "rest",
+        ),
       ),
       enough.length === 0 &&
         html`<p>Tek cevap yetmiyor: ${toThe(s.line)} ulaşmak için ${needs + 1} sorunun${needs + 1 === all.length ? " da" : ""} iyi çıkması gerekir.</p>`,
@@ -1026,6 +1045,7 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
         : [
             html`<p class="label">Sizden bir cevap bekliyoruz</p>`,
             html`<p class="big">${asks ? asks.customer_question : ruleQuestion(askedNow)}</p>`,
+            asks && namesFor(asks),
             !asks && ruleAsked(askedNow),
           ]
     }${isAwaited && html`<p class="due">${awaited()}</p>`}</div>`;
@@ -1266,11 +1286,25 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
     const says = c?.mark === "unknown" && signals.some((s) => !s.customer_question) && c.text;
     const asks = signals.flatMap((s) => s.customer_question ?? (says ? [] : s.ask));
     const [first, ...rest] = [...asks, ...(says ? [says] : [])];
-    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${rest.map((t) => html`<p>${t}</p>`)}${(address || place) && html`<p>Bakılacak yer: ${address ? link(address) : place}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
+    return html`<li><p class="ask"><span>${first}</span><b>${points} puan</b></p>${signals.map(namesFor)}${rest.map((t) => html`<p>${t}</p>`)}${(address || place) && html`<p>Bakılacak yer: ${address ? link(address) : place}</p>`}${c && !says && fold("Neden bilmiyoruz", claim(c), "rest")}</li>`;
   };
   const couldChange =
     looks.length > 0 &&
     html`<div class="now looks"><p class="label">${reaches ? "Kararı değiştirebilecek" : "En çok puan getirecek"} ${few(looks.length)} bakış</p><ul>${looks.map(aLook)}</ul><p>${looks.length > 1 ? "Hepsi olumlu" : "Olumlu"} çıkarsa puan ${most} olur${reaches ? `, bu da ${toThe(score?.line ?? 0)} yeter.` : `. ${toThe(score?.line ?? 0)} ulaşmak için kalan sorular da açılmalı.`}</p></div>`;
+  /**
+   * The words of an answer nobody could give. The rule's own site is a link in them, any other stays plain. Where they name
+   * none, the rule's address follows, but for one that is only the usual place to look.
+   */
+  const whereToLook = (why: string, own: string, isUsual: boolean): Part => {
+    const named = sitesIn(why);
+    const host = hostOf(own);
+    const at = named.find((s) => hostOf(`https://${s}`) === host);
+    if (at !== undefined) {
+      const from = why.indexOf(at);
+      return [why.slice(0, from), link(own, at), why.slice(from + at.length)];
+    }
+    return [why, named.length === 0 && !isUsual && html` Bakılacak yer: ${link(own)}`];
+  };
   const forCall = [
     contact,
     opening,
@@ -1280,8 +1314,9 @@ ${heldBack(a)}${answer && html`<p class="said">${answer}</p>`}${canFall(a) > 0 &
       label("Aramadan önce siz kontrol edin", [
         lookUp.map((a) => {
           const { name = "", look_up = "" } = ruleOf(a.key) ?? {};
-          // Which list is the right one hangs on what the brand sells, and whoever answered has written it down.
-          if (isWarning(a) && a.why && a.held_back === null) return html`<p>${name}. ${a.why}</p>`;
+          // Which list is the right one hangs on what the brand is, and whoever answered has written it down.
+          if (a.why && a.held_back === null)
+            return html`<p>${name}. ${whereToLook(a.why, look_up, isWarning(a))}</p>`;
           return html`<p>${name}: “${w.case.name}” adını ${link(look_up)} adresinde arayın, bizim programlarımız oraya giremiyor.</p>`;
         }),
         toWatch,

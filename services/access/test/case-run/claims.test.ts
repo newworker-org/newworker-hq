@@ -27,6 +27,11 @@ const PAGES = [
 ];
 const clock = { now: () => new Date("2026-12-25T10:30:00Z") };
 
+/** Claims the case has already, each by its number with its question. */
+const before = (...these: (readonly [number, string])[]) =>
+  new Map(
+    these.map(([no, question]) => [no, { question, mark: "sourced", absent: false } as const]),
+  );
 /** A talk that hands in one piece after the other, as the loop does it. */
 function talk(pages = PAGES, more: Partial<ClaimsJob> = {}) {
   const work = claimsWork({
@@ -181,7 +186,7 @@ describe("a piece of a researcher's work", () => {
       { from: "g", to: "z", kind: "rests_on" },
       { from: "g", to: 4, kind: "corrects" },
     ];
-    const t = talk(PAGES, { before: new Map([[4, "owner"]]) });
+    const t = talk(PAGES, { before: before([4, "owner"]) });
     const { said, text } = await t.hand({ claims: [OWNER, guess], ties });
     expect(text).toMatch(/there is no claim "z"/);
     expect((said.took as { ties: unknown[] }).ties).toEqual([ties[0], ties[2]]);
@@ -309,7 +314,10 @@ describe("the whole of it", () => {
   it("asks nothing that the case has an answer to already", async () => {
     const questions = ["owner", "buyer", "trouble", "changed"];
     const t = talk(PAGES, {
-      ...{ before: new Map(questions.map((q, i) => [i + 1, q])), has: new Set(questions) },
+      ...{
+        before: before(...questions.map((q, i) => [i + 1, q] as const)),
+        has: new Set(questions),
+      },
       said: new Set(["steady", "bankrupt", "nothing_new"]),
     });
     expect(t.still()).toBe("Every must question has a claim.");
@@ -321,11 +329,7 @@ describe("the whole of it", () => {
   });
   it("asks in a repair for what fell and nothing else, and says of what stays open that it wasn't proven", async () => {
     const t = talk(PAGES, {
-      before: new Map([
-        [1, "owner"],
-        [2, "trouble"],
-        [3, "changed"],
-      ]),
+      before: before([1, "owner"], [2, "trouble"], [3, "changed"]),
       said: new Set(["steady", "recent_change", "bankrupt", "nothing_new"]),
       only: { questions: new Set(["trouble"]), answers: new Set(["steady", "bankrupt"]) },
     });

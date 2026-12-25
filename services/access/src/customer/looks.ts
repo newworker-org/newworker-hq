@@ -44,6 +44,8 @@ export type Known = {
 
 /** A site's name in running text: "ornek.example’de". A capital after the dot is the next sentence. */
 const SITE = /(?<![\p{L}\w@.-])(?:[\w-]+\.)+[a-z]{2,}(?![\p{L}\w-]|\.\w)/gu;
+/** The sites a sentence names, as they stand there. */
+export const sitesIn = (text: string): string[] => text.match(SITE) ?? [];
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 const hostOf = (address: string | null) => bare(URL.parse(address ?? "")?.host ?? "");
 
@@ -57,7 +59,7 @@ const hostOf = (address: string | null) => bare(URL.parse(address ?? "")?.host ?
 function whereOf(c: Fact, wasShut: boolean, known: Known): Pick<Look<Fact>, "address" | "place"> {
   const link = (address: string | null) => ({ address, place: null });
   if (c.mark !== "unknown") return link(wasShut ? c.source_address : null);
-  const site = c.text?.match(SITE)?.find((s) => !known.names.includes(s));
+  const site = sitesIn(c.text ?? "").find((s) => !known.names.includes(s));
   if (site === undefined) return link(null);
   const host = bare(site);
   const page = c.looked_at?.find((l) => hostOf(l.address) === host);

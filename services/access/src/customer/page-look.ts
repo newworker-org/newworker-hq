@@ -21,6 +21,7 @@ h1{font-size:40px;line-height:1.1;margin-block-start:24px}
 .says>.claim>summary{font-size:18px}
 summary time{color:var(--nw-grey-5);font-variant-numeric:tabular-nums}
 .you{margin-block-start:16px;padding:12px 16px;border:var(--nw-line) solid var(--nw-yellow)}
+.whom{margin-block-start:4px;font-size:14px}
 .choices{margin-block:8px}
 .choices li{padding-block:6px;border-block-start:var(--nw-line) solid var(--nw-grey-2)}
 .due{margin-block-start:8px;font-size:14px}

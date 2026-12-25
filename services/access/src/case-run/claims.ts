@@ -13,6 +13,7 @@ import {
   type ClaimsFile,
   claimsFaults,
   claimsFile,
+  type Earlier,
   isAsked,
   type VersionFile,
 } from "../customer/forms.js";
@@ -44,8 +45,8 @@ export type ClaimsJob = Author &
   Pick<ClaimsFile, "stage" | "depth"> & {
     version: VersionFile;
     mode: string;
-    /** The claims the case has already, by number, each with its question. A tie may name them. */
-    before: ReadonlyMap<number, string>;
+    /** The claims the case has already, by number. A tie or an answer may name them. */
+    before: ReadonlyMap<number, Earlier>;
     /** The questions that have a claim already which didn't fall. */
     has: ReadonlySet<string>;
     /** The signals and rules that have an answer already, other than unknown. They may be answered again. */

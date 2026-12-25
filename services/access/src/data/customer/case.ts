@@ -22,6 +22,7 @@ import {
   type ChecksFile,
   type ClaimsFile,
   claimsFaults,
+  type Earlier,
   type HandedClaim,
   siteFaults,
   twice,
@@ -610,8 +611,8 @@ export async function addClaims(
     ...file.ties.map((t) => t.to),
     ...[...file.signals, ...file.stops].flatMap((s) => s.claims),
   ].filter((k) => typeof k === "number");
-  const there = await tx.query<{ id: string; no: number; who: string; question: string }>(
-    "select id::text, no, who, question from case_claim where case_id = $1 and no = any($2::int[])",
+  const there = await tx.query<{ id: string; no: number; who: string } & Earlier>(
+    "select id::text, no, who, question, mark, absent from case_claim where case_id = $1 and no = any($2::int[])",
     [caseId, named],
   );
   const before = new Map(there.map((c) => [c.no, c.id]));
@@ -626,7 +627,7 @@ export async function addClaims(
     file,
     version.file,
     new Set(answered.map((a) => a.question)),
-    new Map(there.map((c) => [c.no, c.question])),
+    new Map(there.map((c) => [c.no, c])),
     {
       people: peopleIn(labelled, version.file.team),
       company: (await brandOf(tx, caseId)).names,

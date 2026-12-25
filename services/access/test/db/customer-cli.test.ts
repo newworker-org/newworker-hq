@@ -324,6 +324,28 @@ describe("the whole way of one case", () => {
     const after = await good("case:show", other);
     expect(after).toMatch(/nobody who was asked knew the rest: steady \(20 points open\)$/m);
     expect(after).not.toMatch(/Only the customer knows/);
+
+    // A no of an agent, on claims the case has already: "we saw nothing" proves none, a page that rules it out does.
+    const [first, , trouble] = handed.claims;
+    const add = (work: object) => {
+      handed.work.ended_at = new Date(Date.parse(handed.work.ended_at) + 1000).toISOString();
+      writeFileSync(half, JSON.stringify({ ...handed, ties: [], signals: [], ...work }));
+      return run("case:add", other, half);
+    };
+    const no = (claim: number) => ({
+      claims: [{ ...first, value: null, text: "Örnek Seramik kavanoz da üretiyor." }],
+      stops: [{ rule: "bankrupt", answer: "no", claims: [claim], why: "Kamu kuruluşu." }],
+    });
+    const { looked_at: _, value: __, absent: ___, ...rest } = trouble;
+    const text = "Örnek Seramik bir kamu kuruluşu.";
+    const state = { ...rest, text, source: first.source, quote: first.quote };
+    expect((await add({ claims: [state], stops: [] })).status).toBe(0);
+    const nothing = await add(no(3));
+    expect(nothing).toMatchObject({ status: 1 });
+    expect(nothing.out).toMatch(/stop bankrupt: only a person may say no to it/);
+    const proven = await add(no(6));
+    expect(proven.status, proven.out).toBe(0);
+    expect(proven.out).not.toMatch(/A person looks up the stop rule/);
   });
 
   it("a proven stop rule stays after somebody didn't know, and says who else can answer", async () => {

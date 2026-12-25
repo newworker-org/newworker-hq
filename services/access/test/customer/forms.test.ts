@@ -9,6 +9,7 @@ import {
   claimsFile,
   customerFaults,
   customerFile,
+  type Earlier,
   profileFile,
   readForm,
   type SourcesFile,
@@ -127,6 +128,16 @@ describe("a team's file and its profile", () => {
       "a signal nobody can answer",
       (v) => (v.team.questions[4].feeds = []),
       /signal backup_plant: no question/,
+    ],
+    [
+      "a signal that takes names from a question that is none",
+      (v) => (v.team.score[1].signals[1].names_from = ["x"]),
+      /signal our_share: there is no question "x"/,
+    ],
+    [
+      "names under a question nobody is asked",
+      (v) => (v.team.score[1].signals[0].names_from = ["owner"]),
+      /signal recent_change: names_from belongs to a signal with a customer_question/,
     ],
     [
       "a signal with an event that is none",
@@ -341,7 +352,10 @@ describe("a researcher's file", () => {
     const question = good.claims.find((x: Loose) => x.key === signal.claims[0]).question;
     const other = version().team.questions.find((q) => !q.feeds.includes(signal.signal))?.key;
     const file = changed(good, (v) => (v.signals[0].claims = [12]));
-    const faults = (before: [number, string][]) => {
+    const faults = (had: [number, string][]) => {
+      const before = had.map(
+        ([no, question]) => [no, { question, mark: "sourced", absent: false }] as const,
+      );
       const read = readForm(claimsFile, file);
       return read.ok
         ? claimsFaults(read.value, version(), new Set(), new Map(before))
@@ -606,18 +620,38 @@ describe("a stop rule only a person may look up", () => {
   const looked = structuredClone(team);
   for (const r of looked.stop_rules)
     if (r.key === "bankrupt") r.look_up = "https://ornek-ilan.example";
-  const faults = (answer: "yes" | "no" | "unknown") => {
+  const NOT_PROVEN =
+    "stop bankrupt: only a person may say no to it, after looking it up. A no of yours needs a claim with a page that says why the rule can't meet this brand. Otherwise it is unknown";
+  /** The rule answered on the claim about trouble, and on one the case has already. */
+  const faults = (
+    answer: "yes" | "no" | "unknown",
+    claim: Partial<Earlier> = {},
+    earlier?: Partial<Earlier>,
+  ) => {
     const file = claimsFile.parse(json("claims.json"));
-    for (const s of file.stops) if (s.rule === "bankrupt") s.answer = answer;
-    return claimsFaults(file, { ...rest, team: looked }, new Set());
+    const stop = file.stops.find((s) => s.rule === "bankrupt");
+    if (stop) Object.assign(stop, { answer, claims: earlier ? [7] : stop.claims });
+    for (const c of file.claims) if (stop?.claims.includes(c.key)) Object.assign(c, claim);
+    const it = { question: "trouble", mark: "sourced", absent: false, ...earlier } as const;
+    return claimsFaults(file, { ...rest, team: looked }, new Set(), new Map([[7, it]])).filter(
+      (f) => f.startsWith("stop "),
+    );
   };
 
-  it("takes an agent's yes and unknown, never its no", () => {
+  it("takes an agent's yes and unknown, and a no only with a page that says something", () => {
     expect(faults("yes")).toEqual([]);
     expect(faults("unknown")).toEqual([]);
-    expect(faults("no")).toEqual([
-      "stop bankrupt: only a person may say no to it, after looking it up. Answer yes with a page, or unknown",
-    ]);
+    expect(faults("no", { absent: false })).toEqual([]);
+    // "We saw nothing there" is what only the official list can say.
+    expect(faults("no", { absent: true })).toEqual([NOT_PROVEN]);
+    expect(faults("no", { mark: "guess", absent: false })).toEqual([NOT_PROVEN]);
+    expect(faults("no", { mark: "unknown", absent: false })).toEqual([NOT_PROVEN]);
+  });
+
+  it("takes that no also on a claim the case has already", () => {
+    expect(faults("no", {}, {})).toEqual([]);
+    expect(faults("no", {}, { absent: true })).toEqual([NOT_PROVEN]);
+    expect(faults("no", {}, { mark: "guess" })).toEqual([NOT_PROVEN]);
   });
 
   it("needs no question that feeds it, because nobody of ours can find out", () => {
