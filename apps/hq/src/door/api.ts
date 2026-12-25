@@ -12,6 +12,7 @@ import {
   invitationReply,
 } from "@hq/contracts";
 import type { z } from "zod";
+import { FIRST } from "./paths.js";
 
 export type Place = CustomerPlace;
 export type Invitation = z.infer<typeof invitationReply>;
@@ -109,9 +110,8 @@ export const signIn = async (email: string, code: string): Promise<Place> =>
 
 export const where = async (): Promise<Place> => shaped(customerPlaceReply, await ask("/session"));
 
-/** The first screen: their Brain's Bugün, or the hub for a person without a Brain. */
-export const firstScreen = (place: Place): string =>
-  place.brain === null ? "/c/is-birligi" : "/c/bugun";
+/** The first screen: the hub for who has it, also beside a Brain, else their Brain's Bugün. */
+export const firstScreen = (place: Place): string => (place.hub ? FIRST.hub : FIRST.panel);
 
 export const signOut = async (): Promise<void> => {
   shaped(customerSignOutReply, await post("/sign-out", {}));

@@ -8,7 +8,8 @@ const memory = new Map<string, string>();
 const listeners = new Set<() => void>();
 const PREFIX = "hub.typed.";
 
-function read(key: string): string {
+/** A typed text, or another small thing of this person, by its name. */
+export function typed(key: string): string {
   const there = memory.get(key);
   if (there !== undefined) return there;
   let stored = "";
@@ -53,7 +54,7 @@ const subscribe = (tell: () => void) => {
 export function useTyped(key: string): [string, (value: string) => void] {
   const value = useSyncExternalStore(
     subscribe,
-    () => read(key),
+    () => typed(key),
     () => "",
   );
   return [value, useCallback((next: string) => keep(key, next), [key])];

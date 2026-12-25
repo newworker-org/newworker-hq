@@ -139,6 +139,19 @@ describe("their frame", () => {
     await user.click(await screen.findByRole("button", { name: W.signOut }));
     await waitFor(() => expect(count("POST /api/c/sign-out")).toBe(1));
   });
+
+  it("Çıkış that failed: the frame stays, says so, and the next press tries again", async () => {
+    const { user, count } = openFrame(
+      "/c/bugun",
+      at("member", { "POST /api/c/sign-out": [500, { error: "failed" }] }),
+    );
+    const out = await screen.findByRole("button", { name: W.signOut });
+    await user.click(out);
+    expect(await screen.findByText(W.notSignedOut)).toBeTruthy();
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    await user.click(out);
+    await waitFor(() => expect(count("POST /api/c/sign-out")).toBe(2));
+  });
 });
 
 /** Their Brain's people, as the service keeps them: the Sahip, then each invitation, real or held alike. */

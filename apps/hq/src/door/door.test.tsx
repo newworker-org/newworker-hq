@@ -143,19 +143,54 @@ describe("the code", () => {
     expect(screen.getByRole("button", { name: W.otherEmail })).toBeTruthy();
   });
 
-  it("a new code asks again for the same address", async () => {
-    const sent = serve({
-      "POST /api/c/code": { status: 200, body: { ok: true } },
-    });
+  it("a new code can be asked for after a minute, counted down, and goes to the same address", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const sent = serve({ "POST /api/c/code": { status: 200, body: { ok: true } } });
     render(<DoorPage path="/c/giris" go={vi.fn()} />);
     await typeAndSend(W.email, "ornek-ali@ornek.example", W.sendCode);
     await screen.findByText(W.codeSent("ornek-ali@ornek.example"));
-    await userEvent.click(screen.getByRole("button", { name: W.newCode }));
-    await waitFor(() => expect(sent.filter((x) => x.key === "POST /api/c/code")).toHaveLength(2));
+    await userEvent.click(screen.getByRole("button", { name: W.newCodeIn(60) }));
+    expect(sent).toHaveLength(1);
+    clock.mockReturnValue(start + 18_500);
+    expect(await screen.findByRole("button", { name: W.newCodeIn(42) })).toBeTruthy();
+    clock.mockReturnValue(start + 60_000);
+    await userEvent.click(await screen.findByRole("button", { name: W.newCode }));
+    expect(await screen.findByRole("button", { name: W.newCodeIn(60) })).toBeTruthy();
     expect(sent.map((x) => x.body)).toEqual([
       { email: "ornek-ali@ornek.example" },
       { email: "ornek-ali@ornek.example" },
     ]);
+    clock.mockRestore();
+  });
+
+  it("back at the same address within the minute: its code still holds, another address asks at once", async () => {
+    const sent = serve({ "POST /api/c/code": { status: 200, body: { ok: true } } });
+    render(<DoorPage path="/c/giris" go={vi.fn()} />);
+    await typeAndSend(W.email, "ornek-ali@ornek.example", W.sendCode);
+    await userEvent.click(await screen.findByRole("button", { name: W.otherEmail }));
+    await userEvent.click(screen.getByRole("button", { name: W.sendCode }));
+    expect(await screen.findByLabelText(W.code)).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: W.otherEmail }));
+    await userEvent.clear(screen.getByLabelText(W.email));
+    await typeAndSend(W.email, "ornek-ayse@ornek.example", W.sendCode);
+    await screen.findByText(W.codeSent("ornek-ayse@ornek.example"));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a code that could not be asked for starts no countdown", async () => {
+    serve({
+      "POST /api/c/code": [
+        { status: 500, body: {} },
+        { status: 200, body: { ok: true } },
+      ],
+    });
+    render(<DoorPage path="/c/giris" go={vi.fn()} />);
+    await typeAndSend(W.email, "ornek-ali@ornek.example", W.sendCode);
+    expect(await screen.findByText(W.failed)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: W.sendCode }));
+    expect(await screen.findByRole("button", { name: W.newCodeIn(60) })).toBeTruthy();
   });
 
   it("is six digits: anything else sends nothing", async () => {

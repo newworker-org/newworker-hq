@@ -212,6 +212,11 @@
   color: var(--color-paper);
   font-weight: 620;
 }
+/* A team's card grows with its words, which are larger here than in the HQ. */
+[data-look] [data-part="card.team"] {
+  block-size: auto;
+  min-block-size: 160px;
+}
 /* The head and the foot of a window start where its words start. */
 [data-look] [data-win-head] {
   padding-inline-start: 24px;
