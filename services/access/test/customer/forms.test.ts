@@ -505,12 +505,37 @@ describe("a researcher's file", () => {
       expect(check(brand("Örnek Kişioğlu Tasarım"))).toEqual([]);
     });
 
-    it("counts only from an answer to a question about people", () => {
+    it("counts from an answer to a question about people first: what else has their label may be an agency", () => {
       const file = found((a) => {
         Object.assign(a, { about_person: "p1", value: "Örnek Ajans" });
       });
       const more = changed(file, (v) => (v.claims[1].text = "Örnek Ajans kampanyayı yaptı."));
       expect(check(more)).toEqual([]);
+      // Also when the person was named earlier in the case.
+      const later = changed(good, (v) => {
+        Object.assign(v.claims[0], { about_person: "p2", value: "Örnek Ajans" });
+        v.claims[1].text = "Örnek Ajans kampanyayı yaptı.";
+      });
+      const known = { people: [{ label: "p2", name: NAME }], company: [] };
+      const file2 = claimsFile.parse(later);
+      expect(claimsFaults(file2, version(), new Set(), new Map(), known)).toEqual([]);
+    });
+
+    it("counts from any other answer when it is the one name their label has: the face of a rival's film", () => {
+      const face = (...values: string[]) =>
+        changed(good, (v) => {
+          const more = values.map((value, i) => ({
+            ...v.claims[0],
+            ...{ key: `x${i}`, about_person: "p7", value, text: "Rakibin filmini anlatıyor." },
+          }));
+          v.claims[1].text = `Örnek Rakip filmini ${NAME} ile çekti.`;
+          v.claims.push(...more);
+        });
+      const said = fault.replace("claim a", "claim b").replace("p1", "p7");
+      expect(check(face("Örnek", NAME))).toEqual([said]);
+      expect(check(face(`${NAME}, oyuncu`, NAME))).toEqual([said]);
+      // Two names under one label: code can't tell which one is the person's.
+      expect(check(face("Örnek Rakip", NAME))).toEqual([]);
     });
 
     it("is known from the claims the case has already", () => {
