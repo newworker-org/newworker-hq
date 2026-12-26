@@ -37,6 +37,7 @@ ships no wheel makes it fail. Then add the new names to the list.
 ```sh
 pnpm demo                      # HQ on this machine: order a run for an invented brand and watch it. Ctrl-C ends it
 pnpm demo --run-seconds 10     # a faster run (a run takes about 120 seconds when left out)
+pnpm demo --door               # the first page names the invented people, one press signs in as one of them
 pnpm demo --port 8800          # another port. The customer's workspace stands at /c/alan: the demo prints who signs in
 pnpm hub:samples               # the two invented customers of the hub, into the local database. Again without harm
 ```

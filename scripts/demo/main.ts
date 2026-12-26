@@ -40,6 +40,7 @@ import { seedHubTemplates } from "../lib/hub-templates.js";
 import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
+import { guestsOf, nameOf, withDoor } from "./door.js";
 import { whyNot } from "./guard.js";
 import { NEW_COMPANY } from "./new-company.js";
 import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
@@ -62,6 +63,8 @@ const { values: flags } = parseArgs({
     "run-seconds": { type: "string", default: "120" },
     port: { type: "string" },
     "no-build": { type: "boolean", default: false },
+    // The first page names the demo's people, and a press signs in as one of them.
+    door: { type: "boolean", default: false },
   },
 });
 const seconds = Number(flags["run-seconds"]);
@@ -237,8 +240,13 @@ async function web(
     log: () => {},
   });
   // Instead of the real sender, which this program never makes: whoever signs in reads the code in the terminal.
+  const codes = new Map<string, string>();
   platform.mail = {
-    send: async (to, _subject, text) => say(`Mail to ${to}: ${text.split("\n", 1)[0]}`),
+    send: async (to, _subject, text) => {
+      const code = /\b\d{6}\b/.exec(text)?.[0];
+      if (code) codes.set(to, code);
+      say(`Mail to ${to}: ${text.split("\n", 1)[0]}`);
+    },
   };
   platform.research = readResearchConfig();
   platform.things = readThingsConfig();
@@ -249,8 +257,20 @@ async function web(
     missing: null,
   };
   const app = buildApp(platform);
+  const guests = guestsOf([
+    {
+      ...{ email: NEW_COMPANY.person.email, name: NEW_COMPANY.person.name, to: "/c/alan/kurulum" },
+      says: "İlk gün. Kurulum açık.",
+    },
+    ...HUB_PEOPLE.slice(1).map((email) => ({
+      ...{ email, name: nameOf(email), to: "/c" },
+      says: "Yalnız İş birliğimiz açık. Örnek Üretim.",
+    })),
+  ]);
   const noted = async (request: Request, env: unknown) => {
-    const response = await app.fetch(request, env as never);
+    const served = async (one: Request) => app.fetch(one, env as never);
+    const answer = flags.door ? withDoor(served, guests, (to) => codes.get(to) ?? null) : served;
+    const response = await answer(request);
     if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
     const headers = new Headers(response.headers);
     headers.delete("content-length");
@@ -336,6 +356,7 @@ async function demo() {
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
     say(`Our side of it: http://127.0.0.1:${port}/musteriler`);
     say(`With the dashboard beside it: ${BOTH_SIDES.person}.`);
+    if (flags.door) say(`Or press a name: http://127.0.0.1:${port}/demo`);
     say("The code of a sign-in is printed here. No mail leaves.");
     say("Ctrl-C ends it.\n");
 
