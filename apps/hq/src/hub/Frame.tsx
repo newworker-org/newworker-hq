@@ -98,6 +98,7 @@ export function HubFrame({ Top }: { Top?: ComponentType<{ frame: HubFrameData }>
       >
         <Outlet />
       </main>
+      {tools && <tools.Waiting />}
       <WindowLayer follow={false} />
       {tools ? <tools.Windows /> : <HubWindows />}
     </div>

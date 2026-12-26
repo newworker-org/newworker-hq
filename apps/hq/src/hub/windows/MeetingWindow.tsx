@@ -70,7 +70,7 @@ export function MeetingFoot({ no }: { no: number }) {
 
 export function Foot({ sum, children }: { sum?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    <div className="flex min-w-0 flex-1 items-center gap-3 max-rail:gap-1.5">
       <span className="min-w-0 flex-1 truncate text-grey-6">{sum}</span>
       {children}
     </div>

@@ -1,10 +1,11 @@
 // What one of us does in a customer's hub (docs/contracts/api.md, "Our side of the hub"). The rules live in the database;
 // this turns its refusal into the contract's word. Each part of our side keeps its acts in a file of its own and adds them
-// to the list below: drafts.ts, meetings.ts, setup.ts.
+// to the list below: drafts.ts, publish.ts, meetings.ts, setup.ts.
 
 import type { HUB_OURS_ACTS, HubOursAct, HubOursRefusal } from "@hq/contracts";
 import { draftActs } from "./drafts.js";
 import { meetingActs } from "./meetings.js";
+import { publishActs } from "./publish.js";
 import { setupActs } from "./setup.js";
 import { OursRefused, type OursTx } from "./tx.js";
 
@@ -33,5 +34,11 @@ async function addNote(tx: OursTx, b: Body<"add_note">): Promise<Done<"add_note"
   return { ok: true, id: rows[0].id };
 }
 
-export const oursActs: Acts = { add_note: addNote, ...draftActs, ...meetingActs, ...setupActs };
+export const oursActs: Acts = {
+  add_note: addNote,
+  ...draftActs,
+  ...publishActs,
+  ...meetingActs,
+  ...setupActs,
+};
 export const isOursAct = (name: string): name is HubOursAct => Object.hasOwn(oursActs, name);

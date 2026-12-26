@@ -47,7 +47,7 @@ const DESKS: typeof SETUP_DESKS = { "": Desk, ...SETUP_DESKS };
 /** What stands at an address of ours. `history`: for a test and the preview. */
 export function oursApp(path: string, queries: QueryClient, history?: RouterHistory) {
   const word = path.slice(ALL.length + 1).split("/")[0] ?? "";
-  const Page = DESKS[word];
+  const Page = Object.hasOwn(DESKS, word) ? DESKS[word] : undefined;
   if (Page)
     return (
       <QueryClientProvider client={queries}>

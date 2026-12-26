@@ -774,6 +774,7 @@ One of us opens a customer in HQ and has the customer's own pages, with what onl
 | `GET /api/customers` | `200 hubOursCustomers`, by name | `401 not_signed_in`. `403 not_allowed` |
 | `GET /api/customers/:short/hub/frame`, `home`, `plan`, `stages/:no`, `people` | `200` with `hubOursFrame`, `hubOursHome`, `hubOursPlan`, `hubOursStage`, `hubOursPeople`: the customer's answer and `marks` | the same, and `404 not_found` |
 | `GET /api/customers/:short/hub/files/:no` | `200`, the bytes, also of a file the customer is not shown yet | the same |
+| `GET /api/customers/:short/hub/changes` | `200 hubOursChanges`: every draft beside what stands there now, who wrote it last, and `seen` | the same |
 | `POST /api/customers/:short/hub/acts/:act` with the body of `HUB_OURS_ACTS` | `200` with the act's `answer` | the same, `400 bad_request`, and the act's own words |
 
 - **`marks`** is what the customer does not get: `drafts` (changes that are not published, each with its stage), `hidden` (a meeting whose notes are not shared, a file that is not shown) and `notes` (ours, private). On the main page also `waits`: what waits for one of us, and `measures` (each with its last value).
@@ -781,7 +782,8 @@ One of us opens a customer in HQ and has the customer's own pages, with what onl
 - **`add_note`** writes a private note about a person, a stage, a meeting or a request, or about the customer as a whole. A note keeps its words: a mistake is corrected by a new one (`corrects`).
 - **Beside all customers**, a founder or an engineer has the templates. `GET /api/customers/templates` answers `200 hubTemplates`: the newest version of each product and which customers run on which. `POST` of `hubTemplateBody` answers `200 hubTemplateReply`, or `409 changed` when somebody saved another version meanwhile. A save is a new version, a plan that started keeps what it has.
 - **`edit`** writes a change into a draft (`hub-ours-drafts.ts`), and nothing else: the customer's answers stay the same byte for byte until it is published. A draft belongs to the customer, not to a person: each of us sees it and goes on with it. A row has one draft at most, and what is set back to what stands there leaves it. A new row's draft has the `id` the row will get. An agreed day is never changed by a draft: another day is a question (`stage_date`) with its reason. Refusals: `stage_closed`, `waits_for_answer`, `same_day`, `test_tried`, `reason_missing`.
-- **`take_back`** drops drafts, one or many. What hangs on a new stage goes with it.
+- **`take_back`** drops drafts, one or many. What hangs on a new stage goes with it. With `only` it takes one word of one draft back and leaves the rest.
+- **`publish`** puts out every draft of the customer, or none (`hub-ours-publish.ts`). `seen` is what `changes` said when one of us read it: a draft written since then is `changed_meanwhile`, and an empty list is `nothing_to_publish`. Where the row itself changed since the draft was written (the customer answered, a colleague published), nothing is written: the answer has `published: 0`, those drafts have a `clash`, and one of us takes ours back or writes it once more over what stands there now. An answer says who of the customer is asked for what (`asked`). No mail leaves.
 - Meetings and the set-up of a customer add their acts in `hub-ours-meetings.ts` and `hub-ours-setup.ts` of the contract, and their calls in the files of the same names in `services/access/src/routes/`.
 
 ## A customer's cases (24 Dec 2026)

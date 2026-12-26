@@ -5,6 +5,7 @@ export * from "./hub.js";
 export * from "./hub-ours.js";
 export * from "./hub-ours-drafts.js";
 export * from "./hub-ours-meetings.js";
+export * from "./hub-ours-publish.js";
 export * from "./hub-ours-setup.js";
 export * from "./hub-tables.js";
 export * from "./tables.js";

@@ -5,6 +5,7 @@
 // It grows in parts, one for each piece of work, so that two of them never write in the same place:
 //   hub-ours.ts            the door, the reads, our notes
 //   hub-ours-drafts.ts     editing before anything is published
+//   hub-ours-publish.ts    the list of what waits, and publishing it
 //   hub-ours-meetings.ts   planning, moving and writing up a meeting
 //   hub-ours-setup.ts      templates, a new customer, its people and settings
 
@@ -22,6 +23,7 @@ import {
 } from "./hub.js";
 import { HUB_OURS_DRAFT_ACTS } from "./hub-ours-drafts.js";
 import { HUB_OURS_MEETING_ACTS } from "./hub-ours-meetings.js";
+import { HUB_OURS_PUBLISH_ACTS, hubOursChangeAbout } from "./hub-ours-publish.js";
 import { HUB_OURS_SETUP_ACTS } from "./hub-ours-setup.js";
 import { HUB_DRAFT_OBJECTS } from "./hub-tables.js";
 
@@ -140,6 +142,18 @@ export type HubOursStage = z.infer<typeof hubOursStage>;
 export const hubOursPeople = hubPeople.extend({ marks: hubOursMarks });
 export type HubOursPeople = z.infer<typeof hubOursPeople>;
 
+/** All that is not published, the oldest first. `by` is who touched it last. */
+export const hubOursChange = hubOursDraft.extend(hubOursChangeAbout.shape);
+export type HubOursChange = z.infer<typeof hubOursChange>;
+export const hubOursChanges = z.object({
+  changes: z.array(hubOursChange),
+  /** The people `change`, `was` and `now` name as approvers. */
+  people: z.array(hubPerson),
+  /** Goes back with `publish`. */
+  seen: z.string(),
+});
+export type HubOursChanges = z.infer<typeof hubOursChanges>;
+
 /** Every customer, by name: GET /api/customers. */
 export const hubOursCustomers = z.object({
   customers: z.array(
@@ -186,6 +200,7 @@ export const HUB_OURS_ACTS = {
     answer: z.object({ ok: z.literal(true), id }),
   },
   ...HUB_OURS_DRAFT_ACTS,
+  ...HUB_OURS_PUBLISH_ACTS,
   ...HUB_OURS_MEETING_ACTS,
   ...HUB_OURS_SETUP_ACTS,
 } as const;

@@ -6,7 +6,7 @@
 import { Menu as Base } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { LucideIcon } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { Icon } from "../../shell/icons.js";
 import { LAYER } from "../layers.js";
 import { look, press, type State, stateAttrs } from "./state.js";
@@ -55,14 +55,20 @@ export type MenuItem = {
 /** The trigger's look: a quiet S or M button, or the "…" icon. */
 const trigger = `lbl-plain inline-flex h-8 flex-none cursor-pointer items-center gap-1 border border-grey-3 px-3 text-grey-6 hov:bg-grey-2 hov:text-paper prs:bg-grey-3 data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper ${look.motion} ${look.focus}`;
 
+/** Words that can be changed where they stand: they look as they read, and answer the hand. */
+export const wordTrigger = `-mx-1 inline-flex min-w-0 max-w-full cursor-pointer items-center px-1 text-left hov:bg-grey-2 prs:bg-grey-3 data-[popup-open]:bg-grey-2 ${look.motion} ${look.focus}`;
+
 export function Menu({
   label,
   items,
   dots = false,
   glyph: Glyph,
   small = false,
+  words,
   force,
 }: {
+  /** The trigger is these words of the page: what stands there is changed with a press. `label` says what it is. */
+  words?: ReactNode;
   /** An icon trigger, as an icon Button draws it: the label is read out and shown on hover. */
   glyph?: LucideIcon;
   /** S 24: in bars, rows and tab rows. */
@@ -114,6 +120,15 @@ export function Menu({
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>
+      ) : words ? (
+        <Base.Trigger
+          data-part="menu"
+          title={label}
+          onPointerDown={press.onPointerDown}
+          className={wordTrigger}
+        >
+          {words}
+        </Base.Trigger>
       ) : (
         <Base.Trigger
           data-part="menu"

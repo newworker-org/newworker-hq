@@ -8,6 +8,7 @@ import { useState } from "react";
 import { H1 } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Pick } from "../ui/parts/Pick.js";
+import { stageWindow } from "./address.js";
 import { planQuery } from "./api.js";
 import { dayMonth, daysBetween, howFar, placeInTime } from "./dates.js";
 import { usePageTitle } from "./Frame.js";
@@ -20,6 +21,7 @@ import { StageTag } from "./StageTag.js";
 import { dayOf, isClosed, isLate, isSoon, lookOf } from "./stages.js";
 import { Tasks } from "./Tasks.js";
 import { Timeline } from "./Timeline.js";
+import { Edit, useTools } from "./tools.js";
 import { WinLink } from "./WinLink.js";
 import { Part, Quiet, Reading, useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
@@ -33,7 +35,8 @@ export function Plan() {
   const { urun } = useHere();
   const nav = useHubNav();
   const narrow = useNarrow();
-  const query = useQuery(planQuery);
+  const tools = useTools();
+  const query = useQuery({ ...planQuery, select: tools?.over.plan });
   const all = query.data?.products ?? [];
   const keys = [...new Set(all.map((one) => one.product))];
   const alone = urun !== undefined && keys.includes(urun) ? urun : undefined;
@@ -136,6 +139,7 @@ function ProductStages({
   /** It is the first with its rows open: the names of the columns stand above them. */
   heads: boolean;
 }) {
+  const tools = useTools();
   const finished = isFinished(p);
   const done = p.stages.filter((one) => one.state === "done").length;
   const [open, setOpen] = useState(whole && finished);
@@ -147,6 +151,8 @@ function ProductStages({
       onPress={() => setOpen(!open)}
     />
   );
+  const edge = `border-t ${fold && !finished ? "border-grey-2" : "border-grey-3"}`;
+  const row = (stage: Stage) => <StageRow stage={stage} product={p.product} today={today} />;
   const shown = open ? p.stages : p.stages.filter((one) => one.state !== "done");
   return (
     <section aria-label={p.product} className="grid gap-3">
@@ -164,7 +170,7 @@ function ProductStages({
           {finished && fold}
         </span>
       </div>
-      {(open || !finished) && p.stages.length > 0 && (
+      {(open || !finished) && (tools || p.stages.length > 0) && (
         <div>
           {heads && <Heads />}
           {fold && !finished && (
@@ -173,13 +179,17 @@ function ProductStages({
               {fold}
             </div>
           )}
-          <ol className={`border-t ${fold && !finished ? "border-grey-2" : "border-grey-3"}`}>
-            {shown.map((stage) => (
-              <li key={stage.id} className="border-b border-grey-2">
-                <StageRow stage={stage} product={p.product} today={today} />
-              </li>
-            ))}
-          </ol>
+          {tools ? (
+            <tools.Stages product={p} shown={shown} className={edge} row={row} />
+          ) : (
+            <ol className={edge}>
+              {shown.map((stage) => (
+                <li key={stage.id} className="border-b border-grey-2">
+                  {row(stage)}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
     </section>
@@ -191,10 +201,12 @@ const COLUMNS =
 
 /** What the columns are, once above the first of them. On a narrow page the rows need no heads. */
 function Heads() {
+  // On our side the rows end with two buttons.
+  const room = useTools() ? "pl-2 pr-20" : "px-2";
   return (
     <div
       aria-hidden="true"
-      className={`grid gap-x-4 px-2 pb-1.5 text-grey-5 max-side:hidden ${COLUMNS}`}
+      className={`grid gap-x-4 pb-1.5 text-grey-5 max-side:hidden ${room} ${COLUMNS}`}
     >
       <span className="col-start-2">{W.column.stage}</span>
       <span>{W.column.state}</span>
@@ -209,18 +221,23 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
   const closed = isClosed(stage);
   const late = isLate(stage, today);
   const look = lookOf(stage, today);
-  return (
-    <WinLink
-      to={{ kind: "stage", no: stage.no, step: null }}
-      className={`grid grid-cols-[34px_minmax(0,1fr)_fit-content(50%)] items-center gap-x-4 gap-y-1 px-2 py-2.5 hov:bg-grey-1 prs:bg-grey-2 ${COLUMNS} ${closed ? "text-grey-6" : ""}`}
-    >
-      <Mark look={look} n={stage.order} product={product} />
-      <span className={`min-w-0 wrap-anywhere ${closed ? "" : "font-medium"}`}>{stage.name}</span>
-      <span className="max-side:col-start-2 max-side:row-start-2">
-        <StageTag stage={stage} />
+  const tools = useTools();
+  const mark = <Mark look={look} n={stage.order} product={product} />;
+  const grid = `grid grid-cols-[34px_minmax(0,1fr)_fit-content(50%)] items-center gap-x-4 gap-y-1 px-2 py-2.5 ${COLUMNS} ${closed ? "text-grey-6" : ""}`;
+  const cells = (
+    <>
+      <span className={`min-w-0 wrap-anywhere max-side:col-span-2 ${closed ? "" : "font-medium"}`}>
+        <Edit what={{ of: "stage", row: stage, field: "name" }}>{stage.name}</Edit>
       </span>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-side:col-start-3 max-side:row-start-1 max-side:justify-end">
-        <StageDay stage={stage} />
+      <span className="max-side:col-start-2 max-side:row-start-2">
+        <Edit what={{ of: "stage", row: stage, field: "state" }}>
+          <StageTag stage={stage} />
+        </Edit>
+      </span>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-side:col-start-3 max-side:row-start-2 max-side:justify-end">
+        <Edit what={{ of: "stage", row: stage, field: "day" }}>
+          <StageDay stage={stage} />
+        </Edit>
         {(late || isSoon(stage, today)) && (
           <span
             className={
@@ -232,11 +249,30 @@ function StageRow({ stage, product, today }: { stage: Stage; product: string; to
         )}
       </span>
       <span className="truncate text-grey-6 max-side:hidden">
-        {stage.approver && nameOf(stage.approver)}
+        <Edit what={{ of: "stage", row: stage, field: "approver" }}>
+          {stage.approver && nameOf(stage.approver)}
+        </Edit>
       </span>
       <span className="truncate text-grey-6 max-side:col-span-2 max-side:col-start-2">
         {stage.deliveries.map((one) => one.name).join(", ")}
       </span>
+    </>
+  );
+  // A link holds no words that can be pressed on their own, so on our side its mark is the link.
+  if (tools)
+    return (
+      <div className={grid}>
+        <WinLink to={stageWindow(stage)}>
+          {mark}
+          <span className="sr-only">{stage.name}</span>
+        </WinLink>
+        {cells}
+      </div>
+    );
+  return (
+    <WinLink to={stageWindow(stage)} className={`${grid} hov:bg-grey-1 prs:bg-grey-2`}>
+      {mark}
+      {cells}
     </WinLink>
   );
 }

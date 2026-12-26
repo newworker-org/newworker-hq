@@ -27,6 +27,10 @@ export type HubWindow =
   | { kind: "stage"; no: number; step: null | "date" }
   | { kind: "ours"; name: string; about: string | null };
 
+/** The window of a stage. One of ours that is not published has no number yet: it opens by its draft. */
+export const stageWindow = ({ id, no }: { id: string; no: number }): HubWindow =>
+  no > 0 ? { kind: "stage", no, step: null } : { kind: "ours", name: "asama", about: id };
+
 const SHAPE = /^(gorusme|asama|talep)-([1-9]\d{0,6})(?:\.([a-z]+))?$/;
 
 const OURS = /^biz-([a-z]+)(?:\.([a-z0-9-]{1,60}))?$/;

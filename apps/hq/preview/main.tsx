@@ -39,7 +39,12 @@ function kept(): Scene {
 
 const addressNow = () => location.hash.slice(1).split("?")[0] ?? "";
 let app: Root | null = null;
-/** Starts the customer's day from its beginning. `at`: the page to open, or the one in the address. */
+const begin = (who: Who, day: string) => {
+  const theirs = play(who, day);
+  return { theirs, ourSide: playOurs(who, day, 120, theirs) };
+};
+let both: ReturnType<typeof begin> | null = null;
+/** Opens one side of the customer's day. `at`: the page to open, or the one in the address. */
 function start({ who, day, ours }: Scene, at?: string) {
   app?.unmount();
   windows.reset();
@@ -56,7 +61,10 @@ function start({ who, day, ours }: Scene, at?: string) {
   } catch {
     // Kept for this visit only.
   }
-  standIn(play(who, day), ours ? playOurs(who, day) : undefined, playPanel(CUSTOMERS[who].name));
+  // Both sides of one day stand on the same rows: what one of us publishes, the customer finds.
+  both ??= begin(who, day);
+  const { theirs, ourSide } = both;
+  standIn(theirs, ours ? ourSide : undefined, playPanel(CUSTOMERS[who].name));
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
   app = createRoot(root);
@@ -85,7 +93,9 @@ function Strip() {
     setScene(next);
     start(next);
   };
-  const go = (next: Scene) => {
+  /** `anew`: the day begins from its beginning. Only from one side to the other it goes on. */
+  const go = (next: Scene, anew = true) => {
+    if (anew) both = null;
     setScene(next);
     start(next, firstOf(next));
   };
@@ -114,7 +124,7 @@ function Strip() {
               type="radio"
               name="side"
               checked={scene.ours === ours}
-              onChange={() => go({ ...scene, ours })}
+              onChange={() => go({ ...scene, ours }, false)}
             />
             {ours ? "newworker" : "Customer"}
           </label>
@@ -159,6 +169,7 @@ const say = (words: string) => {
 // The door's pages are not in the preview: the strip says it, and the day begins anew.
 outside.go = (to) => {
   const now = kept();
+  both = null;
   start(now, firstOf(now));
   say(`Signed out, goes to ${to}`);
 };
@@ -195,6 +206,7 @@ document.addEventListener(
     const short = to.slice(ALL.length + 1).split("/")[0];
     const who = (Object.keys(SHORT) as Who[]).find((one) => SHORT[one] === short) ?? kept().who;
     history.replaceState(null, "", `#${to}`);
+    both = null;
     show({ who, day: CUSTOMERS[who].days[0], ours: true });
   },
   true,

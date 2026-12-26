@@ -301,7 +301,7 @@ export function play(who: Who, day: string, wait = 120) {
     return answer({ ok: true, no });
   };
 
-  return async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
+  const server = async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
     if (path === SIGN_OUT) return answer({ ok: true });
     if (bytes) return take(path.replace("/files/", ""), bytes);
     // As long as a real answer takes, so that waiting can be seen.
@@ -324,6 +324,12 @@ export function play(who: Who, day: string, wait = 120) {
     settle();
     return answer({ ok: true, ...(made as object | undefined) });
   };
+  /** Our side of the same customer reads and writes the same rows (played-ours.ts). */
+  return Object.assign(server, {
+    data,
+    settle,
+    look: <T>(path: string) => structuredClone(read(path)) as T,
+  });
 }
 
 /** The one call of the door the hub makes. */

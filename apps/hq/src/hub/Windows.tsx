@@ -17,6 +17,8 @@ import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
 import { atEnd, outbox, useSending } from "./sending.js";
+import { isClosed } from "./stages.js";
+import { useTools } from "./tools.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
 import { CalendarBody, CalendarFoot } from "./windows/CalendarWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
@@ -51,8 +53,10 @@ export function useInside(
     ...meetingQuery(win?.kind === "meeting" ? win.no : 0),
     enabled: win?.kind === "meeting",
   }).data;
+  const tools = useTools();
   const stage = useQuery({
     ...stageQuery(win?.kind === "stage" ? win.no : 0),
+    select: tools?.over.stage,
     enabled: win?.kind === "stage",
   }).data;
   const asked = useQuery({
@@ -101,7 +105,9 @@ export function useInside(
       focus: "window",
       body: <StageBody key={ac} {...answering} />,
       foot:
-        !answered && stageStep(stage, plan) ? { actions: <StageFoot {...answering} /> } : undefined,
+        !answered && (stageStep(stage, plan) || (tools && stage && !isClosed(stage)))
+          ? { actions: <StageFoot {...answering} /> }
+          : undefined,
     };
   }
   if (win.kind === "stage")

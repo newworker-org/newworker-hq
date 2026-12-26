@@ -8,11 +8,13 @@
 import type { HubProduct, HubStageShort } from "@hq/contracts";
 import { type ReactNode, useState } from "react";
 import { look as touch } from "../ui/parts/state.js";
+import { stageWindow } from "./address.js";
 import { dayMonth, daysBetween, monthOf, yearOf } from "./dates.js";
 import { type MarkLook, MarkShape } from "./Mark.js";
 import { ProductName } from "./ProductName.js";
 import { stageState } from "./StageTag.js";
 import { dayOf, isLate, lookOf, monthsIn, nextOf, spanOf, spread } from "./stages.js";
+import { useTools } from "./tools.js";
 import { useWinLink } from "./WinLink.js";
 import { useWidth } from "./width.js";
 import { useFrame } from "./windows/bits.js";
@@ -24,7 +26,13 @@ const HEAD = 30;
 /** Free at both ends, so the first and the last mark are whole. */
 const PAD = 18;
 
-type Scale = { width: number; x: (day: string) => number; months: string[]; today: number };
+type Scale = {
+  width: number;
+  x: (day: string) => number;
+  perDay: number;
+  months: string[];
+  today: number;
+};
 
 export function Timeline({
   products,
@@ -39,8 +47,9 @@ export function Timeline({
   const [ref, width] = useWidth();
   const { from, to } = spanOf(products, today);
   const days = Math.max(1, daysBetween(from, to));
-  const x = (day: string) => PAD + (daysBetween(from, day) / days) * (width - 2 * PAD);
-  const scale: Scale = { width, x, months: monthsIn(from, to, width), today: x(today) };
+  const perDay = (width - 2 * PAD) / days;
+  const x = (day: string) => PAD + daysBetween(from, day) * perDay;
+  const scale: Scale = { width, x, perDay, months: monthsIn(from, to, width), today: x(today) };
   return (
     <div className="grid grid-cols-[180px_minmax(0,1fr)] wide:grid-cols-[232px_minmax(0,1fr)]">
       {title && <div className="self-center">{title}</div>}
@@ -99,8 +108,10 @@ function Months({ width, x, months, today }: Scale) {
 type Point = { stage: HubStageShort; look: MarkLook; day: string };
 
 function Lane({ product, today, scale }: { product: HubProduct; today: string; scale: Scale }) {
-  const { width, x, months } = scale;
-  const [near, setNear] = useState<number | null>(null);
+  const { width, x, perDay, months } = scale;
+  const [near, setNear] = useState<string | null>(null);
+  /** Under the hand of one of us: the day it would get. */
+  const [moving, setMoving] = useState<{ id: string; day: string } | null>(null);
   const points: Point[] = product.stages
     .flatMap((stage): Point[] => [
       { stage, look: lookOf(stage, today), day: dayOf(stage) },
@@ -114,9 +125,10 @@ function Lane({ product, today, scale }: { product: HubProduct; today: string; s
     width - PAD + 2,
   );
   const placeOf = (stage: HubStageShort) =>
-    places[points.findIndex((one) => one.stage.no === stage.no && one.look !== "asked")] ?? 0;
+    places[points.findIndex((one) => one.stage.id === stage.id && one.look !== "asked")] ?? 0;
   const next = nextOf(product.stages, today);
-  const said = product.stages.find((one) => one.no === near) ?? next ?? product.stages.at(-1);
+  const said =
+    product.stages.find((one) => one.id === (moving?.id ?? near)) ?? next ?? product.stages.at(-1);
   const all = next === undefined && near === null;
   // A stage can be done before the product's own start: the bar begins at the first of the two.
   const start = places[0] ?? 0;
@@ -151,16 +163,22 @@ function Lane({ product, today, scale }: { product: HubProduct; today: string; s
           key={`${one.stage.id}${one.look}`}
           point={one}
           at={places[i] ?? 0}
-          onNear={(on) => setNear(on ? one.stage.no : null)}
+          perDay={perDay}
+          onNear={(on) => setNear(on ? one.stage.id : null)}
+          onMove={(day) => setMoving(day === null ? null : { id: one.stage.id, day })}
         />
       ))}
       {said && (
         <Said
-          at={placeOf(said)}
+          at={moving ? x(moving.day) : placeOf(said)}
           width={width}
-          tone={all ? "good" : isLate(said, today) ? "late" : ""}
+          tone={moving ? "" : all ? "good" : isLate(said, today) ? "late" : ""}
         >
-          {all ? W.stageState.done : sayStage(said)}
+          {moving
+            ? `${said.name}, ${dayMonth(moving.day)}`
+            : all
+              ? W.stageState.done
+              : sayStage(said)}
         </Said>
       )}
     </svg>
@@ -201,44 +219,54 @@ export function Said({
 function StageMark({
   point: { stage, look, day },
   at,
+  perDay,
   onNear,
+  onMove,
 }: {
   point: Point;
   at: number;
+  perDay: number;
   onNear: (on: boolean) => void;
+  onMove: (day: string | null) => void;
 }) {
+  const tools = useTools();
   const { me, today } = useFrame();
-  const link = useWinLink({ kind: "stage", no: stage.no, step: null });
+  const link = useWinLink(stageWindow(stage));
   // The day asked for says no second time what its stage says: it is only drawn, and pressed like the stage.
   const second = look === "asked";
+  const place = `translate(${at} ${LINE})`;
+  const mark = (
+    <a
+      href={link.href}
+      onClick={link.onClick}
+      {...(second
+        ? { "aria-hidden": true, tabIndex: -1 }
+        : {
+            "aria-label": `${stage.order}. ${stage.name}, ${dayMonth(day)}, ${stageState(stage, today, me.id).word}${
+              stage.asked_date ? `, ${W.suggested} ${dayMonth(stage.asked_date)}` : ""
+            }`,
+          })}
+      onPointerEnter={() => {
+        link.onPointerEnter();
+        onNear(true);
+      }}
+      onPointerLeave={() => onNear(false)}
+      onFocus={() => {
+        link.onFocus();
+        onNear(true);
+      }}
+      onBlur={() => onNear(false)}
+      className={`cursor-pointer ${touch.focus}`}
+    >
+      {/* What takes the press is larger than the mark. */}
+      <path d="M-14.5 -16H14.5V16H-14.5Z" fill="transparent" />
+      <MarkShape look={look} n={stage.order} />
+    </a>
+  );
+  if (!tools) return <g transform={place}>{mark}</g>;
   return (
-    <g transform={`translate(${at} ${LINE})`}>
-      <a
-        href={link.href}
-        onClick={link.onClick}
-        {...(second
-          ? { "aria-hidden": true, tabIndex: -1 }
-          : {
-              "aria-label": `${stage.order}. ${stage.name}, ${dayMonth(day)}, ${stageState(stage, today, me.id).word}${
-                stage.asked_date ? `, ${W.suggested} ${dayMonth(stage.asked_date)}` : ""
-              }`,
-            })}
-        onPointerEnter={() => {
-          link.onPointerEnter();
-          onNear(true);
-        }}
-        onPointerLeave={() => onNear(false)}
-        onFocus={() => {
-          link.onFocus();
-          onNear(true);
-        }}
-        onBlur={() => onNear(false)}
-        className={`cursor-pointer ${touch.focus}`}
-      >
-        {/* What takes the press is larger than the mark. */}
-        <path d="M-14.5 -16H14.5V16H-14.5Z" fill="transparent" />
-        <MarkShape look={look} n={stage.order} />
-      </a>
-    </g>
+    <tools.Mark stage={stage} day={day} at={place} perDay={perDay} onMove={onMove}>
+      {mark}
+    </tools.Mark>
   );
 }
