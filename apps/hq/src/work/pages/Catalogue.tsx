@@ -15,7 +15,11 @@ import { useFrame } from "../Shell.js";
 import { failure, W } from "../words.js";
 
 type Team = WorkCatalogue["teams"][number];
-const STATE = { installed: "Kurulu", available: "Eklenebilir", preparing: "Hazırlanıyor" } as const;
+const STATE = {
+  installed: "Kurulu",
+  available: "Eklenebilir",
+  on_request: "İstek üzerine kurulur",
+} as const;
 
 export function Catalogue() {
   useWay([{ label: W.pages.catalogue }]);

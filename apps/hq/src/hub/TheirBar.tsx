@@ -3,12 +3,14 @@
 // with what they typed (kept.ts), and goes with it.
 
 import type { HubFrame } from "@hq/contracts";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { signOut } from "../door/api.js";
 import { FIRST, sideOf } from "../door/paths.js";
 import { windows } from "../ui/parts/Window.js";
+import { frameQuery } from "../work/api.js";
+import { Logo } from "../work/kit/Face.js";
 import { Bar, type Side } from "./Bar.js";
 import { forgetTyped, keep, typed } from "./kept.js";
 import { markLeft } from "./left.js";
@@ -51,6 +53,8 @@ export function TheirBar({
   const { history } = useRouter();
   const queries = useQueryClient();
   useEffect(() => keep(key(me.id, at), address), [me.id, at, address]);
+  // One company, one logo, and one count on the switch: whoever has the workspace reads both from its frame.
+  const work = useQuery({ ...frameQuery, enabled: sides.work !== null }).data;
   const goal = (side: Side) => {
     const last = typed(key(me.id, side));
     return last.startsWith("/c/") && sideOf(last) === side ? last : FIRST[side];
@@ -58,11 +62,24 @@ export function TheirBar({
   return (
     <Bar
       company={company}
+      logo={
+        work?.workspace.logo ? (
+          <Logo face={{ name: company.name, logo: work.workspace.logo }} />
+        ) : undefined
+      }
       person={me}
       at={at}
       sides={SIDES.flatMap((side) => {
         const open = sides[side];
-        return open ? [{ side, href: history.createHref(goal(side)), waiting: open.waits }] : [];
+        return open
+          ? [
+              {
+                side,
+                href: history.createHref(goal(side)),
+                waiting: side === "work" ? (work?.waits ?? 0) : open.waits,
+              },
+            ]
+          : [];
       })}
       onSide={(side) => history.push(goal(side))}
       onSignOut={() => leave(queries)}

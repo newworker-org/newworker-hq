@@ -80,6 +80,18 @@ function List({ products, at_ }: { products: Product[]; at_?: string }) {
   );
 }
 
+function Lines({ title, lines }: { title: string; lines: string[] }) {
+  return (
+    <Panel title={title}>
+      <ul className="grid gap-1.5 px-4 py-3 text-grey-7">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
 function One({ product }: { product: Product }) {
   const { can } = useFrame();
   const send = useSend<void, WorkSystem>(
@@ -110,9 +122,51 @@ function One({ product }: { product: Product }) {
         ) : (
           <p className="text-grey-5">Bu alanda etkin değil.</p>
         )}
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          {product.asked ? (
+            <p className="text-grey-6">
+              Görüşme istendi. Yanıtı İş birliğimiz bölümünde görürsünüz.
+            </p>
+          ) : can.decide ? (
+            <Button
+              kind="main"
+              label="Görüşme iste"
+              loading={send.isPending}
+              onPress={() => send.mutate()}
+            />
+          ) : (
+            <p className="text-grey-5">Görüşmeyi karar verme yetkisi olanlar ister.</p>
+          )}
+          {send.error && (
+            <p role="alert" className="text-(--nw-late-word)">
+              {failure(refusalOf(send.error))}
+            </p>
+          )}
+        </div>
       </section>
+      <div className="grid grid-cols-2 gap-6 max-rail:grid-cols-1">
+        <Lines title="Ne ister" lines={product.takes} />
+        <Lines title="Ne verir" lines={product.gives} />
+      </div>
+      <Panel title="Kiminle çalışır">
+        <ul>
+          {product.works.map((one) => (
+            <li key={one.product} className="border-b border-grey-2 last:border-b-0">
+              <L
+                to={at.system(one.product)}
+                className="flex min-h-11 items-center gap-4 px-4 py-2 -outline-offset-2 hov:bg-grey-2 max-rail:grid max-rail:gap-1"
+              >
+                <span className="w-32 flex-none">
+                  <ProductName product={one.product} />
+                </span>
+                <span className="min-w-0 flex-1 text-grey-7">{one.text}</span>
+              </L>
+            </li>
+          ))}
+        </ul>
+      </Panel>
       {product.points.length > 0 && (
-        <Panel title="Burada nereye bağlanır">
+        <Panel title="Bu alanda">
           <ul>
             {product.points.map((point) => {
               const words = (
@@ -139,25 +193,6 @@ function One({ product }: { product: Product }) {
           </ul>
         </Panel>
       )}
-      <div className="flex flex-wrap items-center gap-4">
-        {product.asked ? (
-          <p className="text-grey-6">Görüşme istendi. Yanıtı İş birliğimiz bölümünde görürsünüz.</p>
-        ) : can.decide ? (
-          <Button
-            kind="main"
-            label="Görüşme iste"
-            loading={send.isPending}
-            onPress={() => send.mutate()}
-          />
-        ) : (
-          <p className="text-grey-5">Görüşmeyi karar verme yetkisi olanlar ister.</p>
-        )}
-        {send.error && (
-          <p role="alert" className="text-(--nw-late-word)">
-            {failure(refusalOf(send.error))}
-          </p>
-        )}
-      </div>
     </div>
   );
 }

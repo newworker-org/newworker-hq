@@ -15,6 +15,7 @@
       "address_as": "Derya Hanım"
     },
     "sides": {
+      "work": { "waits": 6 },
       "hub": {
         "waits": 3
       },

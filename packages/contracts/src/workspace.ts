@@ -937,6 +937,11 @@ export const workProductPage = z.object({
   /** What it does, one sentence. */
   does: text,
   teams: z.array(teamRef),
+  /** What it needs and what comes out of it, a few words each. */
+  takes: z.array(text),
+  gives: z.array(text),
+  /** The products it works with, and what passes between them. */
+  works: z.array(z.object({ product: workProduct, text })),
   /** Where it would plug in here. Each counted from this workspace's own work. */
   points: z.array(z.object({ text, n: count.nullable(), to: text.nullable() })),
   asked: z.boolean(),
@@ -953,7 +958,7 @@ export const workCatalogue = z.object({
       about: text,
       takes: z.array(text),
       gives: z.array(text),
-      state: z.enum(["installed", "available", "preparing"]),
+      state: z.enum(["installed", "available", "on_request"]),
       asked: z.boolean(),
     }),
   ),

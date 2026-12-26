@@ -118,6 +118,54 @@ const DOES: Record<WorkProduct, string> = {
   newfleet: "Bir ekibe büyük gelen işi yüzlerce ajana böler.",
   newkeep: "Modelleri, beyni ve ekipleri sizin seçtiğiniz yerde kuran yapay zekâ merkezidir.",
 };
+/** What goes into each, what comes out, and what it passes to the others: the system as one piece. */
+const PARTS: Record<
+  WorkProduct,
+  { takes: string[]; gives: string[]; works: { product: WorkProduct; text: string }[] }
+> = {
+  newmill: {
+    takes: ["Taranmış belgeler", "Eski teklifler ve raporlar", "Dağınık klasörler"],
+    gives: ["Okunmuş ve adlandırılmış dosyalar", "Tekrarı ayıklanmış arşiv"],
+    works: [{ product: "newengine", text: "Temizlenen arşivi okur ve bilgiye çevirir." }],
+  },
+  newengine: {
+    takes: ["ERP, CRM ve stok kayıtları", "Temizlenmiş arşiv", "Biten çalışmaların bulguları"],
+    gives: ["Kaynağı gösterilen yanıtlar", "Ekiplerin işe başlarken okuduğu bilgi"],
+    works: [
+      { product: "newmill", text: "Eski dosyaları okunur hale getirip ona verir." },
+      { product: "newshift", text: "Kararlarını bu bilgiye dayandırır." },
+      {
+        product: "newfleet",
+        text: "Dışarıda bulunamayan soruları ona sorar, bulduklarını ona bırakır.",
+      },
+    ],
+  },
+  newshift: {
+    takes: ["Bir hedef ve ölçüsü", "Onay kurallarınız"],
+    gives: ["Hedefe doğru her gün süren iş", "Onayınıza gelen kararlar"],
+    works: [
+      { product: "newengine", text: "Şirketinizi tanıması için gereken bilgiyi verir." },
+      { product: "newfleet", text: "Bir ekibe büyük gelen işi üstlenir." },
+    ],
+  },
+  newfleet: {
+    takes: ["Büyük bir iş ve kapsamı", "Kapılar ve sınırlar"],
+    gives: ["Her parça için denetlenmiş sonuç", "Kaynaklı rapor"],
+    works: [
+      { product: "newengine", text: "Bulguları saklar, sonraki çalışma sıfırdan başlamaz." },
+      { product: "newshift", text: "Sonucu bir hedefe bağlar ve arkasını izler." },
+    ],
+  },
+  newkeep: {
+    takes: ["Türkiye’de size ayrılmış makineler ya da kendi binanız", "Biten kararlarınız"],
+    gives: ["Her iş için seçilmiş açık modeller", "Sizin yerinizde çalışan beyin ve ekipler"],
+    works: [
+      { product: "newengine", text: "Beyin bu merkezde durur." },
+      { product: "newshift", text: "Ekipler bu merkezdeki modellerle çalışır." },
+      { product: "newfleet", text: "Büyük işler bu merkezdeki makinelerde bölünür." },
+    ],
+  },
+};
 type Point = { text: string; n: number | null; to: string | null };
 
 export async function systemOf(tx: WorkTx) {
@@ -184,7 +232,7 @@ export async function systemOf(tx: WorkTx) {
   };
   return {
     products: WORK_PRODUCTS.map((key) => ({
-      ...{ key, active: active.has(key), does: DOES[key] },
+      ...{ key, active: active.has(key), does: DOES[key], ...PARTS[key] },
       teams: tx.teams.filter((t) => t.product === key).map(refOf),
       // A place where there is nothing of theirs to show is left out.
       points: points[key].filter((p) => p.n !== 0),
@@ -203,13 +251,18 @@ const CATALOGUE = [
     gives: ["Kaynaklı rapor", "Puan ve öneri"],
   },
   {
-    ...{ key: "teklif-hazirlik", name: "Teklif Hazırlık", product: "newshift", state: "preparing" },
+    ...{
+      key: "teklif-hazirlik",
+      name: "Teklif Hazırlık",
+      product: "newshift",
+      state: "on_request",
+    },
     about: "Gelen talebi eski teklifleriniz ve fiyatlarınızla karşılaştırıp ilk taslağı yazar.",
     takes: ["Gelen talep", "Eski teklifler", "Fiyat listesi"],
     gives: ["Teklif taslağı", "Eksik bilgi listesi"],
   },
   {
-    ...{ key: "sozlesme-okuma", name: "Sözleşme Okuma", product: "newfleet", state: "preparing" },
+    ...{ key: "sozlesme-okuma", name: "Sözleşme Okuma", product: "newfleet", state: "on_request" },
     about:
       "Bütün sözleşmelerinizi okur, süreleri, cezaları ve yenileme günlerini tek tabloda toplar.",
     takes: ["Sözleşme dosyaları"],
