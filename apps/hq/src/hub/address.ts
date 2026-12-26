@@ -3,6 +3,7 @@
 //   ?ac=gorusme-12          a meeting
 //   ?ac=gorusme-12.sonraki  a step inside it: ask for the next one
 //   ?ac=gorusme-yeni        ask for a meeting
+//   ?ac=takvim              the private calendar address
 //   ?ac=talep-5             a request, to read
 //   ?ac=talep-yeni          send a request
 //   ?ac=dosya-yeni          send files
@@ -19,6 +20,7 @@ import { isOurs } from "./place.js";
 export type HubWindow =
   | { kind: "meeting"; no: number; step: null | "next" }
   | { kind: "ask" }
+  | { kind: "calendar" }
   | { kind: "request"; no: number }
   | { kind: "newRequest" }
   | { kind: "file" }
@@ -46,6 +48,7 @@ function readOurs(ac: string): HubWindow | null {
 
 function readTheirs(ac: string): HubWindow | null {
   if (ac === "gorusme-yeni") return { kind: "ask" };
+  if (ac === "takvim") return { kind: "calendar" };
   if (ac === "talep-yeni") return { kind: "newRequest" };
   if (ac === "dosya-yeni") return { kind: "file" };
   const found = SHAPE.exec(ac);
@@ -63,6 +66,7 @@ function readTheirs(ac: string): HubWindow | null {
 
 export function writeWindow(win: HubWindow): string {
   if (win.kind === "ask") return "gorusme-yeni";
+  if (win.kind === "calendar") return "takvim";
   if (win.kind === "newRequest") return "talep-yeni";
   if (win.kind === "request") return `talep-${win.no}`;
   if (win.kind === "file") return "dosya-yeni";

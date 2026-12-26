@@ -94,7 +94,7 @@ export const CUSTOMER_LOG_OBJECTS = [
   ...["file", "stage", "stage_date", "approval", "delivery", "test", "test_result"],
   ...["draft", "private_note"],
   ...["meeting", "meeting_person", "point", "note", "decision", "task", "request", "request_line"],
-  ...["document", "measure", "measure_value", "system_access", "letter"],
+  ...["document", "measure", "measure_value", "system_access", "letter", "calendar"],
   ...["gate", "memory", "team_draft", "logo", "setup"],
 ] as const;
 

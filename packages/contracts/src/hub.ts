@@ -355,6 +355,16 @@ export const hubMeeting = hubMeetingShort
   });
 export type HubMeeting = z.infer<typeof hubMeeting>;
 
+// ---------- the private calendar address ----------
+/**
+ * GET /api/c/hub/calendar: whether this person has an address a calendar program reads, and since when. The address is
+ * told once, to the one who makes it (`new_calendar`), and cannot be read again.
+ */
+export const hubCalendar = z.object({ since: moment.nullable() });
+export type HubCalendar = z.infer<typeof hubCalendar>;
+/** How many new addresses one person can make within a day. */
+export const HUB_CALENDARS_A_DAY = 10;
+
 // ---------- meetings: a word or a decision in the shared notes ----------
 /** `q` of GET /api/c/hub/meetings/search. Capitals and small letters are the same, the Turkish way. */
 export const HUB_SEARCH_LETTERS = { min: 2, max: 100 } as const;
@@ -365,6 +375,8 @@ export const hubMeetingFound = z.object({
   kind: z.enum(["summary", "note", "decision"]),
   topic: z.string().nullable(),
   text: z.string(),
+  /** A decision's reason, when the words stand there and not in the decision itself. Else null. */
+  reason: z.string().nullable(),
 });
 export type HubMeetingFound = z.infer<typeof hubMeetingFound>;
 /** The newest meetings first, at most thirty lines. */
@@ -642,6 +654,8 @@ export const hubAskMeetingBody = z.strictObject({
 });
 /** The note of the first day was read: it does not come back for this person. Done twice, it says the same. */
 export const hubPutLetterAwayBody = z.strictObject({});
+/** A new private calendar address. The one before stops. */
+export const hubNewCalendarBody = z.strictObject({});
 
 /** What an act answers when it is done. `no` is the number of the request it became, to be read in full. */
 const ok = z.object({ ok: z.literal(true) });
@@ -685,6 +699,11 @@ export const HUB_ACTS = {
     answer: okNo,
   },
   put_letter_away: { body: hubPutLetterAwayBody, refusals: [], answer: ok },
+  new_calendar: {
+    body: hubNewCalendarBody,
+    refusals: ["too_many"],
+    answer: ok.extend({ path: z.string().regex(/^\/api\/c\/calendar\/[A-Za-z0-9_-]{43}\.ics$/) }),
+  },
 } as const;
 export type HubAct = keyof typeof HUB_ACTS;
 export type HubRefusal =

@@ -137,6 +137,16 @@ export const hubUploadRow = z.object({
   at: timestamp,
 });
 
+/** A private calendar address of a customer's person, as the hash of its secret. One that has not ended per person. */
+export const hubCalendarRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  their_person: uuid,
+  token_sha256: text,
+  ended_at: timestamp.nullable(),
+  ...stamped,
+});
+
 export const hubStageRow = z.object({
   id: uuid,
   customer_id: uuid,
@@ -308,6 +318,8 @@ export const hubMeetingRow = z.object({
   ended_at: timestamp.nullable(),
   /** The start before the last move. */
   moved_from: timestamp.nullable(),
+  /** What the customer reads beside a meeting that was moved or called off (0114). */
+  change_why: line(300).nullable(),
   note_state: z.enum(HUB_NOTE_STATES),
   shared_at: timestamp.nullable(),
   shared_by: who.nullable(),
@@ -504,6 +516,7 @@ export const hubTables = {
   hub_count: hubCount,
   hub_file: hubFileRow,
   hub_upload: hubUploadRow,
+  hub_calendar: hubCalendarRow,
   hub_stage: hubStageRow,
   hub_stage_date: hubStageDateRow,
   hub_approval: hubApprovalRow,
@@ -640,6 +653,8 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((no > 0))",
     "CHECK ((((note_state = 'shared'::text) = (shared_at IS NOT NULL)) AND ((shared_at IS NULL) = (shared_by IS NULL))))",
     "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
+    "CHECK (((char_length(change_why) >= 1) AND (char_length(change_why) <= 300)))",
+    "CHECK (((change_why IS NULL) OR (moved_from IS NOT NULL) OR (state = 'cancelled'::text)))",
   ],
   hub_meeting_note: [
     "CHECK ((ord > 0))",
@@ -715,6 +730,7 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 300)))",
   ],
   hub_test_result: ["CHECK (((out_of IS NULL) OR (result IS NOT NULL)))"],
+  hub_calendar: ["CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))"],
   hub_upload: [
     "CHECK (((bytes >= 1) AND (bytes <= 104857600)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 300)))",

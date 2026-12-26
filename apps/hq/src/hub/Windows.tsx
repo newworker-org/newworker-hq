@@ -5,12 +5,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Win, type WinSize, windows } from "../ui/parts/Window.js";
 import type { HubWindow } from "./address.js";
-import { meetingQuery, peopleQuery, planQuery, requestQuery, stageQuery } from "./api.js";
+import {
+  calendarQuery,
+  meetingQuery,
+  peopleQuery,
+  planQuery,
+  requestQuery,
+  stageQuery,
+} from "./api.js";
 import { fullDay, placeInTime } from "./dates.js";
 import { useHere, useHubNav } from "./nav.js";
 import { ProductName } from "./ProductName.js";
 import { atEnd, outbox, useSending } from "./sending.js";
 import { AskBody, AskFoot } from "./windows/AskWindow.js";
+import { CalendarBody, CalendarFoot } from "./windows/CalendarWindow.js";
 import { DateBody, DateFoot, doable } from "./windows/DateWindow.js";
 import { FileBody, FileFoot } from "./windows/FileWindow.js";
 import { MeetingBody, MeetingFoot } from "./windows/MeetingWindow.js";
@@ -55,6 +63,9 @@ export function useInside(
   const plan = useQuery({ ...planQuery, enabled: win?.kind === "stage" }).data;
   const asks = win?.kind === "ask" || (win?.kind === "meeting" && win.step === "next");
   const people = useQuery({ ...peopleQuery, enabled: asks }).data;
+  const calendar = useQuery({ ...calendarQuery, enabled: win?.kind === "calendar" }).data;
+  /** The path of an address made in this window: it is told once. */
+  const [address, onAddress] = useState<string | null>(null);
   const [saying, say] = useState(false);
   const [sent, onSent] = useState<string[] | null>(null);
   const [request, onRequest] = useState<number | null>(null);
@@ -65,6 +76,7 @@ export function useInside(
   useEffect(() => {
     say(false);
     onSent(null);
+    onAddress(null);
     onRequest(null);
     onReplied(false);
     onAnswered(null);
@@ -115,6 +127,21 @@ export function useInside(
       focus: asks ? "field" : "window",
       body: <SentRequestBody key={ac} {...replying} />,
       foot: asks ? { actions: <SentRequestFoot {...replying} /> } : undefined,
+    };
+  }
+  if (win.kind === "calendar") {
+    const now = address ? "made" : calendar ? (calendar.since ? "has" : "none") : "reading";
+    return {
+      now,
+      title: W.calendarAddress,
+      sub: undefined,
+      size: SMALL,
+      focus: "window",
+      body: <CalendarBody key={ac} address={address} />,
+      foot:
+        now === "has" || now === "none"
+          ? { actions: <CalendarFoot has={now === "has"} onAddress={onAddress} /> }
+          : undefined,
     };
   }
   if (win.kind === "newRequest") {

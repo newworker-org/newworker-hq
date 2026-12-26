@@ -492,7 +492,7 @@ alter table customer_log add constraint customer_log_object check (object in
    'access', 'invitation', 'settings',
    'file', 'stage', 'stage_date', 'approval', 'delivery', 'test', 'test_result', 'draft', 'private_note',
    'meeting', 'meeting_person', 'point', 'note', 'decision', 'task', 'request', 'request_line',
-   'document', 'measure', 'measure_value', 'system_access', 'letter',
+   'document', 'measure', 'measure_value', 'system_access', 'letter', 'calendar',
    'gate', 'memory', 'team_draft', 'logo', 'setup'));
 -- The lines a workspace shows, in the order it shows them. The query names the same objects (data/work/log.ts).
 create index customer_log_work on customer_log (customer_id, at desc, seq desc)

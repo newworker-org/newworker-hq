@@ -5,7 +5,8 @@
 export const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * C2.2: an invitation's link holds its token too (/c/davet/<token>, /api/c/invitations/<token>): left out the same way.
+ * C2.2: an invitation's link holds its token too (/c/davet/<token>, /api/c/invitations/<token>): left out the same way, and so is a
+ * private calendar address (/api/c/calendar/<secret>.ics).
  *
  * The path with the token left out: "/p/<token>" becomes "/p/…" and "/api/p/<token>/page"
  * becomes "/api/p/…/page". Whatever stands where a token would stand is left out, whether it has
@@ -14,5 +15,8 @@ export const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export function redactPath(path: string): string {
   return path
     .replace(/^(\/api)?\/p\/[^/]*/, (_, api: string | undefined) => `${api ?? ""}/p/…`)
-    .replace(/^(\/c\/davet|\/api\/c\/invitations)\/[^/]+/, (_, at: string) => `${at}/…`);
+    .replace(
+      /^(\/c\/davet|\/api\/c\/invitations|\/api\/c\/calendar)\/[^/]+/,
+      (_, at: string) => `${at}/…`,
+    );
 }

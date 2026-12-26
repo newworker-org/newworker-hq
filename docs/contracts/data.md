@@ -948,7 +948,7 @@ The workspace is where a customer runs its agent teams. Its calls are in [worksp
 - **An erase** of a person takes the name out of a gate's question, facts and reason, and out of the memories about that company and about none. A whole memory may lose its words (`erased_at`) and keeps its row. An erase of the customer deletes all six.
 - Probes p843 to p848.
 
-## The hub (migrations 0108 to 0113)
+## The hub (migrations 0108 to 0114)
 
 The hub is the page where a customer and we work together, above all products. It hangs on the customer, so a customer without a Brain has one too. What a screen reads is in `packages/contracts/src/hub.ts`, the tables are in `hub-tables.ts`.
 
@@ -966,7 +966,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `hub_approval` | one question for approval, and the answer | reads, answers | only its answer |
 | `hub_delivery`, `hub_test` | what a stage hands over; a sentence that must hold | reads | yes. Removed ones stay here and are hidden |
 | `hub_test_result` | one try of a test | reads | never |
-| `hub_meeting` | a meeting: title, start, planned minutes, place, link, state, real start and end, the start before the last move, the state of its notes, whether a transcript is allowed | reads | yes. One that was held or cancelled neither moves nor comes back |
+| `hub_meeting` | a meeting: title, start, planned minutes, place, link, state, real start and end, the start before the last move, the line that says why it was moved or called off (`change_why`, only then), the state of its notes, whether a transcript is allowed | reads | yes. One that was held or cancelled neither moves nor comes back |
 | `hub_meeting_person` | somebody asked to a meeting, theirs or ours: coming, and came, did not or not known. No times | reads | `coming`, `joined`, removed |
 | `hub_meeting_point` | a point to talk about: open, talked, or moved to another meeting | reads, adds to a planned meeting | yes. A customer's point keeps its words and stays |
 | `hub_meeting_note` | what was said about a topic. Without a topic: the summary | reads once shared | until it is shared |
@@ -981,6 +981,7 @@ The hub is the page where a customer and we work together, above all products. I
 | `hub_system_access` | who of us, or which product, may open a system of theirs | reads | its end once, last used, what stops |
 | `hub_letter` | the first day's note and who signed it. One stands | reads | only taken away |
 | `hub_visit` | when a person was last here, and the end of the visit before | reads its own, puts the letter away | `hub_seen()` writes it |
+| `hub_calendar` | a person's private calendar address, as the hash of its secret. One that has not ended per person | makes, ends and sees its own, never reads the hash back | only its end. The end of the person's access ends it. `hub_calendar_read()` answers the address with no sign-in |
 | `day_off` | a day on which nobody works, by time zone: the whole day, or from the hour in `off_from`. No customer in it | reads | never. A wrong one is taken away and written again |
 | `hub_template` | what the plan of a product starts from. No customer in it. `pnpm db:seed` gives a product without one its first version, from `config/hub-templates.json`. Which version a plan was laid from is a `customer_log` line: `added`, `product`, its id, `template/<n>` | no | never. A change is a new version |
 | `hub_draft` | a change we have not published | no | until it is published or dropped |
