@@ -170,7 +170,7 @@ function Row({ one, on }: { one: WorkApproval; on: boolean }) {
       <L
         to={at.approvals(one.id)}
         here={on}
-        className={`flex min-h-14 items-center gap-3 px-4 py-2 -outline-offset-2 ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
+        className={`flex min-h-14 items-center gap-3 px-4 py-2 -outline-offset-2! ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
       >
         {one.about ? (
           <Logo face={one.about} />

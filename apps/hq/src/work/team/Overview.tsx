@@ -76,7 +76,7 @@ function Stage({ stage, team }: { stage: WorkStage; team: string }) {
         to={at.cases(team)}
         search={{ asama: stage.key }}
         label={`${stage.name}: ${stage.now}`}
-        className="grid gap-1 -outline-offset-2 after:absolute after:inset-0"
+        className="grid gap-1 -outline-offset-2! after:absolute after:inset-0"
       >
         <span className="truncate text-grey-6">{stage.name}</span>
         <span className="text-title font-medium text-paper tabular-nums">{stage.now}</span>

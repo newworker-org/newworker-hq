@@ -61,7 +61,7 @@ function List({ products, at_ }: { products: Product[]; at_?: string }) {
             key={product.key}
             to={at.system(product.key)}
             here={on}
-            className={`flex h-11 items-center gap-3 border-b border-grey-2 px-4 -outline-offset-2 last:border-b-0 ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
+            className={`flex h-11 items-center gap-3 border-b border-grey-2 px-4 -outline-offset-2! last:border-b-0 ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
           >
             <span className="flex-1">
               <Name product={product.key} here={product.state !== "none"} />
@@ -155,7 +155,7 @@ function One({ product }: { product: Product }) {
                   <span className="min-w-0 flex-1 text-grey-7">{point.text}</span>
                 </>
               );
-              const row = "flex min-h-12 items-center gap-4 px-4 py-2 -outline-offset-2";
+              const row = "flex min-h-12 items-center gap-4 px-4 py-2 -outline-offset-2!";
               return (
                 <li key={point.text} className="border-b border-grey-2 last:border-b-0">
                   {point.to ? (
@@ -181,7 +181,7 @@ function One({ product }: { product: Product }) {
             <li key={one.product} className="border-b border-grey-2 last:border-b-0">
               <L
                 to={at.system(one.product)}
-                className="flex min-h-11 items-center gap-4 px-4 py-2 -outline-offset-2 hov:bg-grey-2 max-rail:grid max-rail:gap-1"
+                className="flex min-h-11 items-center gap-4 px-4 py-2 -outline-offset-2! hov:bg-grey-2 max-rail:grid max-rail:gap-1"
               >
                 <span className="w-32 flex-none">
                   <ProductName product={one.product} />

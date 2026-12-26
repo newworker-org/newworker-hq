@@ -77,7 +77,7 @@ function PageTabs({
             key={item.to}
             to={item.to}
             here={on}
-            className={`flex h-10 flex-none items-center gap-2 border-b-2 -outline-offset-2 ${on ? "border-(--p,var(--color-paper)) font-medium text-paper" : "border-transparent text-grey-6 hov:text-paper"}`}
+            className={`flex h-10 flex-none items-center gap-2 border-b-2 -outline-offset-2! ${on ? "border-(--p,var(--color-paper)) font-medium text-paper" : "border-transparent text-grey-6 hov:text-paper"}`}
           >
             {item.label}
             {item.count !== undefined && <span className="num text-grey-5">{item.count}</span>}

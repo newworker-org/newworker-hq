@@ -84,7 +84,7 @@ export function Table<T>({
                       search={goal.search}
                       label={goal.label}
                       open={goal.open}
-                      className="block min-w-0 -outline-offset-2 after:absolute after:inset-0"
+                      className="block min-w-0 -outline-offset-2! after:absolute after:inset-0"
                     >
                       {column.cell(row)}
                     </L>

@@ -15,7 +15,7 @@ export function Events({ events }: { events: WorkEvent[] }) {
             <span className="min-w-0 flex-1 truncate text-paper">{event.line}</span>
           </>
         );
-        const row = "flex h-9.5 items-center gap-3 px-4 -outline-offset-2";
+        const row = "flex h-9.5 items-center gap-3 px-4 -outline-offset-2!";
         return (
           <li key={event.id} className="border-b border-grey-2 last:border-b-0">
             {event.to ? (

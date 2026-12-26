@@ -131,7 +131,7 @@ function Pages({ pages }: { pages: Page[] }) {
           target="_blank"
           rel="noreferrer noopener"
           title={page.address}
-          className="block truncate text-paper underline decoration-grey-4 underline-offset-3 hov:decoration-paper"
+          className={`block truncate text-paper underline decoration-grey-4 underline-offset-3 hov:decoration-paper ${look.focus} -outline-offset-2!`}
         >
           {page.title ?? page.host}
         </a>
