@@ -6,6 +6,12 @@ import { z } from "zod";
 
 export type MailEnv = {
   MAIL_FROM?: string;
+  /**
+   * The one mailbox that gets mails. Without Workers Paid Cloudflare sends only to addresses that were confirmed in the
+   * account, and name+kerem@… would be one of its own. So a mail to any name+word@… goes to this address, and a mail to
+   * somebody else is not sent.
+   */
+  MAIL_ONLY_TO?: string;
   MAIL?: {
     send(mail: {
       from: { email: string; name: string };
@@ -24,13 +30,22 @@ const mail = z.strictObject({
   text: z.string().min(1).max(5000),
 });
 
+/** name+word@place is the mailbox name@place. */
+const mailbox = (address: string) => address.toLowerCase().replace(/\+[^@]*(?=@[^@]*$)/, "");
+
 export async function mailOut(request: Request, env: MailEnv): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const asked = mail.safeParse(await request.json().catch(() => null));
   if (!asked.success) return new Response(null, { status: 400 });
   if (!env.MAIL || !env.MAIL_FROM) return new Response(null, { status: 503 });
+  const only = env.MAIL_ONLY_TO;
+  if (only && mailbox(only) !== mailbox(asked.data.to)) {
+    console.log("mail not sent: it is not for the one mailbox of the small version");
+    return new Response(null, { status: 403 });
+  }
+  const to = only || asked.data.to;
   try {
-    await env.MAIL.send({ from: { email: env.MAIL_FROM, name: "newworker" }, ...asked.data });
+    await env.MAIL.send({ from: { email: env.MAIL_FROM, name: "newworker" }, ...asked.data, to });
     return new Response(null, { status: 202 });
   } catch (cause) {
     // Its name for the fault, such as E_SENDER_NOT_VERIFIED. Its words may hold the address.

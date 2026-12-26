@@ -45,7 +45,7 @@ export type Tools = {
   /** The Claude models that config/models.yaml names. */
   models: readonly string[];
   /** Where the app stands and whether our own side is open (infra/test/address.yaml). */
-  place: Pick<Place, "zone" | "ourSide">;
+  place: Pick<Place, "zone" | "container" | "ourSide">;
 };
 
 export type Reply = { status: number; code: number | null; result: unknown; body: unknown };
@@ -206,7 +206,8 @@ async function cloudflare(token: string, tools: Tools): Promise<Faults> {
   };
   const all = await Promise.all([
     may("Workers Scripts, Edit", "/workers/scripts/hq-test-key-look"),
-    containers(),
+    // The small version has none, and the free plan does not open them.
+    ...(tools.place.container ? [containers()] : []),
     domain(),
     ...(tools.place.ourSide === "open"
       ? [may("Access: Apps and Policies, Edit", `/access/apps/${NOBODY}`), signIn()]

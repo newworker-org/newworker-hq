@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "js-yaml";
 import { z } from "zod";
+import { readRunOffer } from "../../services/access/src/case-run/config.js";
 import { normalEmail } from "../../services/access/src/email.js";
 import { REPO_ROOT } from "./config.js";
 import { withClient } from "./db.js";
@@ -63,6 +64,8 @@ async function accountOf(to: ReturnType<typeof asker>): Promise<string> {
 }
 
 // ---------- the app's address ----------
+/** The Worker with the container, and the small version without. A deploy of one takes the address from the other. */
+const OURS = [MARK, `${MARK}-small`];
 /**
  * Looks whether the app may stand at its address, and has Cloudflare send mails from it. wrangler takes over an address
  * without a question when nobody sits at it, so the question is asked here: a record or a Worker of somebody else ends the
@@ -82,7 +85,7 @@ export async function takeAddress(
   const holders = good<{ hostname: string; service: string }[]>(
     await to("who has the address", `/accounts/${account}/workers/domains?${at}`),
   ).filter((d) => d.hostname === place.host);
-  if (holders.some((d) => d.service !== MARK))
+  if (holders.some((d) => !OURS.includes(d.service)))
     throw new Stop(`Another Worker stands at ${place.host}. Nothing was changed`);
   if (holders.length === 0) {
     const name = `name=${encodeURIComponent(place.host)}`;
@@ -286,15 +289,24 @@ export const workerVars = (place: Place) => ({
   HQ_ADDRESS: `https://${place.host}`,
   MAIL_FROM: place.mailFrom,
   ...(place.ourSide === "closed" ? { HQ_OUR_SIDE: "closed" } : {}),
+  // The small version reads no files, so it is told what config/ says about an order.
+  ...(place.container ? {} : { RUN_OFFER: JSON.stringify(readRunOffer()) }),
 });
 
 /**
  * What the Worker is given. The owner's address stays here. The two research keys come with the counter that holds the
  * money limit: until then nothing in the test copy can spend.
  */
-export const workerSecrets = (door: Door | null, accessUrl: string, hubUrl: string) => ({
+export const workerSecrets = (
+  door: Door | null,
+  accessUrl: string,
+  hubUrl: string,
+  onlyTo?: string,
+) => ({
   ACCESS_DATABASE_URL: accessUrl,
   HUB_DATABASE_URL: hubUrl,
+  // The one mailbox of the small version (infra/test/mail-out.ts).
+  ...(onlyTo ? { MAIL_ONLY_TO: onlyTo } : {}),
   ...(door ? { CF_ACCESS_AUD: door.aud, CF_ACCESS_TEAM_DOMAIN: door.team } : {}),
 });
 

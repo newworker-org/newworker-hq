@@ -52,6 +52,7 @@ async function look(
     replies?: Record<string, Reply>;
     database?: DatabaseFacts | Error;
     ourSide?: "closed" | "open";
+    container?: boolean;
   } = {},
 ) {
   const asked: string[] = [];
@@ -59,7 +60,11 @@ async function look(
     { ...GOOD, ...change.env },
     {
       models: MODELS,
-      place: { zone: "app.example", ourSide: change.ourSide ?? "open" },
+      place: {
+        zone: "app.example",
+        container: change.container ?? true,
+        ourSide: change.ourSide ?? "open",
+      },
       fetch: async (input, init) => {
         const url = new URL(String(input));
         const what = `${init?.method ?? "GET"} ${url.pathname}`;
@@ -143,6 +148,14 @@ describe("the Cloudflare token", () => {
     const { ok, text, asked } = await look({ replies });
     return { ok, asked, said: about(text, "TEST_CLOUDFLARE_API_TOKEN") };
   };
+
+  it("the small version needs no containers: a free account is right, and is not asked about them", async () => {
+    const closed = { [`GET ${A}/containers/me`]: no(403, 1000) };
+    const { ok, asked } = await look({ replies: closed, container: false });
+    expect(ok).toBe(true);
+    expect(asked.join()).not.toContain("/containers");
+    expect((await look({ replies: closed })).ok).toBe(false);
+  });
 
   it("a wrong one", async () => {
     const { ok, said } = await token({ "GET /client/v4/accounts": no(403, 9109) });

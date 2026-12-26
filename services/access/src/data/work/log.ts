@@ -37,6 +37,8 @@ export type LogAsked = {
   q?: string | undefined;
   page: number;
   size?: number;
+  /** The newest lines and nothing counted: a page that shows a few must not read the whole log for them. */
+  linesOnly?: boolean;
   caseId?: string;
 };
 
@@ -97,7 +99,19 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
     ? (tx.teams.find((t) => t.key === asked.team)?.productId ?? null)
     : null;
   const size = asked.size ?? LOG_PAGE;
+  // Without "materialized" the database may stop at the last line it needs.
+  const page = (from: string) =>
+    `page as (select * from ${from} where by_who and by_kind and by_team order by at desc, seq desc limit $6 offset $7)`;
+  const fits = (from: string) =>
+    `select *, ($3::text is null or who = $3) as by_who, ($4::text is null or kind = $4) as by_kind, ($5::uuid is null or product_id = $5) as by_team from ${from}`;
+  const read = asked.linesOnly
+    ? page(`(${fits(`(${LINES}) line`)}) fits`)
+    : `line as materialized (${LINES}), fits as (${fits("line")}), ${page("fits")}`;
   // A facet counts what the other filters leave, so that a person sees what a press on it would show.
+  const counted = `(select count(*) from fits where by_who and by_kind and by_team)::int as total,
+            (select coalesce(json_agg(x), '[]') from (select who as key, count(*)::int as n from fits where by_kind and by_team group by 1 order by 2 desc, 1) x) as who,
+            (select coalesce(json_agg(x), '[]') from (select kind as key, count(*)::int as n from fits where by_who and by_team group by 1 order by 2 desc, 1) x) as kind,
+            (select coalesce(json_agg(x), '[]') from (select product_id as key, count(*)::int as n from fits where by_who and by_kind and product_id is not null group by 1 order by 2 desc, 1) x) as team,`;
   const [found] = await rowsOf<{
     total: number;
     who: { key: string; n: number }[];
@@ -106,13 +120,8 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
     rows: Line[];
   }>(
     tx,
-    `with line as materialized (${LINES}),
-          fits as (select *, ($3::text is null or who = $3) as by_who, ($4::text is null or kind = $4) as by_kind, ($5::uuid is null or product_id = $5) as by_team from line),
-          page as (select * from fits where by_who and by_kind and by_team order by at desc, seq desc limit $6 offset $7)
-     select (select count(*) from fits where by_who and by_kind and by_team)::int as total,
-            (select coalesce(json_agg(x), '[]') from (select who as key, count(*)::int as n from fits where by_kind and by_team group by 1 order by 2 desc, 1) x) as who,
-            (select coalesce(json_agg(x), '[]') from (select kind as key, count(*)::int as n from fits where by_who and by_team group by 1 order by 2 desc, 1) x) as kind,
-            (select coalesce(json_agg(x), '[]') from (select product_id as key, count(*)::int as n from fits where by_who and by_kind and product_id is not null group by 1 order by 2 desc, 1) x) as team,
+    `with ${read}
+     select ${asked.linesOnly ? "" : counted}
             (select coalesce(json_agg(x order by x.at desc, x.seq desc), '[]') from (
                select p.id, p.seq, p.at, p.who, p.kind, p.object, p.act, p.object_id, p.result, p.product_id as product,
                       (select ${FACE} from customer_case c where c.id = p.case_id) as about,

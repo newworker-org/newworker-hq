@@ -277,4 +277,14 @@ describe("the way out for mails", () => {
     expect((await ask(good, { MAIL: { send } })).status).toBe(502);
     expect((await ask(good, { MAIL: undefined })).status).toBe(503);
   });
+  it("the small version sends to its one mailbox, whichever of the five signs in, and to nobody else", async () => {
+    const only = { MAIL_ONLY_TO: "kisi@ornek.example" };
+    sent.length = 0;
+    for (const to of ["kisi@ornek.example", "kisi+kerem@ornek.example"])
+      expect((await ask({ ...good, to }, only)).status).toBe(202);
+    expect(sent.map((m) => (m as { to: string }).to)).toEqual(Array(2).fill(only.MAIL_ONLY_TO));
+    for (const to of ["a@ornek.example", "kisi@baska.example", "kisi2@ornek.example"])
+      expect((await ask({ ...good, to }, only)).status).toBe(403);
+    expect(sent).toHaveLength(2);
+  });
 });

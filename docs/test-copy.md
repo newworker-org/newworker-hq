@@ -21,6 +21,15 @@ The app online, for us to look at: one container, one Worker called `hq-test`, o
 - **Our own side of HQ is closed** (`our_side` in `infra/test/address.yaml`): no address leads to it. To open it, Cloudflare Access has to stand in front, and the token needs three more rights.
 - **A new run cannot start yet.** The page says so. The two research keys are not given to the container, so nothing in it can spend.
 
+## The small version, for an account without Workers Paid
+
+`container: false` in `infra/test/address.yaml` puts the small version online (`infra/test/small.ts`, a Worker of its own called `hq-test-small`). The same service answers the same pages at the same address, with the same sign-in and the same rules for strangers. It runs inside the Worker and not in a container, so it costs nothing and never sleeps in the way described below.
+
+- **Mails go to one mailbox only.** On the free plan Cloudflare sends only to addresses that were confirmed in the account ("Email Routing", "Destination Addresses"). So a code for `name+kerem@…` arrives at `name@…`, and an invitation to somebody else is not sent. The page says that it was not sent.
+- **No work of the teams.** The worker loop needs the container. No run can start, with or without keys.
+- **No files are kept.** A file that somebody handed in is not there.
+- **To go to the container:** switch on Workers Paid, set `container: true`, and merge. The next deploy puts `hq-test` at the address. Everybody signs in once more. The Worker `hq-test-small` can then be deleted by hand.
+
 ## How it gets online
 
 `.github/workflows/test-copy.yml` runs after each merge into our branch that changes something the copy is made of. Before the keys are there it says so and ends green. The steps are in `scripts/test-copy.ts`, in this order:
@@ -28,7 +37,7 @@ The app online, for us to look at: one container, one Worker called `hq-test`, o
 1. **The keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
 2. **The address** (`infra/test/address.yaml`). When somebody else's record or Worker stands there, the job ends. Then it lets Cloudflare send mails from `app.newworker.ai`, and from nothing else. That writes a few records under `app.newworker.ai`. Cloudflare is asked first what it would write, and a record anywhere else ends the job. The domain's own mail records, on which the office mail runs, are never touched.
 3. **The database.** An empty one is filled in one piece (`scripts/lib/test-copy-first.ts`): the tables and the invented customers are made in a database beside the job and sent over, because 20,000 small steps to Frankfurt would take longer than half an hour. A later deploy only adds what is new. The logins' passwords are worked out from the owner's, so they stay the same.
-4. **The image is built and the Worker goes online.** It gets two secrets: the page's own database logins.
+4. **The image is built and the Worker goes online.** It gets two secrets: the page's own database logins. The small version has no image, and one secret more: the one mailbox.
 5. **A visit as a stranger:** the sign-in page must be there, and everything else must say no. If not, the job fails.
 
 **Start again with fresh samples:** empty the database in Neon (a new project, or drop and make the database) and run the job again.
@@ -90,7 +99,7 @@ They stand in GitHub, in the environment `test`, which only the branch `claude/p
 | `TEST_ANTHROPIC_API_KEY` | later: a key of the workspace `hq-test`, which has its own limit |
 | `TEST_PARALLEL_API_KEY` | later: a key for search and page reading |
 
-The account needs Workers Paid (5 dollars a month): containers, and mails to anybody, are not in the free plan.
+The token is made in the account in which the domain is active, because an app can only stand at a domain of its own account. That account needs Workers Paid (5 dollars a month) for the container and for mails to anybody. Without it, the small version runs.
 
 ## The job that looks at them
 
