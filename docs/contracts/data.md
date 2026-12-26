@@ -925,6 +925,17 @@ A **run** is one order for a team on one case. It has its own two tables and is 
 - **Four limits**, asked before each call: the run's, the product's for a month of the customer (`month_usd`), HQ's month and the copy's total. A reached one stops the run. It opens nothing in the Queue.
 - **A written-out case** names its runs and steps without what was said. One that was still open stands there as stopped.
 - **Later** a batch of brands and a schedule stand above a run: a table of their own, and a column here that names it.
+### What a run leaves beside its findings
+
+Migration 0116. Both tables belong to one customer by the seal, are only added to, and only their words can be emptied, by an erase.
+
+| Table | What a row is |
+| --- | --- |
+| `case_place` | the state of one place of the team's file for one case, with the reason: `read`, `not_there`, `shut`, `did_not_open`, `person`, `not_needed`, `not_reached`. The newest row of a place counts. All but `read` say why |
+| `case_idea` | one idea of a run: its words, the service, why now, the claims it stands on. `kept` with its place among those that stayed, or `refused` with what it fell at and why |
+
+`case_claim_check` also holds the two grades and `same_text_as` ([customer-files.md](customer-files.md), "Two grades"). They stand only on a check that holds. Neither table writes a line to `customer_log`: the run's steps are their record.
+
 ## The workspace (migration 0115)
 
 The workspace is where a customer runs its agent teams. Its calls are in [workspace.md](workspace.md), what a screen reads is in `packages/contracts/src/workspace.ts`, its tables are in `workspace-tables.ts`. It reads the cases, runs, scores and log above, and adds what a person does with them.

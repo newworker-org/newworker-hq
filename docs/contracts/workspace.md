@@ -79,11 +79,11 @@ A `limit` stands only while the run is the newest of its case and the case is op
 
 By rule, never by feeling (`services/access/src/customer/work/evidence.ts`).
 
-- **Read:** the needed places that were opened, of all needed places. A place that let nobody in was not opened. A place is needed when the team's file says `required`; in a file without places, when a question that must be asked names it as a source.
+- **Read:** the needed places that were opened, of all needed places. A place that let nobody in was not opened. The gate of the coverage asks less: it counts every needed place that has a state, because a run that knows why a place stays shut has done its work there. A place is needed when the team's file says `required`; in a file without places, when a question that must be asked names it as a source.
 - **Holds:** the findings that hold in their last check, of all that were checked.
 - **strong:** read 70 % or more, and holds 90 % or more. **fair:** read 45 % or more, and holds 75 % or more. **thin:** everything below, and a case where nothing was checked yet.
 
-`certainty` of one finding, from what was done with it: 1 a second source confirms it, 2 the checker saw it on its page, 3 nobody checked it, 4 another finding says the opposite, 5 it fell in its check, 6 its page could not be opened. A guess and an unknown have none.
+`certainty` of one finding is the checker's own grade of the fact, unless the case speaks against it by now. Where nobody graded, it comes from what was done with it: 1 a second source confirms it, 2 the checker saw it on its page, 3 nobody checked it, 4 another finding says the opposite, 5 it fell in its check, 6 its page could not be opened. A guess and an unknown have none.
 
 ## Gates
 

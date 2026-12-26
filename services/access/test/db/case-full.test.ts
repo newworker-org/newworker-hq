@@ -4,6 +4,7 @@
 import type { WorkPatch } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODELS } from "../../../../scripts/demo/world.js";
+import { readBack } from "../../../../scripts/lib/case-read.js";
 import { readCaseRunConfig } from "../../src/case-run/config.js";
 import { type Runs, workRun } from "../../src/case-run/run.js";
 import { type Customers, customers } from "../../src/data/customer/index.js";
@@ -22,7 +23,7 @@ import {
   TEXT,
 } from "../support/full-play.js";
 import { fakeCards } from "../support/model.js";
-import { asOwner } from "./support.js";
+import { asOwner, OWNER_URL } from "./support.js";
 import { agency, DERYA, TEAM } from "./work-support.js";
 
 let h: Awaited<ReturnType<typeof agency>>;
@@ -238,6 +239,34 @@ describe("a whole run of the demo's team", () => {
     expect(after.waits.kind).toBe("decision");
     // What is still open now: the signal that would move the score most.
     expect(after.unknown.points).toBeGreaterThan(0);
+  });
+
+  it("goes out as a file and comes back with its places, its ideas and the grades", async () => {
+    const [run] = (await owner("select case_id, customer_id from case_run where id = $1", [
+      r.id,
+    ])) as {
+      case_id: string;
+    }[];
+    const id = run?.case_id ?? "";
+    const text = await db.writeOut(id);
+    const file = JSON.parse(text);
+    expect(file.places.length).toBeGreaterThan(5);
+    expect(file.ideas.map((i: { state: string }) => i.state)).toContain("refused");
+    expect(file.checks.some((c: { source_grade: string | null }) => c.source_grade)).toBe(true);
+    await owner(`do $$ declare t text; begin
+      set local role hq_maint;
+      delete from case_step where run_id in (select id from case_run where case_id = '${id}');
+      foreach t in array array['case_idea', 'case_place', 'work_gate', 'company_logo', 'customer_log', 'case_state', 'case_score_claim', 'case_score_answer', 'case_score', 'case_answer', 'case_claim_check', 'case_claim_tie', 'case_claim', 'case_run', 'case_page'] loop
+        execute format('delete from %I where case_id = %L', t, '${id}');
+      end loop;
+      delete from customer_case where id = '${id}';
+    end $$`);
+    const [us] = (await owner("select id from person where role = 'founder' limit 1")) as {
+      id: string;
+    }[];
+    await readBack(OWNER_URL, text, `ours:${us?.id}`);
+    const back = JSON.parse(await db.writeOut(id));
+    for (const part of ["places", "ideas", "checks"]) expect(back[part]).toEqual(file[part]);
   });
 });
 

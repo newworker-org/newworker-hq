@@ -103,6 +103,15 @@ What this doesn't hold back: that program could still reach the network, because
 - **What a picture shows.** A campaign that stands only in a picture is not read. So the reader counts the large pictures that carry no words, the ones behind a box too. A picture that doesn't say how large it is counts as large. Where some stand, "we saw no campaign here" says too much.
 - **Files other than a PDF** say `not_a_page`. Of a PDF it gives no words that stand in a picture, a form or a comment. Where the file doesn't say which letters its signs stand for, the words come out as nonsense.
 
+## A company's logo
+
+A run takes it once for a company, from the company's own site, when we may open that site. The code is `services/access/src/pages/icon.ts`.
+
+- **Which one:** the touch icon, then the largest icon the page names, then its share picture, then `favicon.ico`. At most four are asked for, each like any other page: a site we stay out of gives none.
+- **What is taken:** a PNG or a WebP, or an ICO turned into a PNG, at most 200 kB. **Never an SVG:** it can hold a program. What a file is is read from its first bytes, not from its name.
+- **None fits:** the page shows the company's first letter. That isn't a fault, and the run goes on.
+- A logo a person put there stays.
+
 ## What it can't reach
 
 It looks up each name itself and connects to the very address it looked at. Nothing private and nothing on this machine, also when a page leads there. It reads 5 MB of a page, counted after it is unpacked, and keeps 200,000 characters. Of a PDF it keeps 600,000: a company's yearly report has its costs in the notes at its end.

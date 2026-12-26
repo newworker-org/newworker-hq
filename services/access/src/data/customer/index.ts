@@ -3,12 +3,11 @@
 
 import type { ChecksFile, ClaimsFile, CustomerFile, ReadingFile } from "../../customer/forms.js";
 import type { Doors } from "../../pages/doors.js";
-import type { Icon as NewLogo } from "../../pages/icon.js";
 import type { Clock, DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
-import { hasLogo, keepLogo } from "./logo.js";
+import { hasLogo, keepLogo, type Logo } from "./logo.js";
 import { names, type Shelf, shelf } from "./look.js";
 import {
   firstOn,
@@ -196,7 +195,7 @@ export function customers(pool: DbPool, clock: Clock) {
     /** The needed places nobody looked at yet, for the order that goes back to the researcher. */
     openPlaces: (run: runs.TakenRun) => inRun(run, RUNNER, (tx) => openPlaces(tx, run)),
     /** The company's own logo, once a case (logo.ts), and the step that says what came of it. */
-    keepLogo: (run: runs.TakenRun, logo: NewLogo | null, step: runs.RunStep) =>
+    keepLogo: (run: runs.TakenRun, logo: Logo | null, step: runs.RunStep) =>
       inRun(run, RUNNER, (tx) => keepLogo(tx, run, logo, step)).catch(orNotMine),
     hasLogo: (run: runs.TakenRun) => inRun(run, RUNNER, (tx) => hasLogo(tx, run.caseId)),
     /** Its work is done: the run ends, and its last score moves the case. False: no longer this runner's. */

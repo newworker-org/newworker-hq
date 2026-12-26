@@ -43,6 +43,8 @@ export async function writeOut(tx: CustomerTx, caseId: string): Promise<string> 
                                                          'ended_at', coalesce((select max(y.at) from case_step y where y.run_id = x.id), x.at)) else '{}' end order by x.at, x.id), '[]')
                          from case_run x where x.case_id = c.id),
               'steps', (select coalesce(json_agg(to_jsonb(y) - 'message' order by x.at, x.id, y.n), '[]') from case_run x join case_step y on y.run_id = x.id where x.case_id = c.id),
+              'places', (select coalesce(json_agg(x order by x.at, x.id), '[]') from case_place x where x.case_id = c.id),
+              'ideas', (select coalesce(json_agg(x order by x.at, x.run_id, x.no), '[]') from case_idea x where x.case_id = c.id),
               'gates', (select coalesce(json_agg(x order by x.at, x.id), '[]') from work_gate x where x.case_id = c.id),
               'states', (select json_agg(x order by x.at) from case_state x where x.case_id = c.id),
               'log', (select json_agg(to_jsonb(l) - 'seq' order by l.at, l.seq) from customer_log l where l.case_id = c.id)) as written

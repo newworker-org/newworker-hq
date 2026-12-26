@@ -35,6 +35,9 @@ const written = z.strictObject({
   steps: z.array(row).optional(),
   /** The gates that asked a person. A file from before migration 0115 has none. */
   gates: z.array(row).optional(),
+  /** What became of each place, and its ideas. A file from before migration 0116 has none. */
+  places: z.array(row).optional(),
+  ideas: z.array(row).optional(),
   states: z.array(row).min(1),
   log: z.array(row).min(1),
 });
@@ -52,6 +55,8 @@ const PARTS = [
   ["runs", "case_run"],
   ["steps", "case_step"],
   ["gates", "work_gate"],
+  ["places", "case_place"],
+  ["ideas", "case_idea"],
   ["states", "case_state"],
 ] as const;
 
