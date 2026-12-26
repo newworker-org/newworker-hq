@@ -6,6 +6,8 @@
 //   gather   the finished file, in the same talk
 //   check    somebody else opens the pages again, a few claims at a time, each time in an empty talk
 //   repair   what fell goes back to the researcher, once, in their own talk. "recheck" looks at what they hand in
+//   sceptic  somebody argues against, from the claims that stand. "ideas" are what the customer could do here, and "attack" is
+//            somebody else who tries to bring them down. A team without these agents skips them
 //   write    what the claims that stand mean for the customer. A last "recheck" holds those lines against them
 //   file     the end: the last score moves the case
 //
@@ -15,6 +17,7 @@
 import { isPerson } from "../customer/current.js";
 import type { GateForm } from "../customer/forms.js";
 import { isReading, whyNot } from "../customer/reading.js";
+import { isWanted } from "../customer/views.js";
 import { gatesOf, STAGE } from "../customer/work/gates.js";
 import type { RunCase, RunClaim, RunEnd, RunPart, StepSaid } from "../data/customer/index.js";
 import type { Said } from "./talk.js";
@@ -32,10 +35,24 @@ export const RESEARCH = 1;
 const JOBS: Partial<Record<RunPart, string>> = {
   ...{ quick: "case_research", gather: "case_research", repair: "case_research" },
   ...{ check: "case_check", recheck: "case_check", write: "case_write" },
+  ...{ sceptic: "case_counter", ideas: "case_ideas", attack: "case_attack" },
 };
 /** Who of the team does a part. */
 export const agentOf = (c: Pick<RunCase, "version">, part: RunPart) =>
   c.version.team.agents.find((a) => a.job === JOBS[part]);
+
+/** What a team does beside its findings: a part needs its agent, a place on the page, and an output that is wanted. */
+function viewsOf(c: RunCase): RunPart[] {
+  const { team } = c.version;
+  const hasLine = team.front?.brief?.against !== undefined;
+  const isWorth = c.outcome !== "under_line" && c.outcome !== "stopped";
+  const hasIdeas = agentOf(c, "ideas") && agentOf(c, "attack") && isWanted(team, "ideas");
+  return [
+    ...(agentOf(c, "sceptic") && hasLine ? (["sceptic"] as const) : []),
+    // Under the line there is nothing to propose, so nothing is paid for it.
+    ...(hasIdeas && isWorth ? (["ideas", "attack"] as const) : []),
+  ];
+}
 
 const saidIn = (s: StepSaid) => (s.message ?? {}) as Said;
 const isDone = (s: StepSaid) => s.state === "ok" && saidIn(s).done === true;
@@ -79,7 +96,13 @@ export function whatNext(
     return { do: "talk", part: did("repair") ? "recheck" : "check", talk: nextTalk, about };
   if (!did("repair") && toRepair(c).claims.length > 0)
     return { do: "talk", part: "repair", talk: RESEARCH };
-  if (!did("write") && agentOf(c, "write")) return { do: "talk", part: "write", talk: nextTalk };
+  for (const part of viewsOf(c)) {
+    if (did(part) || did("write")) continue;
+    if (part === "attack" && !steps.some((s) => s.part === "ideas" && saidIn(s).took)) continue;
+    return { do: "talk", part, talk: nextTalk };
+  }
+  if (!did("write") && agentOf(c, "write") && isWanted(c.version.team, "write"))
+    return { do: "talk", part: "write", talk: nextTalk };
   const lines = writersLines(c, asked);
   if (lines.length > 0) return { do: "talk", part: "recheck", talk: nextTalk, about: lines };
   return { do: "finish" };
@@ -104,7 +127,8 @@ function stagesBehind(todo: Todo, isWritten: boolean): readonly string[] {
       : [];
   if (todo.do === "door" || todo.part === "quick") return [];
   if (todo.part === "gather") return all.slice(0, 1);
-  if (todo.part === "write" || isWritten) return all.slice(0, 3);
+  if (["sceptic", "ideas", "attack", "write"].includes(todo.part) || isWritten)
+    return all.slice(0, 3);
   return all.slice(0, 2);
 }
 
@@ -220,7 +244,8 @@ export type ToRepair = {
  * open when an answer stands on it.
  */
 export function toRepair(c: RunCase): ToRepair {
-  const given = answersNow(c).filter((a) => a.said !== "unknown");
+  const views = new Set(c.version.team.stop_rules.filter((r) => r.view).map((r) => r.key));
+  const given = answersNow(c).filter((a) => a.said !== "unknown" && !views.has(a.key));
   const behind = new Set(given.flatMap((a) => a.claims));
   const claims = c.claims.filter(
     (k) =>

@@ -26,20 +26,30 @@ export function readParallelKey(env: Readonly<Record<string, string | undefined>
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const parts = <T extends z.ZodType>(value: T) =>
   z.strictObject({ gather: value, check: value, write: value });
+/** Those who think beside the findings. In a set-up one may be left out: then the writer's model does it. */
+const views = <T extends z.ZodType>(value: T) =>
+  z.strictObject({ sceptic: value, ideas: value, attack: value });
 
 /** Which model does which part. Also read by scripts/lib/config.ts, so a wrong one never reaches a database. */
 export const caseSetups = z.record(
   z.string().regex(/^[a-z][a-z0-9_]*$/),
-  parts(z.string().min(1)).refine((s) => s.check !== s.gather, {
-    message: "the model that checks may not be the one that gathers",
-  }),
+  parts(z.string().min(1))
+    .extend(views(z.string().min(1).optional()).shape)
+    .refine((s) => s.check !== s.gather, {
+      message: "the model that checks may not be the one that gathers",
+    })
+    .refine((s) => s.check !== (s.sceptic ?? s.write), {
+      message: "the model that checks may not be the one that argues against",
+    }),
 );
 export type SetupModels = z.infer<typeof caseSetups>[string];
 
 const tokens = z.number().int().min(1000).max(MAX_TOKENS_LIMIT);
 const shape = z
   .strictObject({
-    effort: parts(z.enum(EFFORTS)),
+    effort: parts(z.enum(EFFORTS)).extend(views(z.enum(EFFORTS)).shape),
+    ideas: z.number().int().min(4).max(12),
+    ideas_kept: z.number().int().min(1).max(3),
     answer_tokens: tokens,
     answer_tokens_cut: tokens,
     links_elsewhere: z.number().int().min(0).max(120),
@@ -89,6 +99,7 @@ const shape = z
       waitHours: c.wait_hours,
       runsAtOnce: c.runs_at_once,
       limitUsdMost: c.limit_usd_most,
+      ...{ ideas: c.ideas, ideasKept: c.ideas_kept },
     },
     terms: {
       ...{ effort: c.terms.effort, charsMost: c.terms.chars_most },
@@ -127,7 +138,7 @@ export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
     throw new Error(`config/models.yaml: case_terms: there is no price for ${model}`);
   for (const [name, setup] of Object.entries(setups))
     for (const model of Object.values(setup))
-      if (!prices.some((p) => p.model === model))
+      if (model !== undefined && !prices.some((p) => p.model === model))
         throw new Error(`config/models.yaml: case_setups.${name}: there is no price for ${model}`);
   const run = read("case-run.yaml", shape);
   return { ...run, setups, terms: { ...run.terms, model } };

@@ -5,10 +5,9 @@ import type { workGateResult } from "@hq/contracts";
 import type { z } from "zod";
 import { isPerson } from "../../customer/current.js";
 import { askedOf, type GateForm, isAsked } from "../../customer/forms.js";
-import { isReading } from "../../customer/reading.js";
 import { gatesOf } from "../../customer/work/gates.js";
 import { number, usd, WORDS } from "../../customer/work/words.js";
-import { evidenceIn, type Facts, holds } from "./facts.js";
+import { coverageIn, type Facts, holds, writersOwn } from "./facts.js";
 import type { NameOf } from "./names.js";
 import type { GateAnswer, RunRow } from "./runs.js";
 
@@ -37,14 +36,14 @@ export function measured(
   const must = askedOf(team).filter((q) => q.must && isAsked(q.depth, "standard"));
   const has = new Set(f.every.map((c) => c.question));
   const answered = must.filter((q) => has.has(q.key)).length;
-  const evidence = evidenceIn(f);
+  const coverage = coverageIn(f);
   // What a repair replaced fell, and nothing rests on it any more.
   const sourced = f.claims.filter((c) => c.mark === "sourced" && !isPerson(c.who));
   const checked = sourced.filter((c) => c.verdict !== null);
   const held = checked.filter(holds).length;
   const carried = new Set(f.answers.flatMap((a) => (a.proven > 0 ? a.claims : [])));
   const open = sourced.filter((c) => carried.has(c.id) && c.verdict === null).length;
-  const wrote = [...f.reading.values()].filter((c) => isReading(c.question));
+  const wrote = writersOwn(f);
   const against = f.reading.has(team.front?.brief?.against ?? "");
   const reached = (parts: readonly string[]) => parts.includes(run?.part ?? "file");
   const gathered = f.every.length > 0 && (run === null || !reached(["door", "terms", "quick"]));
@@ -68,11 +67,8 @@ export function measured(
     },
     coverage: {
       questions: ratio(answered, must.length, minOf(gates, "coverage", "questions", 90)),
-      places: ratio(
-        evidence?.read ?? 0,
-        evidence?.required ?? 0,
-        minOf(gates, "coverage", "places", 70),
-      ),
+      // A place that is shut, or that a person has to look at, has its reason: only one nobody came to is missing.
+      places: ratio(coverage.looked, coverage.required, minOf(gates, "coverage", "places", 70)),
     },
     evidence: {
       holds: ratio(held, checked.length, minOf(gates, "evidence", "holds", 80)),
@@ -105,7 +101,7 @@ export function measured(
     quick: card ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir` : "Ön bakış yapılmadı",
     coverage:
       values.coverage?.places?.ok === false
-        ? `Gerekli ${evidence?.required ?? 0} yerin ${evidence?.read ?? 0} tanesine bakıldı`
+        ? `Gerekli ${coverage.required} yerin ${coverage.looked} tanesine bakıldı`
         : `Gerekli ${must.length} sorunun ${answered} tanesine bakıldı`,
     evidence: `${held} / ${checked.length} bulgu doğrulandı`,
     score: file

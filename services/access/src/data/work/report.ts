@@ -2,8 +2,9 @@
 // first, every line that states a fact carries the numbers of its findings, and what fell in its check is left out.
 
 import { askedOf, isAsked } from "../../customer/forms.js";
+import { MEANS } from "../../customer/reading.js";
 import { WORDS } from "../../customer/work/words.js";
-import { briefOf, claimsShown, hasReport, scoreFace } from "./case.js";
+import { adviceOf, briefOf, claimsShown, hasReport, scoreFace } from "./case.js";
 import { FACE } from "./faces.js";
 import { type CaseRow, type ClaimRow, type Face, factsOf, holds } from "./facts.js";
 import { refOf, type Team } from "./teams.js";
@@ -12,6 +13,23 @@ import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 /** A finding with a day stands in its part's table: three of them are a story, one is a sentence. */
 const TABLE_FROM = 3;
 const inTurkish = (day: string | null) => (day ? day.split("-").reverse().join(".") : "");
+
+/** Other companies, one row each: what is known of it, since when, and where it stands. */
+function sideBySide(claims: readonly ClaimRow[], day: (d: string | null) => string) {
+  const names = [...new Set(claims.map((c) => c.value ?? ""))];
+  return {
+    head: ["Şirket", "Ne yapıyor", "Tarih", "Kaynak"],
+    rows: names.map((name) => {
+      const mine = claims.filter((c) => c.value === name);
+      return [
+        name,
+        mine.map((c) => c.text).join(" "),
+        mine.map((c) => day(c.happened_on ?? c.source_date)).find((d) => d !== "") ?? "",
+        mine.map((c) => c.no).join(", "),
+      ];
+    }),
+  };
+}
 
 export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
   const f = await factsOf(tx, team, row);
@@ -24,43 +42,51 @@ export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
   );
   const partOf = new Map(file.questions.map((q) => [q.key, q.part]));
   const line = (c: ClaimRow) => ({ text: c.text, claims: [c.no], mark: c.mark });
+  /** The questions about other companies: their claims stand side by side, one row for each company. */
+  const compared = new Set(file.questions.filter((q) => q.compares).map((q) => q.key));
   const events = new Map(file.events.map((e) => [e.key, e.name]));
 
   const parts = file.file_parts.flatMap((p) => {
     const mine = stands.filter((c) => partOf.get(c.question) === p.key);
     const lead = f.reading.get(p.key);
+    const means = f.reading.get(MEANS + p.key)?.text ?? null;
     if (mine.length === 0 && !lead) return [];
     const dated = mine
       .filter((c) => c.happened_on !== null && holds(c))
       .toSorted((a, b) => (b.happened_on ?? "").localeCompare(a.happened_on ?? ""));
-    const isTable = dated.length >= TABLE_FROM;
+    const beside = mine.filter((c) => compared.has(c.question) && c.value !== null && holds(c));
+    const isBeside = new Set(beside.map((c) => c.value)).size >= 2;
+    const isTable = !isBeside && dated.length >= TABLE_FROM;
+    const inTable = isBeside ? beside : isTable ? dated : [];
     return [
       {
-        ...{ key: p.key, name: p.name, lead: lead?.text ?? null },
-        lines: mine.filter((c) => !isTable || !dated.includes(c)).map(line),
-        table: isTable
-          ? {
-              head: ["Tarih", "Olay", "Ne oldu", "Kaynak"],
-              rows: dated.map((c) => [
-                inTurkish(c.happened_on),
-                events.get(c.event ?? "") ?? "",
-                c.text,
-                `${c.no}`,
-              ]),
-            }
-          : null,
+        ...{ key: p.key, name: p.name, lead: lead?.text ?? null, means },
+        lines: mine.filter((c) => !inTable.includes(c)).map(line),
+        table: isBeside
+          ? sideBySide(beside, inTurkish)
+          : isTable
+            ? {
+                head: ["Tarih", "Olay", "Ne oldu", "Kaynak"],
+                rows: dated.map((c) => [
+                  inTurkish(c.happened_on),
+                  events.get(c.event ?? "") ?? "",
+                  c.text,
+                  `${c.no}`,
+                ]),
+              }
+            : null,
       },
     ];
   });
   if (brief.against)
     parts.push({
-      ...{ key: "karsi_gorus", name: "Karşı görüş", lead: null, table: null },
+      ...{ key: "karsi_gorus", name: "Karşı görüş", lead: null, means: null, table: null },
       lines: [{ ...brief.against, mark: "guess" }],
     });
   const open = stands.filter((c) => c.mark === "unknown");
   if (open.length > 0 || brief.unknown)
     parts.push({
-      ...{ key: "bilinmeyenler", name: "Bilinmeyenler", table: null },
+      ...{ key: "bilinmeyenler", name: "Bilinmeyenler", means: null, table: null },
       lead: brief.unknown
         ? `${brief.unknown.text}${brief.unknown.points ? ` (${brief.unknown.points} puan)` : ""}`
         : null,
@@ -99,7 +125,7 @@ export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
       ...brief.reasons,
       ...(brief.against ? [brief.against] : []),
     ].slice(0, 5),
-    ...{ score: scoreFace(f), parts, claims: claimsShown(f) },
+    ...{ advice: adviceOf(f), score: scoreFace(f), parts, claims: claimsShown(f) },
     method: {
       questions: asked.length,
       answered: asked.filter((q) =>

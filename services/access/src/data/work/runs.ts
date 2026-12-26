@@ -13,10 +13,10 @@ import { mayDo, rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 
 /** Which parts of a run belong to which stage of the line. */
 const PARTS = [
-  { stage: "on_bakis", parts: ["door", "terms", "quick"] },
+  { stage: "on_bakis", parts: ["door", "terms", "quick", "logo"] },
   { stage: "arastirma", parts: ["gather"] },
   { stage: "denetim", parts: ["check", "repair", "recheck"] },
-  { stage: "puan", parts: ["write", "file"] },
+  { stage: "puan", parts: ["sceptic", "ideas", "attack", "write", "file"] },
 ] as const;
 
 export type RunRow = {
@@ -385,8 +385,12 @@ function lineOfStep(s: StepRow): string {
     case "hand_in":
       if (s.state !== "ok") return "Teslim kabul edilmedi, düzeltilecek";
       if (s.part === "check" || s.part === "recheck") return "Denetimini teslim etti";
+      if (s.part === "sceptic") return "Karşı görüşünü teslim etti";
+      if (s.part === "ideas") return "Fikirlerini teslim etti";
+      if (s.part === "attack") return "Fikirleri eledi";
       return s.part === "write" ? "Raporun satırlarını teslim etti" : "Bulgularını teslim etti";
     default:
+      if (s.part === "logo") return "Şirketin logosuna baktı";
       return s.part === "door" ? "Listelerinize baktı" : "Kural çalıştı";
   }
 }

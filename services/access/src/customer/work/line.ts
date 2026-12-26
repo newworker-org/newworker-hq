@@ -51,7 +51,7 @@ export function stageOfPart(stages: readonly LineStage[], part: string | null): 
       ? STAGE.gather
       : part === "check" || part === "repair" || part === "recheck"
         ? STAGE.check
-        : part === "write" || part === "file"
+        : ["sceptic", "ideas", "attack", "write", "file"].includes(part ?? "")
           ? STAGE.score
           : STAGE.quick;
   return stages.find((s) => s.key === key) ?? null;

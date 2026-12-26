@@ -247,10 +247,10 @@ export async function performanceOf(tx: WorkTx, team: Team) {
     }),
     cost: {
       byStage: [
-        { name: "Ön bakış", usd: cost(["door", "terms", "quick"]) },
+        { name: "Ön bakış", usd: cost(["door", "terms", "quick", "logo"]) },
         { name: "Araştırma", usd: cost(["gather"]) },
         { name: "Denetim", usd: cost(["check", "repair", "recheck"]) },
-        { name: "Puan ve rapor", usd: cost(["write", "file"]) },
+        { name: "Puan ve rapor", usd: cost(["sceptic", "ideas", "attack", "write", "file"]) },
       ],
       byWeek,
     },

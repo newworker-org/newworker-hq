@@ -24,6 +24,8 @@ export type PageSeen = {
 
 /** What the message of a step holds, by who speaks: we, the model, or a tool. */
 export type Said = {
+  /** The numbers of the ideas that stayed, the best first. */
+  kept?: readonly number[];
   /** We: the first order of a talk also has our words that never change, and the tools. */
   system?: string;
   tools?: ModelTool[];
@@ -77,6 +79,7 @@ export type No =
   | "form"
   | "secret"
   | "none_left"
+  | "place_off"
   | "no_list"
   | "words"
   | "not_given"

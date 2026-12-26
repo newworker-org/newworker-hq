@@ -25,6 +25,7 @@ import {
   SHORT_NAME,
   SITE_HOST,
   SITE_VERDICTS,
+  SOURCE_GRADES,
   WORK_ON_FAIL,
   WORK_ON_PASS,
   WORK_PRODUCTS,
@@ -294,7 +295,18 @@ export const teamFile = z.strictObject({
   stages: z.array(stage).min(2).optional(),
   gates: z.array(gate).optional(),
   decisions: z.array(decision).min(1).max(6).optional(),
-  outputs: z.array(z.strictObject({ key, name: line(60), does: line(), on })).optional(),
+  outputs: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        does: line(),
+        on,
+        /** The part of a run that makes it. While every output of a part is off, no run does that part. */
+        made_by: z.enum(["write", "ideas"]).optional(),
+      }),
+    )
+    .optional(),
   words: z.strictObject({
     team: line(100),
     case: line(60),
@@ -425,6 +437,11 @@ export const teamFile = z.strictObject({
         on,
         /** Written by the company beside the team's own. It feeds nothing. */
         own: z.literal(true).optional(),
+        /**
+         * Its claims speak of other companies, one each: "value" is that company's name, and the report sets them side by
+         * side.
+         */
+        compares: z.literal(true).optional(),
         /** Only the company's own records hold the answer. The product that would open them. */
         needs: z.enum(WORK_PRODUCTS).optional(),
       }),
@@ -450,6 +467,11 @@ export const teamFile = z.strictObject({
       needs: key.optional(),
       /** Code answers it from this list of profile.yaml, and no agent is asked (listed.ts). */
       list: z.enum(["never_contact", "clients"]).optional(),
+      /**
+       * The agent that argues against answers it, and nobody else is asked: its yes says that its case weighs more than ours.
+       * What a yes does stands in "modes", as for every rule.
+       */
+      view: z.literal("against").optional(),
       /** Questions whose answers are names to look for on the list too, such as the owner's. */
       names_from: z.array(key).min(1).optional(),
       /** Only a person may look it up, here: the site forbids programs, or only the official list can say no. */
@@ -602,6 +624,17 @@ export const claimsFile = z.strictObject({
       }),
     )
     .default([]),
+  /** What the agent says of places it opened no page of. The rest is written from the pages (0116). */
+  places: z
+    .array(
+      z.strictObject({
+        place: key,
+        state: z.enum(["not_there", "person", "not_needed", "not_reached"]),
+        why: line(200),
+      }),
+    )
+    .max(200)
+    .optional(),
 });
 export type ClaimsFile = z.infer<typeof claimsFile>;
 
@@ -617,6 +650,30 @@ export const checksFile = z.strictObject({
         claim: z.number().int().min(1),
         verdict: z.enum(CASE_CHECK_VERDICTS),
         saw: line(2000),
+        /** Of a claim that holds: how good its source is for this one thing, and how sure the thing itself is (0116). */
+        source_grade: z
+          .enum(SOURCE_GRADES)
+          .optional()
+          .describe(
+            "of a claim with a page that holds, how far this source can be trusted for exactly this: A an official record or audited report, or the thing itself where it lives. B a newsroom or trade body that asked for itself. C the company about itself, wherever it is printed. D a site that copies others, or customers' words. E a source that was wrong before or sells its entries. F nobody can say who is behind it",
+          ),
+        fact_grade: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe(
+            "of a claim that holds, how sure the thing itself is: 1 a second source that doesn't depend on the first says the same. 2 one source that must know, with a definite day, number or name, and nothing against it; what a company does by announcing it is a 2. 3 only the one who gains by it says so, as with growth or rank, or it may have changed since. 4 something you saw speaks against it. 5 a better source says the opposite. 6 nothing to judge it by. Between two take the weaker one",
+          ),
+        same_text_as: z
+          .array(z.number().int().min(1))
+          .min(1)
+          .max(100)
+          .optional()
+          .describe(
+            "the numbers of claims whose pages carry the same words, or quote only the same spokesperson: together they are one source",
+          ),
         /** When it looked. The database writes its own time on the check, so this one is not kept. */
         at: moment.optional(),
       }),
@@ -846,7 +903,11 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`stop_rules.${r.key}: profile.yaml has no value "${r.needs}"`);
     if (r.active && r.needs !== undefined && needed === null)
       say(`stop_rules.${r.key}: it is active, but nobody told us "${r.needs}" yet`);
-    const byItself = r.list !== undefined || r.look_up !== undefined;
+    const byItself = r.list !== undefined || r.look_up !== undefined || r.view !== undefined;
+    if (r.view !== undefined && (r.list !== undefined || fed.has(r.key)))
+      say(`stop_rules.${r.key}: the agent that argues against answers it, so nothing else does`);
+    if (r.view !== undefined && Object.values(r.modes).includes("stop"))
+      say(`stop_rules.${r.key}: an argument stops no case by itself, it asks or warns`);
     if (r.active && r.needs === undefined && !byItself && !fed.has(r.key))
       say(`stop_rules.${r.key}: it is active, but no question feeds it`);
     if (r.list !== undefined && (fed.has(r.key) || r.needs !== undefined))
@@ -1047,6 +1108,8 @@ export function claimsFaults(
   for (const s of file.stops) {
     const known = rules.get(s.rule);
     if (!known) say(`stops: there is no stop rule "${s.rule}"`);
+    else if (known.view !== undefined)
+      say(`stop ${s.rule}: the agent that argues against answers it, so leave it out`);
     else if (known.list !== undefined)
       say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
     else {

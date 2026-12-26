@@ -16,6 +16,7 @@ import { checkAddress, onNeverList } from "../search/address.js";
 import type { PagesConfig } from "./config.js";
 import { bareHost, type Doors, doorOf } from "./doors.js";
 import { type Got, get, type Line, NotPublic } from "./get.js";
+import { type Icon, readIcon } from "./icon.js";
 import { lookAt } from "./look.js";
 import { withoutNumbers } from "./numbers.js";
 import { type Pdf, pdfReader } from "./pdf.js";
@@ -30,6 +31,8 @@ export type PageReader = {
   open(address: string, doors: Doors, stopped?: AbortSignal): Promise<Look>;
   /** What the site of this address says of its terms: its home page, its site map and its pages of terms. */
   terms(address: string, doors: Doors, stopped?: AbortSignal): Promise<TermsSeen>;
+  /** The logo a company's own site gives for itself (icon.ts). Null: none we may use. */
+  icon?(address: string, doors: Doors, stopped?: AbortSignal): Promise<Icon | null>;
 };
 
 /** What an address gave. "file": it is a PDF, and these are its words. Null: one that can't be read. */
@@ -343,6 +346,7 @@ export function pageReader({ config, ...line }: { config: PagesConfig } & Line):
 
   return {
     open: (address, doors, stopped) => bring(address, doors, page, stopped),
+    icon: (address, doors, stopped) => readIcon(bring, address, doors, stopped),
     terms: (address, doors, stopped) =>
       readTerms(
         { bring, page, mapsOf: async (site) => robotsMaps((await rules.get(site)?.text) ?? "") },

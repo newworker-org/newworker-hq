@@ -116,6 +116,19 @@ const PLACES = [
     write:
       "update work_gate set ask = $3, facts = $4::jsonb, reason = $5 where id = $1 and $2 = ''",
   },
+  {
+    object: "place",
+    columns: ["reason"],
+    read: "select id::text, '' as sub, null::int as no, reason from case_place where case_id = $1 and reason is not null",
+    write: "update case_place set reason = $3 where id = $1 and $2 = ''",
+  },
+  {
+    object: "idea",
+    columns: ["text", "because", "why", "could_break"],
+    read: "select id::text, '' as sub, null::int as no, text, because, why, could_break from case_idea where case_id = $1",
+    write:
+      "update case_idea set text = $3, because = $4, why = $5, could_break = $6 where id = $1 and $2 = ''",
+  },
   // What the teams believe about this company, and about none: that belongs to no other case either.
   {
     object: "memory",
@@ -313,6 +326,7 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
   await forget(url, [
     ...["case_claim", "case_claim_check", "case_answer", "case_score_answer", "case_state"],
     ...["case_page", "work_gate", "work_memory", "work_memory_change"],
+    ...["case_place", "case_idea"],
   ]);
   return done;
 }
@@ -391,7 +405,8 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
 // ---------- a customer ----------
 /** Every table with a customer's rows, those that point to another before it. */
 const TABLES = [
-  // The workspace (0115).
+  // The workspace (0115, 0116).
+  ...["case_idea", "case_place"],
   ...["work_memory_change", "work_memory", "work_gate", "work_setup", "team_draft", "company_logo"],
   ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
   ...[

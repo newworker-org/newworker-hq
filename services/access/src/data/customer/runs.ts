@@ -20,7 +20,15 @@ export const CASE_RUN = "case-run";
 
 export type RunSetup = {
   /** Which model does which part, as config names it on the day of the order. */
-  models: { gather: string; check: string; write: string };
+  models: {
+    gather: string;
+    check: string;
+    write: string;
+    /** Who argues against, who has the ideas and who attacks them. An order from before them has none: the writer's does it. */
+    sceptic?: string | undefined;
+    ideas?: string | undefined;
+    attack?: string | undefined;
+  };
   /** The day of each price it is paid at: of a model, by its name, and of a search ("search"). */
   prices: Record<string, string>;
   depth: "quick" | "standard" | "deep";
@@ -137,7 +145,7 @@ export async function planRun(
     if (!team.agents.some((a) => a.job === job))
       refuse(`The team has no agent for the job ${job}, so nothing can run for it`);
   const prices: Record<string, string> = { search: o.searchPriced };
-  for (const model of new Set(Object.values(o.models)))
+  for (const model of new Set(Object.values(o.models).filter((m) => m !== undefined)))
     prices[model] =
       (await priceOn(tx, model, day))?.valid_from ?? refuse(`There is no price for ${model}`);
   // Only what a person accepted is given to the agents, and only at the start.
@@ -430,6 +438,10 @@ export type RunPart =
   | "check"
   | "repair"
   | "recheck"
+  | "sceptic"
+  | "ideas"
+  | "attack"
+  | "logo"
   | "write"
   | "file";
 export type RunStep = {

@@ -3,6 +3,9 @@
 
 import { isPerson } from "../../customer/current.js";
 import type { Signal } from "../../customer/forms.js";
+import { groundOf } from "../../customer/grades.js";
+import { againstRule, FELL } from "../../customer/views.js";
+import type { PlaceState } from "../../customer/work/evidence.js";
 import { hostOf } from "../../customer/work/host.js";
 import { stageOf } from "../../customer/work/line.js";
 import { levelsOf } from "../../customer/work/settings.js";
@@ -19,6 +22,7 @@ import {
   nosOf,
   type PageRow,
   placesSeen,
+  writersOwn,
 } from "./facts.js";
 import { measured } from "./gates.js";
 import { namesOf } from "./names.js";
@@ -32,7 +36,23 @@ const HELD: Record<string, string> = {
   failed_check: "Dayandığı bulgu denetimde doğrulanmadı",
   cannot_open: "Denetçi kaynağını açamadı",
   too_old: "Dayandığı bilgi eskidi",
+  not_yet: "Dayandığı olay daha olmadı",
+  replaced: "Dayandığı bulgunun yerini yenisi aldı",
+  fell_with: "Aynı olaya dayanan başka bir yanıt düştü",
+  weak_grade: "Dayanağı tek başına zayıf",
 };
+/** Why the points don't count, in words. Where the ground is weak, what makes it weak stands with it. */
+function heldBackOf(f: Facts, a: AnswerRow): string | null {
+  if (!a.held_back) return null;
+  const words = HELD[a.held_back] ?? null;
+  if (a.held_back !== "weak_grade") return words;
+  const why = f.claims
+    .filter((c) => a.claims.includes(c.id))
+    .map((c) => groundOf(gradesOf(c), c.same_text_as?.length ?? 0))
+    .find((w) => w !== null);
+  return why ? `${words}: ${why}` : words;
+}
+const gradesOf = (c: ClaimRow) => ({ source: c.source_grade, fact: c.fact_grade });
 
 /** The parts of the newest score with their sums. */
 export function partsOf(f: Facts) {
@@ -82,37 +102,62 @@ export function briefOf(f: Facts) {
     .filter((a) => a.possible > a.proven)
     .toSorted((a, b) => b.possible - b.proven - (a.possible - a.proven))[0];
   const openAsk = open && signals.get(open.key);
+  // What the case against hangs on comes first while the case waits for exactly that. Points don't hang on it.
+  const asked = againstRule(f.team.file);
+  const theirs =
+    asked && f.scores.at(-1)?.asks === asked.key
+      ? f.answers.find((a) => a.kind === "rule" && a.key === asked.key)?.why
+      : null;
+  // What would settle the case against, when no signal is open any more.
+  const settles = written(f, front?.brief?.unknown)?.text ?? null;
   return {
     verdict: written(f, front?.reason?.line)?.text ?? (rule ? line(rule).text : null),
     reasons: (own.length > 0 ? own : rule ? [line(rule)] : best).slice(0, 3),
     against: written(f, front?.brief?.against) ?? worst[0] ?? null,
-    unknown:
-      open && openAsk
+    unknown: theirs
+      ? { text: theirs, points: null }
+      : open && openAsk
         ? {
-            text:
-              written(f, front?.brief?.unknown)?.text ?? openAsk.customer_question ?? openAsk.ask,
+            text: openAsk.customer_question ?? openAsk.ask,
             points: open.possible - open.proven,
           }
-        : null,
+        : settles
+          ? { text: settles, points: null }
+          : null,
   };
 }
 
-function adviceOf(f: Facts) {
-  const { front } = f.team.file.team;
+export function adviceOf(f: Facts) {
+  const { front, services } = f.team.file.team;
   const [name, title] = (front?.contact?.questions ?? []).map((q) =>
     f.claims.findLast((c) => c.question === q && c.value && c.verdict !== "does_not_hold"),
   );
-  const service = written(f, front?.brief?.service);
-  const opening = written(f, front?.brief?.opening);
-  if (!service && !opening && !name) return null;
+  const nameOf = (k: string | null) => services?.find((s) => s.key === k)?.name ?? null;
+  const known = new Set(f.claims.map((c) => c.no));
+  const on = (claims: readonly number[]) => claims.filter((n) => known.has(n));
+  const kept = f.ideas.filter((i) => i.state === "kept");
+  const ideas = kept.map((i) => ({
+    ...{ text: i.text, service: nameOf(i.service), because: i.because },
+    ...{ couldBreak: i.could_break, claims: on(i.claims) },
+  }));
+  const refused = f.ideas
+    .filter((i) => i.state === "refused")
+    .map((i) => ({
+      ...{ text: i.text, service: nameOf(i.service), claims: on(i.claims) },
+      why: i.fell_at ? `${FELL[i.fell_at]}: ${i.why}` : i.why,
+    }));
+  const service = written(f, front?.brief?.service)?.text ?? ideas[0]?.service ?? null;
+  const opening = written(f, front?.brief?.opening)?.text ?? null;
+  if (!service && !opening && !name && f.ideas.length === 0) return null;
   return {
-    ...{ service: service?.text ?? null, opening: opening?.text ?? null },
+    ...{ service, opening },
     contact: name
       ? {
           ...{ name: name.value ?? "", title: title?.value ?? "" },
           claims: [name.no, ...(title ? [title.no] : [])],
         }
       : null,
+    ...(f.ideas.length > 0 ? { ideas, refused } : {}),
   };
 }
 
@@ -123,7 +168,7 @@ export const scoreFace = (f: Facts) => {
 };
 /** A finished file has findings that were checked and the lines of the writer. */
 export const hasReport = (f: Facts) =>
-  f.reading.size > 0 && f.scores.some((z) => z.stage === "file");
+  writersOwn(f).length > 0 && f.scores.some((z) => z.stage === "file");
 
 export async function wholeCase(tx: WorkTx, team: Team, row: CaseRow) {
   const f = await factsOf(tx, team, row);
@@ -158,6 +203,9 @@ const isThere = (c: ClaimRow) => c.mark === "sourced" && !c.absent;
  */
 function certaintyOf(f: Facts, c: ClaimRow, against: readonly number[]): number | null {
   if (!isThere(c)) return null;
+  // The checker's own grade counts, but for one the case speaks against by now.
+  if (c.verdict === "holds" && c.fact_grade !== null)
+    return against.length > 0 && c.fact_grade < 4 ? 4 : c.fact_grade;
   if (c.verdict === "does_not_hold") return 5;
   if (c.verdict === "cannot_open") return 6;
   if (against.length > 0) return 4;
@@ -217,7 +265,12 @@ export function claimsShown(f: Facts) {
       because: said
         ? "Bunu şirketinizden biri söyledi."
         : c.mark === "sourced" && !c.absent
-          ? c.saw
+          ? [
+              c.saw,
+              groundOf(c.verdict === "holds" ? gradesOf(c) : null, c.same_text_as?.length ?? 0),
+            ]
+              .filter(Boolean)
+              .join(" ") || null
           : (c.basis ??
             (looked > 0
               ? `${looked} sayfaya bakıldı, ${c.absent ? "yok" : "bulunamadı"}.`
@@ -231,7 +284,11 @@ export function claimsShown(f: Facts) {
                 address: c.source_address,
               },
               kind: place?.name ?? "Web sayfası",
-              ...{ publishedOn: c.source_date, readOn: c.read_on, grade: place?.grade ?? null },
+              ...{
+                publishedOn: c.source_date,
+                readOn: c.read_on,
+                grade: c.source_grade ?? place?.grade ?? null,
+              },
             },
       certainty: certaintyOf(f, c, against),
       event: c.event
@@ -280,7 +337,7 @@ export function caseScore(f: Facts) {
           ...{ points: a?.proven ?? 0, possible: a ? a.possible : s.full.points },
           answer: (a?.answer ?? "unknown") as "full" | "half" | "none" | "unknown",
           because: a?.why ?? null,
-          heldBack: a?.held_back ? (HELD[a.held_back] ?? null) : null,
+          heldBack: a ? heldBackOf(f, a) : null,
           claims: nosOf(f, a?.claims ?? []),
         };
       }),
@@ -398,6 +455,16 @@ const SHUT: Record<string, string> = {
   ...{ needs_browser: "Sayfa yalnız tarayıcıda açılıyor", no_words: "Sayfada yazı yok" },
   ...{ not_a_page: "Bir sayfa değil", picture: "Yalnız resim var" },
 };
+/** Why a place wasn't read, where neither its pages nor an agent say it. */
+const WHY: Record<PlaceState, string | null> = {
+  read: null,
+  not_there: "Sayfasına bakıldı, bu konuda bir şey yok",
+  shut: "Site programlara izin vermiyor",
+  did_not_open: "Sayfa açılmadı",
+  person: "Buna yalnız bir insan bakabilir",
+  not_needed: "Bu iş için gerekmiyor",
+  not_reached: "Çalışma buraya gelmeden bitti",
+};
 const PAGE_STATE: Record<string, "read" | "part" | "shut" | "failed" | "empty"> = {
   ...{
     content: "read",
@@ -422,13 +489,18 @@ export function casePlaces(f: Facts) {
       ...{ key: family.key, name: family.name },
       places: places.map((p) => {
         const last = p.pages.at(-1);
+        const told = f.told.get(p.place.key);
         const isShut = p.state === "shut" || p.state === "did_not_open";
         return {
           ...{ key: p.place.key, name: p.place.name, state: p.state },
           reason:
             // Where the team's file says why a place is closed to us, that is the better reason.
             (isShut && last?.why && p.place.access === "open" ? SHUT[last.why] : undefined) ??
-            (p.state === "read" || p.state === "not_there" ? null : (p.place.reason ?? null)),
+            (p.state === "read"
+              ? null
+              : ((told && told.state === p.state ? told.reason : null) ??
+                p.place.reason ??
+                (p.place.on === false ? "Ayarlarınızda kapalı" : WHY[p.state]))),
           pages: new Set(
             p.pages.filter((g) => PAGE_STATE[g.opened] === "read").map((g) => g.address),
           ).size,

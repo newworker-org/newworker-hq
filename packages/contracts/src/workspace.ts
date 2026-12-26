@@ -303,6 +303,16 @@ export const workScorePart = z.object({
   of: z.number(),
 });
 
+export const workIdea = z.object({
+  text,
+  service: text.nullable(),
+  /** Why now, and why this company. */
+  because: text,
+  /** What could still break it. */
+  couldBreak: text.nullable(),
+  claims: z.array(count),
+});
+
 export const workCase = workFace.extend({
   team: teamRef,
   address: text.nullable(),
@@ -328,6 +338,12 @@ export const workCase = workFace.extend({
       service: text.nullable(),
       contact: z.object({ name: text, title: text, claims: z.array(count) }).nullable(),
       opening: text.nullable(),
+      /** What the team proposes, the best first: at most three. Each stands on findings. */
+      ideas: z.array(workIdea).optional(),
+      /** The ideas that fell, each with the reason. */
+      refused: z
+        .array(z.object({ text, service: text.nullable(), why: text, claims: z.array(count) }))
+        .optional(),
     })
     .nullable(),
   score: z
@@ -452,12 +468,16 @@ export const workReport = z.object({
   verdict: text.nullable(),
   /** The answer first, in at most five lines. */
   summary: z.array(z.object({ text, claims: z.array(count) })),
+  /** What the team proposes. It stands after the summary. Left out: nothing is proposed. */
+  advice: workCase.shape.advice.optional(),
   score: workCase.shape.score,
   parts: z.array(
     z.object({
       key,
       name: text,
       lead: text.nullable(),
+      /** What the part means for the reader's own company, one sentence. */
+      means: text.nullable().optional(),
       lines: z.array(
         z.object({
           text,

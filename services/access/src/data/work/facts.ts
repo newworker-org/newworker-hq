@@ -1,8 +1,11 @@
 // One case with everything that is known of it, read once: its pages, claims with their checks, its newest score, its state.
 // Every page of the case (case.ts), its report and the gates of its runs are made from this.
 
+import type { IDEA_FELL_AT } from "@hq/contracts";
 import { isPerson, lostGround, type Place as Stand } from "../../customer/current.js";
+import type { SourceGrade } from "../../customer/grades.js";
 import { isReading, READING } from "../../customer/reading.js";
+import { linesAgainst } from "../../customer/views.js";
 import {
   evidenceOf,
   type Family,
@@ -42,6 +45,9 @@ export type ClaimRow = {
   at: string;
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
   saw: string | null;
+  source_grade: SourceGrade | null;
+  fact_grade: number | null;
+  same_text_as: number[] | null;
   /** Whether a later claim took its place, and whether what it rests on still stands. */
   stands: Stand;
   grounded: boolean;
@@ -117,6 +123,21 @@ export type Facts = {
   answers: AnswerRow[];
   pages: PageRow[];
   noOf: Map<string, number>;
+  /** What the last run wrote of each place of the team's list. */
+  told: Map<string, { state: PlaceState; reason: string | null }>;
+  /** The ideas of the newest run that had any. */
+  ideas: IdeaRow[];
+};
+export type IdeaRow = {
+  service: string | null;
+  text: string;
+  because: string;
+  claims: number[];
+  state: "kept" | "refused";
+  place: number | null;
+  fell_at: (typeof IDEA_FELL_AT)[number] | null;
+  why: string;
+  could_break: string | null;
 };
 
 /** The case of this number in the team, or "not_found". */
@@ -140,12 +161,14 @@ export async function factsOf(tx: WorkTx, team: Team, row: CaseRow): Promise<Fac
     scores: ScoreRow[];
     answers: AnswerRow[];
     pages: PageRow[];
+    told: { place: string; state: PlaceState; reason: string | null }[];
+    ideas: IdeaRow[];
   }>(
     `select
        (select coalesce(json_agg(x order by x.no), '[]') from (
           select k.id, k.no, k.question, k.mark, k.text, k.value, k.absent, k.event, k.happened_on, k.source_address, k.source_title,
-                 k.source_date, k.read_at::date as read_on, k.quote, k.basis, k.looked_at, k.about_person, k.run_id, k.who, k.at, h.verdict, h.saw
-            from case_claim k left join lateral (select verdict, saw from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
+                 k.source_date, k.read_at::date as read_on, k.quote, k.basis, k.looked_at, k.about_person, k.run_id, k.who, k.at, h.*
+            from case_claim k left join lateral (select verdict, saw, source_grade, fact_grade, same_text_as from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
            where k.case_id = $1 and k.erased_at is null) x) as claims,
        (select coalesce(json_agg(json_build_object('from_claim', from_claim, 'to_claim', to_claim, 'kind', kind)), '[]') from case_claim_tie where case_id = $1) as ties,
        (select coalesce(json_agg(json_build_object('id', id, 'n', n, 'stage', stage, 'proven', proven, 'possible', possible, 'line', line, 'outcome', outcome,
@@ -155,7 +178,12 @@ export async function factsOf(tx: WorkTx, team: Team, row: CaseRow): Promise<Fac
                  (select coalesce(json_agg(sc.claim_id), '[]') from case_score_claim sc where sc.score_id = a.score_id and sc.kind = a.kind and sc.key = a.key) as claims
             from case_score_answer a where a.score_id = (select id from case_score where case_id = $1 order by n desc limit 1)) x) as answers,
        (select coalesce(json_agg(x order by x.at), '[]') from (
-          select address, title, opened, why, run_id, at::date as on, at from case_page where case_id = $1) x) as pages`,
+          select address, title, opened, why, run_id, at::date as on, at from case_page where case_id = $1) x) as pages,
+       (select coalesce(json_agg(x), '[]') from (
+          select distinct on (place) place, state, reason from case_place where case_id = $1 order by place, at desc, id) x) as told,
+       (select coalesce(json_agg(x order by x.place nulls last, x.no), '[]') from (
+          select no, service, text, because, claims, state, place, fell_at, why, could_break from case_idea
+           where run_id = (select run_id from case_idea where case_id = $1 order by at desc limit 1)) x) as ideas`,
     [row.id],
   );
   if (!all) throw new WorkRefused("not_found");
@@ -181,8 +209,16 @@ export async function factsOf(tx: WorkTx, team: Team, row: CaseRow): Promise<Fac
         .map((c) => [c.question.slice(READING.length), c]),
     ),
     noOf: new Map(claims.map((c) => [c.id, c.no])),
+    told: new Map(all.told.map(({ place, ...t }) => [place, t])),
+    ideas: all.ideas,
   };
 }
+
+/** The writer's lines: those of the agent that argues against are there before a report is written. */
+export const writersOwn = (f: Pick<Facts, "team" | "reading">): ClaimRow[] => {
+  const theirs = linesAgainst(f.team.file.team);
+  return [...f.reading].filter(([about]) => !theirs.includes(about)).map(([, c]) => c);
+};
 
 /** A finding holds when its checker saw it on the page. What a person said needs no second look. */
 export const holds = (c: Pick<ClaimRow, "who" | "verdict">) =>
@@ -197,7 +233,7 @@ export type PlaceSeen = {
   claims: ClaimRow[];
 };
 /** Every place of the team's list, and what became of it in this case. */
-export function placesSeen(f: Pick<Facts, "team" | "row" | "claims" | "pages">): {
+export function placesSeen(f: Pick<Facts, "team" | "row" | "claims" | "pages" | "told">): {
   family: Family;
   places: PlaceSeen[];
 }[] {
@@ -225,18 +261,38 @@ export function placesSeen(f: Pick<Facts, "team" | "row" | "claims" | "pages">):
       const opened = named
         ? pages.filter(([k]) => k === place.key).map(([, p]) => p)
         : f.pages.filter((p) => mine.some((c) => c.source_address === p.address));
-      const state = stateOfPlace(place, opened, {
+      const seen = stateOfPlace(place, opened, {
         claims: mine.length,
         absent: absent.has(place.key),
       });
+      // What the pages say counts first. Of a place nobody opened, the agent's own word does.
+      const told = f.told.get(place.key);
+      const state =
+        seen === "not_reached" && told && TOLD.has(told.state) && place.on !== false
+          ? told.state
+          : seen;
       return { place, state, pages: opened, claims: mine };
     }),
   }));
 }
 
+/** What an agent may say of a place it opened no page of. */
+const TOLD = new Set<PlaceState>(["not_there", "person"]);
+
+/** The needed places, and those that have a state with a reason: what the gate of the coverage counts. */
+export function coverageIn(f: Parameters<typeof placesSeen>[0]) {
+  const needed = placesSeen(f)
+    .flatMap((x) => x.places)
+    .filter((p) => p.place.required && p.place.on !== false);
+  return {
+    looked: needed.filter((p) => p.state !== "not_reached").length,
+    required: needed.length,
+  };
+}
+
 const OPENED = new Set<PlaceState>(["read", "not_there"]);
 /** Counted from every claim and page of the case, so a row of the list and the page of the case say the same. */
-export function evidenceIn(f: Pick<Facts, "team" | "row" | "every" | "pages">) {
+export function evidenceIn(f: Pick<Facts, "team" | "row" | "every" | "pages" | "told">) {
   const claims = f.every;
   if (claims.length === 0 && f.pages.length === 0) return null;
   const needed = placesSeen({ ...f, claims })
@@ -244,7 +300,7 @@ export function evidenceIn(f: Pick<Facts, "team" | "row" | "every" | "pages">) {
     .filter((p) => p.place.required && p.place.on !== false);
   const checked = claims.filter((c) => c.mark === "sourced" && (c.verdict || isPerson(c.who)));
   return evidenceOf({
-    read: needed.filter((p) => OPENED.has(p.state)).length,
+    read: needed.filter((p) => OPENED.has(p.state) && p.pages.length > 0).length,
     required: needed.length,
     held: checked.filter(holds).length,
     checked: checked.length,

@@ -20,6 +20,8 @@ const MODEL: Record<string, string> = {
   case_write: "En iyi yazan model",
   case_counter: "En dikkatli model, tersini savunur",
   case_quick: "Hızlı model",
+  case_ideas: "Fikir üreten model",
+  case_attack: "En dikkatli model, fikirleri eler",
 };
 
 export const DEFAULT_RUN_USD = 6;

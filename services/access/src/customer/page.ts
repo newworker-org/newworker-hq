@@ -208,6 +208,7 @@ const HELD_BACK: Record<HeldBack, string> = {
   guess: "yalnız tahmine dayanıyor",
   cannot_open: "denetçi sayfayı açamadı",
   too_old: "dayandığı bilgi artık eski",
+  weak_grade: "dayanağı tek başına zayıf",
   replaced: "dayandığı bilginin yerini yenisi aldı",
   not_yet: "olayın günü henüz gelmedi",
   fell_with: "bağlı olduğu sorunun cevabı hayır",

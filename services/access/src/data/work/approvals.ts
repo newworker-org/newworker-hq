@@ -202,6 +202,18 @@ function question(t: Team, c: CaseAsk, names: NameOf): WorkApproval {
         unknown,
       ],
     };
+  if (rule?.view === "against")
+    return {
+      ...base,
+      ask: c.why ? `Önce şunu bilmek gerekiyor: ${c.why}` : `${rule.stops_when}. Doğru mu?`,
+      why: "Karşı görüş, aramak için bulunan nedenden ağır basıyor. Puan değişmedi, ama son söz sizin.",
+      advice: null,
+      options: [
+        option("no", "Neden geçerli, sürsün", "main", "Puan yeniden hesaplanır ve dosya sürer."),
+        option("yes", "Karşı görüş haklı", "danger", "Dosya kapanır."),
+        unknown,
+      ],
+    };
   return {
     ...base,
     ask: rule ? `${rule.stops_when}. Doğru mu?` : `${c.about.name} için bir yanıtınız gerekiyor.`,

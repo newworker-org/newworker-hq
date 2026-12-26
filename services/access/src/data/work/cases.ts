@@ -185,7 +185,7 @@ async function dressed(tx: WorkTx, team: Team, cases: readonly Placed[]) {
           lookedAt: c.looked,
         },
         score: scoreOf(c),
-        evidence: evidenceIn({ team, row, every: b.claims, pages: b.pages }),
+        evidence: evidenceIn({ team, row, every: b.claims, pages: b.pages, told: new Map() }),
         owner: c.owner === null ? null : names(c.owner).name,
       },
     ];

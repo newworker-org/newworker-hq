@@ -4,7 +4,12 @@
 
 import { z } from "zod";
 import { int, jsonObject, text, timestamp, uuid } from "./columns.js";
-import { WORK_MEMORY_KINDS, WORK_MEMORY_STATES, WORK_ROLES } from "./workspace.js";
+import {
+  WORK_MEMORY_KINDS,
+  WORK_MEMORY_STATES,
+  WORK_PLACE_STATES,
+  WORK_ROLES,
+} from "./workspace.js";
 
 export const WORK_GATE_STATES = ["open", "passed", "refused", "withdrawn"] as const;
 export const COMPANY_LOGO_TYPES = ["image/png", "image/webp"] as const;
@@ -87,7 +92,50 @@ export const workMemoryChangeTable = z.object({
 /** A step of the first set-up that is done. */
 export const workSetupRow = z.object({ customer_id: uuid, step: key, done_at: timestamp, who });
 
+/** What became of a place of the team's list in a run (0116). The newest row of a place counts. */
+export const casePlaceRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  run_id: uuid,
+  place: key,
+  state: z.enum(WORK_PLACE_STATES),
+  reason: line(300).nullable(),
+  who,
+  at: timestamp,
+});
+
+/** Why an idea fell. The first two are code's, the others are said by whoever tried to bring it down. */
+export const IDEA_FELL_BY_CODE = ["service_off", "no_ground"] as const;
+export const IDEA_FELL_BY_ATTACK = [
+  ...["fits_anyone", "exists_already", "no_link", "harms", "vague", "double", "weaker"],
+] as const;
+export const IDEA_FELL_AT = [...IDEA_FELL_BY_CODE, ...IDEA_FELL_BY_ATTACK] as const;
+export const IDEA_STATES = ["kept", "refused"] as const;
+
+/** An idea of a run, kept or refused, with the reason (0116). */
+export const caseIdeaRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  case_id: uuid,
+  run_id: uuid,
+  no: int.min(1).max(20),
+  service: key.nullable(),
+  text: line(400),
+  because: line(400),
+  claims: z.array(int),
+  state: z.enum(IDEA_STATES),
+  place: int.min(1).max(5).nullable(),
+  fell_at: z.enum(IDEA_FELL_AT).nullable(),
+  why: line(300),
+  could_break: line(300).nullable(),
+  who,
+  at: timestamp,
+});
+
 export const workTables = {
+  case_place: casePlaceRow,
+  case_idea: caseIdeaRow,
   company_logo: companyLogo,
   team_draft: teamDraft,
   work_gate: workGateRow,
@@ -104,6 +152,9 @@ export const WORK_CHECKED_VALUES = {
   "work_memory.kind": WORK_MEMORY_KINDS,
   "work_memory.state": WORK_MEMORY_STATES,
   "work_memory_change.state": WORK_MEMORY_STATES,
+  "case_place.state": WORK_PLACE_STATES,
+  "case_idea.state": IDEA_STATES,
+  "case_idea.fell_at": IDEA_FELL_AT,
 } as const;
 
 const UP_TO = (column: string, max: number) =>
@@ -112,6 +163,22 @@ const ERASED =
   "CHECK ((((erased_at IS NULL) = (text IS NOT NULL)) AND ((erased_at IS NULL) OR (why IS NULL))))";
 
 export const WORK_EXPECTED_CHECKS = {
+  case_place: [
+    "CHECK ((place ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    UP_TO("reason", 300),
+    "CHECK (((state = 'read'::text) OR (reason IS NOT NULL)))",
+  ],
+  case_idea: [
+    "CHECK (((no >= 1) AND (no <= 20)))",
+    "CHECK ((service ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
+    UP_TO("text", 400),
+    UP_TO("because", 400),
+    "CHECK (((cardinality(claims) >= 1) AND (cardinality(claims) <= 20)))",
+    "CHECK (((place >= 1) AND (place <= 5)))",
+    UP_TO("why", 300),
+    UP_TO("could_break", 300),
+    "CHECK ((((state = 'kept'::text) = (place IS NOT NULL)) AND ((state = 'refused'::text) = (fell_at IS NOT NULL)) AND ((state = 'kept'::text) OR (could_break IS NULL))))",
+  ],
   company_logo: [
     "CHECK (((octet_length(bytes) >= 1) AND (octet_length(bytes) <= 204800)))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
@@ -131,6 +198,8 @@ export const WORK_EXPECTED_CHECKS = {
   work_setup: ["CHECK ((step ~ '^[a-z][a-z0-9_]{0,59}$'::text))"],
 } as const;
 
+export type CasePlaceRow = z.infer<typeof casePlaceRow>;
+export type CaseIdeaRow = z.infer<typeof caseIdeaRow>;
 export type CompanyLogo = z.infer<typeof companyLogo>;
 export type TeamDraft = z.infer<typeof teamDraft>;
 export type WorkGateRow = z.infer<typeof workGateRow>;

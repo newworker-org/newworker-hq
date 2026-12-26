@@ -61,7 +61,9 @@ export type ClaimsJob = Author &
   };
 
 type Claim = ClaimsFile["claims"][number];
-type Piece = Pick<ClaimsFile, "claims" | "ties" | "signals" | "stops">;
+type Piece = Pick<ClaimsFile, "claims" | "ties" | "signals" | "stops"> & {
+  places?: NonNullable<ClaimsFile["places"]>;
+};
 
 // What the customer reads where nothing was found or nothing held. One claim each, in place of an answer.
 const NOT_LOOKED = "Bu soruya bakılmadı.";
@@ -83,9 +85,13 @@ const claim = form.claims.element.omit({ source: true, read_at: true, test: true
 const tie = form.ties.unwrap().element;
 const signal = form.signals.element;
 const stop = form.stops.unwrap().element;
+const place = form.places.unwrap().element;
 const whole = z.strictObject({
   ...{ claims: z.array(claim).optional(), ties: z.array(tie).optional() },
   ...{ signals: z.array(signal).optional(), stops: z.array(stop).optional() },
+  places: form.places.describe(
+    "places of your list you opened no page of: not_there the company has none, person only a person can see it, not_reached you didn't come to it. One line why. Places you read are written from your pages",
+  ),
   ...{ gave_orders: gaveOrders, done },
   note: z
     .string()
@@ -97,7 +103,14 @@ const whole = z.strictObject({
 });
 const list = z.array(z.unknown()).default([]);
 const piece = z.strictObject({
-  ...{ claims: list, ties: list, signals: list, stops: list, done: z.boolean().default(false) },
+  ...{
+    claims: list,
+    ties: list,
+    signals: list,
+    stops: list,
+    places: list,
+    done: z.boolean().default(false),
+  },
   ...{ gave_orders: ordersOf, note: z.string().max(2000).optional() },
 });
 
@@ -118,6 +131,9 @@ export function claimsWork(job: ClaimsJob): Work {
   const { team } = job.version;
   const asked = askedOf(team).filter((q) => isAsked(q.depth, job.depth));
   const fed = new Set(asked.flatMap((q) => q.feeds));
+  const myPlaces = new Set(
+    (team.places ?? []).flatMap((f) => f.places.filter((p) => p.on !== false).map((p) => p.key)),
+  );
   const everyQuestion = new Set(team.questions.map((q) => q.key));
 
   /** Each claim with a person's name in it under their label, also one that came before the name was known. */
@@ -135,15 +151,18 @@ export function claimsWork(job: ClaimsJob): Work {
     const ties = new Map<string, Piece["ties"][number]>();
     const signals = new Map<string, Piece["signals"][number]>();
     const stops = new Map<string, Piece["stops"][number]>();
+    const places = new Map<string, NonNullable<Piece["places"]>[number]>();
     for (const p of took as Partial<Piece>[]) {
       for (const c of p.claims ?? []) claims.set(c.key, c);
       for (const t of p.ties ?? []) ties.set(`${t.from} ${t.to} ${t.kind}`, t);
       for (const s of p.signals ?? []) signals.set(s.signal, s);
       for (const s of p.stops ?? []) stops.set(s.rule, s);
+      for (const x of p.places ?? []) places.set(x.place, x);
     }
     return {
       ...{ claims: labelled([...claims.values()]), ties: [...ties.values()] },
       ...{ signals: [...signals.values()], stops: [...stops.values()] },
+      ...(places.size > 0 ? { places: [...places.values()] } : {}),
     };
   }
   const fileOf = (all: Piece, talk: Known): ClaimsFile => ({
@@ -170,7 +189,7 @@ export function claimsWork(job: ClaimsJob): Work {
       job.only ? job.only.answers.has(key) : fed.has(key) && !job.said.has(key);
     const signals = team.score.flatMap((p) => p.signals).filter(isOpen);
     const stops = team.stop_rules.filter(
-      (r) => r.active && r.list === undefined && job.mode in r.modes && isOpen(r),
+      (r) => r.active && !r.list && !r.view && job.mode in r.modes && isOpen(r),
     );
     return [
       ...signals
@@ -298,6 +317,16 @@ export function claimsWork(job: ClaimsJob): Work {
     rest("ties", tie, (t) => `tie ${t.from} to ${t.to}`);
     rest("signals", signal, (s) => `signal ${s.signal}`);
     rest("stops", stop, (s) => `stop ${s.rule}`);
+    for (const [i, raw] of given.places.entries()) {
+      const x = place.safeParse(raw);
+      const isKnown = x.success && myPlaces.has(x.data.place);
+      if (!x.success) no(`place ${i + 1}`, why(x.error));
+      else if (!isKnown) no(`place ${x.data.place}`, "it is not in your list of places");
+      else {
+        took.places = [...(took.places ?? []), x.data];
+        names.push(`place ${x.data.place}`);
+      }
+    }
 
     const file = given.done ? end() : undefined;
     function end(): ClaimsFile | undefined {
