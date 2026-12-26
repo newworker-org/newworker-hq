@@ -5,6 +5,8 @@ import { CasePage } from "./case/CasePage.js";
 import { Home } from "./pages/Home.js";
 import { Report } from "./report/Report.js";
 import { RunPage } from "./run/RunPage.js";
+import { Config } from "./setup/Config.js";
+import { Start } from "./setup/Start.js";
 import { Cases } from "./team/Cases.js";
 import { Outputs } from "./team/Outputs.js";
 import { Overview } from "./team/Overview.js";
@@ -12,6 +14,9 @@ import { Performance } from "./team/Performance.js";
 import { Runs } from "./team/Runs.js";
 
 export const PAGES: [path: string, page: () => ReactNode][] = [
+  ["/ekipler/$team/baslat", Start],
+  ["/ekipler/$team/yapilandirma", Config],
+  ["/ekipler/$team/yapilandirma/$section", Config],
   ["/", Home],
   ["/ekipler/$team", Overview],
   ["/ekipler/$team/dosyalar", Cases],
