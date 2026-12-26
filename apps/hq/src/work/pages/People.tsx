@@ -1,8 +1,9 @@
 // Kişiler: who is in, what each may do, and the invitation of one more.
 
-import { type WorkPeople, type WorkRole, workPeople } from "@hq/contracts";
+import { type WorkPeople, type WorkRole, workInvited, workPeople } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { z } from "zod";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
 import { Select } from "../../ui/parts/Select.js";
@@ -13,6 +14,7 @@ import { Ask } from "../kit/Ask.js";
 import { Box } from "../kit/Box.js";
 import { Page } from "../kit/Page.js";
 import { Panel } from "../kit/Panel.js";
+import { Word } from "../kit/Say.js";
 import { type Column, Table } from "../kit/Table.js";
 import { useFrame } from "../Shell.js";
 import { date, when } from "../say.js";
@@ -27,6 +29,14 @@ export function People() {
   const { can } = useFrame();
   const people = useQuery(peopleQuery);
   const [inviting, setInviting] = useState(false);
+  /** The invitations of this visit whose mail did not go out, by address. */
+  const [unsent, setUnsent] = useState<string[]>([]);
+  const told = (email: string, sent: boolean) => {
+    setUnsent((list) => [...list.filter((one) => one !== email), ...(sent ? [] : [email])]);
+    toasts.show({
+      line: sent ? `Davet gönderildi: ${email}` : "Davet yazıldı, e-posta gönderilemedi.",
+    });
+  };
   return (
     <Page
       title={W.pages.people}
@@ -38,9 +48,13 @@ export function People() {
         {(data) => (
           <>
             <Everyone people={data.people} roles={data.roles} />
-            {data.invited.length > 0 && <Waiting invited={data.invited} roles={data.roles} />}
+            {data.invited.length > 0 && (
+              <Waiting invited={data.invited} roles={data.roles} unsent={unsent} onSent={told} />
+            )}
             <May roles={data.roles} />
-            {inviting && <Invite roles={data.roles} onClose={() => setInviting(false)} />}
+            {inviting && (
+              <Invite roles={data.roles} onSent={told} onClose={() => setInviting(false)} />
+            )}
           </>
         )}
       </Ask>
@@ -116,7 +130,37 @@ function Everyone({ people, roles }: { people: Person[]; roles: Roles }) {
   );
 }
 
-function Waiting({ invited, roles }: { invited: Invited[]; roles: Roles }) {
+type Given = { name: string; email: string; role: WorkRole };
+/** An invitation. One that is still open for the same address is replaced. */
+const useInvite = () =>
+  useSend<Given, z.infer<typeof workInvited>>(workInvited, () => "people/invite");
+
+function Waiting({
+  invited,
+  roles,
+  unsent,
+  onSent,
+}: {
+  invited: Invited[];
+  roles: Roles;
+  unsent: string[];
+  onSent: (email: string, sent: boolean) => void;
+}) {
+  const { can } = useFrame();
+  const invite = useInvite();
+  const withdraw = useSend<string, WorkPeople>(
+    workPeople,
+    (id) => `people/invite/${encodeURIComponent(id)}/withdraw`,
+    "POST",
+    () => ({}),
+  );
+  const said = (error: unknown) => toasts.show({ line: failure(refusalOf(error)) });
+  const again = ({ name, email, role }: Invited) =>
+    void invite.mutateAsync({ name, email, role }).then((next) => onSent(email, next.sent), said);
+  const back = (one: Invited) =>
+    void withdraw
+      .mutateAsync(one.id)
+      .then(() => toasts.show({ line: `Davet geri çekildi: ${one.email}` }), said);
   const columns: Column<Invited>[] = [
     {
       key: "name",
@@ -124,11 +168,16 @@ function Waiting({ invited, roles }: { invited: Invited[]; roles: Roles }) {
       cell: (p) => (
         <span className="grid min-w-0">
           <span className="truncate text-paper">{p.name}</span>
-          <span className="lbl-plain truncate text-grey-5">{p.email}</span>
+          <span className="lbl-plain truncate text-grey-5">
+            {unsent.includes(p.email) && (
+              <Word tone="bad">Davet yazıldı, e-posta gönderilemedi. </Word>
+            )}
+            {p.email}
+          </span>
         </span>
       ),
     },
-    { key: "role", head: "Rol", cell: (p) => nameOf(roles, p.role), wide: "w-40", phone: true },
+    { key: "role", head: "Rol", cell: (p) => nameOf(roles, p.role), wide: "w-40" },
     {
       key: "until",
       head: "Davet son günü",
@@ -136,6 +185,34 @@ function Waiting({ invited, roles }: { invited: Invited[]; roles: Roles }) {
       wide: "w-36",
       right: true,
     },
+    ...(can.manage
+      ? [
+          {
+            key: "acts",
+            head: "Davet",
+            cell: (p: Invited) => (
+              <span className="flex justify-end gap-2 max-rail:flex-col max-rail:py-2">
+                <Button
+                  size="S"
+                  label="Geri çek"
+                  loading={withdraw.isPending && withdraw.variables === p.id}
+                  onPress={() => back(p)}
+                />
+                <Button
+                  size="S"
+                  label="Yeniden gönder"
+                  loading={invite.isPending && invite.variables?.email === p.email}
+                  onPress={() => again(p)}
+                />
+              </span>
+            ),
+            wide: "w-64 max-rail:w-40",
+            right: true,
+            acts: true,
+            phone: true,
+          },
+        ]
+      : []),
   ];
   return (
     <Panel title="Davet bekleyenler" count={invited.length}>
@@ -163,22 +240,27 @@ function May({ roles }: { roles: Roles }) {
   );
 }
 
-function Invite({ roles, onClose }: { roles: Roles; onClose: () => void }) {
+function Invite({
+  roles,
+  onSent,
+  onClose,
+}: {
+  roles: Roles;
+  onSent: (email: string, sent: boolean) => void;
+  onClose: () => void;
+}) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkRole>("viewer");
-  const send = useSend<{ name: string; email: string; role: WorkRole }, WorkPeople>(
-    workPeople,
-    () => "people/invite",
-  );
+  const send = useInvite();
   const ready = name.trim().length > 0 && /.+@.+\..+/.test(email.trim());
   const go = () =>
     ready &&
     send.mutate(
       { name: name.trim(), email: email.trim(), role },
       {
-        onSuccess: () => {
-          toasts.show({ line: `Davet gönderildi: ${email.trim()}` });
+        onSuccess: ({ sent }) => {
+          onSent(email.trim(), sent);
           onClose();
         },
       },

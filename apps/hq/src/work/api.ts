@@ -93,6 +93,10 @@ export const setupQuery = read(workSetup, "setup");
 export const refusalOf = (error: unknown): string =>
   error instanceof ApiFailure ? (error.said?.error ?? error.code) : "no_answer";
 
+/** The service's own sentence on why it said no, where it sent one. */
+export const sentenceIn = (error: unknown): string | undefined =>
+  error instanceof ApiFailure ? error.said?.line : undefined;
+
 /**
  * One order to the service. After it, everything the workspace has read is read again: an answer moves the counts of
  * the menu, a case, a run and the log at once.

@@ -22,7 +22,8 @@ export const W = {
   manage: "Yönetim",
   running: (n: number) => `${n} çalışma sürüyor`,
   runs: "çalışma sürüyor",
-  active: "etkin",
+  /** How a product stands in this company. */
+  product: { active: "etkin", building: "kuruluyor", done: "tamamlandı", none: null },
   search: "Ara",
   sides: "Alanlar",
   work: "Çalışma alanı",

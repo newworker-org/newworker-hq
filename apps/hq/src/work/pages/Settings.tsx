@@ -10,6 +10,10 @@ import { Panel } from "../kit/Panel.js";
 import { useFrame } from "../Shell.js";
 import { W } from "../words.js";
 
+/** "Europe/Istanbul" is a machine's word: a person says the city. */
+const zoneOf = (zone: string) =>
+  zone === "Europe/Istanbul" ? "İstanbul" : (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");
+
 export function Settings() {
   useWay([{ label: W.pages.settings }]);
   const { workspace, can } = useFrame();
@@ -21,7 +25,7 @@ export function Settings() {
     ...(setup.data?.company.address
       ? ([["Sitesi", setup.data.company.address]] as [string, React.ReactNode][])
       : []),
-    ["Saat dilimi", workspace.timeZone],
+    ["Saat dilimi", zoneOf(workspace.timeZone)],
     ["Görünüm", "Koyu"],
   ];
   return (

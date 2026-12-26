@@ -3,16 +3,16 @@
 import { type WorkCatalogue, workCatalogue } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ProductName } from "../../hub/ProductName.js";
-import { Button } from "../../ui/parts/Button.js";
-import { catalogueQuery, refusalOf, useSend } from "../api.js";
+import { catalogueQuery } from "../api.js";
 import { useWay } from "../crumbs.js";
 import { at, L } from "../go.js";
 import { Ask } from "../kit/Ask.js";
 import { Page } from "../kit/Page.js";
 import { Nothing } from "../kit/Panel.js";
 import { Word } from "../kit/Say.js";
+import { TalkButton } from "../kit/Talk.js";
 import { useFrame } from "../Shell.js";
-import { failure, W } from "../words.js";
+import { W } from "../words.js";
 
 type Team = WorkCatalogue["teams"][number];
 const STATE = {
@@ -48,12 +48,6 @@ export function Catalogue() {
 /** Its own row and not a table: what a team takes and gives are lists, and must be read whole. */
 function Row({ team }: { team: Team }) {
   const { can } = useFrame();
-  const send = useSend<void, WorkCatalogue>(
-    workCatalogue,
-    () => `catalogue/${team.key}/ask`,
-    "POST",
-    () => ({}),
-  );
   return (
     <li className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_150px] gap-x-6 gap-y-3 border-b border-grey-2 p-4 last:border-b-0 max-bar:grid-cols-2 max-rail:grid-cols-1">
       <div className="grid content-start gap-1">
@@ -88,13 +82,12 @@ function Row({ team }: { team: Team }) {
           <span className="text-grey-6">Görüşme istendi</span>
         ) : (
           can.decide && (
-            <Button label="Görüşme iste" loading={send.isPending} onPress={() => send.mutate()} />
+            <TalkButton
+              shape={workCatalogue}
+              path={`catalogue/${team.key}/ask`}
+              about={`${team.name} ekibi üzerine görüşme`}
+            />
           )
-        )}
-        {send.error && (
-          <p role="alert" className="text-right text-(--nw-late-word)">
-            {failure(refusalOf(send.error))}
-          </p>
         )}
       </div>
     </li>

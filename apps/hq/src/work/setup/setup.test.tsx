@@ -123,7 +123,7 @@ describe("a start", () => {
 
   it("waits for a name, then sends the order with only what was changed, and goes to the run", async () => {
     const { user, sent, router } = open("baslat");
-    const [start] = await screen.findAllByRole("button", { name: "Başlat" });
+    const [start] = await screen.findAllByRole("button", { name: /^Önce .* seçin$/ });
     if (!start) throw new Error("no start");
     expect(start.getAttribute("aria-disabled")).toBe("true");
     await user.type(await screen.findByLabelText("Kayıt adı"), "Örnek Bal");
@@ -187,7 +187,7 @@ describe("the plan of a start", () => {
   });
 
   it("says from and to, and says so when a team has no finished runs to count from", () => {
-    expect([timeOf(plan), costOf(plan)]).toEqual(["20 ile 45 dk", "1,50 ile 3 $"]);
+    expect([timeOf(plan), costOf(plan)]).toEqual(["20–45 dk", "1,50–3 $"]);
     const none = { ...plan, minutes: { low: 0, high: 0 }, costUsd: { low: 0, high: 6 } };
     expect([timeOf(none), costOf(none)]).toEqual(["Henüz bilinmiyor", "en çok 6 $"]);
   });
@@ -197,8 +197,8 @@ describe("the configuration", () => {
   it("opens the section of the address; a locked gate can be read and not changed", async () => {
     const { user } = open("yapilandirma/kapilar");
     const table = await screen.findByRole("table", { name: "Kapılar" });
-    expect(within(table).queryByRole("combobox", { name: "Kimlik geçerse" })).toBeNull();
-    expect(within(table).getByRole("combobox", { name: "Yeterlik kalırsa" })).toBeTruthy();
+    expect(within(table).queryByRole("combobox", { name: "Kimlik, koşul tutarsa" })).toBeNull();
+    expect(within(table).getByRole("combobox", { name: "Yeterlik, tutmazsa" })).toBeTruthy();
     await user.click(within(table).getByRole("button", { name: /^Kimlik/ }));
     expect(within(table).getByText(/Şirketinizi koruduğu için değiştirilemez/)).toBeTruthy();
     await user.click(within(table).getByRole("button", { name: /^Yeterlik/ }));

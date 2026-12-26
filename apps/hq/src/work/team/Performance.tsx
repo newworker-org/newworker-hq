@@ -47,6 +47,14 @@ function Report({ data }: { data: WorkPerformance }) {
   );
 }
 
+/** Under this many cases a share says little. */
+const FEW = 5;
+/** Whether the largest number of "2 kararın 1’i" is that small. */
+export const fewIn = (of: string) => {
+  const numbers = (of.match(/\d[\d.]*/g) ?? []).map((n) => Number(n.replaceAll(".", "")));
+  return numbers.length > 0 && Math.max(...numbers) < FEW;
+};
+
 function Figures({ figures }: { figures: WorkPerformance["figures"] }) {
   const [how, setHow] = useState<string | null>(null);
   const open = figures.find((one) => one.key === how);
@@ -65,6 +73,12 @@ function Figures({ figures }: { figures: WorkPerformance["figures"] }) {
               {figure.name}
             </BareButton>
             <span className="text-head font-medium text-paper tabular-nums">{figure.value}</span>
+            {figure.of && (
+              <span className="lbl-plain whitespace-normal text-grey-6">
+                {figure.of}
+                {fewIn(figure.of) && ". Az örnek var, kesin sayılmaz."}
+              </span>
+            )}
             {figure.before && <span className="lbl-plain text-grey-5">önceki {figure.before}</span>}
           </div>
         ))}

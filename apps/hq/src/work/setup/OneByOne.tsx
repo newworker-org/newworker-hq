@@ -45,18 +45,18 @@ export function OneByOne({ onWaits }: { onWaits: (why: string | null) => void })
       )}
       {typed === null ? (
         <div className="flex flex-wrap gap-2">
-          <Button label="Doğru" onPress={() => answer("confirmed")} />
-          <Button label="Düzelt" onPress={() => setTyped(one.says)} />
           <Button label="Yanlış" onPress={() => answer("rejected")} />
+          <Button label="Düzelt" onPress={() => setTyped(one.says)} />
+          <Button label="Doğru" onPress={() => answer("confirmed")} />
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
+          <Button label="Vazgeç" onPress={() => setTyped(null)} />
           <Button
             label="Düzeltmeyi kullan"
             closed={!ready}
             onPress={() => ready && answer("confirmed", typed.trim())}
           />
-          <Button label="Vazgeç" onPress={() => setTyped(null)} />
         </div>
       )}
       {one.carries && <p className="text-grey-5">Etkilediği yer: {one.carries}</p>}

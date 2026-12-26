@@ -44,7 +44,10 @@ export function Bar({
       className="relative z-30 flex h-12 flex-none items-center gap-2 border-b border-grey-2 bg-night pr-3.5 text-paper max-rail:gap-1.5 max-rail:pr-3"
     >
       {before}
-      <div className="flex min-w-0 items-center gap-3 px-4 text-lead font-medium rail:w-56 rail:flex-none max-rail:pr-1 max-rail:pl-3">
+      {/* On a phone three sides leave no room for the logo: the person's own button stays whole. */}
+      <div
+        className={`flex min-w-0 items-center gap-3 px-4 text-lead font-medium rail:w-56 rail:flex-none max-rail:pr-1 max-rail:pl-3 ${sides.length > 2 ? "max-rail:hidden" : ""}`}
+      >
         {logo ?? <CompanyMark mark={company.mark} name={company.name} />}
         <span className="truncate max-rail:sr-only">{company.name}</span>
       </div>

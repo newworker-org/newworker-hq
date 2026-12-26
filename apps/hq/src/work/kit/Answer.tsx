@@ -1,14 +1,13 @@
 // An answer to something that waits, wherever it is shown: on the approvals page, on a company's page, on a run. One set
 // of buttons, one window for a reason or a value, one line after it.
 
-import type { WorkApproval, WorkOption } from "@hq/contracts";
+import type { WorkApproval, WorkApprovals, WorkOption } from "@hq/contracts";
 import { useState } from "react";
-import { ApiFailure } from "../../api/client.js";
 import { Button } from "../../ui/parts/Button.js";
 import { Field } from "../../ui/parts/Field.js";
 import { Menu } from "../../ui/parts/Menu.js";
 import { toasts } from "../../ui/parts/Toast.js";
-import { refusalOf, useAnswer } from "../api.js";
+import { refusalOf, sentenceIn, useAnswer } from "../api.js";
 import { useFrame } from "../Shell.js";
 import { failure } from "../words.js";
 import { Box } from "./Box.js";
@@ -16,11 +15,24 @@ import { Box } from "./Box.js";
 /** Whom this kind of question may be answered by. */
 export function useMayAnswer(ask: WorkApproval | null): boolean {
   const { can } = useFrame();
-  if (!ask) return false;
+  if (!ask?.mine) return false;
   return ask.kind === "limit" || ask.kind === "memory" ? can.manage : can.decide;
 }
 
-/** Sends one answer, says what became of it, and asks for what the answer needs first. */
+/** Who answers what this person may not: the service names them, else the kind of the question does. */
+export const whoAnswers = (ask: WorkApproval) =>
+  ask.who ?? (ask.kind === "limit" || ask.kind === "memory" ? "Yönetici" : "Karar veren");
+
+const toldBy = (ask: WorkApproval, option: WorkOption, now: WorkApprovals) => {
+  const row = now.answered.find((one) => one.id === ask.id);
+  const did = [row?.effect, row?.next].filter(Boolean).join(" ") || option.leads;
+  return `${ask.about?.name ?? ask.team.name}: ${option.label}. ${did}`;
+};
+
+/**
+ * Sends one answer and asks for what the answer needs first. What became of it is said by the page itself (onDone), or
+ * in a line at the foot. The question may leave the page before the answer is back, so the way on hangs on the promise.
+ */
 export function useAnswering(ask: WorkApproval, onDone?: () => void) {
   const send = useAnswer();
   const [asks, setAsks] = useState<WorkOption | null>(null);
@@ -28,17 +40,13 @@ export function useAnswering(ask: WorkApproval, onDone?: () => void) {
     option: WorkOption,
     given: { reason?: string; text?: string; usd?: number } = {},
   ) =>
-    send.mutate(
-      { id: ask.id, answer: { option: option.key, ...given } },
-      {
-        onSuccess: () => {
-          setAsks(null);
-          toasts.show({
-            line: `${ask.about?.name ?? ask.team.name}: ${option.label}. ${option.leads}`,
-          });
-          onDone?.();
-        },
+    void send.mutateAsync({ id: ask.id, answer: { option: option.key, ...given } }).then(
+      (now) => {
+        setAsks(null);
+        if (onDone) onDone();
+        else toasts.show({ line: toldBy(ask, option, now) });
       },
+      () => {},
     );
   const press = (option: WorkOption) =>
     option.needsReason || option.gives ? setAsks(option) : answer(option);
@@ -53,12 +61,7 @@ export function useAnswering(ask: WorkApproval, onDone?: () => void) {
       onSend: (given: { reason?: string; text?: string; usd?: number }) => answer(asks, given),
     },
     busy: send.isPending ? send.variables?.answer.option : undefined,
-    error: send.error
-      ? failure(
-          refusalOf(send.error),
-          send.error instanceof ApiFailure ? send.error.said?.line : undefined,
-        )
-      : null,
+    error: send.error ? failure(refusalOf(send.error), sentenceIn(send.error)) : null,
     window: asks && (
       <Give
         ask={ask}
@@ -96,7 +99,6 @@ function useGive(
       {option.gives === "usd" && (
         <Field
           label="Yeni sınır, dolar"
-          example="6"
           value={value}
           onChange={setValue}
           onSend={send}
@@ -170,7 +172,8 @@ export function GiveHere({ ask, option, busy, onClose, onSend }: GiveProps) {
         <span className="font-medium text-paper">{option.label}.</span> {option.leads}
       </p>
       {fields}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button label="Geri" onPress={onClose} />
         <Button
           kind={option.kind === "danger" ? "danger" : "main"}
           label={option.label}
@@ -178,7 +181,6 @@ export function GiveHere({ ask, option, busy, onClose, onSend }: GiveProps) {
           loading={busy}
           onPress={send}
         />
-        <Button label="Geri" onPress={onClose} />
       </div>
     </div>
   );
@@ -188,7 +190,7 @@ export function GiveHere({ ask, option, busy, onClose, onSend }: GiveProps) {
 export function AnswerButtons({ ask }: { ask: WorkApproval }) {
   const may = useMayAnswer(ask);
   const { press, busy, error, window } = useAnswering(ask);
-  if (!may) return null;
+  if (!may) return <span className="text-grey-5">{whoAnswers(ask)} yanıtlar</span>;
   const [first, second, ...rest] = ask.options;
   return (
     <>

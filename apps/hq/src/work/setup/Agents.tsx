@@ -3,7 +3,6 @@
 
 import { useState } from "react";
 import { Fold } from "../../ui/parts/Fold.js";
-import { measureOf } from "./Gates.js";
 import { Folds } from "./Lists.js";
 import { useSetup } from "./Setup.js";
 
@@ -38,9 +37,7 @@ export function Agents() {
               {gates.length > 0 && (
                 <>
                   <dt className="text-grey-5">Sonraki kapı</dt>
-                  <dd className="text-grey-7">
-                    {gates.map((gate) => `${gate.name} (${measureOf(gate)})`).join(", ")}
-                  </dd>
+                  <dd className="text-grey-7">{gates.map((gate) => gate.name).join(", ")}</dd>
                 </>
               )}
             </dl>

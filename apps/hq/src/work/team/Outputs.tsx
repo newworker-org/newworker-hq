@@ -20,7 +20,30 @@ export function Outputs() {
 function List({ word }: { word: string }) {
   const key = useTeamKey();
   const outputs = useQuery(outputsQuery(key));
-  const columns: Column<Output>[] = [
+  return (
+    <Ask of={outputs} rows={8}>
+      {({ rows }) => (
+        <div className="border border-grey-2 bg-grey-1">
+          <Reports team={key} rows={rows} word={word} />
+        </div>
+      )}
+    </Ask>
+  );
+}
+
+/** Finished reports as rows. `short`: in a panel beside others, without heads and without what one reads later. */
+export function Reports({
+  team,
+  rows,
+  word = "Dosya",
+  short = false,
+}: {
+  team: string;
+  rows: Output[];
+  word?: string;
+  short?: boolean;
+}) {
+  const all: Column<Output>[] = [
     {
       key: "about",
       head: word,
@@ -48,29 +71,31 @@ function List({ word }: { word: string }) {
     {
       key: "decision",
       head: "Karar",
-      cell: (row) => row.decision ?? <span className="text-grey-5">Verilmedi</span>,
+      cell: (row) =>
+        row.decision ?? (
+          <span className="text-grey-5">{short ? "Karar verilmedi" : "Verilmedi"}</span>
+        ),
       wide: "w-40",
     },
-    { key: "at", head: "Tarih", cell: (row) => date(row.at), wide: "w-28", right: true },
+    {
+      key: "at",
+      head: "Tarih",
+      cell: (row) => date(row.at),
+      wide: "w-28",
+      right: true,
+      phone: short,
+    },
   ];
+  if (rows.length === 0) return <Nothing line="Henüz biten bir rapor yok." />;
   return (
-    <Ask of={outputs} rows={8}>
-      {({ rows }) => (
-        <div className="border border-grey-2 bg-grey-1">
-          {rows.length === 0 ? (
-            <Nothing line="Henüz biten bir rapor yok." />
-          ) : (
-            <Table
-              label="Raporlar"
-              rows={rows}
-              columns={columns}
-              keyOf={(row) => String(row.about.no)}
-              to={(row) => ({ to: at.case(key, row.about.no, "rapor"), label: row.title })}
-              tall
-            />
-          )}
-        </div>
-      )}
-    </Ask>
+    <Table
+      label="Raporlar"
+      headless={short}
+      rows={rows}
+      columns={short ? all.filter((one) => one.key !== "held") : all}
+      keyOf={(row) => String(row.about.no)}
+      to={(row) => ({ to: at.case(team, row.about.no, "rapor"), label: row.title })}
+      tall
+    />
   );
 }

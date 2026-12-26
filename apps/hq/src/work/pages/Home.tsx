@@ -30,27 +30,30 @@ export function Home() {
   return (
     <Page title={W.pages.home}>
       <Ask of={home} rows={10}>
-        {({ waits, teams, events }) => (
-          <>
-            <Panel
-              title="Sizi bekleyenler"
-              count={waits.length || undefined}
-              link={
-                waits.length > WAITS
-                  ? { to: at.approvals(), label: W.all(waits.length) }
-                  : undefined
-              }
-            >
-              <Waiting asks={waits.slice(0, WAITS)} />
-            </Panel>
-            <Panel title={W.teams}>
-              <Teams teams={teams} />
-            </Panel>
-            <Panel title="Son olaylar" link={{ to: at.log, label: W.pages.log }}>
-              <Events events={events.slice(0, EVENTS)} />
-            </Panel>
-          </>
-        )}
+        {({ waits: all, teams, events }) => {
+          const waits = all.filter((one) => one.mine);
+          return (
+            <>
+              <Panel
+                title="Sizi bekleyenler"
+                count={waits.length || undefined}
+                link={
+                  waits.length > WAITS
+                    ? { to: at.approvals(), label: W.all(waits.length) }
+                    : undefined
+                }
+              >
+                <Waiting asks={waits.slice(0, WAITS)} />
+              </Panel>
+              <Panel title={W.teams}>
+                <Teams teams={teams} />
+              </Panel>
+              <Panel title="Son olaylar" link={{ to: at.log, label: W.pages.log }}>
+                <Events events={events.slice(0, EVENTS)} />
+              </Panel>
+            </>
+          );
+        }}
       </Ask>
     </Page>
   );
@@ -136,7 +139,7 @@ function Teams({ teams }: { teams: Team[] }) {
             key: "start",
             head: "Başlat",
             cell: (team: Team) => <StartButton team={team.key} />,
-            wide: "w-40",
+            wide: "w-40 max-rail:w-38",
             right: true,
             acts: true,
             phone: true,

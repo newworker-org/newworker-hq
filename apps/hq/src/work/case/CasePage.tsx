@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Button } from "../../ui/parts/Button.js";
+import { look } from "../../ui/parts/state.js";
 import { caseQuery } from "../api.js";
 import { useWay } from "../crumbs.js";
 import { at, useGo } from "../go.js";
@@ -107,7 +108,8 @@ function Facts({ data }: { data: WorkCase }) {
             href={data.address}
             target="_blank"
             rel="noreferrer noopener"
-            className="underline decoration-grey-4 underline-offset-3 hov:text-paper"
+            // The line it stands in is cut at its edge: the focus line stays inside.
+            className={`underline decoration-grey-4 underline-offset-3 hov:text-paper ${look.focus} -outline-offset-2!`}
           >
             {host}
           </a>

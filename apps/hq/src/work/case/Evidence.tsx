@@ -11,9 +11,12 @@ import { Box } from "../kit/Box.js";
 import { type Tone, Word } from "../kit/Say.js";
 import { date } from "../say.js";
 import { W } from "../words.js";
+import { Refute } from "./Refute.js";
 
 type Open = (no: number, among?: number[]) => void;
 const Opener = createContext<Open>(() => undefined);
+/** The file these findings belong to. */
+const File = createContext<{ team: string; no: number } | null>(null);
 
 export function EvidenceRoom({
   team,
@@ -38,38 +41,41 @@ export function EvidenceRoom({
     const next = at?.among[place + by];
     if (at && next !== undefined) setAt({ ...at, no: next });
   };
+  const file = useMemo(() => ({ team, no }), [team, no]);
   return (
-    <Opener value={open}>
-      {children}
-      {at && claim && (
-        <Box
-          open
-          onClose={() => setAt(null)}
-          title={`Bulgu ${claim.no}`}
-          side={
-            at.among.length > 1 && (
-              <span className="flex items-center gap-2">
-                <span className="num text-grey-5">
-                  {place + 1} / {at.among.length}
+    <File value={file}>
+      <Opener value={open}>
+        {children}
+        {at && claim && (
+          <Box
+            open
+            onClose={() => setAt(null)}
+            title={`Bulgu ${claim.no}`}
+            side={
+              at.among.length > 1 && (
+                <span className="flex items-center gap-2">
+                  <span className="num text-grey-5">
+                    {place + 1} / {at.among.length}
+                  </span>
+                  <Button size="S" label="Önceki" closed={place <= 0} onPress={() => step(-1)} />
+                  <Button
+                    size="S"
+                    label="Sonraki"
+                    closed={place >= at.among.length - 1}
+                    onPress={() => step(1)}
+                  />
                 </span>
-                <Button size="S" label="Önceki" closed={place <= 0} onPress={() => step(-1)} />
-                <Button
-                  size="S"
-                  label="Sonraki"
-                  closed={place >= at.among.length - 1}
-                  onPress={() => step(1)}
-                />
-              </span>
-            )
-          }
-        >
-          <div className="grid gap-5">
-            <p className="text-lead text-paper">{claim.text}</p>
-            <Finding claim={claim} />
-          </div>
-        </Box>
-      )}
-    </Opener>
+              )
+            }
+          >
+            <div className="grid gap-5">
+              <p className="text-lead text-paper">{claim.text}</p>
+              <Finding claim={claim} />
+            </div>
+          </Box>
+        )}
+      </Opener>
+    </File>
   );
 }
 
@@ -107,12 +113,16 @@ export function CheckWord({ claim }: { claim: Pick<WorkClaim, "mark" | "check"> 
 
 export const SOURCE_GRADE = {
   A: "İlk elden",
-  B: "Çoğu zaman güvenilir",
-  C: "Genelde güvenilir",
-  D: "Dikkatle okunmalı",
-  E: "Güvenilir değil",
-  F: "Değerlendirilemedi",
+  B: "Güvenilir",
+  C: "Orta",
+  D: "Zayıf",
+  E: "Güvenilmez",
+  F: "Belirsiz",
 };
+/** The letters in one line, said where the letters stand: "A ilk elden, B güvenilir..." */
+export const GRADES = Object.entries(SOURCE_GRADE)
+  .map(([letter, name]) => `${letter} ${name.toLocaleLowerCase("tr")}`)
+  .join(", ");
 const CERTAINTY = [
   "",
   "İkinci bir kaynak da söylüyor",
@@ -135,6 +145,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 /** A finding whole, without its sentence. */
 export function Finding({ claim }: { claim: WorkClaim }) {
   const open = useContext(Opener);
+  const file = useContext(File);
   const { source } = claim;
   return (
     <div className="grid gap-4">
@@ -169,7 +180,8 @@ export function Finding({ claim }: { claim: WorkClaim }) {
         {(source?.grade || claim.certainty) && (
           <Row name="Kaynağın gücü">
             {[
-              source?.grade && SOURCE_GRADE[source.grade],
+              source?.grade &&
+                `${source.grade}, ${SOURCE_GRADE[source.grade].toLocaleLowerCase("tr")}`,
               claim.certainty && CERTAINTY[claim.certainty],
             ]
               .filter(Boolean)
@@ -198,6 +210,7 @@ export function Finding({ claim }: { claim: WorkClaim }) {
           </Row>
         )}
       </dl>
+      {file && <Refute key={claim.no} claim={claim} {...file} />}
     </div>
   );
 }

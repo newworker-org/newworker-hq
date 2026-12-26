@@ -51,17 +51,53 @@
   }
 }
 
-/* The report on paper: A4. The page takes the hub's light values while it prints (report/paper.ts). */
+/* The report on paper: A4, ink on white. The page takes the hub's light values while it prints (report/paper.ts), which
+   also writes the foot. A grid that runs over a sheet's end prints its rows over each other, so on paper every list is
+   plain blocks with the same air. Only small things with columns (data-cols) stay grids, and those never break. */
 @media print {
   @page {
     size: A4;
-    margin: 16mm;
+    margin: 18mm 18mm 20mm;
+    font: 450 9pt var(--font-sans);
+    color: var(--nw-grey-5);
   }
   [data-desk],
   [data-desk] body,
   [data-desk] [data-frame="work"],
   [data-desk] .logo-ground {
-    background: var(--color-grey-1);
+    background: transparent;
+  }
+  [data-report],
+  [data-report] .grid:not([data-cols]) {
+    display: block;
+  }
+  [data-report] > * + * {
+    margin-block-start: 30px;
+  }
+  [data-report] .grid:not([data-cols]) > :is(span, a) {
+    display: block;
+  }
+  [data-report] .grid:not([data-cols]) > * + * {
+    margin-block-start: 10px;
+  }
+  [data-report] .gap-4:not([data-cols]) > * + * {
+    margin-block-start: 16px;
+  }
+  [data-report] :is(.gap-0\.5, .gap-1):not([data-cols]) > * + * {
+    margin-block-start: 2px;
+  }
+  [data-report] [data-cols],
+  [data-report] table,
+  [data-report] tr {
+    break-inside: avoid;
+  }
+  [data-report] [data-table] {
+    overflow: visible;
+  }
+  [data-report] p,
+  [data-report] li {
+    orphans: 3;
+    widows: 3;
   }
 }
 

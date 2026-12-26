@@ -3,17 +3,18 @@
 
 import { type WorkSystem, workSystem } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { ProductMark, ProductName } from "../../hub/ProductName.js";
-import { Button } from "../../ui/parts/Button.js";
-import { refusalOf, systemQuery, useSend } from "../api.js";
+import { ProductName } from "../../hub/ProductName.js";
+import { systemQuery } from "../api.js";
 import { useWay } from "../crumbs.js";
 import { at, L, usePath } from "../go.js";
 import { Ask } from "../kit/Ask.js";
 import { Page } from "../kit/Page.js";
 import { Nothing, Panel } from "../kit/Panel.js";
+import { TalkButton } from "../kit/Talk.js";
+import { Product as Name } from "../Menu.js";
 import { useFrame } from "../Shell.js";
 import { count } from "../say.js";
-import { failure, W } from "../words.js";
+import { W } from "../words.js";
 
 type Product = WorkSystem["products"][number];
 
@@ -60,19 +61,14 @@ function List({ products, at_ }: { products: Product[]; at_?: string }) {
             key={product.key}
             to={at.system(product.key)}
             here={on}
-            className={`flex h-11 items-center gap-3 border-b border-grey-2 px-4 -outline-offset-2 last:border-b-0 ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
+            className={`flex h-11 items-center gap-3 border-b border-grey-2 px-4 -outline-offset-2! last:border-b-0 ${on ? "bg-grey-3" : "hov:bg-grey-2"}`}
           >
             <span className="flex-1">
-              {product.active ? (
-                <ProductName product={product.key} />
-              ) : (
-                <span lang="en" className="inline-flex items-center gap-1.5 text-grey-6">
-                  <ProductMark product={product.key} className="size-[.9em]" off />
-                  {product.key}
-                </span>
-              )}
+              <Name product={product.key} here={product.state !== "none"} />
             </span>
-            {product.active && <span className="lbl-plain text-grey-5">{W.active}</span>}
+            {W.product[product.state] && (
+              <span className="lbl-plain text-grey-5">{W.product[product.state]}</span>
+            )}
           </L>
         );
       })}
@@ -92,14 +88,34 @@ function Lines({ title, lines }: { title: string; lines: string[] }) {
   );
 }
 
+/** What this company already has of the product, in one line. */
+function Here({ product: { state, teams } }: { product: Product }) {
+  const { sides } = useFrame();
+  const plan = sides.hub && (
+    <a href="/c/is-birligi/plan" className="text-paper underline underline-offset-4">
+      Plana bakın
+    </a>
+  );
+  if (state === "none") return "Bu alanda henüz yok.";
+  if (state === "building") return <>Şirketiniz için kuruluyor. {plan}</>;
+  if (state === "done") return <>Şirketinizdeki işi tamamlandı. {plan}</>;
+  return (
+    <>
+      Şirketinizde etkin
+      {teams.map((team, i) => (
+        <span key={team.key}>
+          {i > 0 ? ", " : ": "}
+          <L to={at.team(team.key)} className="text-paper underline underline-offset-4">
+            {team.name}
+          </L>
+        </span>
+      ))}
+    </>
+  );
+}
+
 function One({ product }: { product: Product }) {
   const { can } = useFrame();
-  const send = useSend<void, WorkSystem>(
-    workSystem,
-    () => `system/${product.key}/ask`,
-    "POST",
-    () => ({}),
-  );
   return (
     <div data-product={product.key} className="grid min-w-0 flex-1 gap-6">
       <section aria-label={product.key} className="grid gap-3 border border-grey-2 bg-grey-1 p-5">
@@ -107,64 +123,26 @@ function One({ product }: { product: Product }) {
           <ProductName product={product.key} />
         </h2>
         <p className="max-w-140 text-lead text-grey-7">{product.does}</p>
-        {product.active ? (
-          <p className="text-grey-5">
-            Etkin:{" "}
-            {product.teams.map((team, i) => (
-              <span key={team.key}>
-                {i > 0 && ", "}
-                <L to={at.team(team.key)} className="text-paper underline underline-offset-4">
-                  {team.name}
-                </L>
-              </span>
-            ))}
-          </p>
-        ) : (
-          <p className="text-grey-5">Bu alanda etkin değil.</p>
-        )}
+        <p className="text-grey-5">
+          <Here product={product} />
+        </p>
         <div className="mt-2 flex flex-wrap items-center gap-4">
           {product.asked ? (
             <p className="text-grey-6">
               Görüşme istendi. Yanıtı İş birliğimiz bölümünde görürsünüz.
             </p>
           ) : can.decide ? (
-            <Button
-              kind="main"
-              label="Görüşme iste"
-              loading={send.isPending}
-              onPress={() => send.mutate()}
+            <TalkButton
+              shape={workSystem}
+              path={`system/${product.key}/ask`}
+              about={`${product.key} üzerine görüşme`}
+              main={product.state === "none"}
             />
           ) : (
             <p className="text-grey-5">Görüşmeyi karar verme yetkisi olanlar ister.</p>
           )}
-          {send.error && (
-            <p role="alert" className="text-(--nw-late-word)">
-              {failure(refusalOf(send.error))}
-            </p>
-          )}
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-6 max-rail:grid-cols-1">
-        <Lines title="Ne ister" lines={product.takes} />
-        <Lines title="Ne verir" lines={product.gives} />
-      </div>
-      <Panel title="Kiminle çalışır">
-        <ul>
-          {product.works.map((one) => (
-            <li key={one.product} className="border-b border-grey-2 last:border-b-0">
-              <L
-                to={at.system(one.product)}
-                className="flex min-h-11 items-center gap-4 px-4 py-2 -outline-offset-2 hov:bg-grey-2 max-rail:grid max-rail:gap-1"
-              >
-                <span className="w-32 flex-none">
-                  <ProductName product={one.product} />
-                </span>
-                <span className="min-w-0 flex-1 text-grey-7">{one.text}</span>
-              </L>
-            </li>
-          ))}
-        </ul>
-      </Panel>
       {product.points.length > 0 && (
         <Panel title="Bu alanda">
           <ul>
@@ -177,7 +155,7 @@ function One({ product }: { product: Product }) {
                   <span className="min-w-0 flex-1 text-grey-7">{point.text}</span>
                 </>
               );
-              const row = "flex min-h-12 items-center gap-4 px-4 py-2 -outline-offset-2";
+              const row = "flex min-h-12 items-center gap-4 px-4 py-2 -outline-offset-2!";
               return (
                 <li key={point.text} className="border-b border-grey-2 last:border-b-0">
                   {point.to ? (
@@ -193,6 +171,27 @@ function One({ product }: { product: Product }) {
           </ul>
         </Panel>
       )}
+      <div className="grid grid-cols-2 gap-6 max-rail:grid-cols-1">
+        <Lines title="Ne ister" lines={product.takes} />
+        <Lines title="Ne verir" lines={product.gives} />
+      </div>
+      <Panel title="Kiminle çalışır">
+        <ul>
+          {product.works.map((one) => (
+            <li key={one.product} className="border-b border-grey-2 last:border-b-0">
+              <L
+                to={at.system(one.product)}
+                className="flex min-h-11 items-center gap-4 px-4 py-2 -outline-offset-2! hov:bg-grey-2 max-rail:grid max-rail:gap-1"
+              >
+                <span className="w-32 flex-none">
+                  <ProductName product={one.product} />
+                </span>
+                <span className="min-w-0 flex-1 text-grey-7">{one.text}</span>
+              </L>
+            </li>
+          ))}
+        </ul>
+      </Panel>
     </div>
   );
 }

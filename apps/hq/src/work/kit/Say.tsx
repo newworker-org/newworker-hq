@@ -22,9 +22,11 @@ const GLYPH = {
   yes: "M2.5 7.5 5.5 10.5 11.5 3.5",
   no: "M3 3 11 11M11 3 3 11",
   dash: "M3 7H11",
+  /** Went on although the way was shut: a person opened it. */
+  waved: "M2.5 3V11M2.5 7H11.5M8.5 4 11.5 7 8.5 10",
   lock: "M3.5 6.5H10.5V11.5H3.5zM5 6.5V4.5A2 2 0 0 1 9 4.5V6.5",
 };
-/** A tick, a cross, a dash or a lock before a word. It never stands alone. */
+/** A tick, a cross, a dash, an arrow or a lock before a word. It never stands alone. */
 export function Glyph({ name, tone = "quiet" }: { name: keyof typeof GLYPH; tone?: Tone }) {
   return (
     <svg

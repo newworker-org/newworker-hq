@@ -106,6 +106,7 @@ function Order({
   const nobody = !empty && takes !== "none" && found.length > 0 && found.every(isOut);
   const stops = plan.data?.notes.some((note) => note.kind === "stops");
   const mayStart = !(empty || problem || old || nobody || stops || plan.error || !plan.data);
+  const one = words.case.toLocaleLowerCase("tr");
   const send = () => {
     if (!mayStart) return;
     start.mutate(
@@ -121,7 +122,8 @@ function Order({
   const button = (
     <Button
       kind="main"
-      label="Başlat"
+      // While something is missing the button names it.
+      label={empty ? `Önce ${one} seçin` : "Başlat"}
       closed={!mayStart}
       loading={start.isPending}
       error={start.error ? sentenceOf(start.error) : undefined}
@@ -228,15 +230,24 @@ function Order({
           <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]">
             {inside}
           </div>
-          <footer className="grid flex-none gap-2 border-t border-grey-2 p-4">
+          <footer className="grid flex-none gap-3 border-t border-grey-2 p-4">
+            {plan.data && !problem && !empty && <Before plan={plan.data} />}
             {button}
-            {plan.data && !problem && <Before plan={plan.data} />}
           </footer>
         </aside>
       </div>
-      <div className="sticky bottom-0 -mx-8 -mb-16 flex min-h-14 items-center gap-3 border-t border-grey-2 bg-grey-1 px-8 py-2 bar:hidden max-rail:-mx-4 max-rail:px-4">
-        <span className="min-w-0 flex-1 truncate text-grey-6">
-          {problem ? problem.line : plan.data && planLine(plan.data, empty, words)}
+      <div className="sticky bottom-0 -mx-8 -mb-16 flex min-h-14 items-center max-rail:flex-wrap gap-3 border-t border-grey-2 bg-grey-1 px-8 py-2 bar:hidden max-rail:-mx-4 max-rail:px-4">
+        <span className="grid min-w-0 flex-1 text-grey-6 max-rail:basis-full">
+          <span>{problem ? problem.line : plan.data && planLine(plan.data, empty, words)}</span>
+          {!problem &&
+            !empty &&
+            plan.data?.notes
+              .filter((note) => note.kind === "warns")
+              .map((note) => (
+                <span key={note.text} className="lbl-plain whitespace-normal text-paper">
+                  {note.text}
+                </span>
+              ))}
         </span>
         <Button label="Planı gör" onPress={() => setSheet(true)} />
         {button}

@@ -37,7 +37,7 @@ export function MenuLine({
       to={to}
       here={here}
       onGo={onGo}
-      className={`flex h-8.5 items-center gap-3 px-3 -outline-offset-2 max-rail:h-11 ${here ? "bg-grey-2 text-paper" : "text-grey-6 hov:bg-grey-2 hov:text-paper"}`}
+      className={`flex h-8.5 items-center gap-3 px-3 -outline-offset-2! max-rail:h-11 ${here ? "bg-grey-2 text-paper" : "text-grey-6 hov:bg-grey-2 hov:text-paper"}`}
     >
       {children}
     </L>

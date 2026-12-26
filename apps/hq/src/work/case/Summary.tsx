@@ -121,7 +121,7 @@ export function Summary({ data, team }: { data: WorkCase; team: string }) {
 
 function Advice({ advice }: { advice: NonNullable<WorkCase["advice"]> }) {
   const [copied, mark] = useSaved();
-  const { service, contact, opening } = advice;
+  const { service, contact, opening, steps = [] } = advice;
   return (
     <Block name="Öneri">
       {service && <p>{service}</p>}
@@ -131,6 +131,21 @@ function Advice({ advice }: { advice: NonNullable<WorkCase["advice"]> }) {
           {contact.name}, {contact.title}
           <Cites claims={contact.claims} />
         </p>
+      )}
+      {steps.length > 0 && (
+        <div className="grid gap-1">
+          <span className="text-grey-5">Sıradaki adımlar</span>
+          <ul className="grid gap-1">
+            {steps.map(({ what, who, when }) => (
+              <li key={what}>
+                {what}
+                {(who || when) && (
+                  <span className="text-grey-5"> · {[who, when].filter(Boolean).join(", ")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {opening && (
         <div className="grid justify-items-start gap-2.5">

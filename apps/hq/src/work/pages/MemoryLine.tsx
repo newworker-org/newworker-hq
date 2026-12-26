@@ -157,7 +157,7 @@ export function AddLine({ onClose }: { onClose: () => void }) {
     <Box
       open
       onClose={onClose}
-      title="Kayıt ekle"
+      title="Satır ekle"
       foot={
         <>
           <Button label="Geri" onPress={onClose} />

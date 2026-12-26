@@ -21,7 +21,7 @@ export type Column<T> = {
 };
 
 const shown = <T,>(column: Column<T>, first: boolean) =>
-  `${first || column.phone ? "" : "max-rail:hidden"} ${column.extra ? "max-bar:hidden" : ""}`;
+  `${first ? "max-rail:w-auto" : ""} ${first || column.phone ? "" : "max-rail:hidden"} ${column.extra ? "max-bar:hidden" : ""}`;
 
 export function Table<T>({
   rows,
@@ -84,7 +84,7 @@ export function Table<T>({
                       search={goal.search}
                       label={goal.label}
                       open={goal.open}
-                      className="block min-w-0 -outline-offset-2 after:absolute after:inset-0"
+                      className="block min-w-0 -outline-offset-2! after:absolute after:inset-0"
                     >
                       {column.cell(row)}
                     </L>

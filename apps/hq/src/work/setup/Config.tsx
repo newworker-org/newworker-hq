@@ -79,7 +79,8 @@ function Room({ team, config }: { team: WorkTeam["team"]; config: WorkConfig }) 
       once={false}
       words={team.words}
     >
-      <div className="grid grid-cols-1 gap-4">
+      {/* A column and not a grid: the line of the draft can only stay in sight within what holds it. */}
+      <div className="flex flex-col gap-4">
         {can.configure ? (
           <DraftLine
             team={team.key}
@@ -94,7 +95,7 @@ function Room({ team, config }: { team: WorkTeam["team"]; config: WorkConfig }) 
           </p>
         )}
         <div className="flex items-start gap-8 max-bar:grid max-bar:grid-cols-1 max-bar:gap-4">
-          <nav aria-label="Bölümler" className="sticky top-6 grid w-60 flex-none max-bar:hidden">
+          <nav aria-label="Bölümler" className="sticky top-18 grid w-60 flex-none max-bar:hidden">
             {items.map((item) => (
               <L
                 key={item.key}

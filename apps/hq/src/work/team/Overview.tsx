@@ -1,12 +1,16 @@
 // A team's first page: does its line of work flow, and where does it stand still? (screens.md, 5a)
 
 import type { WorkStage } from "@hq/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { outputsQuery } from "../api.js";
 import { at, L } from "../go.js";
+import { Ask } from "../kit/Ask.js";
 import { Panel } from "../kit/Panel.js";
 import { RunRows } from "../kit/Runs.js";
 import { Bar } from "../kit/Say.js";
 import { Waiting } from "../kit/Waiting.js";
 import { usdOf } from "../say.js";
+import { Reports } from "./Outputs.js";
 import { TeamFrame, useTeamKey } from "./TeamFrame.js";
 
 export function Overview() {
@@ -34,16 +38,33 @@ export function Overview() {
             </ol>
           </Panel>
           <div className="grid grid-cols-2 items-start gap-6 max-bar:grid-cols-1">
-            <Panel title="Sizi bekleyenler" count={waits.length || undefined}>
-              <Waiting asks={waits} team={false} short />
+            <Panel
+              title="Sizi bekleyenler"
+              count={waits.filter((one) => one.mine).length || undefined}
+            >
+              <Waiting asks={waits.filter((one) => one.mine)} team={false} short />
             </Panel>
             <Panel title="Süren çalışmalar" link={{ to: at.runs(key), label: "Tüm çalışmalar" }}>
               <RunRows runs={runs} empty="Şu anda çalışan bir iş yok." short />
             </Panel>
           </div>
+          <Finished team={key} />
         </>
       )}
     </TeamFrame>
+  );
+}
+
+/** The last finished reports, one press away. All of them stand under Çıktılar. */
+const LAST = 4;
+function Finished({ team }: { team: string }) {
+  const outputs = useQuery(outputsQuery(team));
+  return (
+    <Panel title="Son raporlar" link={{ to: at.outputs(team), label: "Tüm raporlar" }}>
+      <Ask of={outputs} rows={3}>
+        {({ rows }) => <Reports team={team} rows={rows.slice(0, LAST)} short />}
+      </Ask>
+    </Panel>
   );
 }
 
@@ -55,7 +76,7 @@ function Stage({ stage, team }: { stage: WorkStage; team: string }) {
         to={at.cases(team)}
         search={{ asama: stage.key }}
         label={`${stage.name}: ${stage.now}`}
-        className="grid gap-1 -outline-offset-2 after:absolute after:inset-0"
+        className="grid gap-1 -outline-offset-2! after:absolute after:inset-0"
       >
         <span className="truncate text-grey-6">{stage.name}</span>
         <span className="text-title font-medium text-paper tabular-nums">{stage.now}</span>
