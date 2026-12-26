@@ -2,11 +2,14 @@
 // made, with what could not be read.
 
 import type { WorkClaim, WorkReport } from "@hq/contracts";
-import { Cites, SOURCE_GRADE } from "../case/Evidence.js";
+import type { ReactNode } from "react";
+import { Cites, GRADES, SOURCE_GRADE } from "../case/Evidence.js";
 import { count, date, lasted, usd } from "../say.js";
 import { W } from "../words.js";
+import type { Clash } from "./clash.js";
 
 type Proposed = NonNullable<WorkReport["advice"]>;
+type Clear<T> = { [K in keyof T]-?: NonNullable<T[K]> };
 
 /** Whether the advice holds anything to read. A file nobody advised on has no such part. */
 export const says = (advice: WorkReport["advice"]): advice is Proposed =>
@@ -15,68 +18,175 @@ export const says = (advice: WorkReport["advice"]): advice is Proposed =>
     advice.service ||
     advice.contact ||
     advice.opening ||
+    advice.steps?.length ||
+    advice.budget ||
+    advice.today ||
     advice.ideas?.length ||
     advice.refused?.length
   );
 
-/** What to propose, to whom and with which first sentence. The ideas that fell stand below, each with its reason. */
+/** A name at the left, its words at the right. On a phone one under the other. */
+function Said({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div data-cols="" className="grid grid-cols-[152px_minmax(0,1fr)] gap-x-4 max-rail:grid-cols-1">
+      <dt className="text-grey-5">{name}</dt>
+      <dd className="text-paper">{children}</dd>
+    </div>
+  );
+}
+
+/** Under a part of the report: a smaller head and what belongs to it. */
+function Under({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2.5">
+      <h3 className="break-after-avoid font-medium text-paper">{name}</h3>
+      {children}
+    </div>
+  );
+}
+
+/** What to propose, to whom, with which first sentence and what to do now. The ideas that fell stand last. */
 export function Advice({ advice }: { advice: Proposed }) {
-  const { service, contact, opening, ideas = [], refused = [] } = advice;
+  const { service, contact, opening, budget, today, steps = [] } = advice;
+  const { ideas = [], refused = [] } = advice as Clear<Proposed>;
   return (
     <>
-      <div className="grid gap-2.5 text-lead">
-        {service && <p className="text-paper">{service}</p>}
-        {contact && (
-          <p>
-            <span className="text-grey-5">Kiminle: </span>
-            {contact.name}, {contact.title}
-            <Cites claims={contact.claims} />
-          </p>
-        )}
-        {opening && (
-          <p>
-            <span className="text-grey-5">İlk cümle: </span>
-            {opening}
-          </p>
-        )}
-      </div>
+      {service && <p className="text-lead text-paper">{service}</p>}
+      {(contact || opening) && (
+        <dl className="grid gap-2.5">
+          {contact && (
+            <Said name="Kiminle">
+              {contact.name}, {contact.title}
+              <Cites claims={contact.claims} />
+            </Said>
+          )}
+          {opening && <Said name="İlk cümle">{opening}</Said>}
+        </dl>
+      )}
+      {steps.length > 0 && (
+        <Under name="Sıradaki adımlar">
+          <Compared
+            table={{
+              head: ["Ne yapılacak", "Kim", "Ne zaman"],
+              rows: steps.map((step) => [
+                step.what,
+                step.who ?? "Belli değil",
+                step.when ?? "Belli değil",
+              ]),
+            }}
+          />
+        </Under>
+      )}
+      {(budget || today) && (
+        <dl className="grid gap-2.5">
+          {budget && (
+            <Said name="Bütçe izi">
+              {budget.text}
+              <Cites claims={budget.claims} />
+            </Said>
+          )}
+          {today && (
+            <Said name="Bugün kiminle çalışıyor">
+              {today.text}
+              <Cites claims={today.claims} />
+            </Said>
+          )}
+        </dl>
+      )}
       {ideas.length > 0 && (
-        <ol className="grid gap-4">
-          {ideas.map((idea) => (
-            <li key={idea.text} className="grid break-inside-avoid gap-1">
-              <p className="text-paper">
-                {idea.text}
-                {idea.service && <span className="text-grey-5"> · {idea.service}</span>}
-              </p>
-              <p>
-                {idea.because}
-                <Cites claims={idea.claims} />
-              </p>
-              {idea.couldBreak && (
-                <p>
-                  <span className="text-grey-5">Neden tutmayabilir: </span>
-                  {idea.couldBreak}
+        <Under name="Önerilen fikirler">
+          <ol className="grid gap-4">
+            {ideas.map((idea) => (
+              <li key={idea.text} className="grid break-inside-avoid gap-1">
+                <p className="text-paper">
+                  {idea.text}
+                  {idea.service && <span className="text-grey-5"> · {idea.service}</span>}
                 </p>
-              )}
-            </li>
-          ))}
-        </ol>
+                <p>
+                  <span className="text-grey-5">Neden: </span>
+                  {idea.because}
+                  <Cites claims={idea.claims} />
+                </p>
+                {idea.couldBreak && (
+                  <p>
+                    <span className="text-grey-5">Ne bozabilir: </span>
+                    {idea.couldBreak}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Under>
       )}
       {refused.length > 0 && (
-        <div className="grid gap-2.5">
-          <h3 className="text-grey-5">Elenen fikirler</h3>
+        <Under name="Elenen fikirler">
           <ul className="grid gap-2.5">
             {refused.map((idea) => (
               <li key={idea.text} className="break-inside-avoid">
                 {idea.text}
-                <span className="text-grey-5"> {idea.why}</span>
+                <span className="text-grey-5"> · {idea.why}</span>
                 <Cites claims={idea.claims} />
               </li>
             ))}
           </ul>
-        </div>
+        </Under>
       )}
     </>
+  );
+}
+
+/** Words that stand apart from the findings around them: an objection, what it means for the reader. */
+export function Apart({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="grid break-inside-avoid gap-1 border-l-2 border-grey-4 pl-4">
+      <h3 className="font-normal text-grey-5">{name}</h3>
+      <div className="text-paper">{children}</div>
+    </div>
+  );
+}
+
+/** Under a line that another finding contradicts: which one, and what it says. */
+export function Clashes({ of }: { of: Clash[] }) {
+  return of.map(({ no, other }) => (
+    <span key={`${no}.${other.no}`} className="block pl-4 text-grey-6">
+      Bulgu {no} ile bulgu {other.no} çelişiyor. Bulgu {other.no}: “{other.text}”
+      <Cites claims={[other.no]} />
+    </span>
+  ));
+}
+
+/** A table of the file. A column "Kaynak" holds claim numbers: they open like every other. */
+export function Compared({ table }: { table: { head: string[]; rows: string[][] } }) {
+  return (
+    <div data-table="" className="overflow-x-auto">
+      <table className="w-full border-collapse text-left">
+        <thead>
+          <tr className="border-b border-grey-3">
+            {table.head.map((head) => (
+              <th key={head} scope="col" className="lbl-plain py-2 pr-4 font-normal text-grey-5">
+                {head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row) => (
+            <tr key={row.join()} className="break-inside-avoid border-b border-grey-2 align-top">
+              {row.map((cell, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a cell is known by its column.
+                <td key={i} className="py-2 pr-4">
+                  {table.head[i] === W.source && /^[\d\s,]+$/.test(cell) ? (
+                    <Cites claims={cell.split(/[\s,]+/).map(Number)} />
+                  ) : (
+                    cell
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -102,7 +212,7 @@ export function SourceList({ claims }: { claims: WorkClaim[] }) {
     <div className="grid gap-4">
       <p className="text-grey-5">
         Kaynaklı bulgu: {count(sourced.length)}, denetimde doğrulanan: {count(held)}, sayfa:{" "}
-        {count(pages.size)}.
+        {count(pages.size)}. Harf, kaynağın gücünü söyler: {GRADES}.
       </p>
       <ol className="grid gap-2.5">
         {[...pages.values()].map((found) => {
@@ -142,7 +252,11 @@ export function SourceList({ claims }: { claims: WorkClaim[] }) {
       {bare.length > 0 && (
         <ul className="grid gap-1.5 border-t border-grey-2 pt-3">
           {bare.map((claim) => (
-            <li key={claim.no} className="grid grid-cols-[32px_minmax(0,1fr)] text-grey-6">
+            <li
+              key={claim.no}
+              data-cols=""
+              className="grid break-inside-avoid grid-cols-[32px_minmax(0,1fr)] text-grey-6"
+            >
               <span className="num text-grey-5">{claim.no}</span>
               <span>
                 {unsure(claim) ?? W.check.holds}: {claim.text}
@@ -168,10 +282,11 @@ export function Method({ method }: { method: WorkReport["method"] }) {
   ];
   return (
     <>
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
+      <dl data-cols="" className="grid break-inside-avoid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
         {rows.map(([name, value]) => (
           <div
             key={name}
+            data-cols=""
             className="col-span-2 grid grid-cols-subgrid border-b border-grey-2 py-1.5"
           >
             <dt className="text-grey-6">{name}</dt>

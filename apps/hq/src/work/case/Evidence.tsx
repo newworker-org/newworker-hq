@@ -113,6 +113,10 @@ export const SOURCE_GRADE = {
   E: "Güvenilir değil",
   F: "Değerlendirilemedi",
 };
+/** The letters in one line, said where the letters stand: "A ilk elden, B çoğu zaman güvenilir..." */
+export const GRADES = Object.entries(SOURCE_GRADE)
+  .map(([letter, name]) => `${letter} ${name.toLocaleLowerCase("tr")}`)
+  .join(", ");
 const CERTAINTY = [
   "",
   "İkinci bir kaynak da söylüyor",
