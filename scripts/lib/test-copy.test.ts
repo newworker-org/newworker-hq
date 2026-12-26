@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readRunOffer } from "../../services/access/src/case-run/config.js";
 import {
   asStranger,
   behindTheDoor,
@@ -87,6 +88,7 @@ describe("the app's address", () => {
     zone: "ornek.example",
     host: "app.ornek.example",
     mailFrom: "g@app.ornek.example",
+    container: true,
     ourSide: "closed",
   } as const;
   const domain = (
@@ -131,9 +133,9 @@ describe("the app's address", () => {
       ["/client/v4/zones/zone/email/sending/subdomains", { name: "app.ornek.example" }],
     ]);
   });
-  it("is ours since the last deploy: nothing is written", async () => {
+  it.each(["hq-test", "hq-test-small"])("is ours, with %s: nothing is written", async (holder) => {
     const { sent, take } = domain({
-      holder: "hq-test",
+      holder,
       records: ["app.ornek.example"],
       mail: true,
     });
@@ -292,6 +294,15 @@ describe("what the Worker is given", () => {
     expect(Object.keys(workerSecrets(null, "a", hub))).toEqual([
       ...["ACCESS_DATABASE_URL", "HUB_DATABASE_URL"],
     ]);
+  });
+  it("the small version gets the one mailbox and what an order may ask for, in one setting", () => {
+    expect(workerSecrets(null, "a", "b", "kisi@ornek.example")).toMatchObject({
+      MAIL_ONLY_TO: "kisi@ornek.example",
+    });
+    const { RUN_OFFER = "" } = workerVars({ ...readPlace(), container: false });
+    expect(JSON.parse(RUN_OFFER)).toEqual(readRunOffer());
+    expect(RUN_OFFER.length).toBeLessThan(5000);
+    expect(workerVars({ ...readPlace(), container: true })).not.toHaveProperty("RUN_OFFER");
   });
   it("and where the app stands. Our own side is closed unless the file opens it", () => {
     expect(workerVars(readPlace())).toMatchObject({ HQ_OUR_SIDE: "closed" });

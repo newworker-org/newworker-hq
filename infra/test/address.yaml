@@ -8,6 +8,10 @@ host: app.newworker.ai
 # taking a domain into Cloudflare's Email Sending can add a strict mail rule for it, and the office mail runs on the zone.
 mail_name: giris
 
+# "true": the app runs in a container (wrangler.jsonc), which needs Workers Paid. "false": the small version (small.ts),
+# which the free plan can run. It starts no work of the teams, and its mails go to one mailbox.
+container: false
+
 # Our own side of HQ. "closed": it does not exist on any address. "open": on the Worker's own address, behind Cloudflare
 # Access, which needs Zero Trust and three more rights on the token.
 our_side: closed

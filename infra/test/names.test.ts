@@ -14,16 +14,20 @@ const lines = (text: string, comment: RegExp) =>
     .filter((l) => !comment.test(l))
     .join("\n");
 
-const settings = lines(read("infra", "test", "wrangler.jsonc"), /^\s*\/\//);
+const settings = (file: string) => lines(read("infra", "test", file), /^\s*\/\//);
 const flows = readdirSync(join(ROOT, ".github", "workflows")).filter((f) =>
   f.startsWith("test-copy"),
 );
 
 describe("the test copy's files", () => {
-  it("name one Worker, hq-test, and no address of ours", () => {
-    expect(JSON.parse(settings.replaceAll(/,(\s*[}\]])/g, "$1")).name).toBe("hq-test");
-    expect([...new Set(settings.match(/\bhq-[a-z-]+/g))]).toEqual(["hq-test"]);
-    expect(settings).not.toMatch(/newworker\.site|routes|hyperdrive|r2_buckets|crons/);
+  it.each([
+    ["wrangler.jsonc", "hq-test"],
+    ["wrangler.small.jsonc", "hq-test-small"],
+  ])("%s names one Worker, %s, and no address of ours", (file, name) => {
+    const text = settings(file);
+    expect(JSON.parse(text.replaceAll(/,(\s*[}\]])/g, "$1")).name).toBe(name);
+    expect([...new Set(text.match(/\bhq-[a-z-]+/g))]).toEqual([name]);
+    expect(text).not.toMatch(/newworker\.site|routes|hyperdrive|r2_buckets|crons/);
   });
 
   it.each(flows)(

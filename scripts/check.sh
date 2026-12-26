@@ -88,6 +88,9 @@ if wants lint; then
   # The test copy (infra/test/, docs/test-copy.md): one Worker, one container.
   (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
     --containers-rollout none --config ../../infra/test/wrangler.jsonc --outdir "$worker_out/test-copy")
+  # Its small version, for an account without containers.
+  (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+    --config ../../infra/test/wrangler.small.jsonc --outdir "$worker_out/test-copy-small")
   # The outside watcher (infra/watch/), production and staging.
   (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= \
     --config ../../infra/watch/wrangler.jsonc --outdir "$worker_out/watch")

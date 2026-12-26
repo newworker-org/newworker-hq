@@ -49,17 +49,20 @@ function need(name: (typeof KEYS)[number]): string {
   return value;
 }
 
-/** Builds the image and puts the Worker online. Neither tool sees a key it does not need. */
+/** Builds the image, unless it is the small version, and puts the Worker online. Neither tool sees a key it does not need. */
 async function online(
   to: { place: Place; account: string; door: Door | null },
   token: string,
   urls: { access: string; hub: string },
+  person: string,
   log: string,
 ): Promise<void> {
   const secrets = join(folder, "secrets.json");
-  writeFileSync(secrets, JSON.stringify(workerSecrets(to.door, urls.access, urls.hub)), {
+  const onlyTo = to.place.container ? undefined : person;
+  writeFileSync(secrets, JSON.stringify(workerSecrets(to.door, urls.access, urls.hub, onlyTo)), {
     mode: 0o600,
   });
+  const settings = to.place.container ? "wrangler.jsonc" : "wrangler.small.jsonc";
   const own = Object.entries(process.env).filter(([k]) => !k.startsWith("TEST_"));
   // One name for each run, so a container that is awake is replaced after it, when no job runs (infra/test/keep.ts).
   const { GITHUB_SHA = "local", GITHUB_RUN_ID = "0", GITHUB_RUN_ATTEMPT = "0" } = process.env;
@@ -68,7 +71,7 @@ async function online(
     "pnpm",
     [
       ...["--filter", "@hq/access", "exec", "wrangler", "deploy"],
-      ...["--config", join(REPO_ROOT, "infra", "test", "wrangler.jsonc")],
+      ...["--config", join(REPO_ROOT, "infra", "test", settings)],
       ...["--secrets-file", secrets, "--domain", to.place.host],
       ...Object.entries({ ...workerVars(to.place), DEPLOY: deploy }).flatMap(([k, v]) => [
         "--var",
@@ -142,8 +145,18 @@ async function main(): Promise<void> {
   say(
     `ok    The invented customers are in it${samples === "there" ? ", since an earlier deploy" : ""}`,
   );
-  await online({ place, account, door }, token, { access, hub }, join(folder, "wrangler.log"));
-  say("ok    The image is built and the Worker hq-test is online");
+  await online(
+    { place, account, door },
+    token,
+    { access, hub },
+    person,
+    join(folder, "wrangler.log"),
+  );
+  say(
+    place.container
+      ? "ok    The image is built and the Worker hq-test is online"
+      : "ok    The small version is online: no container, no runs, mails to one mailbox",
+  );
 
   await asStranger(place.host);
   say(`ok    A stranger gets the sign-in page at https://${place.host} and nothing else`);
