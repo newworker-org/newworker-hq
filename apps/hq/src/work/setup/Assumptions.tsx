@@ -49,7 +49,7 @@ const Rows = ({ list, top }: { list: Assumption[]; top?: boolean }) => (
 );
 
 const host = (address: string) => address.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-const STATE = { guess: "Onaylanmadı", confirmed: "Doğru", rejected: "Kullanılmıyor" };
+const STATE = { guess: "Onaylanmadı", confirmed: "Doğru", rejected: "Yanlış" };
 
 function Row({ one }: { one: Assumption }) {
   const { set, edit } = useSetup();
@@ -85,16 +85,16 @@ function Row({ one }: { one: Assumption }) {
           <div className="flex gap-2">
             <Button
               size="S"
-              label="Doğru"
-              pressed={one.state === "confirmed"}
-              onPress={() => answer("confirmed")}
+              label="Yanlış"
+              pressed={one.state === "rejected"}
+              onPress={() => answer("rejected")}
             />
             <Button size="S" label="Düzelt" onPress={() => setTyped(one.says)} />
             <Button
               size="S"
-              label="Kullanma"
-              pressed={one.state === "rejected"}
-              onPress={() => answer("rejected")}
+              label="Doğru"
+              pressed={one.state === "confirmed"}
+              onPress={() => answer("confirmed")}
             />
           </div>
         ) : (

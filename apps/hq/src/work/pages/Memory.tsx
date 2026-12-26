@@ -104,13 +104,13 @@ function Proposal({ row }: { row: WorkMemoryRow }) {
         {can.manage && edited === null && (
           <div className="flex flex-none flex-wrap gap-2">
             <Button
-              label="Kabul et"
-              onPress={() => change({ state: "active" }, "Satır yürürlüğe girdi.")}
+              label="Reddet"
+              onPress={() => change({ state: "retired" }, "Öneri reddedildi.")}
             />
             <Button label="Düzelt" onPress={() => setEdited(row.text)} />
             <Button
-              label="Reddet"
-              onPress={() => change({ state: "retired" }, "Öneri reddedildi.")}
+              label="Kabul et"
+              onPress={() => change({ state: "active" }, "Satır yürürlüğe girdi.")}
             />
           </div>
         )}
@@ -125,6 +125,7 @@ function Proposal({ row }: { row: WorkMemoryRow }) {
             max={500}
           />
           <div className="flex flex-wrap gap-2">
+            <Button label="Geri" onPress={() => setEdited(null)} />
             <Button
               label="Düzeltip kabul et"
               closed={edited.trim().length < 3}
@@ -133,7 +134,6 @@ function Proposal({ row }: { row: WorkMemoryRow }) {
                 change({ text: edited.trim(), state: "active" }, "Satır yürürlüğe girdi.")
               }
             />
-            <Button label="Geri" onPress={() => setEdited(null)} />
           </div>
         </div>
       )}

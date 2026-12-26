@@ -108,7 +108,7 @@ function Facts({ data }: { data: WorkCase }) {
             href={data.address}
             target="_blank"
             rel="noreferrer noopener"
-            // The line it stands in is cut at its edge: the ring stays inside.
+            // The line it stands in is cut at its edge: the focus line stays inside.
             className={`underline decoration-grey-4 underline-offset-3 hov:text-paper ${look.focus} -outline-offset-2!`}
           >
             {host}

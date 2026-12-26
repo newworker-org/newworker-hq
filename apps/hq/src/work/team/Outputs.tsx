@@ -71,7 +71,10 @@ export function Reports({
     {
       key: "decision",
       head: "Karar",
-      cell: (row) => row.decision ?? <span className="text-grey-5">Verilmedi</span>,
+      cell: (row) =>
+        row.decision ?? (
+          <span className="text-grey-5">{short ? "Karar verilmedi" : "Verilmedi"}</span>
+        ),
       wide: "w-40",
     },
     {

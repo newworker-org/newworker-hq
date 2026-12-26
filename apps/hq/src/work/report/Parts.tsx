@@ -138,7 +138,7 @@ export function Advice({ advice }: { advice: Proposed }) {
 /** Words that stand apart from the findings around them: an objection, what it means for the reader. */
 export function Apart({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid break-inside-avoid gap-1 border-l-2 border-grey-4 pl-4">
+    <div className="grid break-before-avoid break-inside-avoid gap-1 border-l-2 border-grey-4 pl-4">
       <h3 className="font-normal text-grey-5">{name}</h3>
       <div className="text-paper">{children}</div>
     </div>
