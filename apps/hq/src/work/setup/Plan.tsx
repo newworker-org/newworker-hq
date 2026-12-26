@@ -8,7 +8,6 @@ import { LoadLine } from "../../ui/parts/Busy.js";
 import { Logo } from "../kit/Face.js";
 import { Word } from "../kit/Say.js";
 import { lasted, usd } from "../say.js";
-import { measureOf } from "./Gates.js";
 import type { Gate } from "./patch.js";
 import { isOut } from "./Scope.js";
 
@@ -93,42 +92,40 @@ export function PlanBody({
         <Fact name="Süre">{empty ? later : timeOf(plan)}</Fact>
         <Fact name="Maliyet">{empty ? later : costOf(plan)}</Fact>
         <Fact name="Çalışma sınırı">{usd(plan.limitUsd)}</Fact>
-      </Facts>
-      <ol aria-label="Aşamalar" className="-mx-4 border-y border-grey-2">
-        {stepsOf(plan.stages, gates).map(({ stage, gates: behind }) => (
-          <li
-            key={stage.name}
-            className="flex items-baseline gap-4 border-b border-grey-2 px-4 py-1.5 last:border-b-0"
-          >
-            <span className="flex-1 text-paper" title={stage.line}>
-              {stage.name}
-            </span>
-            <span className="grid justify-items-end text-right">
-              {behind.map((gate) => (
-                <BareButton
-                  key={gate.key}
-                  label={`${gate.name} kapısını aç`}
-                  onPress={onGate}
-                  className="grid justify-items-end text-grey-5 hov:text-paper"
-                >
-                  <span>
-                    {gate.name}
-                    {gate.checks.some((check) => check.min !== null) && ` ${measureOf(gate)}`}
-                  </span>
-                  {asksOf(gate) && <span className="text-paper">{asksOf(gate)}</span>}
-                </BareButton>
-              ))}
-              {stage.asks && <span className="text-paper">Size sorar</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <Facts>
         {plan.monthLeftUsd !== null && <Fact name="Bu ay kalan">{usd(plan.monthLeftUsd)}</Fact>}
         <Fact name="Soru ve yer">
           {plan.questions} soru, {plan.places} yer
         </Fact>
       </Facts>
+      <ol aria-label="Aşamalar" className="-mx-4 border-y border-grey-2">
+        {stepsOf(plan.stages, gates).map(({ stage, gates: behind }) => (
+          <li
+            key={stage.name}
+            className="flex items-baseline gap-4 border-b border-grey-2 px-4 py-0.5 last:border-b-0"
+          >
+            <span className="flex-1 text-paper" title={stage.line}>
+              {stage.name}
+            </span>
+            <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-3 text-right">
+              {behind.map((gate) => {
+                const asks = asksOf(gate);
+                return (
+                  <BareButton
+                    key={gate.key}
+                    label={`${gate.name} kapısını aç`}
+                    onPress={onGate}
+                    className={`text-right hov:text-paper ${asks ? "text-paper" : "text-grey-5"}`}
+                  >
+                    {gate.name}
+                    {asks && `, ${asks.toLocaleLowerCase("tr")}`}
+                  </BareButton>
+                );
+              })}
+              {stage.asks && <span className="text-paper">Size sorar</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
       {plan.changes.length > 0 && (
         <div className="grid gap-1">
           <h3 className="font-medium">Bu çalışmada farklı</h3>

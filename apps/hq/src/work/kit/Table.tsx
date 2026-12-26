@@ -50,15 +50,16 @@ export function Table<T>({
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <caption className="sr-only">{label}</caption>
-      <thead className={headless ? "sr-only" : ""}>
-        <tr className="border-b border-grey-2">
+      {/* A headless table keeps its row of heads, without height: the columns take their widths from it. */}
+      <thead>
+        <tr className={headless ? "" : "border-b border-grey-2"}>
           {columns.map((column, i) => (
             <th
               key={column.key}
               scope="col"
-              className={`lbl-plain h-9 truncate px-2 font-normal text-grey-5 first:pl-4 last:pr-4 ${column.wide ?? ""} ${column.right ? "text-right" : ""} ${shown(column, i === 0)}`}
+              className={`lbl-plain truncate px-2 font-normal text-grey-5 first:pl-4 last:pr-4 ${headless ? "h-0 py-0" : "h-9"} ${column.wide ?? ""} ${column.right ? "text-right" : ""} ${shown(column, i === 0)}`}
             >
-              {column.head}
+              {headless ? <span className="sr-only">{column.head}</span> : column.head}
             </th>
           ))}
         </tr>
@@ -75,7 +76,7 @@ export function Table<T>({
               {columns.map((column, i) => (
                 <td
                   key={column.key}
-                  className={`truncate px-2 text-grey-6 first:pl-4 last:pr-4 ${headless ? (column.wide ?? "") : ""} ${column.right ? "text-right" : ""} ${column.acts ? "z-1 [&>*]:relative [&>*]:z-1" : ""} ${shown(column, i === 0)}`}
+                  className={`truncate px-2 text-grey-6 first:pl-4 last:pr-4 ${column.right ? "text-right" : ""} ${column.acts ? "z-1 [&>*]:relative [&>*]:z-1" : ""} ${shown(column, i === 0)}`}
                 >
                   {i === 0 && goal ? (
                     <L

@@ -7,11 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Kbd } from "../ui/bits.js";
 import { BareButton } from "../ui/parts/Bare.js";
 import { type Command, CommandBar } from "../ui/parts/CommandBar.js";
-import { casesQuery } from "./api.js";
+import { casesQuery, runsQuery } from "./api.js";
 import { at, useGo } from "./go.js";
 import { W } from "./words.js";
 
-const EXAMPLE = "Sayfa, ekip ya da şirket arayın";
+const EXAMPLE = "Sayfa, şirket ya da çalışma arayın";
 
 export function Search({ frame }: { frame: WorkFrame }) {
   const go = useGo();
@@ -20,6 +20,9 @@ export function Search({ frame }: { frame: WorkFrame }) {
   const q = words.trim().length > 1 ? words.trim() : undefined;
   const found = useQueries({
     queries: frame.teams.map((team) => ({ ...casesQuery(team.key, { q }), enabled: open && !!q })),
+  });
+  const runs = useQueries({
+    queries: frame.teams.map((team) => ({ ...runsQuery(team.key), enabled: open })),
   });
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -44,6 +47,16 @@ export function Search({ frame }: { frame: WorkFrame }) {
           run: () => go.to(at.case(team.key, row.no)),
         })),
       ),
+      // The runs after the companies: a name typed should find the file first. Only once something is typed.
+      ...(q
+        ? frame.teams.flatMap((team, i) =>
+            (runs[i]?.data?.rows ?? []).map((run) => ({
+              group: "Çalışmalar",
+              label: `Çalışma ${run.no} · ${run.about?.name ?? team.name} · ${run.goal}`,
+              run: () => go.to(at.run(team.key, run.id)),
+            })),
+          )
+        : []),
       ...frame.teams.flatMap((team) => [
         { group: W.teams, label: team.name, run: () => go.to(at.team(team.key)) },
         ...(frame.can.start
@@ -66,8 +79,9 @@ export function Search({ frame }: { frame: WorkFrame }) {
       page(W.pages.people, at.people),
       page(W.pages.connections, at.connections),
       page(W.pages.settings, at.settings),
+      ...frame.products.map(({ key }) => page(`${W.pages.system}: ${key}`, at.system(key))),
     ];
-  }, [frame, found, go]);
+  }, [frame, found, runs, q, go]);
   return (
     <>
       <BareButton

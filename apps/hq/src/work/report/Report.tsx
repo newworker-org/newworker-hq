@@ -16,7 +16,7 @@ import { Logo } from "../kit/Face.js";
 import { useFrame } from "../Shell.js";
 import { date } from "../say.js";
 import { W } from "../words.js";
-import { csvOf } from "./csv.js";
+import { csvOf, saveCsv } from "./csv.js";
 import { Method, SourceList } from "./Parts.js";
 import { usePaper } from "./paper.js";
 
@@ -55,22 +55,19 @@ const toPart = (id: string) => document.getElementById(`rapor-${id}`)?.scrollInt
 function Document({ report, team, no }: { report: WorkReport; team: string; no: number }) {
   const go = useGo();
   const [copied, mark] = useSaved();
+  // The headline is not said a second time as the first line of the summary.
+  const same = (a: string, b: string) =>
+    a.trim().replace(/\.$/, "") === b.trim().replace(/\.$/, "");
+  const repeats = report.summary.find((line) => report.verdict && same(line.text, report.verdict));
+  const summary = report.summary.filter((line) => line !== repeats);
   const toc = [
-    { id: SUMMARY, name: "Özet" },
+    ...(summary.length > 0 ? [{ id: SUMMARY, name: "Özet" }] : []),
     ...(report.score ? [{ id: SCORE, name: W.score }] : []),
     ...report.parts.map((part) => ({ id: part.key, name: part.name })),
     { id: SOURCES, name: W.sources },
     { id: METHOD, name: "Nasıl yapıldı" },
   ];
-  const download = () => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(
-      new Blob([csvOf(report.claims)], { type: "text/csv;charset=utf-8" }),
-    );
-    link.download = `bulgular-${no}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
+  const download = () => saveCsv(`bulgular-${no}.csv`, csvOf(report.claims));
   return (
     <div className="grid max-w-[980px] grid-cols-[200px_minmax(0,720px)] gap-x-12 max-bar:grid-cols-1 print:block">
       <div
@@ -117,18 +114,21 @@ function Document({ report, team, no }: { report: WorkReport; team: string; no: 
           {report.outcome && <p className="text-grey-5">{W.outcome[report.outcome]}</p>}
           <p className="text-head font-medium text-paper">
             {report.verdict ?? "Bu rapor için henüz bir sonuç yazılmadı."}
+            {repeats && <Cites claims={repeats.claims} />}
           </p>
         </header>
-        <Section id={SUMMARY} name="Özet">
-          <ol className="grid gap-3 text-lead">
-            {report.summary.map((line) => (
-              <li key={line.text}>
-                {line.text}
-                <Cites claims={line.claims} />
-              </li>
-            ))}
-          </ol>
-        </Section>
+        {summary.length > 0 && (
+          <Section id={SUMMARY} name="Özet">
+            <ol className="grid gap-3 text-lead">
+              {summary.map((line) => (
+                <li key={line.text}>
+                  {line.text}
+                  <Cites claims={line.claims} />
+                </li>
+              ))}
+            </ol>
+          </Section>
+        )}
         {report.score && <ScoreTable score={report.score} />}
         {report.parts.map((part) => (
           <Section key={part.key} id={part.key} name={part.name}>

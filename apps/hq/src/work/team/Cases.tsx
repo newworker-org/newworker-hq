@@ -1,6 +1,6 @@
 // The team's cases (its own word for them): which one next? (screens.md, 5b)
 
-import type { WorkCaseRow } from "@hq/contracts";
+import type { WorkCaseRow, WorkCases } from "@hq/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "../../ui/parts/Button.js";
@@ -9,7 +9,7 @@ import { casesQuery } from "../api.js";
 import { at, useGo, useSearch } from "../go.js";
 import { Ask } from "../kit/Ask.js";
 import { Named } from "../kit/Face.js";
-import { Filters } from "../kit/Filters.js";
+import { FilterMenus, Filters } from "../kit/Filters.js";
 import { Nothing } from "../kit/Panel.js";
 import { Bar, Word } from "../kit/Say.js";
 import { type Column, Table } from "../kit/Table.js";
@@ -93,14 +93,9 @@ function List({ words }: { words: { case: string; cases: string } }) {
     <Ask of={cases} rows={10}>
       {({ rows, total, facets, page: now, pageSize }) => (
         <div className="flex items-start gap-8">
-          <Filters
-            groups={[
-              { ask: "asama", name: "Aşama", facet: facets.stage },
-              { ask: "sonuc", name: "Sonuç", facet: facets.outcome },
-              { ask: "sektor", name: "Sektör", facet: facets.sector, most: 6 },
-            ]}
-          />
+          <Filters groups={groupsOf(facets)} />
           <div className="grid min-w-0 flex-1 gap-3">
+            <FilterMenus groups={groupsOf(facets)} />
             <div className="flex items-end justify-between gap-4">
               <Field
                 label={`${words.case} arayın`}
@@ -160,6 +155,12 @@ function List({ words }: { words: { case: string; cases: string } }) {
     </Ask>
   );
 }
+
+const groupsOf = (facets: WorkCases["facets"]) => [
+  { ask: "asama", name: "Aşama", facet: facets.stage },
+  { ask: "sonuc", name: "Sonuç", facet: facets.outcome },
+  { ask: "sektor", name: "Sektör", facet: facets.sector, most: 6 },
+];
 
 /** "78 / 65": the points and the line they had to reach, with the bar. */
 export function Score({ score }: { score: { value: number; possible: number; line: number } }) {

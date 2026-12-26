@@ -12,9 +12,13 @@ import { look } from "./state.js";
 
 export type Command = { group: string; label: string; keys?: string; run?: () => void };
 
+/** Lower case the Turkish way and without marks, so "dis" finds "Diş" as the service does. */
+const plain = (words: string) =>
+  words.toLocaleLowerCase("tr").replaceAll("ı", "i").normalize("NFD").replace(/\p{M}/gu, "");
+
 function groups(commands: Command[], recent: string[], query: string) {
-  const q = query.trim().toLocaleLowerCase("tr");
-  const hits = commands.filter((c) => q === "" || c.label.toLocaleLowerCase("tr").includes(q));
+  const q = plain(query.trim());
+  const hits = commands.filter((c) => q === "" || plain(c.label).includes(q));
   const out: { name: string; total: number; items: Command[] }[] = [];
   if (q === "") {
     const items = recent.flatMap((label) => hits.filter((c) => c.label === label)).slice(0, 5);
