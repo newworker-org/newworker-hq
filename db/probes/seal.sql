@@ -5885,7 +5885,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, company_logo, conversation, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, day_off, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, hub_approval, hub_calendar, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_guide, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_template, hub_test, hub_test_result, hub_upload, hub_visit, job_note, look, looked, mark, mark_undo, measure_result, our_card, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, site_terms, tally, tally_delta, team_draft, team_message, team_version, thing, thing_match, upload, upload_part, work_gate, work_memory, work_memory_change, work_setup');
+  'answer, answer_fact, ask_back_choice, batch, brain_copy, brain_rule, brain_section, brain_type, card_edit, case_answer, case_claim, case_claim_check, case_claim_tie, case_idea, case_page, case_place, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, change_set, change_set_line, claim, claim_act, claim_act_undo, claim_tie, clash_group, company_logo, conversation, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, danger_act, danger_request, day_off, erased_id, exam_mark, exam_question, exam_run, file_total, gold_case, grade, group_hint, history_line, hub_approval, hub_calendar, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_guide, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_template, hub_test, hub_test_result, hub_upload, hub_visit, job_note, look, looked, mark, mark_undo, measure_result, our_card, output, output_claim, package, package_lift, passage, passage_word, phase_event, record, record_part, record_seen, relation_kind, report, report_claim, resection, resection_move, round_event, section_summary, site_first, site_list, site_terms, tally, tally_delta, team_draft, team_message, team_version, thing, thing_match, upload, upload_part, work_gate, work_memory, work_memory_change, work_setup');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -6102,7 +6102,7 @@ select pg_temp.same('p781 every table that belongs to a customer is sealed by th
            or exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and 'hq_app' = any (p.roles) and p.cmd <> 'ALL' and p.policyname <> 'customer_short_name_find')
            or has_any_column_privilege('hq_ingest', c.oid, 'select, insert, update') or has_any_column_privilege('hq_share', c.oid, 'select, insert, update')
            or has_table_privilege('hq_app', c.oid, 'delete, truncate') or not has_table_privilege('hq_maint', c.oid, 'delete'))), 'none open'),
-  'case_answer, case_claim, case_claim_check, case_claim_tie, case_page, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, company_logo, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, hub_approval, hub_calendar, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_test, hub_test_result, hub_upload, hub_visit, team_draft, team_version, work_gate, work_memory, work_memory_change, work_setup|none open');
+  'case_answer, case_claim, case_claim_check, case_claim_tie, case_idea, case_page, case_place, case_run, case_score, case_score_answer, case_score_claim, case_state, case_step, company_logo, customer, customer_access, customer_case, customer_duty, customer_log, customer_person, customer_product, customer_short_name, hub_approval, hub_calendar, hub_count, hub_decision, hub_delivery, hub_document, hub_draft, hub_file, hub_invitation, hub_letter, hub_measure, hub_measure_value, hub_meeting, hub_meeting_note, hub_meeting_person, hub_meeting_point, hub_private_note, hub_request, hub_request_line, hub_settings, hub_stage, hub_stage_date, hub_system_access, hub_task, hub_test, hub_test_result, hub_upload, hub_visit, team_draft, team_version, work_gate, work_memory, work_memory_change, work_setup|none open');
 
 -- Every table's rows seen, as one number. A has 1 customer, 1 short name, 1 person, 1 duty, 1 product, 1 version, 1 case,
 -- 1 state, 2 claims, 1 tie, 1 answer handed in, 1 score, 2 answers in it, 1 score claim, 1 check. Without the short name, which
@@ -6999,17 +6999,20 @@ select pg_temp.same('p839 the hour an answer is due skips a day off and the half
     $q$owner>update customer set time_zone = 'Europe/Berlin' where id = #A#$q$, $q$ours>select to_char(hub_answer_due(#A#, 'problem', '2026-12-31 17:30+01') at time zone 'Europe/Berlin', 'MM.DD-HH24:MI')$q$]),
   '1 01.04-09:30,03.08-10:00,03.12-10:00,11.01-10:40,11.01-09:30,11.01-10:00 01.04-09:30 22023 22023 22023 22023 22023 hub_request_settings hub_request_settings 1 01.01-09:30');
 -- In Kiritimati it is always a later day than twelve hours west of Greenwich, at any hour this runs.
+-- The zone is set before the days: a last day that is over where the customer was would end the access at once (midnight to noon UTC).
+-- And the people's first day goes back too: the day they were written on has not come there yet at those hours.
 select pg_temp.same('p840 a last day ends at midnight where the customer is, in every rule at once: the hub, the panel, a new code, and the duty that answers for a stage; until then all of them stand',
   pg_temp.hub(array[
     $q$owner>insert into member (brain_id, person_id, role) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000010800a1', 'member')$q$,
-    $q$owner>update customer_person set active_from = customer_day('Etc/GMT+12') - 9, active_until = customer_day('Etc/GMT+12') where id = #a1#$q$,
-    $q$owner>update customer set time_zone = 'Etc/GMT+12' where id = #A#$q$, $q$a1>select count(*) from customer$q$, $q$app-a1>select customer_panel_open()$q$, $q$nobody>select sign_in_code_new('ornek-a1@example.com', repeat('7', 64), null) is not null$q$,
+    $q$owner>update customer set time_zone = 'Etc/GMT+12' where id = #A#$q$, $q$owner>update customer_person set active_from = customer_day('Etc/GMT+12') - 9, active_until = customer_day('Etc/GMT+12') where id = #a1#$q$,
+    $q$a1>select count(*) from customer$q$, $q$app-a1>select customer_panel_open()$q$, $q$nobody>select sign_in_code_new('ornek-a1@example.com', repeat('7', 64), null) is not null$q$,
     $q$owner>update customer set time_zone = 'Pacific/Kiritimati' where id = #A#$q$, $q$a1>select count(*) from customer$q$, $q$app-a1>select customer_panel_open()$q$, $q$nobody>select sign_in_code_new('ornek-a1@example.com', repeat('8', 64), null) is not null$q$]) || '|' ||
   pg_temp.hub(array[
+    $q$owner>update customer set time_zone = 'Etc/GMT+12' where id = #A#$q$, $q$owner>update customer_person set active_from = customer_day('Etc/GMT+12') - 9 where customer_id = #A#$q$,
     $q$owner>update customer_duty set since = customer_day('Etc/GMT+12') - 9, until = customer_day('Etc/GMT+12') where topic = 'direction' and customer_id = #A#$q$,
-    $q$owner>update customer set time_zone = 'Etc/GMT+12' where id = #A#$q$, $q$a1>select hub_may_answer(#g.a1#)$q$,
+    $q$a1>select hub_may_answer(#g.a1#)$q$,
     $q$owner>update customer set time_zone = 'Pacific/Kiritimati' where id = #A#$q$, $q$a1>select hub_may_answer(#g.a1#)$q$, $q$a2>select hub_may_answer(#g.a1#)$q$]),
-  '1 1 1 1 true true 1 0 false false|1 1 true 1 false true');
+  '1 1 1 1 true true 1 0 false false|1 4 1 true 1 false true');
 -- The words a2 of company A hears when it writes a row for company X.
 create function pg_temp.hears(x text, stmt text) returns text language plpgsql as $$
 declare
@@ -7126,6 +7129,28 @@ select pg_temp.same('p848 a memory keeps everything it ever said and who said it
     $q$maint>delete from work_gate$q$, $q$maint>delete from work_memory_change$q$, $q$maint>delete from work_memory$q$, $q$maint>delete from company_logo$q$]),
   '1 agent proposed Örnek bilgi, ours active Örnek bilgi, düzeltilmiş 42501 42501 42501 work_memory_erased 1 2 2/0 erased active/learned 1 2 1 1');
 
+-- What a run leaves beside its findings (0116).
+create function pg_temp.beside(lines text[]) returns text language sql as $$
+  select regexp_replace(pg_temp.at_work(array[
+    $q$agent>insert into case_place (customer_id, case_id, run_id, place, state, reason) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 'sicil', 'not_there', 'Örnek neden')$q$,
+    $q$agent>insert into case_idea (customer_id, case_id, run_id, no, text, because, claims, state, place, why) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 1, 'Örnek fikir', 'Örnek neden', '{1}', 'kept', 1, 'Örnek')$q$] || lines), '^1 1 ', '')
+$$;
+select pg_temp.same('p852 the places and the ideas of a run are one company''s: the other sees and adds none, nor does a session, and nobody changes or deletes a row',
+  pg_temp.beside(array[
+    $q$ours>select concat_ws('/', (select count(*) from case_place), (select count(*) from case_idea))$q$, $q$oursb>select concat_ws('/', (select count(*) from case_place), (select count(*) from case_idea))$q$,
+    $q$app-a8>select concat_ws('/', (select count(*) from case_place), (select count(*) from case_idea))$q$, $q$a1>select count(*) from case_idea$q$,
+    $q$oursb>insert into case_place (customer_id, case_id, run_id, place, state) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 'x', 'read')$q$,
+    $q$oursb>insert into case_place (customer_id, case_id, run_id, place, state) values (#B#, '00000000-0000-0000-0000-0000000093b4', '00000000-0000-0000-0000-0000011503a1', 'x', 'read')$q$,
+    $q$oursb>insert into case_idea (customer_id, case_id, run_id, no, text, because, claims, state, place, why) values (#B#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 2, 'x', 'x', '{1}', 'kept', 2, 'x')$q$,
+    $q$ours>update case_place set state = 'read'$q$, $q$ours>update case_idea set state = 'refused'$q$, $q$ours>delete from case_place$q$, $q$ours>delete from case_idea$q$]),
+  '1/1 0/0 0/0 42501 42501 case_place_run_same_customer case_idea_case_same_customer 42501 42501 42501 42501');
+select pg_temp.same('p853 a place that was not read says why, an idea that fell says at what, one idea has each place, and an erase takes the words and leaves the rows',
+  pg_temp.beside(array[
+    $q$agent>insert into case_place (customer_id, case_id, run_id, place, state) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 'x', 'shut')$q$,
+    $q$agent>insert into case_idea (customer_id, case_id, run_id, no, text, because, claims, state, why) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 2, 'x', 'x', '{1}', 'refused', 'x')$q$,
+    $q$agent>insert into case_idea (customer_id, case_id, run_id, no, text, because, claims, state, place, why) values (#A#, '00000000-0000-0000-0000-0000000093a4', '00000000-0000-0000-0000-0000011503a1', 2, 'x', 'x', '{1}', 'kept', 1, 'x')$q$,
+    $q$maint>update case_place set reason = '[…]'$q$, $q$maint>update case_idea set text = '[…]', because = '[…]', why = '[…]'$q$, $q$maint>update case_idea set state = 'refused'$q$, $q$ours>select text || (select reason from case_place) from case_idea$q$]),
+  'case_place_has_reason case_idea_said case_idea_place_once 1 1 42501 […][…]');
 select pg_temp.same('p849 a private calendar address: a person sees, ends and makes their own and nobody else''s, never reads its hash, has one that opens and cannot bring an ended one back; the end of their access ends it',
   pg_temp.hub(array[
     $q$a1>select count(*) from hub_calendar$q$,

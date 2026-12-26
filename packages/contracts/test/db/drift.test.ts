@@ -57,6 +57,7 @@ const SAMPLES: Record<string, Samples> = {
   // A meaning, read as text (0009). The good value is any text: the database holds the size.
   vector: { good: ["[0.1,0.2]"], bad: [42, true] },
   _text: { good: [["x"]], bad: ["x", [1]] },
+  _int4: { good: [[1]], bad: ["x", ["x"], [1.5]] },
   _timestamptz: { good: [[new Date(2026, 10, 26, 10, 0, 0)]], bad: ["x", ["x"], [1]] }, // 0110
   _uuid: { good: [["00000000-0000-0000-0000-000000000001"]], bad: ["x", ["x"], [1]] },
 };

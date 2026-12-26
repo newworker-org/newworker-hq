@@ -55,6 +55,20 @@ agents:
     stage: puan
     does: Bu markayla neden görüşmemeniz gerektiğini savunur.
     tools: [Doğrulanan bulgular]
+  - key: fikirci
+    name: Fikirler
+    job: case_ideas
+    instructions: fikirler.md
+    stage: puan
+    does: 'Bulgulardan, hizmetlerinizle yapılabilecek sekiz iş fikri çıkarır.'
+    tools: [Doğrulanan bulgular]
+  - key: elemeci
+    name: Fikir eleme
+    job: case_attack
+    instructions: eleme.md
+    stage: puan
+    does: Fikirleri tek tek çürütmeye çalışır ve en çok üçünü bırakır.
+    tools: [Doğrulanan bulgular]
   - key: yazar
     name: Yazar
     job: case_write
@@ -210,7 +224,7 @@ questions:
   - {key: yatirim, part: is, depth: standard, must: true, ask: Yatırım ya da ortaklık haberi var mı?, answer: text, sources: [news, registry], fresh_days: 180, feeds: [buyuyor]}
   - {key: kanal, part: is, depth: standard, must: true, ask: Nerede satıyor?, answer: text, sources: [site, shelf], fresh_days: 180, feeds: []}
   - {key: ihracat, part: is, depth: deep, must: false, ask: Yurt dışında nerede var?, answer: text, sources: [site, news], fresh_days: 365, feeds: []}
-  - {key: rakip, part: pazar, depth: standard, must: true, ask: Rakipleri son altı ayda ne yaptı?, answer: text, sources: [news, trade, ads], fresh_days: 90, feeds: [taze_olay]}
+  - {key: rakip, part: pazar, depth: standard, must: true, ask: Rakipleri son altı ayda ne yaptı?, answer: name, compares: true, sources: [news, trade, ads], fresh_days: 90, feeds: [taze_olay]}
   - {key: kategori, part: pazar, depth: standard, must: true, ask: Kategori nereye gidiyor?, answer: text, sources: [study, news], fresh_days: 365, feeds: []}
   - {key: fiyat_yeri, part: pazar, depth: standard, must: false, ask: Rakiplerine göre fiyatı nerede?, answer: text, sources: [shelf], fresh_days: 90, feeds: []}
   - {key: pay, part: pazar, depth: standard, must: false, ask: Pazar payı ya da sırası ne?, answer: text, sources: [study, news], fresh_days: 365, feeds: []}
@@ -318,6 +332,7 @@ stop_rules:
   - {key: odeme_durdu, name: Ödemeleri durmuş, active: true, stops_when: Konkordato ya da iflas kararı varsa, modes: {one: stop, list: stop, find: stop, watch: stop}}
   - {key: yeni_ajansli, name: Yeni ajansla anlaşmış, active: true, events: [yeni_ajans], stops_when: Son altı ayda yeni bir ajansla anlaştığı duyurulduysa, modes: {one: stop, list: stop, find: stop, watch: stop}}
   - {key: yasakli_alan, name: Çalışmadığınız sektör, active: true, stops_when: 'Tütün, bahis ya da silah satıyorsa', modes: {one: stop, list: stop, find: stop, watch: stop}}
+  - {key: karsi_agir, name: Karşı görüş ağır basıyor, active: true, view: against, stops_when: 'Aramak için bulunan nedene karşı, daha sağlam bir açıklama varsa', modes: {one: ask, list: ask, find: ask, watch: warn}}
 
 states:
   - {key: aday, name: Aday, kind: new, next: Ön bakış yapılır, days: 2, owner: {agent: tarayici}}
@@ -424,8 +439,9 @@ decisions:
   - {key: vazgec, label: Vazgeç, kind: danger, leads: 'Dosya kapanır, nedeniniz sonraki aramalarda kullanılır.', needs_reason: true, to: kapandi, result: istenmedi}
 
 outputs:
-  - {key: rapor, name: Karar dosyası, does: 'Yanıt önce gelir: karar, nedenleri, karşı görüş, bütün bulgular ve kaynakları.'}
+  - {key: rapor, name: Karar dosyası, does: 'Yanıt önce gelir: karar, nedenleri, karşı görüş, bütün bulgular ve kaynakları.', made_by: write}
   - {key: ozet, name: Tek sayfa özet, does: Toplantıya girerken okunacak bir sayfa.}
+  - {key: fikirler, name: İş fikirleri, does: 'Bu markaya önerilecek en çok üç iş, nedeniyle ve neyin bozabileceğiyle.', made_by: ideas}
   - {key: ilk_ileti, name: İlk mesaj taslağı, does: Pazarlama yöneticisine gidecek dört cümle., on: false}
 
 flow:
