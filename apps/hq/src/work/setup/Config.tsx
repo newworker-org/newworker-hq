@@ -94,7 +94,7 @@ function Room({ team, config }: { team: WorkTeam["team"]; config: WorkConfig }) 
           </p>
         )}
         <div className="flex items-start gap-8 max-bar:grid max-bar:grid-cols-1 max-bar:gap-4">
-          <nav aria-label="Bölümler" className="sticky top-6 grid w-60 flex-none max-bar:hidden">
+          <nav aria-label="Bölümler" className="sticky top-18 grid w-60 flex-none max-bar:hidden">
             {items.map((item) => (
               <L
                 key={item.key}

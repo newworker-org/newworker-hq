@@ -15,7 +15,7 @@ import { W } from "../words.js";
 import { CheckWord, Finding, SOURCE_GRADE } from "./Evidence.js";
 
 const COLS =
-  "grid grid-cols-[32px_minmax(0,1fr)_104px_24px_80px] items-baseline gap-x-3 max-rail:grid-cols-[28px_minmax(0,1fr)]";
+  "grid grid-cols-[32px_minmax(0,1fr)_104px_96px_80px] items-baseline gap-x-3 max-rail:grid-cols-[28px_minmax(0,1fr)]";
 
 /** The word a finding is filtered by: our reading, not found, or what the checker said. */
 const kindOf = (claim: WorkClaim) => (claim.mark === "sourced" ? claim.check : claim.mark);
@@ -51,7 +51,7 @@ function List({ found }: { found: WorkCaseClaims }) {
     },
     {
       ask: "puan",
-      name: "Puan",
+      name: "Puandaki yeri",
       facet: [
         {
           key: "evet",
@@ -82,9 +82,7 @@ function List({ found }: { found: WorkCaseClaims }) {
             <span>No</span>
             <span>Bulgu</span>
             <span className="max-rail:hidden">Denetim</span>
-            <span className="max-rail:hidden" title="Kaynağın gücü, A en güçlü">
-              Güç
-            </span>
+            <span className="max-rail:hidden">{W.source}</span>
             <span className="text-right max-rail:hidden">Yayın</span>
           </div>
           {rows.length === 0 ? (
@@ -119,10 +117,11 @@ function Line({ claim }: { claim: WorkClaim }) {
             <CheckWord claim={claim} />
           </span>
           <span
-            className="num text-grey-6 max-rail:hidden"
-            title={source?.grade ? SOURCE_GRADE[source.grade] : undefined}
+            className="truncate text-grey-6 max-rail:hidden"
+            title={source?.grade ? `Kaynağın gücü: ${SOURCE_GRADE[source.grade]}` : undefined}
           >
-            {source?.grade}
+            {source?.grade &&
+              `${source.grade}, ${SOURCE_GRADE[source.grade].toLocaleLowerCase("tr")}`}
           </span>
           <span className="num text-right text-grey-5 max-rail:hidden">{day && date(day)}</span>
         </>

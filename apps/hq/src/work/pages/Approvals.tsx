@@ -1,5 +1,6 @@
 // Onaylar: the list of what waits at the left, the open one at the right with everything needed to decide
-// (docs/workspace/screens.md, 2). J and K move, Enter opens the company. After an answer the next one opens.
+// (docs/workspace/screens.md, 2). J and K move, Enter opens the company. After an answer the next one opens, and above it
+// stands what the answer did. What only others may answer stands apart and quiet, with who may.
 
 import type { WorkApproval, WorkApprovals } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -8,7 +9,9 @@ import { Kbd } from "../../ui/bits.js";
 import { Button } from "../../ui/parts/Button.js";
 import { approvalsQuery } from "../api.js";
 import { useWay } from "../crumbs.js";
-import { at, L, useGo, usePath } from "../go.js";
+import { at, L, useGo, usePath, useSearch } from "../go.js";
+import { whoAnswers } from "../kit/Answer.js";
+import { JustAnswered, Undo } from "../kit/Answered.js";
 import { Ask } from "../kit/Ask.js";
 import { Logo } from "../kit/Face.js";
 import { Fold } from "../kit/Fold.js";
@@ -42,11 +45,17 @@ export function Approvals() {
 function Desk({ open, answered }: WorkApprovals) {
   const go = useGo();
   const id = decodeURIComponent(usePath().split("/")[2] ?? "");
-  const list = inOrder(open);
+  const mine = inOrder(open.filter((one) => one.mine));
+  const others = inOrder(open.filter((one) => !one.mine));
+  const list = [...mine, ...others];
   const found = list.findIndex((one) => one.id === id);
-  // Without an address of its own the first one is open (not on a phone, where the list comes first).
-  const i = found < 0 && !id ? 0 : found;
+  // Without an address of its own the first of mine is open (not on a phone, where the list comes first).
+  const i = found < 0 && !id && mine.length > 0 ? 0 : found;
   const current = list[i];
+  // The answer that was just given, or the one this address was once the question of.
+  const { yanit } = useSearch();
+  const last = answered.find((one) => one.id === (yanit ?? id)) ?? null;
+  const first = mine[0];
   const move = (step: number) => {
     const next = list[Math.min(list.length - 1, Math.max(0, i + step))];
     if (next) go.to(at.approvals(next.id));
@@ -57,17 +66,20 @@ function Desk({ open, answered }: WorkApprovals) {
     k: () => move(-1),
     enter: opens ? () => go.to(opens.to) : undefined,
   });
-  /** The one below the answered one, else the one above, else the empty desk. */
-  const after = () => go.to(at.approvals((list[i + 1] ?? list[i - 1])?.id));
-  const teams = [...new Set(list.map((one) => one.team.key))];
+  /** The one below the answered one, else the one above, else the empty desk: only what this person may answer. */
+  const after = (done: string) => {
+    const at0 = mine.findIndex((one) => one.id === done);
+    go.to(at.approvals((mine[at0 + 1] ?? mine[at0 - 1])?.id), { yanit: done });
+  };
+  const beside = Boolean(id || last);
   return (
-    <div className="flex items-start gap-6">
+    <div className="flex items-start gap-6 max-rail:flex-wrap">
       <div
-        className={`grid w-95 flex-none gap-4 max-bar:w-72 max-rail:w-full ${id ? "max-rail:hidden" : ""}`}
+        className={`grid w-95 flex-none gap-4 max-bar:w-72 max-rail:w-full ${id ? "max-rail:hidden" : ""} ${last && !id ? "max-rail:order-2" : ""}`}
       >
         <Panel
-          title="Bekleyenler"
-          count={list.length}
+          title="Sizi bekleyenler"
+          count={mine.length}
           side={
             list.length > 1 ? (
               <span className="lbl-plain flex items-center gap-1.5 text-grey-5 max-rail:hidden">
@@ -77,47 +89,72 @@ function Desk({ open, answered }: WorkApprovals) {
             ) : undefined
           }
         >
-          {list.length === 0 ? (
+          {mine.length === 0 ? (
             <Nothing line="Sizi bekleyen bir şey yok." />
           ) : (
-            teams.map((team) => (
-              <div key={team}>
-                {teams.length > 1 && (
-                  <h3 className="lbl-plain border-b border-grey-2 px-4 py-2 font-normal text-grey-5">
-                    {list.find((one) => one.team.key === team)?.team.name}
-                  </h3>
-                )}
-                <ul>
-                  {list
-                    .filter((one) => one.team.key === team)
-                    .map((one) => (
-                      <Row key={one.id} one={one} on={one.id === current?.id} />
-                    ))}
-                </ul>
-              </div>
-            ))
+            <Rows list={mine} current={current} />
           )}
         </Panel>
+        {others.length > 0 && (
+          <Panel title="Başkasını bekleyenler" count={others.length}>
+            <Rows list={others} current={current} />
+          </Panel>
+        )}
         <Answered rows={answered} />
       </div>
-      <div className={`min-w-0 flex-1 ${id ? "" : "max-rail:hidden"}`}>
+      <div className={`grid min-w-0 flex-1 gap-4 ${beside ? "" : "max-rail:hidden"}`}>
         {id && (
-          <div className="hidden pb-3 max-rail:block">
+          <div className="hidden max-rail:block">
             <Button label="Listeye dön" onPress={() => go.to(at.approvals())} />
           </div>
         )}
+        {last && <JustAnswered row={last} onUndone={() => go.to(at.approvals(last.id))} />}
         {current ? (
-          <Question key={current.id} ask={current} onDone={after} />
+          <Question key={current.id} ask={current} onDone={() => after(current.id)} />
         ) : (
-          list.length > 0 && (
+          id && (
             <div className="border border-grey-2 bg-grey-1">
-              <Nothing line="Bu soru artık beklemiyor. Listeden birini seçin." />
+              <Nothing
+                line={
+                  last
+                    ? "Bu soru yanıtlandı."
+                    : "Bu soruyu başka biri yanıtladı ya da çalışma bitti."
+                }
+              >
+                {first && (
+                  <Button
+                    label="Sıradaki soruyu aç"
+                    onPress={() => go.to(at.approvals(first.id))}
+                  />
+                )}
+              </Nothing>
             </div>
           )
         )}
       </div>
     </div>
   );
+}
+
+/** Under the name of their team, once there is more than one. */
+function Rows({ list, current }: { list: WorkApproval[]; current: WorkApproval | undefined }) {
+  const teams = [...new Set(list.map((one) => one.team.key))];
+  return teams.map((team) => (
+    <div key={team}>
+      {teams.length > 1 && (
+        <h3 className="lbl-plain border-b border-grey-2 px-4 py-2 font-normal text-grey-5">
+          {list.find((one) => one.team.key === team)?.team.name}
+        </h3>
+      )}
+      <ul>
+        {list
+          .filter((one) => one.team.key === team)
+          .map((one) => (
+            <Row key={one.id} one={one} on={one.id === current?.id} />
+          ))}
+      </ul>
+    </div>
+  ));
 }
 
 /** Where Enter and "Dosyayı aç" lead. */
@@ -143,10 +180,13 @@ function Row({ one, on }: { one: WorkApproval; on: boolean }) {
           </span>
         )}
         <span className="grid min-w-0 flex-1">
-          <span className="truncate font-medium text-paper">{one.about?.name ?? one.ask}</span>
+          <span className={`truncate font-medium ${one.mine ? "text-paper" : "text-grey-6"}`}>
+            {one.about?.name ?? one.ask}
+          </span>
           <span className="lbl-plain truncate text-grey-5">
-            {W.ask[one.kind]}
-            {one.about ? ` · ${one.ask}` : ""}
+            {one.mine
+              ? `${W.ask[one.kind]}${one.about ? ` · ${one.ask}` : ""}`
+              : `${W.ask[one.kind]} · Yanıtlayan: ${whoAnswers(one)}`}
           </span>
         </span>
         <span
@@ -185,6 +225,9 @@ function Answered({ rows }: { rows: WorkApprovals["answered"] }) {
                   {row.by} · {when(row.at)}
                 </span>
                 {row.reason && <span className="text-grey-6">{row.reason}</span>}
+                {row.effect && <span className="text-grey-6">{row.effect}</span>}
+                {row.next && <span className="text-grey-6">Sırada: {row.next}</span>}
+                <Undo row={row} />
               </li>
             ))}
           </ul>

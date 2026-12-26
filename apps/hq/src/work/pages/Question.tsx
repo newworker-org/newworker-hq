@@ -5,7 +5,7 @@ import type { WorkApproval } from "@hq/contracts";
 import { ProductMark } from "../../hub/ProductName.js";
 import { Button } from "../../ui/parts/Button.js";
 import { L } from "../go.js";
-import { GiveHere, useAnswering, useMayAnswer } from "../kit/Answer.js";
+import { GiveHere, useAnswering, useMayAnswer, whoAnswers } from "../kit/Answer.js";
 import { Logo } from "../kit/Face.js";
 import { Word } from "../kit/Say.js";
 import { date, past, since } from "../say.js";
@@ -16,10 +16,9 @@ export function Question({ ask, onDone }: { ask: WorkApproval; onDone: () => voi
   const may = useMayAnswer(ask);
   const { press, busy, error, asked } = useAnswering(ask, onDone);
   const place = placeOf(ask);
-  const manager = ask.kind === "limit" || ask.kind === "memory";
   return (
     <article aria-label={ask.ask} className="border border-grey-2 bg-grey-1">
-      <header className="flex items-center gap-3 border-b border-grey-2 px-5 py-3">
+      <header className="flex items-center gap-3 border-b border-grey-2 px-5 py-3 max-rail:flex-wrap">
         {ask.about ? (
           <Logo face={ask.about} size="list" />
         ) : (
@@ -31,8 +30,9 @@ export function Question({ ask, onDone }: { ask: WorkApproval; onDone: () => voi
           <span className="truncate font-medium text-paper">
             {ask.about?.name ?? ask.team.name}
           </span>
-          <span className="lbl-plain text-grey-5">
-            <Word tone="waits">{W.ask[ask.kind]}</Word> · {ask.team.name} · {since(ask.since)}
+          <span className="lbl-plain text-grey-5 max-rail:whitespace-normal">
+            <Word tone={may ? "waits" : "quiet"}>{W.ask[ask.kind]}</Word> · {ask.team.name} ·{" "}
+            {since(ask.since)}
             {ask.run ? ` · Çalışma ${ask.run.no}` : ""}
             {ask.owner ? ` · Sorumlu ${ask.owner}` : ""}
             {ask.due && (
@@ -46,7 +46,7 @@ export function Question({ ask, onDone }: { ask: WorkApproval; onDone: () => voi
         {place && (
           <L
             to={place.to}
-            className="lbl-plain flex-none text-grey-6 underline underline-offset-4 hov:text-paper"
+            className="lbl-plain flex-none text-grey-6 underline underline-offset-4 hov:text-paper max-rail:w-full max-rail:pl-11"
           >
             {place.label}
           </L>
@@ -75,12 +75,11 @@ export function Question({ ask, onDone }: { ask: WorkApproval; onDone: () => voi
           </dl>
         )}
       </div>
-      <footer className="sticky bottom-0 border-t border-grey-2 bg-grey-1 px-5 py-4">
+      {/* The answers stay in sight where the window is high enough to show the facts above them too. */}
+      <footer className="border-t border-grey-2 bg-grey-1 px-5 py-4 rail:[@media(min-height:700px)]:sticky rail:[@media(min-height:700px)]:bottom-0">
         {!may ? (
           <p className="text-grey-5">
-            {manager
-              ? "Bu soruyu bir yönetici yanıtlar."
-              : "Bu soruyu karar verme yetkisi olanlar yanıtlar."}
+            Bu soruyu siz yanıtlayamazsınız. Yanıtlayan: {whoAnswers(ask)}.
           </p>
         ) : asked ? (
           <GiveHere {...asked} />

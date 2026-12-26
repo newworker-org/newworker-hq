@@ -19,9 +19,9 @@ import { MenuGroup, MenuLine, Sign } from "./kit/Menu.js";
 import { Word } from "./kit/Say.js";
 import { W } from "./words.js";
 
-/** A product that is not at work here stands in grey: it is there, and it is not on. */
-function Product({ product, active }: { product: WorkProduct; active: boolean }) {
-  return active ? (
+/** A product this company does not have stands in grey: it is there, and it is not on. */
+export function Product({ product, here }: { product: WorkProduct; here: boolean }) {
+  return here ? (
     <ProductName product={product} />
   ) : (
     <span lang="en" className="inline-flex items-center gap-1.5 text-grey-5">
@@ -83,12 +83,12 @@ export function Menu({ frame, onGo }: { frame: WorkFrame; onGo?: () => void }) {
         </MenuLine>
       </MenuGroup>
       <MenuGroup name={W.system}>
-        {frame.products.map(({ key, active }) => (
+        {frame.products.map(({ key, state }) => (
           <MenuLine key={key} to={at.system(key)} here={under(at.system(key))} onGo={onGo}>
             <span className="flex-1">
-              <Product product={key} active={active} />
+              <Product product={key} here={state !== "none"} />
             </span>
-            {active && <span className="num text-grey-5">{W.active}</span>}
+            {W.product[state] && <span className="num text-grey-5">{W.product[state]}</span>}
           </MenuLine>
         ))}
       </MenuGroup>

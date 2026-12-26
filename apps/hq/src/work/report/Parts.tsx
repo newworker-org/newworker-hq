@@ -230,7 +230,8 @@ export function SourceList({ claims }: { claims: WorkClaim[] }) {
                   · {source.kind}
                   {source.publishedOn && ` · yayın ${date(source.publishedOn)}`}
                   {source.readOn && ` · okundu ${date(source.readOn)}`}
-                  {source.grade && ` · ${source.grade}, ${SOURCE_GRADE[source.grade]}`}
+                  {source.grade &&
+                    ` · ${source.grade}, ${SOURCE_GRADE[source.grade].toLocaleLowerCase("tr")}`}
                 </span>
               </span>
               <span className="lbl-plain text-grey-5">

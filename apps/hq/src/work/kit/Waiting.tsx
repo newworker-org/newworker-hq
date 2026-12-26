@@ -10,15 +10,21 @@ import { Nothing } from "./Panel.js";
 import { Word } from "./Say.js";
 import { type Column, Table } from "./Table.js";
 
-/** What it is about: a company, or the team itself. */
-function About({ ask: { about, team } }: { ask: WorkApproval }) {
-  if (about) return <Named face={about} />;
+/** What it is about: a company, or the team itself. On a phone the question stands under it, there is no room beside. */
+function About({ ask: { about, team, ask } }: { ask: WorkApproval }) {
   return (
-    <span className="flex min-w-0 items-center gap-3">
-      <span className="grid size-6 flex-none place-items-center">
-        <ProductMark product={team.product} className="size-4" />
-      </span>
-      <span className="truncate font-medium text-paper">{team.name}</span>
+    <span className="grid min-w-0 max-rail:py-2">
+      {about ? (
+        <Named face={about} />
+      ) : (
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="grid size-6 flex-none place-items-center">
+            <ProductMark product={team.product} className="size-4" />
+          </span>
+          <span className="truncate font-medium text-paper">{team.name}</span>
+        </span>
+      )}
+      <span className="lbl-plain pl-9 whitespace-normal text-grey-5 rail:hidden">{ask}</span>
     </span>
   );
 }
@@ -44,9 +50,8 @@ export function Waiting({
     {
       key: "kind",
       head: "İstenen",
-      cell: (ask) => <Word tone="waits">{W.ask[ask.kind]}</Word>,
+      cell: (ask) => <Word tone={ask.mine ? "waits" : "quiet"}>{W.ask[ask.kind]}</Word>,
       wide: "w-24",
-      phone: true,
     },
     ...(short
       ? []
@@ -74,8 +79,9 @@ export function Waiting({
       cell: (ask) => (
         <Word tone={ask.due && past(ask.due) ? "bad" : "quiet"}>{since(ask.since)}</Word>
       ),
-      wide: "w-22",
+      wide: "w-22 max-rail:w-18",
       right: true,
+      phone: true,
     },
   ];
   return (

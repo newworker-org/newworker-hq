@@ -58,6 +58,7 @@ export const settings: WorkSettings = {
         { key: "ayni", text: "Ad ve site aynı", min: null, low: null, high: null, unit: null },
       ],
       ...{ onPass: "continue", onFail: "stop", approver: null, locked: true },
+      ...{ says: "Ad ve site aynı şirketi göstermeli.", mayPass: ["continue"], mayFail: ["stop"] },
     },
     {
       ...{ key: "yeterlik", name: "Yeterlik", after: "Okuma", why: "Eksik bakmayı önler." },
@@ -65,6 +66,8 @@ export const settings: WorkSettings = {
         { key: "oran", text: "Soruların yanıtı var", min: 80, low: 50, high: 100, unit: "%" },
       ],
       ...{ onPass: "continue", onFail: "repair", approver: null, locked: false },
+      ...{ says: "Soruların en az %80’i yanıtlanmış olmalı.", mayPass: ["continue", "ask"] },
+      mayFail: ["repair", "ask"],
     },
     {
       ...{ key: "not", name: "Not", after: "Puan", why: "Zaman kaybını önler." },
@@ -72,6 +75,7 @@ export const settings: WorkSettings = {
         { key: "sinir", text: "Puan sınıra ulaştı", min: 60, low: 1, high: 100, unit: "puan" },
       ],
       ...{ onPass: "ask", onFail: "rest", approver: "decider", locked: false },
+      ...{ says: "Puan en az 60 olmalı.", mayPass: ["ask", "continue"], mayFail: ["rest", "stop"] },
     },
   ],
   score: {
@@ -103,7 +107,7 @@ export const settings: WorkSettings = {
   ],
   never: [{ name: "Örnek Bahis", address: null, why: "Bahis" }],
   clients: [{ name: "Örnek Çay", address: "https://ornek-cay.example" }],
-  limits: { runUsd: 6, monthUsd: 120, files: 20, onLimit: "ask" },
+  limits: { runUsd: 6, monthUsd: 120, files: 20, onLimit: "ask", mostUsd: 25 },
   outputs: [{ key: "dosya", name: "Dosya", does: "Karar ve nedenleri.", on: true }],
   agents: [
     {

@@ -18,8 +18,7 @@ import { useFrame } from "../Shell.js";
 import { W } from "../words.js";
 import { Crew } from "./Crew.js";
 import { configQuery, sentenceOf, setupQuery, useDraft, usePublish } from "./calls.js";
-import { Gates } from "./Gates.js";
-import { Limits } from "./Limits.js";
+import { FirstGates } from "./FirstGates.js";
 import { Companies } from "./Lists.js";
 import { OneByOne } from "./OneByOne.js";
 import { SetupRoom, useSetup } from "./Setup.js";
@@ -251,18 +250,7 @@ function Body({
     return <Nothing line="Henüz bir ekibiniz yok. Bu adım ekip eklenince açılır." />;
   if (step.key === "assumptions") return <OneByOne onWaits={onWaits} />;
   if (step.key === "never") return <Never />;
-  if (step.key === "gates")
-    return (
-      <div className="grid gap-6">
-        <div className="[&>[data-edge]]:mb-0">
-          <Gates />
-        </div>
-        <section className="grid gap-3">
-          <h4 className="font-medium">Sınırlar</h4>
-          <Limits />
-        </section>
-      </div>
-    );
+  if (step.key === "gates") return <FirstGates />;
   return null;
 }
 

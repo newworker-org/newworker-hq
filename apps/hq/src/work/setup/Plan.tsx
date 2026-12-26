@@ -2,7 +2,7 @@
 // how much, and what differs from the team's settings. It is the service's own sum, nothing is counted here.
 
 import type { WorkPlan } from "@hq/contracts";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { BareButton } from "../../ui/parts/Bare.js";
 import { LoadLine } from "../../ui/parts/Busy.js";
 import { Logo } from "../kit/Face.js";
@@ -12,15 +12,15 @@ import type { Gate } from "./patch.js";
 import { isOut } from "./Scope.js";
 
 const range = (low: number, high: number, say: (n: number) => string) =>
-  say(low) === say(high) ? say(high) : `${say(low)} ile ${say(high)}`;
+  say(low) === say(high) ? say(high) : `${say(low)}–${say(high)}`;
 /** A team without finished runs knows neither: then the limit is all there is to say. */
 export const costOf = ({ costUsd: { low, high } }: WorkPlan) =>
-  low === 0 && high > 0 ? `en çok ${usd(high)}` : range(low, high, usd).replace(" $ ile", " ile");
+  low === 0 && high > 0 ? `en çok ${usd(high)}` : range(low, high, usd).replace(" $–", "–");
 export const timeOf = ({ minutes: { low, high } }: WorkPlan) =>
   high === 0
     ? "Henüz bilinmiyor"
     : high < 60
-      ? range(low, high, (n) => `${n} dk`).replace(" dk ile", " ile")
+      ? range(low, high, (n) => `${n} dk`).replace(" dk–", "–")
       : range(low, high, (n) => lasted(n * 60_000));
 
 type Step = WorkPlan["stages"][number];
@@ -39,9 +39,9 @@ const asksOf = (gate: Gate) =>
   gate.locked
     ? null
     : gate.onPass === "ask"
-      ? "Geçince size sorar"
+      ? "Her zaman sorar"
       : gate.onFail === "ask"
-        ? "Kalırsa size sorar"
+        ? "Koşul tutmazsa sorar"
         : null;
 
 const FACES = 3;
@@ -91,7 +91,6 @@ export function PlanBody({
       <Facts>
         <Fact name="Süre">{empty ? later : timeOf(plan)}</Fact>
         <Fact name="Maliyet">{empty ? later : costOf(plan)}</Fact>
-        <Fact name="Çalışma sınırı">{usd(plan.limitUsd)}</Fact>
         {plan.monthLeftUsd !== null && <Fact name="Bu ay kalan">{usd(plan.monthLeftUsd)}</Fact>}
         <Fact name="Soru ve yer">
           {plan.questions} soru, {plan.places} yer
@@ -126,16 +125,6 @@ export function PlanBody({
           </li>
         ))}
       </ol>
-      {plan.changes.length > 0 && (
-        <div className="grid gap-1">
-          <h3 className="font-medium">Bu çalışmada farklı</h3>
-          <ul className="grid gap-1 text-grey-6">
-            {plan.changes.map((change) => (
-              <li key={change}>{change}</li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }
@@ -150,23 +139,55 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   </>
 );
 
-/** What one should know before the start: what the service says of it, or else what the first stage does. */
+const FEW = 4;
+/** What one must have read before the press, so it stands right above the button: what may be spent, what differs from the
+ * team's settings, and what the service warns of. */
 export function Before({ plan }: { plan: WorkPlan }) {
-  const said = plan.notes.filter((note) => note.kind === "warns").map((note) => note.text);
-  const first = plan.stages[0];
-  const lines = said.length > 0 || !first ? said : [`İlk aşama: ${first.name}. ${first.line}`];
-  return lines.map((line) => (
-    <p key={line} className="lbl-plain whitespace-normal text-grey-5">
-      {line}
-    </p>
-  ));
+  const [all, setAll] = useState(false);
+  const warned = plan.notes.filter((note) => note.kind === "warns");
+  const shown = all ? plan.changes : plan.changes.slice(0, FEW);
+  return (
+    <div className="grid gap-2">
+      <Facts>
+        <Fact name="En çok harcayacağı">{usd(plan.limitUsd)}</Fact>
+      </Facts>
+      {plan.changes.length > 0 && (
+        <div className="grid justify-items-start gap-0.5">
+          <h3 className="lbl-plain font-normal text-grey-5">Bu çalışmada farklı</h3>
+          <ul className="grid gap-0.5 text-paper">
+            {shown.map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+          {!all && plan.changes.length > FEW && (
+            <BareButton
+              onPress={() => setAll(true)}
+              className="text-grey-6 underline underline-offset-4 hov:text-paper"
+            >
+              {plan.changes.length - FEW} değişiklik daha
+            </BareButton>
+          )}
+        </div>
+      )}
+      {warned.map((note) => (
+        <p key={note.text} className="text-paper">
+          {note.text}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 /** At the foot of the page there is room for one line only. */
 export const planLine = (plan: WorkPlan, empty: boolean, words: { case: string }) =>
   empty
     ? `Henüz ${words.case.toLocaleLowerCase("tr")} seçilmedi`
-    : `${timeOf(plan)}, ${costOf(plan)}`;
+    : [
+        timeOf(plan),
+        costOf(plan),
+        `sınır ${usd(plan.limitUsd)}`,
+        ...(plan.changes.length > 0 ? [`${plan.changes.length} değişiklik`] : []),
+      ].join(", ");
 
 /** The line that says the plan is being asked again. */
 export const Renewing = ({ on }: { on: boolean }) =>

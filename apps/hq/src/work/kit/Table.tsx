@@ -21,7 +21,7 @@ export type Column<T> = {
 };
 
 const shown = <T,>(column: Column<T>, first: boolean) =>
-  `${first || column.phone ? "" : "max-rail:hidden"} ${column.extra ? "max-bar:hidden" : ""}`;
+  `${first ? "max-rail:w-auto" : ""} ${first || column.phone ? "" : "max-rail:hidden"} ${column.extra ? "max-bar:hidden" : ""}`;
 
 export function Table<T>({
   rows,

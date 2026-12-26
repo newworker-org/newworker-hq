@@ -49,7 +49,7 @@ export function Memory() {
       }
       acts={
         (can.decide || can.manage) && (
-          <Button kind="main" label="Kayıt ekle" onPress={() => setAdding(true)} />
+          <Button kind="main" label="Satır ekle" onPress={() => setAdding(true)} />
         )
       }
     >
@@ -173,6 +173,9 @@ function Lines({ data: { rows, facets } }: { data: WorkMemory }) {
           >
             {row.text}
           </span>
+          {row.settings && row.state === "active" && (
+            <span className="lbl-plain text-grey-5">Ekibin ayarlarında değişir</span>
+          )}
           {row.state !== "active" && (
             <span className="lbl-plain">
               <Word tone={row.state === "proposed" ? "waits" : "quiet"}>
@@ -186,7 +189,7 @@ function Lines({ data: { rows, facets } }: { data: WorkMemory }) {
     { key: "kind", head: "Tür", cell: (row) => MEMORY.kind[row.kind], wide: "w-24", phone: true },
     { key: "where", head: "Nerede", cell: (row) => whereOf(row), wide: "w-36", extra: true },
     { key: "from", head: "Kimden", cell: (row) => row.from, wide: "w-32", extra: true },
-    { key: "used", head: "Çalışmada", cell: (row) => count(row.used), wide: "w-24", right: true },
+    { key: "used", head: "Kullanıldı", cell: (row) => count(row.used), wide: "w-24", right: true },
     { key: "at", head: "Tarih", cell: (row) => date(row.at), wide: "w-26", right: true },
   ];
   return (
@@ -207,11 +210,15 @@ function Lines({ data: { rows, facets } }: { data: WorkMemory }) {
               rows={lines}
               columns={columns}
               keyOf={(row) => row.id}
-              to={(row) => ({
-                to: at.memory,
-                search: { ...search, kayit: row.id },
-                label: row.text,
-              })}
+              // A line that is one of a team's settings is mended there, not here.
+              to={(row) =>
+                row.settings
+                  ? {
+                      to: at.config(row.settings.team, "varsayimlar"),
+                      label: `${row.text}. Ekibin ayarlarında açılır`,
+                    }
+                  : { to: at.memory, search: { ...search, kayit: row.id }, label: row.text }
+              }
               tall
             />
           )}

@@ -21,24 +21,35 @@ function Line({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+/** What one run may cost. The most it may ever be stands beside it, so nobody learns it from a refusal. */
+export function RunLimit() {
+  const { base, now, set, edit } = useSetup();
+  const { runUsd, monthUsd, mostUsd } = now.limits;
+  const most = Math.min(mostUsd ?? 1000, monthUsd ?? 1000);
+  return (
+    <Line name="Bir çalışma en çok">
+      <Amount
+        label="Bir çalışma en çok"
+        value={runUsd}
+        was={base.limits.runUsd}
+        low={0.5}
+        high={most}
+        places={2}
+        unit="$"
+        closed={!edit}
+        onChange={(next) => set({ limits: { runUsd: next } })}
+      />
+      {edit && <span className="lbl-plain text-grey-5">En fazla {usd(most)} yazılabilir</span>}
+    </Line>
+  );
+}
+
 export function Limits() {
   const { base, now, set, edit, once, words } = useSetup();
-  const { runUsd, monthUsd, files, onLimit } = now.limits;
+  const { monthUsd, files, onLimit } = now.limits;
   return (
     <div className="grid grid-cols-1 gap-1 max-rail:gap-3">
-      <Line name="Bir çalışma en çok">
-        <Amount
-          label="Bir çalışma en çok"
-          value={runUsd}
-          was={base.limits.runUsd}
-          low={0.5}
-          high={Math.min(1000, monthUsd ?? 1000)}
-          places={2}
-          unit="$"
-          closed={!edit}
-          onChange={(next) => set({ limits: { runUsd: next } })}
-        />
-      </Line>
+      <RunLimit />
       <Line name="Sınıra gelince">
         <Choice
           label="Sınıra gelince"

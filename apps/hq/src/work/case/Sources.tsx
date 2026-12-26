@@ -2,11 +2,13 @@
 
 import type { WorkCase, WorkCasePlaces } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { look } from "../../ui/parts/state.js";
 import { placesQuery } from "../api.js";
 import { Ask } from "../kit/Ask.js";
 import { Nothing, Panel } from "../kit/Panel.js";
 import { type Tone, Word } from "../kit/Say.js";
 import { type Column, Table } from "../kit/Table.js";
+import { useFrame } from "../Shell.js";
 import { count, date } from "../say.js";
 
 type Place = WorkCasePlaces["families"][number]["places"][number];
@@ -77,13 +79,36 @@ function Looked({ found, evidence }: { found: WorkCasePlaces; evidence: WorkCase
   );
 }
 
+/** A closed place says what the company could do about it. Both open the window of İş birliğimiz that does it. */
+const ACTS = [
+  ["Üyeliğimizi bağlayın", "/c/is-birligi?ac=talep-yeni"],
+  ["Rapor yükleyin", "/c/is-birligi?ac=dosya-yeni"],
+] as const;
+
 function Line({ place }: { place: Place }) {
+  const { sides } = useFrame();
   const [word, tone] = STATE[place.state];
   return (
     <li className="flex items-baseline justify-between gap-3 border-b border-grey-2 px-4 py-2 last:border-b-0">
       <span className="grid min-w-0">
         <span className="text-paper">{place.name}</span>
-        {place.reason && <span className="lbl-plain text-grey-5">{place.reason}</span>}
+        {place.reason && (
+          <span className="lbl-plain whitespace-normal text-grey-5">{place.reason}</span>
+        )}
+        {place.state === "shut" && sides.hub && (
+          <span className="lbl-plain flex flex-wrap gap-x-4 pt-1">
+            {ACTS.map(([label, href]) => (
+              <a
+                key={href}
+                href={href}
+                aria-label={`${place.name}: ${label}`}
+                className={`text-grey-6 underline decoration-grey-4 underline-offset-3 hov:text-paper ${look.focus}`}
+              >
+                {label}
+              </a>
+            ))}
+          </span>
+        )}
       </span>
       <span className="flex flex-none items-baseline gap-3">
         {place.claims > 0 && (
