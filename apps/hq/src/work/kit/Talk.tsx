@@ -1,9 +1,10 @@
-// "Görüşme iste": first what is sent and what becomes of it, then the press that sends it. The topic is ours to fill in;
-// the service takes no note with it, so the window offers none and says where one can be written.
+// "Görüşme iste": first what is sent and what becomes of it, with room for a line of their own, then the press that
+// sends it. The topic is ours to fill in.
 
 import { useState } from "react";
 import type { z } from "zod";
 import { Button } from "../../ui/parts/Button.js";
+import { Field } from "../../ui/parts/Field.js";
 import { refusalOf, useSend } from "../api.js";
 import { failure } from "../words.js";
 import { Box } from "./Box.js";
@@ -21,11 +22,12 @@ export function TalkButton<T>({
   main?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
   const send = useSend<void, T>(
     shape,
     () => path,
     "POST",
-    () => ({}),
+    () => (note.trim() ? { note: note.trim() } : {}),
   );
   const close = () => setOpen(false);
   return (
@@ -54,15 +56,23 @@ export function TalkButton<T>({
             </>
           }
         >
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
-            <dt className="text-grey-5">Konu</dt>
-            <dd className="text-paper">{about}</dd>
-            <dt className="text-grey-5">Giden</dt>
-            <dd className="text-grey-7">
-              Bu konu ve adınız. Talep, İş birliğimiz bölümünde açılır, yanıtımız da oraya gelir.
-              Eklemek istediğinizi talebin altına yazabilirsiniz.
-            </dd>
-          </dl>
+          <div className="grid gap-4">
+            <p>
+              <span className="text-grey-5">Konu: </span>
+              {about}
+            </p>
+            <Field
+              kind="many"
+              label="Eklemek istediğiniz (zorunlu değil)"
+              value={note}
+              onChange={setNote}
+              max={1000}
+              keepOnEsc
+            />
+            <p className="text-grey-5">
+              Yanıtımız İş birliğimiz bölümünde, Talepler sayfasına gelir.
+            </p>
+          </div>
         </Box>
       )}
     </>

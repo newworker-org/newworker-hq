@@ -540,6 +540,8 @@ export const workRunStage = z.object({
   name: text,
   kind: z.enum(["work", "gate"]),
   state: z.enum(["done", "running", "asks", "ahead", "failed", "skipped", "stopped"]),
+  /** Of a gate: a person let it through although it had not held. */
+  waved: z.boolean().default(false),
   /** The agents that work in it. Code does the rest. */
   agents: z.array(text),
   /** What came out, one sentence. */
@@ -993,6 +995,8 @@ export const workProductPage = z.object({
   points: z.array(z.object({ text, n: count.nullable(), to: text.nullable() })),
   asked: z.boolean(),
 });
+/** With the wish for a talk: what the person wants to say with it. */
+export const workWish = z.object({ note: z.string().trim().max(1000).optional() });
 export const workSystem = z.object({ products: z.array(workProductPage) });
 
 /** A team that can be added. */

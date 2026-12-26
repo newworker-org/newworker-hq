@@ -118,7 +118,7 @@ const askedFor = async (tx: WorkTx) =>
   );
 
 const DOES: Record<WorkProduct, string> = {
-  newmill: "Eski dosyalarınızı okunur, aranır ve temiz bir arşive çevirir.",
+  newmill: "Eski dosyalarınızı okur, adlandırır ve içinde arama yapılan bir arşive çevirir.",
   newengine: "Şirketinizin bilgisini tek yerde toplar ve soruları kaynağıyla yanıtlar.",
   newshift: "Bir hedefi üstlenen ve ona ulaşana kadar çalışan ajan ekipleri kurar.",
   newfleet: "Bir ekibe büyük gelen işi yüzlerce ajana böler.",
@@ -322,16 +322,17 @@ export async function catalogueOf(tx: WorkTx) {
 }
 
 /** The request behind "Görüşme iste". Written through the sign-in's own door (work_ask, 0115). */
-export function wishFor(kind: "product" | "team", key: string) {
+export function wishFor(kind: "product" | "team", key: string, note?: string) {
   const team = CATALOGUE.find((t) => t.key === key);
   const name = kind === "team" ? team?.name : WORK_PRODUCTS.find((p) => p === key);
   if (!name) throw new WorkRefused("not_found");
+  const ask =
+    kind === "team"
+      ? `Çalışma alanımıza ${name} ekibini eklemeyi konuşmak istiyoruz.`
+      : `${name} ürününün çalışma alanımızda ne yapacağını konuşmak istiyoruz.`;
   return {
     title: `${name} için görüşme isteği`,
-    text:
-      kind === "team"
-        ? `Çalışma alanımıza ${name} ekibini eklemeyi konuşmak istiyoruz.`
-        : `${name} ürününün çalışma alanımızda ne yapacağını konuşmak istiyoruz.`,
+    text: note ? `${ask}\n\n${note}` : ask,
     page: pageOf[kind](key),
   };
 }

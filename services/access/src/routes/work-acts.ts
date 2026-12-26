@@ -29,6 +29,7 @@ import {
   workSystem,
   workTry,
   workUsage,
+  workWish,
 } from "@hq/contracts";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -225,8 +226,9 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
     of: (tx: WorkTx) => Promise<unknown>,
   ) =>
     api.post(path, async (c) => {
+      const { note } = await given(c, workWish);
       await inside(c, async () => {}, { needs: "decider" });
-      const { title, text, page: at } = wishFor(kind, param(c, "key"));
+      const { title, text, page: at } = wishFor(kind, param(c, "key"), note);
       await atDoor(platform.db, c.get("who").sessionId, (tx) =>
         tx.query("select work_ask($1, $2, $3)", [title, text, at]),
       );

@@ -9,7 +9,7 @@ const SIGN = {
   passed: { name: "yes", tone: "good", word: "Geçti" },
   stopped: { name: "no", tone: "bad", word: "Geçemedi" },
   asks: { name: "dash", tone: "waits", word: "Size soruyor" },
-  skipped: { name: "dash", tone: "quiet", word: "Atlandı" },
+  skipped: { name: "dash", tone: "quiet", word: "Tutmadı, sürdü" },
   ahead: { name: "dash", tone: "quiet", word: "Sırada" },
 } as const;
 const WAVED = { name: "waved", tone: "plain", word: "Kişi onayıyla geçti" } as const;

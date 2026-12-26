@@ -188,7 +188,7 @@ const scoreFacts = (c: CaseAsk) => [
     ? [{ label: "Puan", value: `${c.proven} / 100, sınır ${c.line}` }]
     : []),
   ...(c.possible !== null && c.proven !== null && c.possible > c.proven
-    ? [{ label: "Yanıtı bilinse", value: `En çok ${c.possible} puan` }]
+    ? [{ label: "Yanıt gelirse", value: `En çok ${c.possible} puan` }]
     : []),
   ...(c.checked > 0 ? [{ label: "Doğrulanan bulgu", value: `${c.held} / ${c.checked}` }] : []),
   ...(c.cost > 0 ? [{ label: "Maliyet", value: usd(c.cost) }] : []),

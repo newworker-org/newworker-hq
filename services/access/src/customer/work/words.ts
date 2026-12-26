@@ -108,7 +108,7 @@ export const LOG = {
   closed: (name: string, state: string, result: string) =>
     `${name} dosyasını “${state}” durumuna aldı: ${lower(result)}`,
   version: (n: number, note: string | null) =>
-    `Sürüm ${n} yayımladı${note ? `: ${lower(note)}` : ""}`,
+    `Yeni sürüm yayımladı: Sürüm ${n}${note ? `: ${lower(note)}` : ""}`,
   dropped: "Yayımlanmamış taslağı sildi",
   memory: {
     proposed: "Yeni bir bilgi önerdi",

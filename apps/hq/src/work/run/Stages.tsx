@@ -26,8 +26,9 @@ const SIGN = {
   failed: ["no", "bad", "Geçemedi"],
   running: ["dash", "live", "Bakılıyor"],
   ahead: ["dash", "quiet", "Sırada"],
-  skipped: ["dash", "quiet", "Atlandı"],
+  skipped: ["dash", "quiet", "Tutmadı, sürdü"],
 } as const;
+const WAVED = ["waved", "plain", "Kişi onayıyla geçti"] as const;
 
 // One grid for the head, the stages and the gates, so every text starts on the same line.
 const GRID =
@@ -58,7 +59,7 @@ export function Stages({ run, team }: { run: WorkRun; team: string }) {
 }
 
 function Gate({ stage }: { stage: WorkRunStage }) {
-  const [name, tone, word] = SIGN[stage.state];
+  const [name, tone, word] = stage.waved ? WAVED : SIGN[stage.state];
   return (
     <Fold
       label={`Kapı: ${stage.name}, ${word}`}
@@ -73,6 +74,7 @@ function Gate({ stage }: { stage: WorkRunStage }) {
             className="col-span-5 truncate text-grey-5 max-bar:col-span-2"
             title={stage.line ?? undefined}
           >
+            {stage.waved && <span className="text-grey-7">{word}. </span>}
             {stage.line ?? word}
           </span>
         </>

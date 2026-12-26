@@ -191,12 +191,7 @@ export function measured(
         {
           ...{ key: g.key, name: g.name, state },
           waved: state !== "ahead" && waved,
-          line:
-            state === "ahead"
-              ? WORDS.ahead
-              : waved
-                ? `Sizin onayınızla geçti. ${line[g.key] ?? ""}`
-                : (line[g.key] ?? ""),
+          line: state === "ahead" ? WORDS.ahead : (line[g.key] ?? ""),
           by:
             state === "ahead" || state === "asks"
               ? null

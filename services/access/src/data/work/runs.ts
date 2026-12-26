@@ -347,6 +347,7 @@ function stagesOfRun(
               : g.state === "skipped"
                 ? "skipped"
                 : "done",
+        waved: g?.waved ?? false,
         ...{ agents: [], line: g && g.state !== "ahead" ? g.line : null, ms: null },
         ...{ calls: 0, searches: 0, pages: 0, costUsd: 0, checks: g?.checks ?? [] },
       };
@@ -359,7 +360,7 @@ function stagesOfRun(
       a.stage ? a.stage === l.key : jobs[l.stage]?.includes(a.job),
     );
     return {
-      ...{ key: l.key, name: l.name, kind: "work" },
+      ...{ key: l.key, name: l.name, kind: "work", waved: false },
       state:
         mine.length === 0
           ? r.state === "done" || i < here
