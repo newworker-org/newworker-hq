@@ -2,7 +2,16 @@
 
 import type { ReactNode } from "react";
 import { CasePage } from "./case/CasePage.js";
+import { Approvals } from "./pages/Approvals.js";
+import { Catalogue } from "./pages/Catalogue.js";
+import { Connections } from "./pages/Connections.js";
 import { Home } from "./pages/Home.js";
+import { Log } from "./pages/Log.js";
+import { Memory } from "./pages/Memory.js";
+import { People } from "./pages/People.js";
+import { Settings } from "./pages/Settings.js";
+import { System } from "./pages/System.js";
+import { Usage } from "./pages/Usage.js";
 import { Report } from "./report/Report.js";
 import { RunPage } from "./run/RunPage.js";
 import { Config } from "./setup/Config.js";
@@ -20,6 +29,17 @@ export const PAGES: [path: string, page: () => ReactNode][] = [
   ["/ekipler/$team/yapilandirma/$section", Config],
   ["/", Home],
   ["/kurulum", First],
+  ["/onaylar", Approvals],
+  ["/onaylar/$id", Approvals],
+  ["/hafiza", Memory],
+  ["/kayitlar", Log],
+  ["/sistem", System],
+  ["/sistem/$product", System],
+  ["/ekip-ekle", Catalogue],
+  ["/kullanim", Usage],
+  ["/kisiler", People],
+  ["/baglantilar", Connections],
+  ["/ayarlar", Settings],
   ["/ekipler/$team", Overview],
   ["/ekipler/$team/dosyalar", Cases],
   ["/ekipler/$team/dosyalar/$no", CasePage],

@@ -29,14 +29,16 @@ const SIGN = {
   skipped: ["dash", "quiet", "Atlandı"],
 } as const;
 
-const COLS =
-  "grid grid-cols-[150px_minmax(0,1fr)_56px_56px_64px_64px] items-baseline gap-x-3 max-bar:grid-cols-[130px_minmax(0,1fr)_64px] max-rail:grid-cols-[minmax(0,1fr)_64px]";
+// One grid for the head, the stages and the gates, so every text starts on the same line.
+const GRID =
+  "grid grid-cols-[150px_minmax(0,1fr)_56px_56px_64px_64px] gap-x-3 max-bar:grid-cols-[130px_minmax(0,1fr)_64px] max-rail:grid-cols-[minmax(0,1fr)_64px]";
+const COLS = `${GRID} items-baseline`;
 const NUMBER = "num text-right text-grey-6 tabular-nums";
 
 export function Stages({ run, team }: { run: WorkRun; team: string }) {
   return (
     <div>
-      <div className={`lbl-plain border-b border-grey-2 py-2 pr-11 pl-4 text-grey-5 ${COLS}`}>
+      <div className={`lbl-plain border-b border-grey-2 py-2 pr-10.5 pl-4 text-grey-5 ${COLS}`}>
         <span>Aşama</span>
         <span className="max-rail:hidden">Ne çıktı</span>
         <span className="text-right max-bar:hidden">Çağrı</span>
@@ -60,14 +62,17 @@ function Gate({ stage }: { stage: WorkRunStage }) {
   return (
     <Fold
       label={`Kapı: ${stage.name}, ${word}`}
-      className="flex items-baseline gap-3"
+      className={`${GRID} items-center`}
       head={
         <>
-          <span className="relative top-0.5">
+          <span className="flex min-w-0 items-center gap-2">
             <Glyph name={name} tone={tone} />
+            <span className="truncate text-grey-6">{stage.name}</span>
           </span>
-          <span className="w-32 flex-none truncate text-grey-6">{stage.name}</span>
-          <span className="min-w-0 flex-1 truncate text-grey-5" title={stage.line ?? undefined}>
+          <span
+            className="col-span-5 truncate text-grey-5 max-bar:col-span-2"
+            title={stage.line ?? undefined}
+          >
             {stage.line ?? word}
           </span>
         </>

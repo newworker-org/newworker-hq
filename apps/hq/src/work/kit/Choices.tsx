@@ -1,8 +1,13 @@
-// A few ways to look at one list, as buttons in a row: one is on, and it stands in the address. Also the pager of a
-// long list.
+// A few ways to look at one list, as one group of joined words: one is on, and it stands in the address. Where the row
+// has no room the same ways are a list to pick from. Also the pager of a long list.
 
 import { Button } from "../../ui/parts/Button.js";
+import { Choice } from "../../ui/parts/Choice.js";
+import { Select } from "../../ui/parts/Select.js";
 import { useGo, useSearch } from "../go.js";
+
+/** The word of "everything": an address says nothing for it. */
+const ALL = "*";
 
 export function Choices({
   ask,
@@ -17,18 +22,23 @@ export function Choices({
 }) {
   const search = useSearch();
   const go = useGo();
+  const options = choices.map((one) => ({ key: one.key ?? ALL, name: one.name }));
+  const value = search[ask] ?? ALL;
+  const pick = (key: string) => go.ask({ [ask]: key === ALL ? undefined : key, sayfa: undefined });
   return (
-    <fieldset className="flex min-w-0 flex-wrap gap-2">
-      <legend className="sr-only">{label}</legend>
-      {choices.map((one) => (
-        <Button
-          key={one.name}
-          label={one.name}
-          pressed={search[ask] === one.key}
-          onPress={() => go.ask({ [ask]: one.key, sayfa: undefined })}
-        />
-      ))}
-    </fieldset>
+    <>
+      <Choice
+        shape="strip"
+        label={label}
+        options={options}
+        value={value}
+        onChange={pick}
+        className="max-bar:hidden"
+      />
+      <div className="hidden w-60 max-w-full max-bar:block">
+        <Select wide label={label} options={options} value={value} onChange={pick} />
+      </div>
+    </>
   );
 }
 

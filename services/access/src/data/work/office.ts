@@ -218,10 +218,12 @@ const CATALOGUE = [
 ] as const;
 export async function catalogueOf(tx: WorkTx) {
   const asked = await askedFor(tx);
-  const here = new Set(tx.teams.map((t) => t.key));
+  const here = new Map(tx.teams.map((t) => [t.key, t.product]));
   return {
     teams: CATALOGUE.map((t) => ({
       ...t,
+      // A team that is here says what product it stands under itself; the list here may not know.
+      product: here.get(t.key) ?? t.product,
       state: here.has(t.key) ? "installed" : t.state,
       asked: asked.has(pageOf.team(t.key)),
     })),

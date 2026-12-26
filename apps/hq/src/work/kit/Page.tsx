@@ -37,7 +37,9 @@ export function Page({
           {mark}
           <div className="grid min-w-0 flex-1 gap-0.5">
             <H1 className="truncate text-title outline-none max-rail:text-head">{title}</H1>
-            {facts && <div className="truncate text-grey-5">{facts}</div>}
+            {facts && (
+              <div className="truncate text-grey-5 max-rail:whitespace-normal">{facts}</div>
+            )}
           </div>
           {acts && (
             <div className="flex flex-none items-center gap-2 max-rail:w-full max-rail:flex-wrap">

@@ -321,6 +321,12 @@ describe("the pages around the teams", () => {
     expect(
       p.gates.every((g: Record<string, number>) => g.seen === (g.passed ?? 0) + (g.stopped ?? 0)),
     ).toBe(true);
+    // Where a gate asked a person there is a reason to read.
+    expect(
+      p.gates
+        .filter((g: { asked: number }) => g.asked > 0)
+        .every((g: { topReason: string | null }) => g.topReason !== null),
+    ).toBe(true);
     expect(p.tests.every((t: { value: null }) => t.value === null)).toBe(true);
     expect(p.sources.length).toBeGreaterThan(1);
     expect(p.agreement.decided).toBeGreaterThan(0);
@@ -370,7 +376,9 @@ describe("the pages around the teams", () => {
     expect((await send("POST", "/system/newkeep/ask", viewer)).json.error).toBe("not_yours");
     expect((await send("POST", "/catalogue/yok/ask", decider)).json.error).toBe("not_found");
     const { teams } = await ok("GET", "/catalogue", viewer);
-    expect(teams[0]).toMatchObject({ key: "marka-arastirma", state: "installed" });
+    const [first] = (await ok("GET", "/frame", viewer)).teams;
+    const installed = { key: "marka-arastirma", state: "installed", product: first.product };
+    expect(teams[0]).toMatchObject(installed);
     expect((await ok("GET", "/connections", viewer)).rows.length).toBeGreaterThan(3);
   });
 

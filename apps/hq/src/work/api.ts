@@ -10,17 +10,24 @@ import {
   workCaseQuestions,
   workCaseScore,
   workCases,
+  workCatalogue,
+  workConnections,
   workFrame,
   workHome,
   workLog,
+  workMemory,
   workOutputs,
+  workPeople,
   workPerformance,
   workReport,
   workRun,
   workRunRow,
   workRunSteps,
   workSettings,
+  workSetup,
+  workSystem,
   workTeam,
+  workUsage,
 } from "@hq/contracts";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -74,6 +81,13 @@ export const performanceQuery = (team: string) =>
   read(workPerformance, `teams/${team}/performance`);
 export const settingsQuery = (team: string) => read(workSettings, `teams/${team}/settings`);
 export const logQuery = (search: Search = {}) => read(workLog, asked("log", search));
+export const memoryQuery = (search: Search = {}) => read(workMemory, asked("memory", search));
+export const systemQuery = read(workSystem, "system");
+export const catalogueQuery = read(workCatalogue, "catalogue");
+export const usageQuery = read(workUsage, "usage");
+export const peopleQuery = read(workPeople, "people");
+export const connectionsQuery = read(workConnections, "connections");
+export const setupQuery = read(workSetup, "setup");
 
 /** The refusal's own word, or "no_answer". */
 export const refusalOf = (error: unknown): string =>

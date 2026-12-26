@@ -123,12 +123,13 @@ export async function performanceOf(tx: WorkTx, team: Team) {
             union all select 'score', z.run_id, z.outcome in ('passed', 'one_answer'), z.outcome = 'passed', z.outcome from z join r on r.id = z.run_id and r.state = 'done' where z.stage = 'file'
             union all select n.message ->> 'gate', n.run_id, true, false, null from case_step n join r on r.id = n.run_id
                        where n.message ->> 'gateSaid' = 'passed' and n.message ->> 'gate' <> 'quick'
-            union all select w.gate, w.run_id, w.state = 'passed', true, w.reason from work_gate w join r on r.id = w.run_id where w.state <> 'withdrawn' and w.gate <> 'quick'
+            union all select w.gate, w.run_id, w.state = 'passed', true, coalesce(w.reason, w.ask) from work_gate w join r on r.id = w.run_id where w.state <> 'withdrawn' and w.gate <> 'quick'
             union all select r.detail, r.id, false, false, null from r where r.reason = 'gate' and r.detail <> 'quick' and not exists (select from work_gate w where w.run_id = r.id)
-            union all select 'spend', r.id, r.reason is distinct from 'money', r.reason is not distinct from 'money', null from r where r.started_at is not null)
+            union all select 'spend', r.id, r.reason is distinct from 'money', r.reason is not distinct from 'money', case when r.reason = 'money' then 'Harcama sınırına geldi' end from r where r.started_at is not null)
      select gate, count(distinct id)::int as seen, count(distinct id) filter (where passed)::int as passed,
             (count(distinct id) - count(distinct id) filter (where passed))::int as stopped, count(distinct id) filter (where asked)::int as asked,
-            mode() within group (order by why) filter (where not passed) as top
+            coalesce(mode() within group (order by why) filter (where not passed),
+                     mode() within group (order by why) filter (where asked)) as top
        from g group by gate`,
     [team.productId, dates.from],
   );

@@ -44,6 +44,14 @@ export function useAnswering(ask: WorkApproval, onDone?: () => void) {
     option.needsReason || option.gives ? setAsks(option) : answer(option);
   return {
     press,
+    /** For a page that draws the fields in place (GiveHere) and not in the window. */
+    asked: asks && {
+      ask,
+      option: asks,
+      busy: send.isPending,
+      onClose: () => setAsks(null),
+      onSend: (given: { reason?: string; text?: string; usd?: number }) => answer(asks, given),
+    },
     busy: send.isPending ? send.variables?.answer.option : undefined,
     error: send.error
       ? failure(
@@ -63,20 +71,13 @@ export function useAnswering(ask: WorkApproval, onDone?: () => void) {
   };
 }
 
-function Give({
-  ask,
-  option,
-  busy,
-  onClose,
-  onSend,
-}: {
-  ask: WorkApproval;
-  option: WorkOption;
-  busy: boolean;
-  onClose: () => void;
-  onSend: (given: { reason?: string; text?: string; usd?: number }) => void;
-}) {
-  const [value, setValue] = useState("");
+/** What an answer needs first: an amount, the right sentence, a reason. The same fields in the window and in place. */
+function useGive(
+  option: WorkOption,
+  start: string,
+  onSend: (given: { reason?: string; text?: string; usd?: number }) => void,
+) {
+  const [value, setValue] = useState(option.gives === "text" ? start : "");
   const [reason, setReason] = useState("");
   const dollars = Number(value.replace(",", "."));
   const ready =
@@ -90,6 +91,47 @@ function Give({
       ...(option.gives === "usd" ? { usd: dollars } : {}),
       ...(option.needsReason ? { reason: reason.trim() } : {}),
     });
+  const fields = (
+    <>
+      {option.gives === "usd" && (
+        <Field
+          label="Yeni sınır, dolar"
+          example="6"
+          value={value}
+          onChange={setValue}
+          onSend={send}
+          className="w-44"
+        />
+      )}
+      {option.gives === "text" && (
+        <Field kind="many" label="Doğrusu" value={value} onChange={setValue} max={2000} />
+      )}
+      {option.needsReason && (
+        <Field
+          kind="many"
+          label="Neden? Ekip sonraki işlerde bunu göz önünde tutar."
+          value={reason}
+          onChange={setReason}
+          onSend={send}
+          max={1000}
+        />
+      )}
+    </>
+  );
+  return { fields, ready, send };
+}
+
+type GiveProps = {
+  ask: WorkApproval;
+  option: WorkOption;
+  busy: boolean;
+  onClose: () => void;
+  onSend: (given: { reason?: string; text?: string; usd?: number }) => void;
+};
+const startOf = (ask: WorkApproval) => (ask.kind === "memory" ? ask.ask : "");
+
+function Give({ ask, option, busy, onClose, onSend }: GiveProps) {
+  const { fields, ready, send } = useGive(option, startOf(ask), onSend);
   return (
     <Box
       open
@@ -113,31 +155,32 @@ function Give({
           <p className="text-paper">{ask.ask}</p>
           <p className="text-grey-5">{option.leads}</p>
         </div>
-        {option.gives === "usd" && (
-          <Field
-            label="Yeni sınır, dolar"
-            example="6"
-            value={value}
-            onChange={setValue}
-            onSend={send}
-            className="w-44"
-          />
-        )}
-        {option.gives === "text" && (
-          <Field kind="many" label="Doğrusu" value={value} onChange={setValue} max={2000} />
-        )}
-        {option.needsReason && (
-          <Field
-            kind="many"
-            label="Neden? Ekip sonraki işlerde bunu göz önünde tutar."
-            value={reason}
-            onChange={setReason}
-            onSend={send}
-            max={1000}
-          />
-        )}
+        {fields}
       </div>
     </Box>
+  );
+}
+
+/** The same fields opened under the question, where there is room for them. */
+export function GiveHere({ ask, option, busy, onClose, onSend }: GiveProps) {
+  const { fields, ready, send } = useGive(option, startOf(ask), onSend);
+  return (
+    <div className="grid max-w-140 gap-4">
+      <p className="text-grey-6">
+        <span className="font-medium text-paper">{option.label}.</span> {option.leads}
+      </p>
+      {fields}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          kind={option.kind === "danger" ? "danger" : "main"}
+          label={option.label}
+          closed={!ready}
+          loading={busy}
+          onPress={send}
+        />
+        <Button label="Geri" onPress={onClose} />
+      </div>
+    </div>
   );
 }
 

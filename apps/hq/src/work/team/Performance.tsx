@@ -5,10 +5,11 @@ import type { WorkPerformance } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BareButton } from "../../ui/parts/Bare.js";
-import { performanceQuery } from "../api.js";
+import { performanceQuery, teamQuery } from "../api.js";
+import { at } from "../go.js";
 import { Ask } from "../kit/Ask.js";
 import { Nothing, Panel } from "../kit/Panel.js";
-import { Bar, Figure, Word } from "../kit/Say.js";
+import { Bar, Word } from "../kit/Say.js";
 import { type Column, Table } from "../kit/Table.js";
 import { count, date, share, usd } from "../say.js";
 import { TeamFrame, useTeamKey } from "./TeamFrame.js";
@@ -54,31 +55,17 @@ function Figures({ figures }: { figures: WorkPerformance["figures"] }) {
     <section aria-label="Ana sayılar" className="border border-grey-2 bg-grey-1">
       <div className="grid grid-cols-4 max-bar:grid-cols-2">
         {figures.map((figure) => (
-          <div key={figure.key} className="grid content-start gap-2 p-4">
-            <Figure
-              name={figure.name}
-              value={figure.value}
-              under={
-                figure.before && (
-                  <>
-                    Önceki dönem {figure.before}
-                    {figure.better && figure.better !== "same" && (
-                      <span className="block">
-                        {figure.better === "up" ? "Yükseği iyi" : "Düşüğü iyi"}
-                      </span>
-                    )}
-                  </>
-                )
-              }
-            />
+          <div key={figure.key} className="grid min-w-0 content-start gap-1 p-4">
             <BareButton
               expanded={how === figure.key}
               label={`${figure.name}: nasıl sayılır`}
               onPress={() => setHow(how === figure.key ? null : figure.key)}
-              className="lbl-plain justify-self-start text-grey-6 underline decoration-grey-4 underline-offset-3 hov:text-paper"
+              className="lbl-plain max-w-full justify-self-start truncate text-left text-grey-5 underline decoration-grey-4 underline-offset-3 hov:text-paper"
             >
-              Nasıl sayılır
+              {figure.name}
             </BareButton>
+            <span className="text-head font-medium text-paper tabular-nums">{figure.value}</span>
+            {figure.before && <span className="lbl-plain text-grey-5">önceki {figure.before}</span>}
           </div>
         ))}
       </div>
@@ -100,7 +87,7 @@ function Gates({ gates }: { gates: Gate[] }) {
       key: "name",
       head: "Kapı",
       cell: (g) => <span className="text-paper">{g.name}</span>,
-      wide: "w-36",
+      wide: "w-32",
     },
     { key: "seen", head: "Gelen", cell: (g) => count(g.seen), wide: "w-20", right: true },
     {
@@ -109,7 +96,7 @@ function Gates({ gates }: { gates: Gate[] }) {
       cell: (g) => (
         <span className="flex items-center gap-3">
           <Bar value={g.passed} of={g.seen} className="min-w-0 flex-1" />
-          <span className="flex-none tabular-nums">
+          <span className="w-18 flex-none text-right tabular-nums">
             {count(g.passed)} <span className="text-grey-5">{share(g.passed, g.seen)}</span>
           </span>
         </span>
@@ -117,7 +104,7 @@ function Gates({ gates }: { gates: Gate[] }) {
       wide: "w-56 max-rail:w-36",
       phone: true,
     },
-    { key: "stopped", head: "Duran", cell: (g) => count(g.stopped), wide: "w-20", right: true },
+    { key: "stopped", head: "Duran", cell: (g) => count(g.stopped), wide: "w-18", right: true },
     {
       key: "asked",
       head: "Size sorulan",
@@ -129,7 +116,13 @@ function Gates({ gates }: { gates: Gate[] }) {
     {
       key: "why",
       head: "En sık neden",
-      cell: (g) => <span title={g.topReason ?? undefined}>{g.topReason}</span>,
+      // A reason stands only where something stopped or was asked.
+      cell: (g) =>
+        g.stopped + g.asked > 0 ? (
+          <span className="pl-4" title={g.topReason ?? undefined}>
+            {g.topReason ?? <Word>Neden yazılmamış</Word>}
+          </span>
+        ) : null,
       extra: true,
     },
   ];
@@ -197,7 +190,10 @@ function Stages({ stages }: { stages: WorkPerformance["cost"]["byStage"] }) {
 
 type Pair = WorkPerformance["agreement"]["rows"][number];
 
+/** The service counts the pairs and does not name their cases: a row leads to the list, at the decision's own stage. */
 function Agreement({ agreement }: { agreement: WorkPerformance["agreement"] }) {
+  const key = useTeamKey();
+  const stages = useQuery(teamQuery(key)).data?.stages ?? [];
   const columns: Column<Pair>[] = [
     {
       key: "advice",
@@ -232,6 +228,11 @@ function Agreement({ agreement }: { agreement: WorkPerformance["agreement"] }) {
           rows={agreement.rows}
           columns={columns}
           keyOf={(r) => `${r.advice}/${r.decision}`}
+          to={(r) => ({
+            to: at.cases(key),
+            search: { asama: stages.find((stage) => stage.name === r.decision)?.key },
+            label: `${r.decision} dosyaları`,
+          })}
         />
       )}
     </Panel>
