@@ -238,25 +238,57 @@ describe("what an outside look found", () => {
   });
 
   it("a gate nobody answered in time asks no more, and a new run may start", async () => {
-    const [g] = await owner(
-      `select g.run_id as run, g.case_id as case, g.customer_id as customer from work_gate g where g.state = 'open' limit 1`,
+    // A second run of a finished case stands at a gate, with one step it said, so that this test never passes for want of one.
+    const [old] = await owner(
+      `select r.id, r.case_id as case, r.customer_id as customer from case_run r join case_step s on s.run_id = r.id and s.message is not null
+        where r.state = 'done' and not exists (select from case_run x where x.case_id = r.case_id and x.ended_at is null)
+          and not exists (select from work_gate w where w.case_id = r.case_id and w.state = 'open') limit 1`,
     );
-    if (!g) return;
+    if (!old) throw new Error("no run of the demo has its talk");
     const { inCustomer } = await import("../../src/data/customer/tx.js");
     const { forgetTalks } = await import("../../src/data/customer/runs.js");
-    const later = new Date(Date.now() + 400 * 86_400_000);
-    await inCustomer(h.pool, String(g.customer), "rule:page_words", (tx) =>
-      forgetTalks(tx, 30, later),
-    );
-    const [r] = await owner("select state, reason, has_words from case_run where id = $1", [g.run]);
-    const [w] = await owner(
-      "select state, reason from work_gate where run_id = $1 order by at desc limit 1",
-      [g.run],
-    );
-    if (r?.has_words === false) {
-      expect(r).toMatchObject({ state: "stopped", reason: "words_gone" });
-      expect(w).toMatchObject({ state: "withdrawn" });
-    }
+    const g = { run: "", case: old.case, customer: String(old.customer) };
+    await inCustomer(h.pool, g.customer, "rule:test", async (tx) => {
+      const [made] = await tx.query<{ id: string }>(
+        `insert into case_run (customer_id, case_id, version_id, goal, setup, limit_usd)
+         select customer_id, case_id, version_id, goal, setup, limit_usd from case_run where id = $1 returning id::text`,
+        [old.id],
+      );
+      g.run = String(made?.id);
+      await tx.query(
+        `insert into case_step (customer_id, run_id, n, part, kind, state, message) values ($1, $2, 1, 'gather', 'note', 'ok', '{"text": "Örnek"}')`,
+        [g.customer, g.run],
+      );
+      await tx.query(
+        "update case_run set state = 'stopped', reason = 'gate', detail = 'coverage', ended_at = now() where id = $1",
+        [g.run],
+      );
+      await tx.query(
+        `insert into work_gate (customer_id, case_id, run_id, gate, ask) values ($1, $2, $3, 'coverage', 'Sürsün mü?')`,
+        [g.customer, g.case, g.run],
+      );
+    });
+    const at = async (days: number) => {
+      const then = new Date(Date.now() + days * 86_400_000);
+      await inCustomer(h.pool, String(g.customer), "rule:page_words", (tx) =>
+        forgetTalks(tx, 30, then),
+      );
+      const [w] = await owner(
+        "select state, reason from work_gate where run_id = $1 order by at desc limit 1",
+        [g.run],
+      );
+      const [r] = await owner("select state, reason, has_words from case_run where id = $1", [
+        g.run,
+      ]);
+      return { w, r };
+    };
+    const { w, r } = await at(400);
+    expect(r).toMatchObject({ state: "stopped", reason: "words_gone", has_words: false });
+    expect(w).toMatchObject({ state: "withdrawn" });
+    expect(String(w?.reason)).toMatch(/Yeniden başlatılabilir/);
+    // Nothing of it blocks a new start.
+    const open = "select count(*) as n from work_gate where case_id = $1 and state = 'open'";
+    expect(Number((await owner(open, [g.case]))[0]?.n)).toBe(0);
   });
 });
 
