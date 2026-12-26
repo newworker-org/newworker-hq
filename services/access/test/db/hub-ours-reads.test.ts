@@ -113,7 +113,7 @@ describe.each(CUSTOMERS)("$name on our side", ({ short }) => {
         side: "ours",
         address_as: null,
       },
-      sides: { hub: { waits: home.marks.waits.length }, panel: null },
+      sides: { work: null, hub: { waits: home.marks.waits.length }, panel: null },
     });
   });
 });

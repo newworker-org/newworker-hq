@@ -124,7 +124,7 @@ export async function systemOf(tx: WorkTx) {
   const [n] = await tx.query<Record<"files" | "waiting" | "pages" | "open" | "finished", number>>(
     `select (select count(*)::int from hub_file f where f.customer_id = current_customer() and f.shown) as files,
             (select count(*)::int from customer_case c join case_state s on s.case_id = c.id and s.until is null where s.kind = 'resting') as waiting,
-            (select count(*)::int from case_page p) as pages,
+            (select count(*)::int from case_page p where p.opened in ('content', 'part')) as pages,
             (select count(*)::int from customer_case c join case_state s on s.case_id = c.id and s.until is null where s.kind <> 'closed') as open,
             (select count(distinct r.case_id)::int from case_run r where r.state = 'done' and r.goal = 'file') as finished`,
   );
@@ -171,14 +171,14 @@ export async function systemOf(tx: WorkTx) {
     ],
     newfleet: [
       {
-        text: "dosya yeniden bakılmak için bekliyor ve bir gecede taranabilir",
+        text: "dosya beklemede ve topluca yeniden bakılabilir",
         n: n.waiting,
         to: to("/dosyalar"),
       },
       { text: "sayfa bugüne kadar sırayla okundu", n: n.pages, to: to("/performans") },
     ],
     newkeep: [
-      { text: "sayfanın metni bugün bizim sunucumuzda duruyor", n: n.pages, to: null },
+      { text: "sayfanın kaydı bugün bizim sunucumuzda duruyor", n: n.pages, to: null },
       { text: "yer giriş istediği için bugün kapalı", n: closed, to: to("/yapilandirma") },
     ],
   };

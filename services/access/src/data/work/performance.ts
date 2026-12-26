@@ -118,12 +118,13 @@ export async function performanceOf(tx: WorkTx, team: Team) {
                  where z.n = (select max(y.n) from case_score y where y.run_id = z.run_id and y.stage = z.stage)),
           g as (
             select 'scope' as gate, r.id, not (r.reason is not distinct from 'rule' and not exists (select from z where z.run_id = r.id)) as passed, false as asked, null as why from r where r.started_at is not null
-            union all select 'quick', z.run_id, not (z.outcome in ('under_line', 'stopped')), false, z.outcome from z where z.stage = 'card'
+            union all select 'quick', z.run_id, coalesce(w.state = 'passed', z.outcome not in ('under_line', 'stopped')), w.state is not null, z.outcome
+                         from z left join work_gate w on w.run_id = z.run_id and w.gate = 'quick' and w.state <> 'withdrawn' where z.stage = 'card'
             union all select 'score', z.run_id, z.outcome in ('passed', 'one_answer'), z.outcome = 'passed', z.outcome from z join r on r.id = z.run_id and r.state = 'done' where z.stage = 'file'
             union all select n.message ->> 'gate', n.run_id, true, false, null from case_step n join r on r.id = n.run_id
                        where n.message ->> 'gateSaid' = 'passed' and n.message ->> 'gate' <> 'quick'
             union all select w.gate, w.run_id, w.state = 'passed', true, w.reason from work_gate w join r on r.id = w.run_id where w.state <> 'withdrawn' and w.gate <> 'quick'
-            union all select r.detail, r.id, false, false, null from r where r.reason = 'gate' and not exists (select from work_gate w where w.run_id = r.id)
+            union all select r.detail, r.id, false, false, null from r where r.reason = 'gate' and r.detail <> 'quick' and not exists (select from work_gate w where w.run_id = r.id)
             union all select 'spend', r.id, r.reason is distinct from 'money', r.reason is not distinct from 'money', null from r where r.started_at is not null)
      select gate, count(distinct id)::int as seen, count(distinct id) filter (where passed)::int as passed,
             (count(distinct id) - count(distinct id) filter (where passed))::int as stopped, count(distinct id) filter (where asked)::int as asked,
