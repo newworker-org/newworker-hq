@@ -37,7 +37,7 @@ export function Table<T>({
   columns: Column<T>[];
   keyOf: (row: T) => string;
   /** Where a row leads. */
-  to?: (row: T) => { to: string; search?: Search; label: string } | null;
+  to?: (row: T) => { to: string; search?: Search; label: string; open?: () => void } | null;
   /** What the table holds, read out. */
   label: string;
   /** The product a row belongs to: its bars and its live words take that colour. */
@@ -82,6 +82,7 @@ export function Table<T>({
                       to={goal.to}
                       search={goal.search}
                       label={goal.label}
+                      open={goal.open}
                       className="block min-w-0 -outline-offset-2 after:absolute after:inset-0"
                     >
                       {column.cell(row)}

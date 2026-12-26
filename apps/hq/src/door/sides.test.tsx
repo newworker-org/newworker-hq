@@ -79,9 +79,9 @@ describe("a person with both sides", () => {
 
   it("goes to the Panel under the same bar, and each side is found where it was left", async () => {
     const { history, user } = open(HOME);
-    await user.click(await screen.findByRole("tab", { name: "Plan" }));
+    await user.click(await screen.findByRole("link", { name: "Plan" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeTruthy();
-    expect(look()).toBe("light");
+    expect(look()).toBe("dark");
     await press(user, /^Beyin/);
     await waitFor(() => expect(history.location.pathname).toBe(`${PANEL}/today`));
     await waitFor(() => expect(look()).toBe("dark"));
@@ -93,7 +93,7 @@ describe("a person with both sides", () => {
     await press(user, /^İş birliğimiz/);
     expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeTruthy();
     expect(history.location.pathname).toBe(`${HOME}/plan`);
-    expect(look()).toBe("light");
+    expect(look()).toBe("dark");
     await press(user, /^Beyin/);
     await waitFor(() => expect(history.location.pathname).toBe(`${PANEL}/teams`));
     // The browser's own "back" goes over the switch too.

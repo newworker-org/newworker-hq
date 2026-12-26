@@ -37,12 +37,15 @@ export function TheirBar({
   frame: { company, me, sides },
   at,
   address,
+  before,
   children,
 }: {
   frame: HubFrame;
   at: Side;
   /** The whole address of the page under the bar: where the switch comes back to. */
   address: string;
+  /** The button of the menu on a phone. */
+  before?: ReactNode;
   children?: ReactNode;
 }) {
   const { history } = useRouter();
@@ -63,6 +66,7 @@ export function TheirBar({
       })}
       onSide={(side) => history.push(goal(side))}
       onSignOut={() => leave(queries)}
+      before={before}
     >
       {children}
     </Bar>

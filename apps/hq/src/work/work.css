@@ -1,7 +1,8 @@
 /* The workspace: the hub's dark look (hub/hub.css), a step denser, because people work in it all day. No colour is
    named here (design/workspace.md). */
 
-[data-desk] {
+:root[data-desk][data-look] {
+  --nw-wait-soft: var(--color-grey-2);
   --text-name: 14px;
   --text-body: 14px;
   --text-lbl: 13px;
@@ -62,4 +63,10 @@
   [data-desk] .logo-ground {
     background: var(--color-grey-1);
   }
+}
+
+/* The house is square: the lines of a sign end and turn square too. */
+[data-desk] svg.lucide {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }

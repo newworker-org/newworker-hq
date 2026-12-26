@@ -2,10 +2,10 @@
 
 export const W = {
   title: "Giriş",
-  signIn: "Giriş yapın",
+  signIn: "Giriş",
   signInHelp: "E-posta adresinizi yazın. Size 6 haneli bir kod gönderelim.",
-  invited: (company: string) => `${company} Beyni hazır`,
-  invitedHelp: "Davet edildiğiniz e-posta adresini yazın. Size 6 haneli bir kod gönderelim.",
+  invited: (company: string) => `${company} için davet edildiniz`,
+  invitedHelp: "Davetin geldiği e-posta adresini yazın. Size 6 haneli bir kod gönderelim.",
   email: "E-posta",
   sendCode: "Kod gönder",
   badEmail: "Bu bir e-posta adresine benzemiyor.",
@@ -14,11 +14,12 @@ export const W = {
     `${email} adresine, kayıtlıysa, bir kod gönderdik. Kod 10 dakika geçerlidir.`,
   newCode: "Yeni kod gönder",
   newCodeIn: (seconds: number) => `Yeni kod gönder, ${seconds} sn`,
-  code: "Kod",
+  code: "6 haneli kod",
   enter: "Giriş yap",
   otherEmail: "Başka bir adres yaz",
   codeShape: "Kod 6 rakamdır.",
-  wrong: "Kod yanlış ya da süresi dolmuş. Yeniden deneyin ya da yeni kod isteyin.",
+  wrong:
+    "Bu kod geçerli değil: yanlış yazılmış, süresi dolmuş ya da kullanılmış olabilir. Yeniden yazın ya da yeni kod isteyin.",
   // "until" is the lock's end in the viewer's own clock, "HH:MM" with its suffix (until() below).
   locked: (until: string) =>
     `Çok fazla yanlış kod. Bu adres 15 dakika kilitli. ${until} sonra yeniden deneyin.`,

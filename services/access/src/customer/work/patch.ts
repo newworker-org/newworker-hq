@@ -20,7 +20,11 @@ const switched = <T extends { key: string; on?: boolean | undefined }>(
     return (to ? rest : { ...rest, on: false }) as T;
   });
 
-export function patched(file: VersionFile, patch: WorkPatch): VersionFile {
+/** Who said "Doğru", and on which day. A look at the settings names nobody: only what is kept has to. */
+export type Said = { by: string; on: string };
+const NOBODY: Said = { by: "Siz", on: "2000-01-01" };
+
+export function patched(file: VersionFile, patch: WorkPatch, said = NOBODY): VersionFile {
   const { team, profile } = file;
   const line = patch.line ?? team.limits.line;
   const { limits } = patch;
@@ -95,7 +99,11 @@ export function patched(file: VersionFile, patch: WorkPatch): VersionFile {
         const to = patch.assumptions?.[l.key];
         if (!to) return [l];
         if (to.state === "rejected") return [];
-        return [{ ...l, says: to.says ?? l.says, status: to.state }];
+        const says = to.says ?? l.says;
+        if (to.state === "guess") return [{ ...l, says, status: to.state }];
+        // One that was right before, word for word, keeps who said so first.
+        if (l.status === "confirmed" && says === l.says) return [l];
+        return [{ ...l, says, status: to.state, confirmed_by: said.by, confirmed_on: said.on }];
       }),
       ...(patch.never
         ? {

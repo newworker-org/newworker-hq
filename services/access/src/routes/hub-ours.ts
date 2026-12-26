@@ -1,7 +1,7 @@
 // Our side of the customer's hub (docs/contracts/api.md, "Our side of the hub"), behind our own sign-in:
 //
 //   GET  /api/customers                          every customer, by name
-//   GET  /api/customers/:short/hub/frame, home, plan, stages/:no, people, changes
+//   GET  /api/customers/:short/hub/frame, home, plan, stages/:no, people, requests, documents, results, changes
 //                                                what the customer reads, and beside it what only we see
 //   GET  /api/customers/:short/hub/setup         who may sign in, who of us is there, and the settings
 //   GET  /api/customers/:short/hub/files/:no     a file, also one that is not shown yet
@@ -13,6 +13,7 @@
 import {
   HUB_OURS_ACTS,
   type HubOursRefusal,
+  hubDocuments,
   hubOursChanges,
   hubOursCustomers,
   hubOursFrame,
@@ -21,6 +22,8 @@ import {
   hubOursPlan,
   hubOursSetup,
   hubOursStage,
+  hubRequests,
+  hubResults,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -39,6 +42,9 @@ import {
 } from "../data/hub/ours/reads.js";
 import { oursSetup } from "../data/hub/ours/setup.js";
 import { OursRefused, type OursTx } from "../data/hub/ours/tx.js";
+import { documents } from "../data/hub/papers.js";
+import { requests } from "../data/hub/requests.js";
+import { results } from "../data/hub/results.js";
 import type { Platform } from "../platform/types.js";
 import { accessRoutes } from "./hub-ours-access.js";
 import { type InOursHub, inOurs, oursOnly, refused } from "./hub-ours-door.js";
@@ -72,6 +78,10 @@ export function hubOursRoutes(platform: Platform) {
   hub.get("/home", async (c) => c.json(hubOursHome.parse(await reads(c, oursHome))));
   hub.get("/plan", async (c) => c.json(hubOursPlan.parse(await reads(c, oursPlan))));
   hub.get("/people", async (c) => c.json(hubOursPeople.parse(await reads(c, oursPeople))));
+  // The same three pages as the customer has them: what waits, what was handed over, what was measured.
+  hub.get("/requests", async (c) => c.json(hubRequests.parse(await reads(c, requests))));
+  hub.get("/documents", async (c) => c.json(hubDocuments.parse(await reads(c, documents))));
+  hub.get("/results", async (c) => c.json(hubResults.parse(await reads(c, results))));
   hub.get("/changes", async (c) => c.json(hubOursChanges.parse(await reads(c, oursChanges))));
   hub.get("/setup", async (c) => c.json(hubOursSetup.parse(await reads(c, oursSetup))));
   hub.get("/stages/:no", async (c) => {

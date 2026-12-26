@@ -1,26 +1,29 @@
-// The frame of the customer's pages: the bar both sides share, the hub's seven pages as tabs, the page, and over all of
-// it the windows. Who the person is, their company and what they may open come from the service (HubFrame), which reads
+// The frame of the customer's pages: the bar and the menu as in the workspace, the page, and over all of it the windows. Who the person is, their company and what they may open come from the service (HubFrame), which reads
 // them from the sign-in, never from the address.
 
 import type { HubFrame as HubFrameData } from "@hq/contracts";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { type ComponentType, useEffect } from "react";
-import { signOut } from "../door/api.js";
+import {
+  CalendarDays,
+  ChartNoAxesColumn,
+  ChartNoAxesGantt,
+  FileText,
+  LayoutGrid,
+  type LucideIcon,
+  MessageSquare,
+  Users,
+} from "lucide-react";
+import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { Button } from "../ui/parts/Button.js";
 import { PageEmpty, PageLoading } from "../ui/parts/PageState.js";
-import { Tabs } from "../ui/parts/Tabs.js";
-import { WindowLayer, windows } from "../ui/parts/Window.js";
+import { WindowLayer } from "../ui/parts/Window.js";
+import { MenuButton, MenuGroup, MenuLine, Side, Sign } from "../work/kit/Menu.js";
+import { Word } from "../work/kit/Say.js";
 import { codeOf, frameQuery, sayFailure } from "./api.js";
-import { Bar, type Side } from "./Bar.js";
-import { forgetTyped } from "./kept.js";
 import { useLeft } from "./left.js";
-import { useLook } from "./look.js";
-import { useNarrow } from "./narrow.js";
-import { outside, useHrefs, useHubNav } from "./nav.js";
+import { useDesk } from "./look.js";
 import { pageAt, place } from "./place.js";
-import { SideTabs } from "./SideTabs.js";
-import { outbox } from "./sending.js";
 import { TheirBar } from "./TheirBar.js";
 import { useTools } from "./tools.js";
 import { HubWindows } from "./Windows.js";
@@ -47,14 +50,17 @@ export function usePageTitle(name: string) {
 }
 
 /** `Top`: another bar than the customer's own, on our side. */
-export function HubFrame({ Top }: { Top?: ComponentType<{ frame: HubFrameData }> }) {
+export function HubFrame({
+  Top,
+}: {
+  Top?: ComponentType<{ frame: HubFrameData; menu: ReactNode }>;
+}) {
   const tools = useTools();
   const frame = useQuery(frameQuery);
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const href = useHrefs();
-  const nav = useHubNav();
+  const [menu, setMenu] = useState(false);
   const left = useLeft();
-  useLook("light");
+  useDesk();
 
   if (left) return null;
   if (!frame.data) {
@@ -84,20 +90,26 @@ export function HubFrame({ Top }: { Top?: ComponentType<{ frame: HubFrameData }>
       </div>
     );
   }
+  const open = <MenuButton onPress={() => setMenu(true)} />;
+  const waits = tools ? 0 : (frame.data.sides.hub?.waits ?? 0);
   return (
-    <div className="relative flex h-full flex-col overflow-clip" data-frame="hub">
+    <div className="relative flex h-full flex-col overflow-clip bg-night" data-frame="hub">
       {Top ? (
-        <Top frame={frame.data} />
+        <Top frame={frame.data} menu={open} />
       ) : (
-        <TheirBar frame={frame.data} at="hub" address={`${place().base}${path}`} />
+        <TheirBar frame={frame.data} at="hub" address={`${place().base}${path}`} before={open} />
       )}
-      <PageTabs path={path} go={nav.page} />
-      <main
-        tabIndex={-1}
-        className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
-      >
-        <Outlet />
-      </main>
+      <div className="relative flex min-h-0 flex-1">
+        <Side open={menu} onClose={() => setMenu(false)}>
+          {(onGo) => <HubMenu path={path} waits={waits} onGo={onGo} />}
+        </Side>
+        <main
+          tabIndex={-1}
+          className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
+        >
+          <Outlet />
+        </main>
+      </div>
       {tools && <tools.Waiting />}
       <WindowLayer follow={false} />
       {tools ? <tools.Windows /> : <HubWindows />}
@@ -105,17 +117,31 @@ export function HubFrame({ Top }: { Top?: ComponentType<{ frame: HubFrameData }>
   );
 }
 
-/** The seven pages, as tabs under the bar. */
-function PageTabs({ path, go }: { path: string; go: (to: string) => void }) {
-  const href = useHrefs();
+const SIGNS: Record<PageKey, LucideIcon> = {
+  home: LayoutGrid,
+  plan: ChartNoAxesGantt,
+  meetings: CalendarDays,
+  results: ChartNoAxesColumn,
+  requests: MessageSquare,
+  documents: FileText,
+  people: Users,
+};
+
+/** The seven pages, where the workspace has its own. The number is what waits for this person. */
+function HubMenu({ path, waits, onGo }: { path: string; waits: number; onGo?: () => void }) {
   const all = pages();
   const at = all.findLast((p) => path === p.to || path.startsWith(`${p.to}/`))?.to ?? pageAt();
   return (
-    <SideTabs
-      items={all.map((p) => ({ label: p.label, href: href(p.to) }))}
-      value={href(at)}
-      onChange={(next) => go(all.find((p) => href(p.to) === next)?.to ?? pageAt())}
-      label={W.pages}
-    />
+    <nav aria-label={W.pages} className="flex min-h-0 flex-1 flex-col overflow-auto py-4">
+      <MenuGroup>
+        {all.map(({ key, to, label }) => (
+          <MenuLine key={key} to={to} here={to === at} onGo={onGo}>
+            <Sign of={SIGNS[key]} />
+            <span className="flex-1">{label}</span>
+            {key === "home" && waits > 0 && <Word tone="waits">{waits}</Word>}
+          </MenuLine>
+        ))}
+      </MenuGroup>
+    </nav>
   );
 }

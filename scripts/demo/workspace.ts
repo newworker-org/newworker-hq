@@ -26,6 +26,7 @@ import { type CustomerTx, inCustomer } from "../../services/access/src/data/cust
 import type { Look } from "../../services/access/src/pages/types.js";
 import type { DbPool } from "../../services/access/src/platform/types.js";
 import { addressAt, type Brand, brand, dayOf, pageAddress } from "./brand-files.js";
+import { addNewCompany, NEW_COMPANY } from "./new-company.js";
 
 const TEAM = join(import.meta.dirname, "team", "2026-11-10-1");
 const LOGOS = join(import.meta.dirname, "logos");
@@ -761,6 +762,16 @@ export async function fillWorkspace(stage: Stage): Promise<void> {
     },
   ];
   for (const t of stories) await tell(s, t);
+
+  // A second customer, on its first day: the team is loaded and the set-up waits for its manager.
+  const fresh = await addNewCompany(client, ours);
+  const renamed: VersionFile = {
+    ...first,
+    profile: JSON.parse(JSON.stringify(first.profile).replaceAll(SHORT, NEW_COMPANY.short)),
+  };
+  await s.db.loadTeam({
+    ...{ productId: fresh.productId, folder: "2026-11-10-1", version: renamed, who: ours },
+  });
 }
 
 /** The team with another line: the gates of the quick look and of the score say the same number. */

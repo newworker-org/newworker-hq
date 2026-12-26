@@ -6,6 +6,7 @@ import { Home } from "./pages/Home.js";
 import { Report } from "./report/Report.js";
 import { RunPage } from "./run/RunPage.js";
 import { Config } from "./setup/Config.js";
+import { First } from "./setup/First.js";
 import { Start } from "./setup/Start.js";
 import { Cases } from "./team/Cases.js";
 import { Outputs } from "./team/Outputs.js";
@@ -18,6 +19,7 @@ export const PAGES: [path: string, page: () => ReactNode][] = [
   ["/ekipler/$team/yapilandirma", Config],
   ["/ekipler/$team/yapilandirma/$section", Config],
   ["/", Home],
+  ["/kurulum", First],
   ["/ekipler/$team", Overview],
   ["/ekipler/$team/dosyalar", Cases],
   ["/ekipler/$team/dosyalar/$no", CasePage],

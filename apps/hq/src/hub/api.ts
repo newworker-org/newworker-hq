@@ -13,6 +13,8 @@
 //   GET  /api/c/hub/calendar           whether I have a private calendar address
 //   GET  /api/c/hub/requests           the list, and how soon we answer
 //   GET  /api/c/hub/requests/<no>      one request whole
+//   GET  /api/c/hub/documents          the papers, the guides, and files that belong to nothing else
+//   GET  /api/c/hub/results            the agreed measures, and the hours they give back
 //   GET  /api/c/hub/files/<no>         a file, always as a download
 //   PUT  /api/c/hub/files/<id>         the bytes of a file that add_file has told of
 //   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body and its answer
@@ -25,10 +27,12 @@ import {
   type HubAct,
   type HubRefusal,
   hubCalendar,
+  hubDocuments,
   hubFileSent,
   hubMeetingSearch,
   hubRequest,
   hubRequests,
+  hubResults,
 } from "@hq/contracts";
 import {
   type QueryClient,
@@ -93,6 +97,14 @@ export const peopleQuery = queryOptions({
 export const requestsQuery = queryOptions({
   queryKey: [KEY, "requests"],
   queryFn: ({ signal }) => ask(hubRequests, hub("requests"), undefined, signal),
+});
+export const documentsQuery = queryOptions({
+  queryKey: [KEY, "documents"],
+  queryFn: ({ signal }) => ask(hubDocuments, hub("documents"), undefined, signal),
+});
+export const resultsQuery = queryOptions({
+  queryKey: [KEY, "results"],
+  queryFn: ({ signal }) => ask(hubResults, hub("results"), undefined, signal),
 });
 export const requestQuery = (no: number) =>
   queryOptions({

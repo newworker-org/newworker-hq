@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import type { Side } from "../door/paths.js";
 import { look, press } from "../ui/parts/state.js";
-import { BAR_LOOK } from "./look.js";
+import { LOOK } from "./look.js";
 import { CompanyMark, type Person } from "./People.js";
 import { PersonMenu } from "./PersonMenu.js";
 import { W } from "./words.js";
@@ -39,7 +39,7 @@ export function Bar({
 }) {
   return (
     <header
-      data-look={BAR_LOOK}
+      data-look={LOOK}
       data-hub-bar=""
       className="relative z-30 flex h-12 flex-none items-center gap-2 border-b border-grey-2 bg-night pr-3.5 text-paper max-rail:gap-1.5 max-rail:pr-3"
     >

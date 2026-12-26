@@ -4,7 +4,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Button } from "../../ui/parts/Button.js";
-import { PageEmpty, PageLoading } from "../../ui/parts/PageState.js";
+import { PageEmpty } from "../../ui/parts/PageState.js";
+import { Waits } from "../../work/kit/Ask.js";
 import { codeOf, frameQuery, sayFailure } from "../api.js";
 import { dayName, dayNumber, monthOf } from "../dates.js";
 import { W } from "../words.js";
@@ -61,7 +62,7 @@ export function Reading({ query, blocks }: { query: UseQueryResult; blocks: stri
           }
         />
       ) : (
-        <PageLoading blocks={blocks} />
+        <Waits rows={blocks.length * 3} />
       )}
     </div>
   );
@@ -70,9 +71,9 @@ export function Reading({ query, blocks }: { query: UseQueryResult; blocks: stri
 const LEAF = {
   plain: "border-grey-3 bg-grey-1 text-paper",
   quiet: "border-grey-2 bg-night text-grey-5",
-  wait: "border-transparent bg-(--nw-wait-soft) text-(--nw-wait-word)",
-  good: "border-transparent bg-(--nw-good-soft) text-(--nw-good-word)",
-  meet: "border-transparent bg-(--nw-meet-soft) text-(--nw-meet-word)",
+  wait: "border-(--nw-wait-word) text-(--nw-wait-word)",
+  good: "border-grey-3 text-(--nw-good-word)",
+  meet: "border-grey-3 text-paper",
 };
 /** A day as a leaf of a calendar. The colour says what kind of day it is, the words say it too. */
 export function Leaf({
@@ -86,7 +87,7 @@ export function Leaf({
 }) {
   return (
     <span
-      className={`grid flex-none place-items-center content-center border ${LEAF[look]} ${large ? "h-32 w-full gap-0.5" : "h-16 w-16"}`}
+      className={`grid flex-none place-items-center content-center border ${LEAF[look]} ${large ? "h-32 w-full gap-0.5" : "size-12"}`}
     >
       <span className={large ? "" : "num"}>{monthOf(day)}</span>
       <b className={`font-medium ${large ? "text-figure leading-none" : "text-head leading-none"}`}>

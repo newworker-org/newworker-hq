@@ -6,7 +6,9 @@ import {
   type WorkPatch,
   type WorkPlanIn,
   workConfig,
+  workPeople,
   workPlan,
+  workSetup,
   workStarted,
   workTry,
 } from "@hq/contracts";
@@ -17,6 +19,8 @@ import { read, refusalOf, useSend } from "../api.js";
 import { failure } from "../words.js";
 import { applied, problemOf, tidy } from "./patch.js";
 
+export const setupQuery = read(workSetup, "setup");
+export const peopleQuery = read(workPeople, "people");
 export const configQuery = (team: string) => read(workConfig, `teams/${team}/config`);
 
 /** Why the service said no: its own sentence where it sent one. */

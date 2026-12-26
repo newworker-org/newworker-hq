@@ -119,7 +119,7 @@ export function Rules() {
 }
 
 type Company = WorkSettings["never"][number];
-function Companies({
+export function Companies({
   list,
   asks,
   add,

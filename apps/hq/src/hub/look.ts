@@ -1,18 +1,28 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 export type Look = "light" | "dark";
 
 /**
- * The colour of the bar both sides share. One setting: the bar keeps it when a person switches, so it does not change
- * under the hand. Dark follows the board; "light" is the other choice (not ruled yet, 25 Dec 2026).
+ * The look of everything a customer sees behind the sign-in: the workspace, İş birliğimiz, the bar over both. One
+ * setting: dark for now. The light values stay in hub.css, for the switch that comes later.
  */
-export const BAR_LOOK: Look = "dark";
+export const LOOK: Look = "dark";
 
-/** The look of the page under the bar (hub.css): the hub is light, the Panel is dark. Menus and tips take it too. Null: the HQ's own. */
+/** Names the look on the page (hub.css). Menus and tips take it too. Null: the HQ's own. */
 export function useLook(look: Look | null) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (look) root.setAttribute("data-look", look);
     return () => root.removeAttribute("data-look");
   }, [look]);
+}
+
+/** The workspace and the hub are one house: the same look, and the same sizes (work/work.css, data-desk). */
+export function useDesk() {
+  useLook(LOOK);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-desk", "");
+    return () => root.removeAttribute("data-desk");
+  }, []);
 }

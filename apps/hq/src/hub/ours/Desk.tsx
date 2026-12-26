@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { H1 } from "../../ui/bits.js";
 import { look, press } from "../../ui/parts/state.js";
 import { usePageTitle } from "../Frame.js";
-import { useLook } from "../look.js";
+import { useDesk } from "../look.js";
 import { CompanyMark } from "../People.js";
 import { Quiet, Reading } from "../windows/bits.js";
 import { customersQuery } from "./api.js";
@@ -15,7 +15,7 @@ import { O } from "./words.js";
 
 export function Desk() {
   usePageTitle(O.all);
-  useLook("light");
+  useDesk();
   const query = useQuery(customersQuery);
   return (
     <main className="mx-auto grid w-full max-w-240 content-start gap-6 px-4.5 py-6 max-rail:p-4">
