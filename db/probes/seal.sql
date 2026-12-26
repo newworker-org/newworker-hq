@@ -4275,7 +4275,7 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
   -- 0067 adds danger_clear, the door of Boşalt and Yeniden kur (p704 to p709 hold it).
   -- 0086 adds ask_room, a customer's Ask reserve weighed under the Brain's Ask lock (p772 to p774 hold it).
   -- 0108 adds customer_door, which sides a session opens, and hub_invitation_find, what an invitation's link says (p806, p817). 0112 adds customer_panel_open (p836). 0115 adds work_door, the workspace's, and a manager's two acts on people (p843, p844).
-  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, customer_panel_open, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact, work_door, work_invite, work_role_change');
+  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, customer_panel_open, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact, work_ask, work_door, work_invite, work_role_change');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
@@ -7062,6 +7062,13 @@ select pg_temp.same('p843 the workspace''s door names the company, the person an
     $q$ours>insert into customer_access (customer_id, person_id, their_person, hub, panel, work_role) values (#A#, '00000000-0000-0000-0000-0000010800a3', '00000000-0000-0000-0000-0000010801a3', false, false, null)$q$,
     $q$ours>update customer_access set work_role = 'manager' where id = '00000000-0000-0000-0000-0000011502a2'$q$]),
   'a0/a1/manager a2/decider 0 0 0 0 0 42501 0 1 0 customer_access_opens 42501');
+select pg_temp.same('p844b a wish from the workspace is a request of the person who pressed, in their own company, written once while it is open; no session and no right write none',
+  pg_temp.workspace(array[
+    $q$app-b1>select work_ask('Örnek istek', 'Örnek metin', '/c/alan/sistem/newmill')$q$, $q$ours>select work_ask('Örnek istek', 'Örnek metin', '/c/alan/sistem/newmill')$q$,
+    $q$app-a9>select work_ask('Örnek istek', 'Örnek metin', '/c/alan/sistem/newmill')$q$, $q$app-a8>select work_ask('Örnek istek', 'Örnek metin', '/c/alan/sistem/newmill')$q$,
+    $q$ours>select count(*) || '/' || bool_and(who = 'theirs:' || from_person) from hub_request where page = '/c/alan/sistem/newmill'$q$,
+    $q$oursb>select count(*) from hub_request where page = '/c/alan/sistem/newmill'$q$]),
+  '42501 42501 true false 1/true 0');
 select pg_temp.same('p844 a manager invites into the workspace of their own company only and gives another person a role, never themselves; a decider does neither; the invitation makes the access it names, and a new role shuts the old sign-in',
   pg_temp.workspace(array[
     $q$app-a9>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$app-b1>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$ours>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$,

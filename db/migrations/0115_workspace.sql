@@ -231,6 +231,18 @@ begin
   return had.id is not null;
 end $$;
 
+-- 0113's: a person of the workspace writes into that one company too, and no other.
+create or replace function hub_own_company(p_customer uuid) returns void language plpgsql stable
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if public.session_named() and p_customer is distinct from public.hub_customer() then
+    if current_user <> 'hq_hub' and exists (select from public.work_door() d where d.customer_id = p_customer) then
+      return;
+    end if;
+    raise exception 'a customer writes into its own hub only' using errcode = '42501';
+  end if;
+end $$;
+
 -- 0110's, for a person who has the workspace and not the hub: a request is theirs too.
 create or replace function hub_request_rules() returns trigger language plpgsql
   set search_path = pg_catalog, public, pg_temp as $$
