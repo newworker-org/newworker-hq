@@ -96,8 +96,23 @@ export async function takeAddress(
   const sending = good<{ name: string; enabled: boolean }[]>(await to("the mails", path));
   const ours = sending.find((s) => s.name === place.host);
   if (ours && !ours.enabled) throw new Stop(`Sending mails from ${place.host} is switched off`);
-  // The host alone. The zone, where the office mail runs, is never named here (test-copy-place.ts).
-  if (!ours) good(await to("the mails", path, "POST", { name: place.host }));
+  if (!ours) {
+    // The host alone. The zone, where the office mail runs, is never named here (test-copy-place.ts). And Cloudflare
+    // says first what it would write: a record anywhere but below the host ends the deploy.
+    const would = good<{ records?: { name?: string }[] }>(
+      await to("what the mails need", `${path}/preview`, "POST", { name: place.host }),
+    ).records;
+    const below = ({ name = "@" }: { name?: string }) => {
+      const whole =
+        name === place.zone || name.endsWith(`.${place.zone}`) ? name : `${name}.${place.zone}`;
+      return whole.endsWith(`.${place.host}`);
+    };
+    if (!would?.length || !would.every(below))
+      throw new Stop(
+        `Cloudflare would write mail records outside ${place.host}, where the office mail runs. Nothing was changed`,
+      );
+    good(await to("the mails", path, "POST", { name: place.host }));
+  }
   return { account, mailIsNew: !ours };
 }
 

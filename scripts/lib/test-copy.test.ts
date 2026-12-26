@@ -90,13 +90,23 @@ describe("the app's address", () => {
     ourSide: "closed",
   } as const;
   const domain = (
-    has: { account?: string; holder?: string; records?: string[]; mail?: boolean } = {},
+    has: {
+      account?: string;
+      holder?: string;
+      records?: string[];
+      mail?: boolean;
+      would?: string[];
+    } = {},
   ) => {
     const { cf } = cloudflare({ subdomain: "ornek-ad" });
     const sent: unknown[] = [];
     const ok = (result: unknown) => Response.json({ success: true, errors: [], result });
     const fetcher: typeof fetch = async (input, init) => {
       const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/subdomains/preview")) {
+        const would = has.would ?? ["cf-bounce.app.ornek.example", "_dmarc.app"];
+        return ok({ errors: [], records: would.map((name) => ({ name, type: "TXT" })) });
+      }
       if (init?.method === "POST") {
         sent.push([pathname, JSON.parse(String(init.body))]);
         return ok({ tag: "x" });
@@ -135,6 +145,9 @@ describe("the app's address", () => {
     ["a record made by hand", { records: ["app.ornek.example"] }, /has records already/],
     ["a domain of another account", { account: "other" }, /not in this account/],
     ["mails switched off", { mail: false }, /switched off/],
+    ["a mail rule for the whole domain", { would: ["_dmarc.ornek.example"] }, /office mail/],
+    ["a mail record of the domain", { would: ["cf-bounce.app.ornek.example", "@"] }, /office mail/],
+    ["no word on what would be written", { would: [] }, /office mail/],
   ])("%s ends the deploy before anything is written", async (_, has, why) => {
     const { sent, take } = domain(has);
     await expect(take()).rejects.toThrow(why);

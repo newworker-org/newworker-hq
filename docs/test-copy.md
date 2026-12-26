@@ -26,7 +26,7 @@ The app online, for us to look at: one container, one Worker called `hq-test`, o
 `.github/workflows/test-copy.yml` runs after each merge into our branch that changes something the copy is made of. Before the keys are there it says so and ends green. The steps are in `scripts/test-copy.ts`, in this order:
 
 1. **The keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
-2. **The address** (`infra/test/address.yaml`). When somebody else's record or Worker stands there, the job ends. Then it lets Cloudflare send mails from `app.newworker.ai`, and from nothing else. That writes a few records under `app.newworker.ai`. The domain's own mail records, on which the office mail runs, are never touched.
+2. **The address** (`infra/test/address.yaml`). When somebody else's record or Worker stands there, the job ends. Then it lets Cloudflare send mails from `app.newworker.ai`, and from nothing else. That writes a few records under `app.newworker.ai`. Cloudflare is asked first what it would write, and a record anywhere else ends the job. The domain's own mail records, on which the office mail runs, are never touched.
 3. **The database.** An empty one is filled in one piece (`scripts/lib/test-copy-first.ts`): the tables and the invented customers are made in a database beside the job and sent over, because 20,000 small steps to Frankfurt would take longer than half an hour. A later deploy only adds what is new. The logins' passwords are worked out from the owner's, so they stay the same.
 4. **The image is built and the Worker goes online.** It gets two secrets: the page's own database logins.
 5. **A visit as a stranger:** the sign-in page must be there, and everything else must say no. If not, the job fails.
@@ -84,7 +84,7 @@ They stand in GitHub, in the environment `test`, which only the branch `claude/p
 
 | Name | What it is |
 | --- | --- |
-| `TEST_CLOUDFLARE_API_TOKEN` | a token for one account and one domain. On the account: Workers Scripts (Edit), Containers (Edit). On the domain `newworker.ai`: Zone (Read), DNS (Read), Workers Routes (Edit), Email Sending (Edit) |
+| `TEST_CLOUDFLARE_API_TOKEN` | a token for one account and one domain. On the account: Workers Scripts (Edit), Containers (Edit), Email Sending (Edit). On the domain `newworker.ai`: Zone (Read), DNS (Read), Workers Routes (Edit) |
 | `TEST_DATABASE_URL` | the address of an empty Neon project: Postgres 18, Frankfurt, "Connection pooling" off |
 | `TEST_PERSON_EMAIL` | who signs in, as all five people |
 | `TEST_ANTHROPIC_API_KEY` | later: a key of the workspace `hq-test`, which has its own limit |
