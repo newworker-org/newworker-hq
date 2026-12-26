@@ -59,8 +59,11 @@ function All({ meetings }: { meetings: HubMeetingShort[] }) {
   const narrow = useNarrow();
   const [picked, pick] = useState<string | null>(null);
   // The next one first; the past from the newest.
-  const coming = meetings.filter((one) => one.state === "planned").reverse();
-  const past = meetings.filter((one) => one.state !== "planned");
+  // One whose day has gone is past, also while nobody has written that it was held.
+  const toCome = (one: HubMeetingShort) =>
+    one.state === "planned" && placeInTime(one.starts_at).day >= today;
+  const coming = meetings.filter(toCome).reverse();
+  const past = meetings.filter((one) => !toCome(one));
   // The calendar opens on the month of the next one, so that the two beside each other say the same.
   const next = coming[0];
   const month = picked ?? (next ? placeInTime(next.starts_at).day : today).slice(0, 7);

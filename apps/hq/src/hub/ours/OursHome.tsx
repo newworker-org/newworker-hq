@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../../ui/parts/Button.js";
 import { Menu } from "../../ui/parts/Menu.js";
-import { type HubWindow, stageWindow } from "../address.js";
+import type { HubWindow } from "../address.js";
 import { dayMonth, daysBetween, placeInTime } from "../dates.js";
 import { WaitCard } from "../Home.js";
 import { useHubNav } from "../nav.js";

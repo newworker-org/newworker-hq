@@ -41,6 +41,7 @@ import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
 import { whyNot } from "./guard.js";
+import { NEW_COMPANY } from "./new-company.js";
 import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
 import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 
@@ -329,6 +330,9 @@ async function demo() {
     );
     say(`The customer's workspace: http://127.0.0.1:${port}/c/alan, as`);
     for (const p of WORK_PEOPLE) say(`  ${p.email} (${p.says})`);
+    say(
+      `A customer on its first day: http://127.0.0.1:${port}/c/alan/kurulum, as ${NEW_COMPANY.person.email}`,
+    );
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
     say(`Our side of it: http://127.0.0.1:${port}/musteriler`);
     say(`With the dashboard beside it: ${BOTH_SIDES.person}.`);

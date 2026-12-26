@@ -577,7 +577,7 @@ describe("the source", () => {
       'hub/Bar.tsx: className="num grid h-4.5 min-w-4.5 place-items-center bg-yellow px-1 font-medium text-(--nw-on-yellow)"',
       // The mark of a stage that waits for the customer's answer (needs you).
       'hub/Mark.tsx: box: "fill-yellow stroke-(color:--nw-on-yellow) stroke-2",',
-      'hub/People.tsx: ? "bg-yellow text-(--nw-on-yellow)"',
+      'hub/People.tsx: person.side === "ours" ? "bg-yellow text-(--nw-on-yellow)" : "bg-grey-2 text-grey-6"',
       // The Map's Durum (B2): the swatch and the dots of a fact whose question waits for the person, "Size soruluyor" (needs you).
       "map/look.ts:138",
       // The job page (A2.3): the square of a step that runs now (alive) or waits for the person (needs you).

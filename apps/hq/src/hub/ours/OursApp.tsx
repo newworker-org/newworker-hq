@@ -12,9 +12,7 @@ import { Button } from "../../ui/parts/Button.js";
 import { PageEmpty } from "../../ui/parts/PageState.js";
 import { codeOf, frameQuery } from "../api.js";
 import { HubFrame } from "../Frame.js";
-import { Home } from "../Home.js";
-import { HubApp, makeHubRouter } from "../HubApp.js";
-import { Plan } from "../Plan.js";
+import { HubApp, MADE, makeHubRouter } from "../HubApp.js";
 import { setPlace } from "../place.js";
 import { Tools } from "../tools.js";
 import { Desk } from "./Desk.js";
@@ -58,6 +56,6 @@ export function oursApp(path: string, queries: QueryClient, history?: RouterHist
       </QueryClientProvider>
     );
   setPlace(oursPlace(word));
-  const made = { home: Home, plan: Plan, ...MEETING_PAGES, ...SETUP_PAGES };
+  const made = { ...MADE, ...MEETING_PAGES, ...SETUP_PAGES };
   return <HubApp router={makeHubRouter(history, { made, Shell })} queries={queries} />;
 }

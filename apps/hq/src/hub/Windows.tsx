@@ -129,8 +129,8 @@ export function useInside(
       now: asked ? (replied ? "replied" : asks ? "form" : "read") : "reading",
       title: asked?.title ?? W.request,
       sub: undefined,
-      size: SMALL,
-      focus: asks ? "field" : "window",
+      size: replied ? SMALL : MEDIUM,
+      focus: asked?.state === "waits_for_you" && asks ? "field" : "window",
       body: <SentRequestBody key={ac} {...replying} />,
       foot: asks ? { actions: <SentRequestFoot {...replying} /> } : undefined,
     };

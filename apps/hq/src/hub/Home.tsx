@@ -46,7 +46,7 @@ export function Home() {
   const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
   const news = home ? newsLines(home, me.id) : [];
-  const left = home && (next || news.length > 0);
+  const left = home && (next || news.length > 0 || home.products.length > 0);
   const right = home && (tools || home.products.length > 0 || home.hours);
   const acts = tools ? (
     <tools.Actions />
@@ -66,7 +66,17 @@ export function Home() {
   return (
     <Page
       title={home ? (tools?.headline(home) ?? headline(home.waits)) : W.tabs.home}
-      facts={[fullDay(today), day > 0 && W.together(day)].filter(Boolean).join(" · ")}
+      facts={
+        <>
+          <span>{fullDay(today)}</span>
+          {day > 0 && (
+            <>
+              {" · "}
+              <span>{W.together(day)}</span>
+            </>
+          )}
+        </>
+      }
       acts={acts}
     >
       {!home ? (
@@ -82,7 +92,13 @@ export function Home() {
             {left && (
               // On a narrow page the news come last, under the plan and the hours.
               <div className="grid min-w-0 gap-6 max-side:contents">
-                {next && <NextMeeting meeting={next} />}
+                {next ? (
+                  <NextMeeting meeting={next} />
+                ) : (
+                  <Panel title={W.nextMeeting}>
+                    <Nothing line={W.noPlanned} />
+                  </Panel>
+                )}
                 {news.length > 0 && <News lines={news} />}
               </div>
             )}
@@ -209,7 +225,9 @@ function Waits({ waits }: { waits: HubWait[] }) {
           keyOf={(one) => `${one.kind}-${one.on.kind}-${one.on.no}`}
           to={(one) => {
             const win = windowOf(one);
-            const label = `${one.on.name}: ${W.waitKind[one.kind]}`;
+            const change =
+              one.date && `, ${dayMonth(one.date.from)} yerine ${dayMonth(one.date.to)}`;
+            const label = `${one.on.name}: ${W.waitKind[one.kind]}${change ?? ""}`;
             return win
               ? { ...href(win), label, open: () => nav.open(win) }
               : { to: pageAt("plan"), label };

@@ -54,12 +54,13 @@ export function Shell() {
 
 function Inside({ frame }: { frame: WorkFrame }) {
   const [menu, setMenu] = useState(false);
+  const path = usePath();
   return (
     <div data-frame="work" className="flex h-full flex-col overflow-clip bg-night">
       <div data-noprint="">
         <TopBar frame={frame} onMenu={() => setMenu(true)} />
       </div>
-      {!frame.setup.done && frame.can.manage && <SetupLine frame={frame} />}
+      {!frame.setup.done && frame.can.manage && path !== at.setup && <SetupLine frame={frame} />}
       <div className="relative flex min-h-0 flex-1">
         <Side open={menu} onClose={() => setMenu(false)}>
           {(onGo) => <Menu frame={frame} onGo={onGo} />}

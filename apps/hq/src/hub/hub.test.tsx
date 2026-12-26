@@ -54,20 +54,20 @@ afterEach(() => {
 });
 
 describe("the frame", () => {
-  it("has the seven pages, the switch with what waits on the other side, and the hub's light look", async () => {
+  it("has the seven pages, the switch with what waits on the other side, and the look of the workspace", async () => {
     open("/c/is-birligi");
-    const pages = await screen.findByRole("tablist", { name: "Sayfalar" });
+    const pages = await screen.findByRole("navigation", { name: "Sayfalar" });
     expect(
       within(pages)
-        .getAllByRole("tab")
-        .map((tab) => tab.textContent),
+        .getAllByRole("link")
+        .map((page) => page.textContent?.replace(/\d+$/, "")),
     ).toEqual(["Ana sayfa", "Plan", "Görüşmeler", "Sonuçlar", "Talepler", "Belgeler", "Kişiler"]);
     const sides = screen.getByRole("navigation", { name: "Alan" });
     expect(within(sides).getByRole("link", { name: "İş birliğimiz" })).toBeTruthy();
     expect(
       within(sides).getByRole("link", { name: /^Beyin\s*2\s*konu sizi bekliyor$/ }),
     ).toBeTruthy();
-    expect(document.documentElement.getAttribute("data-look")).toBe("light");
+    expect(document.documentElement.getAttribute("data-look")).toBe("dark");
   });
 
   it("has no switch for a person with one side only", async () => {
@@ -346,7 +346,7 @@ describe("the main page", () => {
       await screen.findByRole("heading", { level: 1, name: "Üç konu sizi bekliyor" }),
     ).toBeTruthy();
     expect(screen.getByText("Birlikte 102. gün")).toBeTruthy();
-    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
+    const waits = await screen.findByRole("region", { name: /^Sizi bekleyenler/ });
     expect(within(waits).getAllByRole("link")).toHaveLength(3);
     expect(within(waits).queryByRole("button")).toBeNull();
     await user.click(within(waits).getByRole("link", { name: /^Yeni sektörler.*8 Ocak.*14 Ocak/ }));
@@ -452,7 +452,8 @@ describe("the main page", () => {
     ).toBeTruthy();
     expect(screen.getByText("Birlikte ilk gün")).toBeTruthy();
     expect(await screen.findByRole("region", { name: "Plan" })).toBeTruthy();
-    for (const name of ["Sizi bekleyenler", "Son ziyaretinizden beri", "saat kazanıldı"])
+    expect(screen.getByText("Sizden beklediğimiz bir şey yok.")).toBeTruthy();
+    for (const name of ["Son ziyaretinizden beri", "saat kazanıldı"])
       expect(screen.queryByRole("region", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "Google Meet ile katıl" })).toBeNull();
     await user.click(
@@ -776,7 +777,7 @@ describe("a request", () => {
 
   it("waits for the person: opens from the main page, takes one answer, and says who goes on", async () => {
     const { user, sent } = open(HOME);
-    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
+    const waits = await screen.findByRole("region", { name: /^Sizi bekleyenler/ });
     await user.click(within(waits).getByRole("link", { name: /Yeni çalışanımız/ }));
     const shown = within(await window_());
     expect(await shown.findByText("Hangi e-posta adresiyle girecek?")).toBeTruthy();
@@ -1014,7 +1015,7 @@ describe("a question to the service that fails", () => {
       const { asked } = openBroken(HOME, /\/hub\/meetings\//, fail);
       const meeting = await screen.findByRole("region", { name: "Sonraki görüşme" });
       expect(await within(meeting).findByText("3 konu")).toBeTruthy();
-      for (const name of ["Sizi bekleyenler", "Plan", "saat kazanıldı"])
+      for (const name of [/^Sizi bekleyenler/, "Plan", "saat kazanıldı"])
         expect(screen.getByRole("region", { name })).toBeTruthy();
       await settled();
       expect(asked.filter((path) => path.includes("/meetings/"))).toHaveLength(1);
@@ -1051,7 +1052,7 @@ describe("the word after an answer", () => {
 
   it("stays when the last stage of a product was approved", async () => {
     const { user } = openSlow("/c/is-birligi", "many");
-    const waits = await screen.findByRole("region", { name: "Sizi bekleyenler" });
+    const waits = await screen.findByRole("region", { name: /^Sizi bekleyenler/ });
     await user.click(within(waits).getByRole("link", { name: /^Kabul/ }));
     await user.click(await screen.findByRole("button", { name: "Onayla" }));
     expect(await said()).toBe("Onaylandı");

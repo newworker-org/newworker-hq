@@ -59,6 +59,11 @@ export const dayMonth = (day: string) => `${parts(day).d} ${MONTHS[parts(day).m 
 export const fullDay = (day: string) => `${dayMonth(day)} ${parts(day).y}, ${DAYS[weekday(day)]}`;
 /** "Per 14" */
 export const shortDay = (day: string) => `${SHORT[weekday(day)]} ${parts(day).d}`;
+/** "21.12.2026", for a row of a table. */
+export const fullDate = (day: string) => day.split("-").reverse().join(".");
+/** "09:00" and "18:00": "09.00 ile 18.00 arası". */
+export const between = ({ from, until }: { from: string; until: string }) =>
+  `${from} ile ${until} arası`.replaceAll(":", ".");
 export const dayName = (day: string) => DAYS[weekday(day)] ?? "";
 export const dayNumber = (day: string) => parts(day).d;
 export const monthOf = (day: string) => MONTHS[parts(day).m - 1] ?? "";

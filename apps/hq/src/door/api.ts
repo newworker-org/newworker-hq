@@ -110,8 +110,9 @@ export const signIn = async (email: string, code: string): Promise<Place> =>
 
 export const where = async (): Promise<Place> => shaped(customerPlaceReply, await ask("/session"));
 
-/** The first screen: the hub for who has it, also beside a Brain, else their Brain's Bugün. */
-export const firstScreen = (place: Place): string => (place.hub ? FIRST.hub : FIRST.panel);
+/** The first screen: the workspace for who has it, else the hub, else their Brain's Bugün. */
+export const firstScreen = (place: Place): string =>
+  place.work ? FIRST.work : place.hub ? FIRST.hub : FIRST.panel;
 
 export const signOut = async (): Promise<void> => {
   shaped(customerSignOutReply, await post("/sign-out", {}));

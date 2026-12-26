@@ -3,7 +3,7 @@
 //   /c/is-birligi               Ana sayfa
 //   /c/is-birligi/plan          Plan, or one product of it: ?urun=newshift
 //   /c/is-birligi/gorusmeler    Görüşmeler
-//   /c/is-birligi/sonuclar ... talepler, belgeler, kisiler (later rounds)
+//   /c/is-birligi/sonuclar ... talepler, belgeler, kisiler
 //
 // A window over any of them is the search word "ac" (address.ts).
 
@@ -24,8 +24,12 @@ import { HubFrame, type PageKey, pages, usePageTitle } from "./Frame.js";
 import { Home } from "./Home.js";
 import { Meetings } from "./Meetings.js";
 import { useHubNav } from "./nav.js";
+import { Papers } from "./Papers.js";
+import { PeoplePage } from "./PeoplePage.js";
 import { Plan } from "./Plan.js";
 import { pageAt, place } from "./place.js";
+import { Requests } from "./Requests.js";
+import { Results } from "./Results.js";
 import { W } from "./words.js";
 import "./hub.css";
 import "../work/work.css";
@@ -55,8 +59,16 @@ function NoPage() {
 }
 
 type Made = Partial<Record<PageKey, () => ReactNode>>;
-/** The pages that are there. The others say that they are being made. */
-const MADE: Made = { home: Home, plan: Plan, meetings: Meetings };
+/** The pages of both sides. Our side puts its own in place of some (ours/OursApp.tsx). */
+export const MADE: Made = {
+  home: Home,
+  plan: Plan,
+  meetings: Meetings,
+  results: Results,
+  requests: Requests,
+  documents: Papers,
+  people: PeoplePage,
+};
 
 const TheirFrame = () => <HubFrame />;
 /** The app of one side: `made` and `Shell` are ours where our side draws its own. */
