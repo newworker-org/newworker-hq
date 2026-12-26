@@ -36,6 +36,9 @@ export const at = {
 /** What stands after the "?" of an address. An empty value leaves it. */
 export type Search = Record<string, string | undefined>;
 
+/** What every address of the app stands under: the workspace's, or the hub's where the same parts are used there. */
+const base = (router: { basepath: string }) => `/${router.basepath.replace(/^\/+|\/+$/g, "")}`;
+
 export function useGo() {
   const router = useRouter();
   return useMemo(
@@ -53,7 +56,7 @@ export function useGo() {
       href: (path: string, search: Search = {}) => {
         const words = Object.entries(search).filter(([, v]) => v !== undefined) as string[][];
         const asked = words.length > 0 ? `?${new URLSearchParams(words)}` : "";
-        return router.history.createHref(`${BASE}${path === "/" ? "" : path}${asked}`);
+        return router.history.createHref(`${base(router)}${path === "/" ? "" : path}${asked}`);
       },
     }),
     [router],
@@ -72,6 +75,7 @@ export function L({
   label,
   here,
   onGo,
+  open,
 }: {
   to: string;
   search?: Search;
@@ -82,6 +86,8 @@ export function L({
   /** This is the page one is on. */
   here?: boolean;
   onGo?: () => void;
+  /** What a press does in place of going there (the hub's windows count their own steps). */
+  open?: () => void;
 }) {
   const go = useGo();
   return (
@@ -94,7 +100,8 @@ export function L({
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
         event.preventDefault();
         onGo?.();
-        go.to(to, search);
+        if (open) open();
+        else go.to(to, search);
       }}
       className={`${look.motion} ${look.focus} ${className}`}
     >

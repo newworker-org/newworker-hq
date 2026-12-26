@@ -5,9 +5,9 @@
 import { HUB_SEARCH_LETTERS, type HubMeetingShort } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { H1 } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
 import { Field } from "../ui/parts/Field.js";
+import { Page } from "../work/kit/Page.js";
 import { meetingQuery, meetingsQuery, searchQuery } from "./api.js";
 import { MonthCalendar } from "./Calendar.js";
 import { dayName, fullDay, howFar, placeInTime, yearOf } from "./dates.js";
@@ -29,10 +29,10 @@ export function Meetings() {
   const nav = useHubNav();
   const query = useQuery(meetingsQuery);
   return (
-    <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <H1 className="text-title outline-none">{W.tabs.meetings}</H1>
-        <span className="flex flex-wrap gap-2">
+    <Page
+      title={W.tabs.meetings}
+      acts={
+        <>
           {!isOurs() && (
             <Button label={W.calendarAddress} onPress={() => nav.open({ kind: "calendar" })} />
           )}
@@ -42,18 +42,19 @@ export function Meetings() {
             closed={isOurs()}
             onPress={() => nav.open({ kind: "ask" })}
           />
-        </span>
-      </div>
+        </>
+      }
+    >
       {query.data ? (
-        <Page meetings={query.data.meetings} />
+        <All meetings={query.data.meetings} />
       ) : (
         <Reading query={query} blocks={["h-60 w-full", "h-60 w-full"]} />
       )}
-    </div>
+    </Page>
   );
 }
 
-function Page({ meetings }: { meetings: HubMeetingShort[] }) {
+function All({ meetings }: { meetings: HubMeetingShort[] }) {
   const { today } = useFrame();
   const narrow = useNarrow();
   const [picked, pick] = useState<string | null>(null);
@@ -75,7 +76,7 @@ function Page({ meetings }: { meetings: HubMeetingShort[] }) {
     );
   return (
     <>
-      <div className="grid items-start gap-x-10 gap-y-8 side:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="grid items-start gap-6 side:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         {calendar}
         {ahead}
       </div>
@@ -94,9 +95,9 @@ function Ahead({ coming }: { coming: HubMeetingShort[] }) {
       {!next && <Quiet>{W.noPlanned}</Quiet>}
       {next && <Next meeting={next} />}
       {later.length > 0 && (
-        <ul className="border-t border-grey-3">
+        <ul className="border border-grey-2 bg-grey-1">
           {later.map((one) => (
-            <li key={one.id} className="border-b border-grey-2">
+            <li key={one.id} className="border-b border-grey-2 last:border-b-0">
               <Line meeting={one} />
             </li>
           ))}
@@ -112,7 +113,7 @@ function Next({ meeting: m }: { meeting: HubMeetingShort }) {
   // The agenda stands in the meeting itself. Until it is read, the card says how many points it has.
   const whole = useQuery(meetingQuery(m.no)).data;
   return (
-    <div className="grid border border-grey-3 bg-grey-1">
+    <div className="grid border border-grey-2 bg-grey-1">
       <div className="grid border-b border-grey-2">
         <WinLink
           to={{ kind: "meeting", no: m.no, step: null }}
@@ -174,7 +175,7 @@ function Line({ meeting: m }: { meeting: HubMeetingShort }) {
   return (
     <WinLink
       to={{ kind: "meeting", no: m.no, step: null }}
-      className="flex items-center gap-4 py-3 pr-3 hov:bg-grey-1 prs:bg-grey-2"
+      className="flex items-center gap-4 px-4 py-2.5 hov:bg-grey-2 prs:bg-grey-2"
     >
       <Leaf day={day} />
       <span className="grid min-w-0 flex-1 gap-1">
@@ -216,9 +217,9 @@ function Past({ past }: { past: HubMeetingShort[] }) {
         <Quiet>{W.noPast}</Quiet>
       ) : (
         <>
-          <ul className="border-t border-grey-3">
+          <ul className="border border-grey-2 bg-grey-1">
             {shown.map((one) => (
-              <li key={one.id} className="border-b border-grey-2">
+              <li key={one.id} className="border-b border-grey-2 last:border-b-0">
                 <PastLine meeting={one} />
               </li>
             ))}
@@ -254,15 +255,15 @@ function Found({ words }: { words: string }) {
   const { found } = query.data;
   if (found.length === 0) return <Quiet>{W.nothingFound}</Quiet>;
   return (
-    <ul className="border-t border-grey-3">
+    <ul className="border border-grey-2 bg-grey-1">
       {found.map((one, i) => {
         const { day } = placeInTime(one.meeting.starts_at);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one answer have no other name.
-          <li key={`${one.meeting.no}.${i}`} className="border-b border-grey-2">
+          <li key={`${one.meeting.no}.${i}`} className="border-b border-grey-2 last:border-b-0">
             <WinLink
               to={{ kind: "meeting", no: one.meeting.no, step: null }}
-              className="flex items-start gap-4 py-3 pr-3 hov:bg-grey-1 prs:bg-grey-2"
+              className="flex items-start gap-4 px-4 py-2.5 hov:bg-grey-2 prs:bg-grey-2"
             >
               <Leaf day={day} />
               <span className="grid min-w-0 flex-1 gap-1">
@@ -289,7 +290,7 @@ function PastLine({ meeting: m }: { meeting: HubMeetingShort }) {
   return (
     <WinLink
       to={{ kind: "meeting", no: m.no, step: null }}
-      className="flex items-center gap-4 py-3 pr-3 hov:bg-grey-1 prs:bg-grey-2"
+      className="flex items-center gap-4 px-4 py-2.5 hov:bg-grey-2 prs:bg-grey-2"
     >
       <Leaf day={day} />
       <span className="grid min-w-0 flex-1 gap-1">
@@ -303,9 +304,7 @@ function PastLine({ meeting: m }: { meeting: HubMeetingShort }) {
         {m.state === "cancelled" ? (
           W.cancelled
         ) : m.notes === "draft" ? (
-          <span className="bg-(--nw-wait-soft) px-2 py-0.5 text-(--nw-wait-word)">
-            {W.noteComing}
-          </span>
+          <span className="text-(--nw-wait-word)">{W.noteComing}</span>
         ) : m.decisions > 0 ? (
           W.count.decisions(m.decisions)
         ) : null}

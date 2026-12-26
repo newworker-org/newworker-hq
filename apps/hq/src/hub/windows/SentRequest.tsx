@@ -19,8 +19,8 @@ const TONE: Record<HubRequest["state"], string> = {
   sent: "bg-grey-2",
   read: "bg-grey-2",
   working: "bg-grey-2",
-  waits_for_you: "bg-(--nw-wait-soft) text-(--nw-wait-word)",
-  done: "bg-(--nw-good-soft) text-(--nw-good-word)",
+  waits_for_you: "text-(--nw-wait-word)",
+  done: "text-(--nw-good-word)",
 };
 
 /** `replied`: the answer has just gone from this window. */

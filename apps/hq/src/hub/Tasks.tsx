@@ -50,9 +50,7 @@ export function Tasks({ tasks }: { tasks: HubTask[] }) {
               </span>
             </span>
             {open(task) && task.due && (
-              <span
-                className={`flex-none ${late ? "self-start bg-(--nw-late-soft) px-2 text-(--nw-late-word)" : ""}`}
-              >
+              <span className={`flex-none ${late ? "self-start text-(--nw-late-word)" : ""}`}>
                 {dayMonth(task.due)}
                 {late && <span className="sr-only">, {W.late}</span>}
               </span>

@@ -4,16 +4,13 @@
 import type { WorkFrame } from "@hq/contracts";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouter } from "@tanstack/react-router";
-import { X } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
-import { FIRST, type Side } from "../door/paths.js";
+import { FIRST, type Side as SideKey } from "../door/paths.js";
 import { Bar } from "../hub/Bar.js";
 import { keep, typed } from "../hub/kept.js";
 import { useLeft } from "../hub/left.js";
-import { useLook } from "../hub/look.js";
+import { useDesk } from "../hub/look.js";
 import { leave } from "../hub/TheirBar.js";
-import { BareButton } from "../ui/parts/Bare.js";
-import { Button } from "../ui/parts/Button.js";
 import { ToastLayer } from "../ui/parts/Toast.js";
 import { WindowLayer } from "../ui/parts/Window.js";
 import { frameQuery } from "./api.js";
@@ -21,6 +18,7 @@ import { useCrumbs } from "./crumbs.js";
 import { at, BASE, L, usePath } from "./go.js";
 import { Failed, Waits } from "./kit/Ask.js";
 import { Logo } from "./kit/Face.js";
+import { MenuButton, Side } from "./kit/Menu.js";
 import { Menu } from "./Menu.js";
 import { Search } from "./Search.js";
 import { W } from "./words.js";
@@ -31,16 +29,6 @@ export function useFrame(): WorkFrame {
   const frame = useContext(Frame);
   if (!frame) throw new Error("useFrame stands outside the frame");
   return frame;
-}
-
-/** The workspace is dark and a step denser than the hub (work.css). */
-function useDesk() {
-  useLook("dark");
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-desk", "");
-    return () => root.removeAttribute("data-desk");
-  }, []);
 }
 
 export function Shell() {
@@ -73,21 +61,9 @@ function Inside({ frame }: { frame: WorkFrame }) {
       </div>
       {!frame.setup.done && frame.can.manage && <SetupLine frame={frame} />}
       <div className="relative flex min-h-0 flex-1">
-        <aside
-          data-noprint=""
-          className="flex w-56 flex-none flex-col border-r border-grey-2 max-rail:hidden"
-        >
-          <Menu frame={frame} />
-        </aside>
-        {menu && (
-          <div className="absolute inset-0 z-30 flex flex-col bg-night rail:hidden">
-            <div className="flex h-11 flex-none items-center justify-between border-b border-grey-2 px-4">
-              <span className="font-medium">{W.menu}</span>
-              <Button kind="icon" label="Kapat" glyph={X} onPress={() => setMenu(false)} />
-            </div>
-            <Menu frame={frame} onGo={() => setMenu(false)} />
-          </div>
-        )}
+        <Side open={menu} onClose={() => setMenu(false)}>
+          {(onGo) => <Menu frame={frame} onGo={onGo} />}
+        </Side>
         <main
           tabIndex={-1}
           className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-3)_transparent] [scrollbar-width:thin]"
@@ -115,17 +91,17 @@ function SetupLine({ frame: { setup } }: { frame: WorkFrame }) {
   );
 }
 
-const SIDES: Side[] = ["work", "hub", "panel"];
+const SIDES: SideKey[] = ["work", "hub", "panel"];
 
 function TopBar({ frame, onMenu }: { frame: WorkFrame; onMenu: () => void }) {
   const { history } = useRouter();
   const queries: QueryClient = useQueryClient();
   const path = usePath();
   const { person, workspace, sides } = frame;
-  const key = (side: Side) => `${person.id}.at.${side}`;
+  const key = (side: SideKey) => `${person.id}.at.${side}`;
   const here = `${BASE}${path}`;
   useEffect(() => keep(`${person.id}.at.work`, here), [person.id, here]);
-  const goal = (side: Side) => typed(key(side)) || FIRST[side];
+  const goal = (side: SideKey) => typed(key(side)) || FIRST[side];
   const open = { work: true, hub: sides.hub, panel: sides.panel };
   return (
     <Bar
@@ -140,15 +116,7 @@ function TopBar({ frame, onMenu }: { frame: WorkFrame; onMenu: () => void }) {
       }))}
       onSide={(side) => history.push(goal(side))}
       onSignOut={() => leave(queries)}
-      before={
-        <BareButton
-          onPress={onMenu}
-          label={W.openMenu}
-          className="lbl-plain ml-2 h-9 px-2 text-grey-6 rail:hidden"
-        >
-          {W.menu}
-        </BareButton>
-      }
+      before={<MenuButton onPress={onMenu} />}
     >
       <Way />
       <div className="ml-auto">

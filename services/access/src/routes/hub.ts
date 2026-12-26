@@ -7,8 +7,11 @@
 //   GET /api/c/hub/meetings     every meeting, the newest start first
 //   GET /api/c/hub/meetings/search?q=   a word or a decision in the shared notes
 //   GET /api/c/hub/meetings/:no one meeting whole
+//   GET /api/c/hub/requests     every request, and how soon we answer one
 //   GET /api/c/hub/requests/:no one request whole, with what was said under it
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
+//   GET /api/c/hub/documents    the papers, the guides, and the files that belong to nothing else
+//   GET /api/c/hub/results      the agreed measures with their values, and the hours they give back
 //   GET /api/c/hub/files/:no    a file, always as a download
 //   GET /api/c/hub/calendar     whether this person has a private calendar address (routes/calendar.ts answers it)
 //   PUT /api/c/hub/files/:id    the bytes of a file that "add_file" announced
@@ -24,6 +27,7 @@ import {
   HUB_SEARCH_LETTERS,
   type HubRefusal,
   hubCalendar,
+  hubDocuments,
   hubFileSent,
   hubFrame,
   hubHome,
@@ -33,6 +37,8 @@ import {
   hubPeople,
   hubPlan,
   hubRequest,
+  hubRequests,
+  hubResults,
   hubStage,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
@@ -44,9 +50,11 @@ import { download, keep } from "../data/hub/files.js";
 import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
 import { meeting, meetings, search } from "../data/hub/meetings.js";
+import { documents } from "../data/hub/papers.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
-import { request } from "../data/hub/requests.js";
+import { request, requests } from "../data/hub/requests.js";
+import { results } from "../data/hub/results.js";
 import { type HubTx, hubWork, NotOpen } from "../data/hub/tx.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -105,6 +113,9 @@ export function hubRoutes(platform: Platform, data: Data) {
   api.get("/plan", async (c) => c.json(hubPlan.parse(await inHub(c, plan))));
   api.get("/people", async (c) => c.json(hubPeople.parse(await inHub(c, people))));
   api.get("/meetings", async (c) => c.json(hubMeetings.parse(await inHub(c, meetings))));
+  api.get("/requests", async (c) => c.json(hubRequests.parse(await inHub(c, requests))));
+  api.get("/documents", async (c) => c.json(hubDocuments.parse(await inHub(c, documents))));
+  api.get("/results", async (c) => c.json(hubResults.parse(await inHub(c, results))));
   api.get("/calendar", async (c) => c.json(hubCalendar.parse(await inHub(c, calendar))));
 
   api.get("/stages/:no", async (c) => {

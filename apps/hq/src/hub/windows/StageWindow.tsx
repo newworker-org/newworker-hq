@@ -116,7 +116,7 @@ function Top({ stage }: { stage: HubStage }) {
       ))}
       {stage.dropped_reason && <p>{stage.dropped_reason}</p>}
       {asked && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 bg-(--nw-wait-soft) px-4 py-3 text-(--nw-wait-word)">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-(--nw-wait-word)">
           <span className="flex items-center gap-2">
             {W.suggested}
             <s>{dayMonth(stage.date)}</s>

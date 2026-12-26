@@ -29,7 +29,10 @@ export const W = {
   waitYes: (n: number) => `${inWords(n)} konu onayınızı bekliyor`,
   waitYou: (n: number) => `${inWords(n)} konu sizi bekliyor`,
   nothingWaits: "Sizi bekleyen konu yok",
+  nothingWaitsLine: "Sizden beklediğimiz bir şey yok.",
   waitsList: "Sizi bekleyenler",
+  hoursTitle: "Kazanılan zaman",
+  openPlan: "Planı aç",
   waitKind: {
     date: "Yeni tarih",
     approval: "Onayınız bekleniyor",
@@ -201,7 +204,15 @@ export const W = {
     late: (n: number) => `${n} aşama gecikti`,
     soon: (n: number) => `İki hafta içinde ${n} aşama`,
   },
-  column: { stage: "Aşama", state: "Durum", day: "Tarih" },
+  column: {
+    stage: "Aşama",
+    state: "Durum",
+    day: "Tarih",
+    what: "Konu",
+    wanted: "İstenen",
+    change: "Yeni tarih",
+    due: "Son gün",
+  },
   noPlan: "Plan hazırlanıyor.",
   us: "newworker",
 

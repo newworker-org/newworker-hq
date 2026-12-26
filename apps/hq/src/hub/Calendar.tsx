@@ -30,8 +30,8 @@ export function weeksOf(month: string): (string | null)[][] {
 }
 
 const CHIP = {
-  planned: "bg-(--nw-meet-soft) text-(--nw-meet-word)",
-  held: "bg-grey-2 text-grey-6",
+  planned: "bg-grey-2 text-paper",
+  held: "text-grey-5",
   cancelled: "text-grey-5 line-through",
 };
 

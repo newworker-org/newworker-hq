@@ -1,4 +1,4 @@
-// A person and a company, small: a square with the letters of the name, blue for the customer's side, yellow for ours.
+// A person and a company, small: a square with the letters of the name, grey for the customer's side, yellow for ours.
 
 import type { HubPerson } from "@hq/contracts";
 import { W } from "./words.js";
@@ -33,9 +33,7 @@ export function Face({
       title={person.title ? `${name}, ${person.title}` : name}
       {...(quiet ? { "aria-hidden": true } : { role: "img", "aria-label": name })}
       className={`num grid flex-none place-items-center font-medium ${small ? "size-7" : "size-8"} ${
-        person.side === "ours"
-          ? "bg-yellow text-(--nw-on-yellow)"
-          : "bg-(--nw-meet-soft) text-(--nw-meet-word)"
+        person.side === "ours" ? "bg-yellow text-(--nw-on-yellow)" : "bg-grey-2 text-grey-6"
       }`}
     >
       {person.name ? initials(person.name) : null}

@@ -179,7 +179,7 @@ function Line({ change, line }: { change: HubOursChange; line: ChangeLine }) {
       ) : (
         <fieldset
           aria-label={O.meanwhile}
-          className="col-span-full grid gap-2 bg-(--nw-wait-soft) p-3 text-(--nw-wait-word)"
+          className="col-span-full grid gap-2 text-(--nw-wait-word)"
         >
           <span>{O.meanwhile}</span>
           <span className="flex flex-wrap gap-2">

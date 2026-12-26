@@ -240,7 +240,7 @@ function Filling({
           onChange={(note) => put({ note })}
         />
         {failed && (
-          <p role="alert" className="bg-(--nw-late-soft) px-3 py-2 text-(--nw-late-word)">
+          <p role="alert" className="text-(--nw-late-word)">
             {failed}
           </p>
         )}
@@ -302,9 +302,7 @@ function Plan({
       ) : (
         <>
           {laid && laid.years_without.length > 0 && (
-            <p className="bg-(--nw-wait-soft) px-3 py-2">
-              {S.yearsWithout(laid.years_without.join(", "))}
-            </p>
+            <p className="py-2">{S.yearsWithout(laid.years_without.join(", "))}</p>
           )}
           {!narrow && (
             <Lanes

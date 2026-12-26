@@ -28,6 +28,7 @@ import { Plan } from "./Plan.js";
 import { pageAt, place } from "./place.js";
 import { W } from "./words.js";
 import "./hub.css";
+import "../work/work.css";
 
 /** A page of a later round: its name and one quiet line. */
 function Soon({ name, line }: { name: string; line: string }) {
