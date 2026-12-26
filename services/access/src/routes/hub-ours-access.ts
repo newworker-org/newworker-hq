@@ -76,7 +76,7 @@ export function accessRoutes(platform: Platform) {
       to: made.email,
       company: made.company,
       inviter: person.name || person.email,
-      link: invitationLink(c, token),
+      link: invitationLink(c, platform, token),
     });
     const invitation = { id: made.id, expires_at: made.expires_at.toISOString() };
     return c.json(hubInviteReply.parse({ invitation, mail }), 201);

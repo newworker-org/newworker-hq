@@ -3,8 +3,8 @@
 // like /brains/ornek. An address that names a file (it ends in ".something") and finds none
 // answers 404, so a missing script never comes back as a page.
 
-import type { Context } from "hono";
-import type { Platform } from "../platform/types.js";
+import { type Context, Hono } from "hono";
+import type { Assets, Platform } from "../platform/types.js";
 import { GUEST_HEADERS } from "../share/headers.js";
 
 const NAMES_A_FILE = /\/[^/]*\.[A-Za-z0-9]+$/;
@@ -39,7 +39,13 @@ function withHeaders(file: Response, path: string): Response {
   return new Response(file.body, { status: 200, headers });
 }
 
-export function pageRoute(platform: Platform) {
+/** The same pages for a Worker that stands in front of a container and sends them itself (infra/test/door.ts). */
+export function pagesOf(assets: Assets): (request: Request) => Promise<Response> {
+  const pages = new Hono().get("*", pageRoute({ assets }));
+  return async (request) => pages.fetch(request);
+}
+
+export function pageRoute(platform: Pick<Platform, "assets">) {
   return async (c: Context) => {
     const path = new URL(c.req.url).pathname;
     if (SHARE_PATH.test(path)) {

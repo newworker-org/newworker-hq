@@ -44,4 +44,17 @@ describe("the door", () => {
     expect(await (await visit(await pair.token())).text()).toBe("in");
     expect(went).toEqual([["eu", "main", "https://hq-test.ornek.workers.dev/x"]]);
   });
+
+  it("does not exist at all while our own side is closed, whatever a visitor shows", async () => {
+    const { CF_ACCESS_AUD: _, ...closed } = env;
+    const good = await pair.token();
+    const answer = await host.fetch(
+      new Request("https://hq-test.ornek.workers.dev/api/me", {
+        headers: { "cf-access-jwt-assertion": good },
+      }),
+      { ...closed, HQ_ADDRESS: "https://app.ornek.example", HQ_OUR_SIDE: "closed" } as never,
+    );
+    expect(answer.status).toBe(404);
+    expect(went).toHaveLength(1);
+  });
 });

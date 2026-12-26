@@ -261,7 +261,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: pgvector/pgvector:0.8.7-pg16 # as in the job "db"
+        image: pgvector/pgvector:0.8.7-pg18 # as online: Neon gives a new project 18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -288,6 +288,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
       - run: pnpm with-db bash infra/test/try-image.sh hq-test-check
+      - name: Fill an empty database as the first deploy does
+        run: pnpm exec tsx scripts/test-copy-try-fill.ts
 
   # The screen book's frozen pictures (design/screen-book/sitting-1/, scripts/screen-book.ts): every
   # state of the ruled sitting 1 at 1536 and 2570 wide, compared with its committed baseline. Fonts

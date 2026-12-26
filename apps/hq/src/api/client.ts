@@ -130,6 +130,7 @@ import {
 } from "@hq/contracts";
 import type { z } from "zod";
 import { HUBS_PER_AREA } from "../map/summarise.js";
+import { UNATTENDED_HEADER, unattended } from "./attended.js";
 
 /**
  * A code from the contract, or one of our own three:
@@ -259,6 +260,7 @@ export async function ask<T>(
       headers: {
         accept: "application/json",
         ...(viewedAs(window.location.pathname, path) ? { [VIEW_HEADER]: "member" } : {}),
+        ...(root === "/api/c" && unattended() ? { [UNATTENDED_HEADER]: "1" } : {}),
         // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },

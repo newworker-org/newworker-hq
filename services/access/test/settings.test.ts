@@ -228,3 +228,28 @@ describe("HQ_TOTAL_NEEDED", () => {
     expect(() => readTotalNeeded({ HQ_TOTAL_NEEDED: "true" })).toThrow(SettingsError);
   });
 });
+
+describe("the test copy, whose own side of HQ is closed", () => {
+  const closed = { HQ_ENV: "production", HQ_OUR_SIDE: "closed" };
+  it("starts without Cloudflare Access, and only when it is said out loud", () => {
+    expect(readSettings(closed)).toMatchObject({ env: "production", access: null, robot: null });
+    expect(() => readSettings({ HQ_ENV: "production" })).toThrow(SettingsError);
+    expect(() => readSettings({ ...closed, HQ_OUR_SIDE: "open" })).toThrow(SettingsError);
+    expect(() =>
+      readSettings({
+        ...closed,
+        CF_ACCESS_TEAM_DOMAIN: "ornek.cloudflareaccess.com",
+        CF_ACCESS_AUD: "a",
+      }),
+    ).toThrow(SettingsError);
+    expect(() => readSettings({ ...closed, DEV_SIGN_IN_EMAIL: "a@ornek.example" })).toThrow(
+      SettingsError,
+    );
+  });
+  it("knows the address people open, which must be a plain https one", () => {
+    const address = "https://app.ornek.example";
+    expect(readSettings({ ...closed, HQ_ADDRESS: address }).address).toBe(address);
+    for (const wrong of ["http://app.ornek.example", `${address}/c`, "app.ornek.example"])
+      expect(() => readSettings({ ...closed, HQ_ADDRESS: wrong })).toThrow(SettingsError);
+  });
+});

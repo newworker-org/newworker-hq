@@ -23,6 +23,7 @@ on:
       - package.json
       - packages/contracts/**
       - pnpm-lock.yaml
+      - scripts/demo/**
       - scripts/lib/**
       - scripts/test-copy.ts
       - services/access/**
@@ -86,6 +87,9 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The Worker sends the built page itself (infra/test/door.ts).
+      - run: pnpm --filter @hq/app build
 
       # Also refuses the live HQ's account and its database, before anything is written.
       - name: Look at the five keys

@@ -17,13 +17,18 @@ export type WorkTx = CustomerTx & {
   readonly me: Me;
   readonly company: { name: string; timeZone: string; today: string; monthStart: string };
   readonly teams: readonly Team[];
-  /** The most one run may ever cost, from config/case-run.yaml. Null: no run starts from this program. */
+  /** The most one run may ever cost, from config/case-run.yaml. Null: no run starts or goes on here. */
   readonly mostUsd: number | null;
   /** So many days the words of a run are kept (config/pages.yaml). After them it can't go on. */
   readonly wordsDays: number | null;
 };
 /** What this program knows from its configuration, for every call. */
-export type Offered = { limitUsdMost: number; wordsDays?: number | undefined };
+export type Offered = {
+  limitUsdMost: number;
+  wordsDays?: number | undefined;
+  /** What the program that works on runs still lacks, such as a key. While it does, a run would only wait. */
+  missing?: string | null | undefined;
+};
 
 /** What a call is refused with. "line" is a sentence for the person, where there is something they can do. */
 export class WorkRefused extends Error {
@@ -91,7 +96,8 @@ export async function inWorkspace<T>(
     const teams = await loadTeams(tx);
     return run({
       ...{ ...tx, me, company: { name, timeZone, today, monthStart }, teams },
-      ...{ mostUsd: how.offer?.limitUsdMost ?? null, wordsDays: how.offer?.wordsDays ?? null },
+      mostUsd: how.offer && !how.offer.missing ? how.offer.limitUsdMost : null,
+      wordsDays: how.offer?.wordsDays ?? null,
     });
   });
 }

@@ -8,6 +8,7 @@
 import { appendFileSync } from "node:fs";
 import { loadConfig } from "./lib/config.js";
 import { checkKeys, checkPlace, lookAt } from "./lib/test-copy-keys.js";
+import { readPlace } from "./lib/test-copy-place.js";
 
 async function main(what: string | undefined, maybe: boolean): Promise<number> {
   const { env } = process;
@@ -27,6 +28,7 @@ async function main(what: string | undefined, maybe: boolean): Promise<number> {
     const { ok, lines } = await checkKeys(env, {
       fetch,
       database: lookAt,
+      place: readPlace(),
       models: [...models].filter((m) => m.startsWith("claude-")),
     });
     console.log(lines.join("\n"));

@@ -9,6 +9,7 @@
 // key's name, what is wrong in our own words, and at most two numbers.
 
 import pg from "pg";
+import type { Place } from "./test-copy-place.js";
 
 export const KEYS = [
   "TEST_CLOUDFLARE_API_TOKEN",
@@ -18,10 +19,13 @@ export const KEYS = [
   "TEST_PERSON_EMAIL",
 ] as const;
 type Key = (typeof KEYS)[number];
+/** Without these two the copy goes online and its page says why no new run starts. */
+const LATER: readonly Key[] = ["TEST_ANTHROPIC_API_KEY", "TEST_PARALLEL_API_KEY"];
 
 /** The words on the test copy's own database (comment on database). The deploy writes them, this only reads them. */
 export const MARK = "hq-test";
-const POSTGRES = 16;
+/** What Neon gives a new project. The first fill sends over a copy made on the same one (test-copy-first.ts). */
+const POSTGRES = 18;
 
 /** The one branch that may use the keys, and the small file on it whose change starts the job. */
 export const BRANCH = "claude/project-thread-1xk1os";
@@ -40,6 +44,8 @@ export type Tools = {
   database: (url: string) => Promise<DatabaseFacts>;
   /** The Claude models that config/models.yaml names. */
   models: readonly string[];
+  /** Where the app stands and whether our own side is open (infra/test/address.yaml). */
+  place: Pick<Place, "zone" | "ourSide">;
 };
 
 export type Reply = { status: number; code: number | null; result: unknown; body: unknown };
@@ -178,14 +184,38 @@ async function cloudflare(token: string, tools: Tools): Promise<Faults> {
       ? [cannotTell(`the right "${right}"`, r)]
       : ["Zero Trust has no team name yet in this account"];
   };
+  /** The rights on the domain. To write there is tried nowhere: a wrong guess would touch real records. */
+  const domain = async (): Promise<Faults> => {
+    const { zone } = tools.place;
+    const zones = await ask(tools, zoneNamed(zone), bearer(token));
+    if (zones !== null && denied(zones)) return [missing("Zone, Read")];
+    const id = (zones?.result as { id: string }[] | undefined)?.[0]?.id;
+    if (zones?.status !== 200) return [cannotTell("the domain", zones)];
+    if (!id) return [`it does not see the domain ${zone}. Add the domain to the same token`];
+    const sees = async (right: string, path: string): Promise<Faults> => {
+      const r = await ask(tools, `${CLOUDFLARE}/zones/${id}${path}`, bearer(token));
+      if (r?.status === 200) return [];
+      return [r !== null && denied(r) ? missing(right) : cannotTell(`the right "${right}"`, r)];
+    };
+    return (
+      await Promise.all([
+        sees("DNS, Read", "/dns_records?per_page=1"),
+        sees("Email Sending, Edit", "/email/sending/subdomains"),
+      ])
+    ).flat();
+  };
   const all = await Promise.all([
     may("Workers Scripts, Edit", "/workers/scripts/hq-test-key-look"),
     containers(),
-    may("Access: Apps and Policies, Edit", `/access/apps/${NOBODY}`),
-    signIn(),
+    domain(),
+    ...(tools.place.ourSide === "open"
+      ? [may("Access: Apps and Policies, Edit", `/access/apps/${NOBODY}`), signIn()]
+      : []),
   ]);
   return all.flat();
 }
+export const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
+export const zoneNamed = (zone: string) => `${CLOUDFLARE}/zones?name=${encodeURIComponent(zone)}`;
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const missing = (right: string) =>
   `the right "${right}" is missing. Add it to the same token, no new secret is needed`;
@@ -245,10 +275,13 @@ const email = async (address: string): Promise<Faults> =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) ? [] : ["not an e-mail address"];
 
 const LOOK: Record<Key, { at: (value: string, tools: Tools) => Promise<Faults>; good: string }> = {
-  TEST_CLOUDFLARE_API_TOKEN: { at: cloudflare, good: "one account, four rights, a sign-in team" },
+  TEST_CLOUDFLARE_API_TOKEN: {
+    at: cloudflare,
+    good: "one account, the domain, every right it needs",
+  },
   TEST_DATABASE_URL: {
     at: database,
-    good: "it answers, it is ours to fill, Postgres 16, Frankfurt",
+    good: "it answers, it is ours to fill, Postgres 18, Frankfurt",
   },
   TEST_ANTHROPIC_API_KEY: { at: anthropic, good: "Claude takes it and it sees our models" },
   TEST_PARALLEL_API_KEY: { at: parallel, good: "Parallel takes it" },
@@ -262,6 +295,7 @@ export async function checkKeys(
   const each = await Promise.all(
     KEYS.map(async (key) => {
       const value = env[key] ?? "";
+      if (value === "" && LATER.includes(key)) return [];
       if (value === "") return ["not there. Add it in GitHub: Settings, Environments, test"];
       if (value !== value.trim())
         return ["a space or a line break stands around it. Paste it again without"];
@@ -271,14 +305,19 @@ export async function checkKeys(
   const lines = ["The five keys of the test copy. Nothing is created, bought or changed.", ""];
   KEYS.forEach((key, i) => {
     const faults = each[i] ?? [];
-    if (faults.length === 0) lines.push(`ok    ${key}: ${LOOK[key].good}`);
+    if (faults.length === 0)
+      lines.push(
+        env[key]
+          ? `ok    ${key}: ${LOOK[key].good}`
+          : `later ${key}: not there. The app goes online without it, and no new run starts`,
+      );
     for (const f of faults) lines.push(`wrong ${key}: ${f}`);
   });
   const wrong = each.filter((f) => f.length > 0).length;
   lines.push(
     "",
     wrong === 0
-      ? "All five are in place. Whether money stands behind the two research keys shows only at the first paid call."
+      ? "Nothing is wrong. Whether money stands behind a research key shows only at the first paid call."
       : `${wrong} of 5 need a hand. Then run this job again: nothing else has to change.`,
   );
   return { ok: wrong === 0, lines };

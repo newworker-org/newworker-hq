@@ -5,6 +5,8 @@
 //     tab would keep it up for days
 //   - while it is up, an alarm looks every 5 minutes. A job runs or waits: it stays. No job, and nobody used it for 15
 //     minutes: it is asked to stop, and no alarm is set any more
+//   - the customer's pages say themselves when they ask with nobody at them (UNATTENDED), and calendar programs ask by the
+//     clock: neither wakes it, neither counts
 //   - a job that hangs ends 6 hours after the last use. Work that comes due while it sleeps waits for the next visit
 //
 // Cloudflare never replaces a running container of this kind (scheduling policy "durable_object"). After a deploy the
@@ -12,6 +14,8 @@
 //
 // Read on 2026-12-24: developers.cloudflare.com/containers/api/durable-object-container/ (start, inspect, signal,
 // setInactivityTimeout) and .../containers/configuration/scheduling-policy/.
+
+import type { SessionStore } from "./sessions.js";
 
 /** The page and its API, and beside it the port that only this Worker can reach (HQ_BUSY_PORT, src/platform/busy.ts). */
 const PAGE_PORT = 8787;
@@ -44,14 +48,15 @@ export type ContainerLike = {
   signal(n: number): void;
   destroy(): Promise<void>;
   setInactivityTimeout(ms: number): Promise<void>;
+  /** What the container asks at this address goes to a part of this Worker instead. Until it stops. */
+  interceptOutboundHttp?(address: string, to: unknown): Promise<void>;
   getTcpPort(port: number): Port;
 };
 export type StateLike = {
   readonly container?: ContainerLike;
-  readonly storage: {
-    get<T>(key: string): Promise<T | undefined>;
-    put(key: string, value: unknown): Promise<void>;
-    delete(key: string): Promise<unknown>;
+  /** The entrypoints of this Worker (entry.ts). */
+  readonly exports?: { readonly MailOut?: unknown };
+  readonly storage: SessionStore & {
     getAlarm(): Promise<number | null>;
     setAlarm(at: number): Promise<void>;
   };
@@ -65,7 +70,7 @@ export const TOOLS: Tools = {
 
 /** What the container is given, and nothing else of this Worker's environment. It does not start without NEEDED. */
 const NEEDED = [
-  ...["ACCESS_DATABASE_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN", "HQ_ENV"],
+  ...["ACCESS_DATABASE_URL", "HQ_ENV"],
   // The word that no paid call may be made without a money limit in the database.
   "HQ_TOTAL_NEEDED",
 ];
@@ -73,6 +78,10 @@ const SETTINGS = [
   ...[...NEEDED, "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "HQ_WORK_SLOTS"],
   // The customer's hub: without it the copy starts, and only the hub stays closed.
   "HUB_DATABASE_URL",
+  // Our own side: behind Cloudflare Access, or closed. The service does not start with neither (src/settings.ts).
+  ...["CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN", "HQ_OUR_SIDE"],
+  // The app's address for the links in mails, and the way out for the mails.
+  ...["HQ_ADDRESS", "MAIL_URL"],
   ...["HQ_SETUP_ROBOT", "HQ_ROBOT_PERSON_EMAIL"],
 ];
 
@@ -81,7 +90,8 @@ export function settingsFor(env: Env): Record<string, string> {
     (s): s is readonly [string, string] => typeof s[1] === "string" && s[1].trim() !== "",
   );
   const out = Object.fromEntries(given);
-  const missing = NEEDED.filter((name) => !(name in out));
+  const signIn = "HQ_OUR_SIDE" in out ? [] : ["CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN"];
+  const missing = [...NEEDED, ...signIn].filter((name) => !(name in out));
   if (missing.length > 0) throw new Error(`Not started: ${missing.join(", ")} not set`);
   return out;
 }
@@ -95,10 +105,14 @@ const POLLS = [
 ];
 /** The page of a run, when it asks for itself again (src/customer/run-page.ts). */
 const RUN_AGAIN = /^\/cases\/runs\/[0-9a-f-]+$/;
+/** The customer's pages set it on what they ask while nobody has touched them (apps/hq/src/api/attended.ts). */
+export const UNATTENDED = "x-hq-unattended";
 /** Whether a person did something: opened a page, read something new, changed something. */
 export function counts(request: Request): boolean {
   if (!["GET", "HEAD"].includes(request.method)) return true;
   const { pathname, searchParams } = new URL(request.url);
+  if (pathname.startsWith("/api/c/"))
+    return !request.headers.has(UNATTENDED) && !pathname.startsWith("/api/c/calendar/");
   if (RUN_AGAIN.test(pathname)) return !searchParams.has("again");
   return !POLLS.some((p) => p.test(pathname));
 }
@@ -138,6 +152,12 @@ async function bringUp(state: StateLike, env: Env): Promise<void> {
   ready.delete(state);
   await state.storage.delete("ending");
   await state.storage.delete("silent");
+  const mailUrl = typeof env.MAIL_URL === "string" ? new URL(env.MAIL_URL) : null;
+  if (mailUrl) {
+    if (!state.exports?.MailOut || !container.interceptOutboundHttp)
+      throw new Error("MAIL_URL is set and nothing takes the mails (entry.ts).");
+    await container.interceptOutboundHttp(mailUrl.host, state.exports.MailOut);
+  }
   container.start({
     image: container.images.hq ?? "",
     instance: SIZE,

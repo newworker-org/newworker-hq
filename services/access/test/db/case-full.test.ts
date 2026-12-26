@@ -3,7 +3,7 @@
 
 import type { WorkPatch } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MODELS } from "../../../../scripts/demo/world.js";
+import { MODELS } from "../../../../scripts/demo/models.js";
 import { readBack } from "../../../../scripts/lib/case-read.js";
 import { readCaseRunConfig } from "../../src/case-run/config.js";
 import { type Runs, workRun } from "../../src/case-run/run.js";

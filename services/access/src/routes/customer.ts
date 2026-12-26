@@ -228,7 +228,7 @@ export function customerRoutes(platform: Platform, data: Data) {
         to: email,
         company: made.company,
         inviter: who.person.name || who.person.email,
-        link: invitationLink(c, token),
+        link: invitationLink(c, platform, token),
       }),
     );
     return same();

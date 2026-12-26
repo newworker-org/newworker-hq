@@ -2,17 +2,19 @@
 // This file names nothing of the live HQ, and names.test.ts fails when it does.
 //
 // No account number, no address and no secret stand here. The job (.github/workflows/test-copy.yml) hands over the
-// secrets, the sign-in's two values and DEPLOY when it deploys.
+// secrets, DEPLOY and what follows from address.yaml: the app's address, the sender of its mails and whether our side is
+// open.
 //
 // Read on 2026-12-24: developers.cloudflare.com/workers/wrangler/configuration/#durable_object-scheduling-policy
 {
   "$schema": "../../services/access/node_modules/wrangler/config-schema.json",
   "name": "hq-test",
-  "main": "host.ts",
+  "main": "entry.ts",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat"],
 
-  // hq-test.<the account's name>.workers.dev. The sign-in in front of it is there before this Worker is.
+  // hq-test.<the account's name>.workers.dev, our side's address. While our side is closed the Worker answers "not found"
+  // there. Else the sign-in in front of it is there before this Worker is.
   "workers_dev": true,
   "preview_urls": false,
 
@@ -25,10 +27,38 @@
       "images": { "hq": { "dockerfile": "./Dockerfile", "build_context": "../.." } }
     }
   ],
+  // The built page. The Worker looks at every request first and sends the customer's pages itself, so nobody wakes the
+  // container by opening one (door.ts).
+  "assets": {
+    "directory": "../../apps/hq/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+
+  // Sign-in codes and invitations (mail-out.ts).
+  "send_email": [{ "name": "MAIL" }],
+
+  // Per visitor and minute, in each of Cloudflare's places. A code can be asked for and tried: the service itself sends
+  // one a minute to an address and locks an address after a few wrong ones. The numbers are only names of the counters.
+  "ratelimits": [
+    {
+      "name": "LIMIT_STRANGER",
+      "namespace_id": "26122601",
+      "simple": { "limit": 12, "period": 60 }
+    },
+    {
+      "name": "LIMIT_ANYBODY",
+      "namespace_id": "26122602",
+      "simple": { "limit": 600, "period": 60 }
+    }
+  ],
+
   "durable_objects": { "bindings": [{ "name": "COPY", "class_name": "TestCopy" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestCopy"] }],
 
-  // "production" is the way of running (Cloudflare Access in front, no sign-in for a laptop), not the live HQ.
+  // "production" is the way of running (no sign-in for a laptop), not the live HQ.
   // HQ_TOTAL_NEEDED: no paid call while the database holds no money limit (limit.yaml, put in by the deploy).
   // The set-up robot: any service token of this account comes in as "newworker kurulum ekibi" (scripts/lib/test-copy.ts
   // makes that person) and may hand in files and start work. It exists here only.
@@ -37,7 +67,9 @@
     "HQ_TOTAL_NEEDED": "on",
     "HQ_WORK_SLOTS": "3",
     "HQ_SETUP_ROBOT": "on",
-    "HQ_ROBOT_PERSON_EMAIL": "kurulum@hq-test.invalid"
+    "HQ_ROBOT_PERSON_EMAIL": "kurulum@hq-test.invalid",
+    // An address of nobody (RFC 5737). What the container asks there goes to mail-out.ts and nowhere else (keep.ts).
+    "MAIL_URL": "http://192.0.2.1/"
   },
 
   // Off: Cloudflare would write the address of every visit, and an address may hold a name.

@@ -252,7 +252,7 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
     ).catch(notInvited);
     const people = await inside(c, peopleOf);
     const mail = await sendInvitation(platform, {
-      ...{ to: email, company: made?.company ?? "", link: invitationLink(c, token) },
+      ...{ to: email, company: made?.company ?? "", link: invitationLink(c, platform, token) },
       inviter: people.people.find((p) => p.id === me)?.name ?? "",
     });
     return c.json(workInvited.parse({ ...people, sent: mail === "sent" }), 201);

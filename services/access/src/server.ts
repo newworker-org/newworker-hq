@@ -91,7 +91,8 @@ platform.houseRules = readHouseRules();
 {
   const mail = readMailSettings(process.env);
   platform.mail = mailFromSettings(mail, platform.log);
-  platform.log(mail.missing === null ? "mail: Resend" : `mail: held (${mail.missing})`);
+  const by = mail.url === undefined ? "Resend" : "the Worker in front";
+  platform.log(mail.missing === null ? `mail: ${by}` : `mail: held (${mail.missing})`);
 }
 
 // "Bu mu?" (task R3.1): config/identity.yaml, and its one search when HQ_SERPER_KEY is set here.
