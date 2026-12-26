@@ -4275,7 +4275,8 @@ select pg_temp.same('p634 the tables without a Brain that a session must not rea
   -- 0067 adds danger_clear, the door of Boşalt and Yeniden kur (p704 to p709 hold it).
   -- 0086 adds ask_room, a customer's Ask reserve weighed under the Brain's Ask lock (p772 to p774 hold it).
   -- 0108 adds customer_door, which sides a session opens, and hub_invitation_find, what an invitation's link says (p806, p817). 0112 adds customer_panel_open (p836). 0115 adds work_door, the workspace's, and a manager's two acts on people (p843, p844).
-  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, customer_panel_open, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact, work_ask, work_door, work_invite, work_role_change');
+  -- 0116 adds work_invite_withdraw, a manager's third act, and work_last_seen, when each person of the caller's own workspace was last here (p854, p855).
+  'audit, brain, person, session, share_link, share_open|ask_room, customer_door, customer_panel_open, danger_clear, hub_invitation_find, member_brain, member_owns, member_person, share_extend, sign_in_code_new, sign_in_code_try, tally_compact, work_ask, work_door, work_invite, work_invite_withdraw, work_last_seen, work_role_change');
 select pg_temp.same('p635 a session reads and writes none of the house''s tables, and changes no agent card or switch',
   pg_temp.c1_read('00000000-0000-0000-0000-0000000c1101', '00000000-0000-0000-0000-00000000000a',
     $q$select (select count(*) from budget) + (select count(*) from model_route) + (select count(*) from model_price)
@@ -7074,16 +7075,17 @@ select pg_temp.same('p844b a wish from the workspace is a request of the person 
     $q$ours>select count(*) || '/' || bool_and(who = 'theirs:' || from_person) from hub_request where page = '/c/alan/sistem/newmill'$q$,
     $q$oursb>select count(*) from hub_request where page = '/c/alan/sistem/newmill'$q$]),
   '42501 42501 true false 1/true 0');
+-- 0116: a second invitation to the same address takes the place of the open one, whose link stops working.
 select pg_temp.same('p844 a manager invites into the workspace of their own company only and gives another person a role, never themselves; a decider does neither; the invitation makes the access it names, and a new role shuts the old sign-in',
   pg_temp.workspace(array[
     $q$app-a9>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$app-b1>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$ours>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$,
-    $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('d', 64))$q$, $q$app-a8>select company from work_invite('Örnek', 'ornek-b1@example.com', 'viewer', repeat('d', 64))$q$, $q$app-a8>select company from work_invite('Örnek', 'ornek-x@example.com', 'owner', repeat('d', 64))$q$,
-    $q$nobody>select state || '/' || work_role || '/' || hub || '/' || invited_by from hub_invitation_find(repeat('e', 64))$q$,
-    $q$ours>select who || '/' || hub || panel || work_role from hub_invitation where token_sha256 = repeat('e', 64)$q$,
+    $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('e', 64))$q$, $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-yeni@example.com', 'viewer', repeat('f', 64))$q$, $q$app-a8>select company from work_invite('Örnek', 'ornek-b1@example.com', 'viewer', repeat('d', 64))$q$, $q$app-a8>select company from work_invite('Örnek', 'ornek-x@example.com', 'owner', repeat('d', 64))$q$,
+    $q$nobody>select state from hub_invitation_find(repeat('e', 64))$q$, $q$nobody>select state || '/' || work_role || '/' || hub || '/' || invited_by from hub_invitation_find(repeat('f', 64))$q$,
+    $q$ours>select who || '/' || hub || panel || work_role from hub_invitation where token_sha256 = repeat('f', 64)$q$,
     $q$app-a9>select work_role_change(#a1#, 'viewer')$q$, $q$app-a8>select work_role_change(#a1#, 'viewer')$q$, $q$app-a8>select work_role_change(#b1#, 'viewer')$q$, $q$app-a8>select work_role_change(#a2#, null)$q$,
     $q$app-a8>select work_role_change(#a2#, 'viewer')$q$, $q$app-a9>select count(*) from work_door()$q$, $q$ours>select string_agg(coalesce(work_role, '-') || ':' || (until is null), ',' order by at) from customer_access where their_person = #a2#$q$,
     $q$ours>select string_agg(split_part(who, ':', 1) || ' ' || object || ' ' || result, ',' order by seq) from customer_log where object in ('invitation', 'access') and at > now() - interval '1 minute' and who like 'theirs:%'$q$]),
-  '42501 42501 42501 Örnek Mutfak hub_invitation_open hub_invitation_one_company hub_invitation_work_role open/viewer/false/Örnek Yönetici theirs:00000000-0000-0000-0000-0000000093a1/falsefalseviewer 42501 work_role_own false work_role_own true 0 -:false,decider:false,viewer:true theirs invitation open,theirs access ended,theirs access work_viewer');
+  '42501 42501 42501 Örnek Mutfak Örnek Mutfak hub_invitation_one_company hub_invitation_work_role closed open/viewer/false/Örnek Yönetici theirs:00000000-0000-0000-0000-0000000093a1/falsefalseviewer 42501 work_role_own false work_role_own true 0 -:false,decider:false,viewer:true theirs invitation open,theirs invitation revoked,theirs invitation open,theirs access ended,theirs access work_viewer');
 -- Two runs, a gate, a logo and a memory of company A, made by the program inside it.
 create function pg_temp.at_work(lines text[]) returns text language sql as $$
   select regexp_replace(pg_temp.workspace(array[
@@ -7188,6 +7190,25 @@ select pg_temp.same('p851 the line why a meeting changed stands only on one that
     $q$ours>update hub_meeting set state = 'cancelled', change_why = 'Örnek iptal' where id = #m.a3#$q$,
     $q$ours>select state || '/' || change_why from hub_meeting where id = #m.a3#$q$]),
   'hub_meeting_change_why_when 1 Örnek 42501 hub_meeting_change_why 1 cancelled/Örnek iptal');
+
+-- 0116, what an outside look at the workspace found.
+select pg_temp.same('p854 only a manager withdraws an open invitation, of their own company and into the workspace alone, once; twenty go out in a day and no more',
+  pg_temp.workspace(array[
+    $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-geri@example.com', 'viewer', repeat('e', 64))$q$,
+    $q$ours>select set_config('probe.invited', (select id::text from hub_invitation where token_sha256 = repeat('e', 64)), true) <> ''$q$,
+    $q$app-a9>select work_invite_withdraw(current_setting('probe.invited')::uuid)$q$, $q$app-b1>select work_invite_withdraw(current_setting('probe.invited')::uuid)$q$, $q$ours>select work_invite_withdraw(current_setting('probe.invited')::uuid)$q$,
+    $q$nobody>select state from hub_invitation_find(repeat('e', 64))$q$, $q$app-a8>select work_invite_withdraw(gen_random_uuid())$q$,
+    $q$app-a8>select work_invite_withdraw(current_setting('probe.invited')::uuid)$q$, $q$app-a8>select work_invite_withdraw(current_setting('probe.invited')::uuid)$q$,
+    $q$nobody>select state from hub_invitation_find(repeat('e', 64))$q$,
+    $q$app-a8>select count(company) from generate_series(1, 19) g, lateral work_invite('Örnek ' || g, 'ornek-gun' || g || '@example.com', 'viewer', md5(g::text) || md5('p854' || g))$q$,
+    $q$app-a8>select company from work_invite('Örnek Kişi', 'ornek-gun20@example.com', 'viewer', repeat('d', 64))$q$]),
+  'Örnek Mutfak true 42501 42501 42501 open false true false closed 19 work_invite_day');
+select pg_temp.same('p855 when a person was last here is told to somebody whose own session opens that workspace, about its own people only: not to the other company, whatever it names, nor to the hub''s people or nobody; a customer''s own transaction reads that customer''s',
+  pg_temp.workspace(array[
+    $q$app-a8>select count(*) from work_last_seen()$q$,
+    $q$app-b1>select count(*) from work_last_seen()$q$, $q$app-a3>select count(*) from work_last_seen()$q$, $q$nobody>select count(*) from work_last_seen()$q$, $q$ours>select count(*) from work_last_seen()$q$, $q$oursb>select count(*) from work_last_seen() l join customer_person p on p.id = l.their_person where p.customer_id = #A#$q$,
+    $q$app-b1>select count(*) from (select set_config('hq.customer', #A#, true)) x, lateral work_last_seen()$q$]),
+  '3 0 0 0 3 0 0');
 
 rollback to savepoint probe_customer;
 

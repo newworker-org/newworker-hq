@@ -178,15 +178,19 @@ begin
 end $$;
 
 -- When each person of the workspace used it last. Our own sessions are no customer's to read, so only this says it.
+-- Where a session is named, the company is the one that session opens, whatever else is named. Without one it is the
+-- customer the transaction is sealed to, as for every table of a customer.
 create function work_last_seen() returns table (their_person uuid, at timestamptz)
   language plpgsql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
 declare
+  mine uuid := case when coalesce(current_setting('hq.session', true), '') = '' then public.current_customer()
+                    else (select d.customer_id from public.work_door() d) end;
   before text := coalesce(current_setting('hq.all_brains', true), '');
 begin
   perform set_config('hq.all_brains', 'on', true);
   return query select a.their_person, max(s.last_seen_at) from public.customer_access a join public.session s on s.person_id = a.person_id
-    where a.customer_id = public.current_customer() group by 1;
+    where a.customer_id = mine group by 1;
   perform set_config('hq.all_brains', before, true);
 end $$;
 
