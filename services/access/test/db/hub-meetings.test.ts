@@ -136,6 +136,41 @@ describe("searching the notes", () => {
     expect(await find("gizli")).toEqual([]);
   });
 
+  it("tells a decision's reason when the word stands there, and leaves out what is removed", async () => {
+    await a.ours((tx) =>
+      tx.query(
+        `insert into hub_decision (customer_id, meeting_id, text, reason)
+         values ($1, $2, 'Örnek rapor cuma günü', 'Perşembe sayım yapılıyor')`,
+        [a.id, a.shared],
+      ),
+    );
+    const found = async (words: string) => {
+      const reply = await get(a.cookie, `meetings/search?q=${encodeURIComponent(words)}`);
+      return hubMeetingSearch.parse(reply.json).found.map((f) => [f.text, f.reason]);
+    };
+    expect(await found("sayım")).toEqual([["Örnek rapor cuma günü", "Perşembe sayım yapılıyor"]]);
+    expect(await found("rapor")).toEqual([["Örnek rapor cuma günü", null]]);
+    // Taken out of a draft before it was shared: it was never said to the customer.
+    // A customer of its own: the numbers of the other two stay as they are.
+    const c = await company("Örnek Üç");
+    const meeting = randomUUID();
+    await c.ours(async (tx) => {
+      await tx.query(
+        `insert into hub_meeting (id, customer_id, title, starts_at, minutes, place, state, note_state)
+         values ($2, $1, 'Örnek üçüncü', now() - interval '3 days', 45, 'meet', 'held', 'draft')`,
+        [c.id, meeting],
+      );
+      await tx.query(
+        "insert into hub_decision (customer_id, meeting_id, text) values ($1, $2, 'Örnek silinen karar')",
+        [c.id, meeting],
+      );
+      await tx.query("update hub_decision set removed_at = now() where meeting_id = $1", [meeting]);
+      await tx.query("update hub_meeting set note_state = 'shared' where id = $1", [meeting]);
+    });
+    const gone = await get(c.cookie, "meetings/search?q=silinen");
+    expect(gone.text).toBe('{"found":[]}');
+  });
+
   it("finds a word with and without its Turkish letters, and takes a sign as a letter", async () => {
     for (const words of ["açık", "AÇIK", "AÇİK", "acik"]) {
       expect([words, (await find(words)).length]).toEqual([words, 3]);

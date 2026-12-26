@@ -73,7 +73,7 @@ describe("a person without a Brain", () => {
       time_zone: "Europe/Istanbul",
       company: { name: "Örnek İlk", mark: null, first_day: "2026-09-14" },
       me: { id, name, title: "Genel müdür", side: "theirs", address_as: "Örnek Hanım" },
-      sides: { hub: { waits: 0 }, panel: null },
+      sides: { work: null, hub: { waits: 0 }, panel: null },
     });
     const settings = await asOwner<{ opened: boolean }>(
       "select opened_on is not null as opened from hub_settings where customer_id = $1",
@@ -126,7 +126,7 @@ describe("both sides from one session", () => {
     expect((await h.call("/api/c/session", { cookie })).json).toEqual(reply.json);
     expect((await h.call(`/api/c/brains/${slug}`, { cookie })).status).toBe(200);
     const frame = hubFrame.parse((await frameOf(cookie)).json);
-    expect(frame.sides).toEqual({ hub: { waits: 0 }, panel: { waits: 0 } });
+    expect(frame.sides).toEqual({ work: null, hub: { waits: 0 }, panel: { waits: 0 } });
   });
 
   it("the right to the panel shows nothing before there is something in it", async () => {

@@ -7,6 +7,7 @@ import type { Clock, DbPool } from "../../platform/types.js";
 import { sha256 } from "../../sha256.js";
 import * as cases from "./case.js";
 import { load, loadTeam, type NewVersion } from "./customer.js";
+import { hasLogo, keepLogo, type Logo } from "./logo.js";
 import { names, type Shelf, shelf } from "./look.js";
 import {
   firstOn,
@@ -18,8 +19,10 @@ import {
   sitesToRead,
   wordsOf,
 } from "./pages.js";
+import { keepPlaces, openPlaces } from "./places.js";
 import { addReading } from "./reading.js";
 import { door, runCase } from "./run-case.js";
+import { atGate } from "./run-gate.js";
 import { runShown, runsOf } from "./run-look.js";
 import { type RunCaller, runMoney } from "./run-money.js";
 import * as runs from "./runs.js";
@@ -32,6 +35,7 @@ import {
   inCustomer,
   Refused,
 } from "./tx.js";
+import { type AgainstFile, addAgainst, addIdeas, type IdeasFile } from "./views.js";
 import { writeOut } from "./written.js";
 
 export type { After, Stands } from "./case.js";
@@ -180,11 +184,26 @@ export function customers(pool: DbPool, clock: Clock) {
     /** The run's first step: the customer's lists. On one of them the run ends here. */
     door: (run: runs.TakenRun) =>
       inRun(run, RUNNER, async (tx) => door(tx, run, await today(tx))).catch(orNotMine),
-    endRun: (run: runs.RunHeld, end: runs.RunEnd) =>
-      inRun(run, RUNNER, (tx) => runs.endRun(tx, run, end)),
+    /** Measures the gate the run stands at, and does what the team's file says of it (run-gate.ts). */
+    gate: (run: runs.TakenRun, due: Parameters<typeof atGate>[2]) =>
+      inRun(run, RUNNER, async (tx) => atGate(tx, run, due, await today(tx))).catch(orNotMine),
+    endRun: (run: runs.TakenRun, end: runs.RunEnd) =>
+      inRun(run, RUNNER, async (tx) => {
+        if ((await runs.caseOfMine(tx, run)) !== null) await keepPlaces(tx, run);
+        return runs.endRun(tx, run, end);
+      }),
+    /** The needed places nobody looked at yet, for the order that goes back to the researcher. */
+    openPlaces: (run: runs.TakenRun) => inRun(run, RUNNER, (tx) => openPlaces(tx, run)),
+    /** The company's own logo, once a case (logo.ts), and the step that says what came of it. */
+    keepLogo: (run: runs.TakenRun, logo: Logo | null, step: runs.RunStep) =>
+      inRun(run, RUNNER, (tx) => keepLogo(tx, run, logo, step)).catch(orNotMine),
+    hasLogo: (run: runs.TakenRun) => inRun(run, RUNNER, (tx) => hasLogo(tx, run.caseId)),
     /** Its work is done: the run ends, and its last score moves the case. False: no longer this runner's. */
     finishRun: (run: runs.TakenRun) =>
-      inRun(run, RUNNER, async (tx) => cases.finishRun(tx, run, await today(tx))).catch(orNotMine),
+      inRun(run, RUNNER, async (tx) => {
+        await keepPlaces(tx, run);
+        return cases.finishRun(tx, run, await today(tx));
+      }).catch(orNotMine),
     claimsOfRun: (run: runs.RunHeld) => inRun(run, RUNNER, (tx) => runs.claimsOfRun(tx, run.id)),
     saveTally: (run: runs.RunHeld, tally: object) =>
       inRun(run, RUNNER, (tx) => runs.saveTally(tx, run, tally)),
@@ -231,19 +250,26 @@ export function customers(pool: DbPool, clock: Clock) {
      */
     handIn: async (
       run: runs.TakenRun,
-      file: ClaimsFile | ChecksFile | ReadingFile,
+      file: ClaimsFile | ChecksFile | ReadingFile | AgainstFile | IdeasFile,
       step: runs.RunStep,
-    ): Promise<cases.After | null> => {
+    ): Promise<object | null> => {
       const h = { caseId: run.caseId, sha256: await sha256(JSON.stringify(file)), run };
       try {
         return await inRun(run, `agent:${file.by.agent}`, async (tx) => {
           const day = await today(tx);
-          const after =
-            file.format === "claims/1"
-              ? await cases.addClaims(tx, { ...h, file }, day)
-              : file.format === "checks/1"
-                ? await cases.addChecks(tx, { ...h, file }, day)
-                : await addReading(tx, { ...h, file }, day);
+          let after: object = {};
+          if (file.format === "claims/1") {
+            after = await cases.addClaims(tx, { ...h, file }, day);
+            await keepPlaces(tx, run, file.places);
+          } else if (file.format === "checks/1")
+            after = await cases.addChecks(tx, { ...h, file }, day);
+          else if (file.format === "reading/1") after = await addReading(tx, { ...h, file }, day);
+          else if (file.format === "against/1") await addAgainst(tx, { ...h, file }, day);
+          else {
+            // The runner's case first, as for every other piece: nothing is written for one that isn't ours any more.
+            await cases.held(tx, run.caseId, run);
+            await addIdeas(tx, run, file.ideas);
+          }
           await runs.writeCaseStep(tx, run.id, step);
           return after;
         });

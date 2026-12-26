@@ -2,6 +2,7 @@
 // counts. And the run's first step, the door: code looks the brand up in the customer's lists before a model costs anything.
 
 import type { VersionFile } from "../../customer/forms.js";
+import type { Grades } from "../../customer/grades.js";
 import type { Carrier } from "../../customer/reading.js";
 import { score } from "../../customer/score.js";
 import {
@@ -40,6 +41,8 @@ export type RunClaim = Carrier & {
   restsOn: number[];
   /** The lines of the profile it rests on, by key. */
   profileLines: string[];
+  /** What its newest check thinks of its source and of the thing itself. */
+  grades?: Grades | null;
   /** It was handed in by this run. */
   mine: boolean;
 };
@@ -55,11 +58,17 @@ export type RunCase = {
   kind: Stands["kind"];
   /** While it waits for an answer: the signal or the rule it waits for. */
   asks: string | null;
+  /** What the newest score leads to. */
+  outcome?: string | null;
   /** What the customer is called, and its own site. Nobody outside learns whom it looks at. */
   customer: { names: string[]; site: string | null };
   /** The team as it was when the run was ordered. */
   version: VersionFile;
   claims: RunClaim[];
+  /** The gates of the team a person let this run through. */
+  passed?: string[];
+  /** What the company told its teams, as it stood when the run was ordered. */
+  memory?: { kind: string; says: string }[];
   /** Every answer that was given, the oldest first, with the numbers of its claims. */
   answers: {
     kind: "signal" | "rule";
@@ -96,8 +105,22 @@ export async function runCase(
   const no = new Map(claims.map((k) => [k.id, k.no]));
   return {
     ...{ ...brand, mode, today, state: now.state, kind: now.kind },
+    outcome: now.score?.outcome ?? null,
     asks: now.kind === "waiting" ? (await ledTo(tx, caseId)).asks : null,
     ...{ customer: { names, site }, version: version.file, claims },
+    passed: (
+      await tx.query<{ gate: string }>(
+        "select gate from work_gate where run_id = $1 and state = 'passed'",
+        [run.id],
+      )
+    ).map((g) => g.gate),
+    memory: await tx.query<{ kind: string; says: string }>(
+      `select m.kind, h.text as says from case_run r
+         join work_memory m on m.id::text in (select jsonb_array_elements_text(coalesce(r.setup -> 'memory', '[]')))
+         join lateral (select state, text from work_memory_change h where h.memory_id = m.id and h.at <= r.at order by h.at desc, h.id limit 1) h on true
+        where r.id = $1 and h.text is not null order by m.at, m.id`,
+      [run.id],
+    ),
     answers: (await handedAnswers(tx, caseId)).map(({ kind, key, said, claims: ids }) => ({
       ...{ kind, key, said, claims: ids.flatMap((id) => no.get(id) ?? []) },
     })),
@@ -111,7 +134,9 @@ async function claimsOf(tx: CustomerTx, caseId: string, runId: string): Promise<
             c.source_title as title, c.source_date::text as day, c.quote, c.basis, c.looked_at as "lookedAt", c.searched,
             coalesce(c.profile_lines, '{}') as "profileLines",
             coalesce(c.run_id = $2, false) as mine,
-            (select k.saw from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as saw
+            (select k.saw from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as saw,
+            (select case when k.source_grade is null and k.fact_grade is null then null else json_build_object('source', k.source_grade, 'fact', k.fact_grade) end
+               from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as grades
        from case_claim c where c.case_id = $1 order by c.no`,
     [caseId, runId],
   );

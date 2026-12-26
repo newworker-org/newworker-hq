@@ -223,21 +223,24 @@ const fold = (text: string) =>
   `lower(translate(normalize(${text}, NFC), 'İIıŞşĞğÜüÖöÇçÂâÎîÛû', 'iiissgguuooccaaiiuu'))`;
 
 /**
- * A word in what was said and decided. Only shared notes: the database shows a customer no other. A decision's reason
- * counts too. `words` is a parameter, and is looked for as it stands: no sign in it means anything.
+ * A word in what was said and decided. Only shared notes: the database shows a customer no other, and the query says it
+ * itself for our side, whom the rules of the rows do not hold. A decision's reason counts too, and is told when the word
+ * stands there and not in the decision. `words` is a parameter, and is looked for as it stands: no sign in it means
+ * anything.
  */
 export async function search(tx: Tx, words: string): Promise<HubMeetingSearch> {
   const found = await rowsOf<HubMeetingSearch["found"][number]>(
     tx,
     `select json_build_object('no', m.no, 'title', m.title, 'starts_at', m.starts_at) as meeting,
-            x.kind, x.topic, x.text
+            x.kind, x.topic, x.text,
+            case when strpos(${fold("x.text")}, ${fold("$1::text")}) = 0 then x.reason end as reason
        from (select meeting_id, case when topic is null then 'summary' else 'note' end as kind, topic, text,
-                    concat_ws(' ', topic, text) as words, 1 as part, ord, id from hub_meeting_note n
-              where not exists (select from hub_meeting_note c where c.corrects = n.id)
+                    null::text as reason, concat_ws(' ', topic, text) as words, 1 as part, ord, id from hub_meeting_note n
+              where removed_at is null and not exists (select from hub_meeting_note c where c.corrects = n.id)
              union all
-             select meeting_id, 'decision', null, text, concat_ws(' ', text, reason), 0, no, id from hub_decision d
-              where not exists (select from hub_decision c where c.corrects = d.id)) x
-       join hub_meeting m on m.id = x.meeting_id
+             select meeting_id, 'decision', null, text, reason, concat_ws(' ', text, reason), 0, no, id from hub_decision d
+              where removed_at is null and not exists (select from hub_decision c where c.corrects = d.id)) x
+       join hub_meeting m on m.id = x.meeting_id and m.note_state = 'shared'
       where strpos(${fold("x.words")}, ${fold("$1::text")}) > 0
       order by m.starts_at desc, m.no desc, x.part, x.ord, x.id
       limit 30`,

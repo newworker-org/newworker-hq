@@ -24,6 +24,7 @@ import type { z } from "zod";
 import { addWorking } from "../src/hub/dates.js";
 import { foldName } from "../src/ui/fold.js";
 import { many, none, sixty } from "./more.js";
+import { fillMade, madeCustomer } from "./played-setup.js";
 
 export type Customer = {
   frame: HubFrame;
@@ -49,7 +50,13 @@ export const CUSTOMERS = {
     first: "/is-birligi",
   },
   many: { name: many.name, days: ["2026-12-24"], first: "/is-birligi" },
-  none: { name: none.name, days: ["2026-12-24"], first: "/is-birligi" },
+  /** Or the one the form of our side made last. */
+  none: {
+    get name() {
+      return madeCustomer()?.name ?? none.name;
+    },
+    ...({ days: ["2026-12-24"], first: "/is-birligi" } as const),
+  },
   sixty: { name: sixty.name, days: ["2026-12-24"], first: "/is-birligi/gorusmeler" },
 } as const;
 export type Who = keyof typeof CUSTOMERS;
@@ -58,7 +65,7 @@ const DATA: Record<Who, () => Customer> = {
   agency: () => structuredClone(SAMPLES.agency),
   maker: () => structuredClone(SAMPLES.maker),
   many: () => many.from(structuredClone(SAMPLES.agency)),
-  none: () => none.from(structuredClone(SAMPLES.maker)),
+  none: () => fillMade(none.from(structuredClone(SAMPLES.maker))),
   sixty: () => sixty.from(structuredClone(SAMPLES.agency)),
 };
 
@@ -128,6 +135,9 @@ export function play(who: Who, day: string, wait = 120) {
       if (whole) one.points = whole.points.length;
     }
   };
+
+  let calendarSince: string | null = null;
+  let addresses = 0;
 
   // An act that makes a new thing says its number, the others only that it went through.
   const acts: { [A in HubAct]?: (body: never) => unknown } = {
@@ -202,6 +212,11 @@ export function play(who: Who, day: string, wait = 120) {
       if (found[0].done_at) throw new Refused("already_done");
       for (const task of found) Object.assign(task, { done_at: now(), done_by: mine });
     },
+    new_calendar: () => {
+      calendarSince = now();
+      addresses += 1;
+      return { path: `/api/c/calendar/${`ornek${addresses}`.padEnd(43, "0")}.ics` };
+    },
     put_letter_away: () => {
       data.home.letter = null;
     },
@@ -240,6 +255,7 @@ export function play(who: Who, day: string, wait = 120) {
         const meeting = { no: m.no, title: m.title, starts_at: m.starts_at };
         const said = m.decisions.map((d) => ({
           ...{ meeting, kind: "decision" as const, topic: null, text: d.text },
+          reason: foldName(d.text).includes(needle) ? null : d.reason,
           words: `${d.text} ${d.reason ?? ""}`,
         }));
         const noted = m.notes.items.map((n) => ({
@@ -247,6 +263,7 @@ export function play(who: Who, day: string, wait = 120) {
           kind: n.topic === null ? ("summary" as const) : ("note" as const),
           topic: n.topic,
           text: n.text,
+          reason: null,
           words: `${n.topic ?? ""} ${n.text}`,
         }));
         return [...said, ...noted];
@@ -264,6 +281,7 @@ export function play(who: Who, day: string, wait = 120) {
     if (what === "home") return data.home;
     if (what === "plan") return data.plan;
     if (what === "people") return data.people;
+    if (what === "calendar") return { since: calendarSince };
     if (what === "meetings") return no ? data.meeting[no] : data.meetings;
     if (what === "requests") return no ? data.request[no] : data.requests;
     if (what === "stages") return data.stage[no];
@@ -290,7 +308,7 @@ export function play(who: Who, day: string, wait = 120) {
     return answer({ ok: true, no });
   };
 
-  return async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
+  const server = async (path: string, body?: string, bytes?: Blob): Promise<Response> => {
     if (path === SIGN_OUT) return answer({ ok: true });
     if (bytes) return take(path.replace("/files/", ""), bytes);
     // As long as a real answer takes, so that waiting can be seen.
@@ -313,6 +331,12 @@ export function play(who: Who, day: string, wait = 120) {
     settle();
     return answer({ ok: true, ...(made as object | undefined) });
   };
+  /** Our side of the same customer reads and writes the same rows (played-ours.ts). */
+  return Object.assign(server, {
+    data,
+    settle,
+    look: <T>(path: string) => structuredClone(read(path)) as T,
+  });
 }
 
 /** The one call of the door the hub makes. */

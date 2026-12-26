@@ -70,7 +70,7 @@ export function MeetingFoot({ no }: { no: number }) {
 
 export function Foot({ sum, children }: { sum?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    <div className="flex min-w-0 flex-1 items-center gap-3 max-rail:gap-1.5">
       <span className="min-w-0 flex-1 truncate text-grey-6">{sum}</span>
       {children}
     </div>
@@ -177,7 +177,7 @@ function PhoneLine({ meeting: m }: { meeting: HubMeeting }) {
 const POINT = {
   open: { icon: Minus, tone: "text-grey-5" },
   talked: { icon: Check, tone: "text-(--nw-good-word)" },
-  moved: { icon: ArrowRight, tone: "text-(--nw-meet-word)" },
+  moved: { icon: ArrowRight, tone: "text-(--color-grey-6)" },
 };
 /** What was planned, and what became of it. `quiet`: nothing is said of it yet (the notes are not there). */
 function Points({ points, quiet = false }: { points: HubMeeting["points"]; quiet?: boolean }) {
@@ -220,9 +220,9 @@ function Points({ points, quiet = false }: { points: HubMeeting["points"]; quiet
 
 const DATE_LOOK = {
   first: "",
-  asked: "bg-(--nw-wait-soft) text-(--nw-wait-word)",
-  accepted: "bg-(--nw-good-soft) text-(--nw-good-word)",
-  declined: "bg-(--nw-late-soft) text-(--nw-late-word)",
+  asked: "text-(--nw-wait-word)",
+  accepted: "text-(--nw-good-word)",
+  declined: "text-(--nw-late-word)",
   withdrawn: "bg-grey-2 text-grey-6",
 };
 /** Each decision with the reason it was made for and the day it touches. */

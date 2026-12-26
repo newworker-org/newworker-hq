@@ -10,8 +10,11 @@
 //   GET  /api/c/hub/meetings/search    a word or a decision in the shared notes (?q=)
 //   GET  /api/c/hub/stages/<no>        one stage whole
 //   GET  /api/c/hub/people             the people of both sides
+//   GET  /api/c/hub/calendar           whether I have a private calendar address
 //   GET  /api/c/hub/requests           the list, and how soon we answer
 //   GET  /api/c/hub/requests/<no>      one request whole
+//   GET  /api/c/hub/documents          the papers, the guides, and files that belong to nothing else
+//   GET  /api/c/hub/results            the agreed measures, and the hours they give back
 //   GET  /api/c/hub/files/<no>         a file, always as a download
 //   PUT  /api/c/hub/files/<id>         the bytes of a file that add_file has told of
 //   POST /api/c/hub/acts/<act>         one thing a customer can do (HUB_ACTS): its body and its answer
@@ -23,10 +26,13 @@ import {
   HUB_COMMON_REFUSALS,
   type HubAct,
   type HubRefusal,
+  hubCalendar,
+  hubDocuments,
   hubFileSent,
   hubMeetingSearch,
   hubRequest,
   hubRequests,
+  hubResults,
 } from "@hq/contracts";
 import {
   type QueryClient,
@@ -64,6 +70,10 @@ export const meetingQuery = (no: number) =>
     queryKey: [KEY, "meeting", no],
     queryFn: ({ signal }) => ask(place().shapes.meeting, hub(`meetings/${no}`), undefined, signal),
   });
+export const calendarQuery = queryOptions({
+  queryKey: [KEY, "calendar"],
+  queryFn: ({ signal }) => ask(hubCalendar, hub("calendar"), undefined, signal),
+});
 export const searchQuery = (words: string) =>
   queryOptions({
     queryKey: [KEY, "search", words],
@@ -87,6 +97,14 @@ export const peopleQuery = queryOptions({
 export const requestsQuery = queryOptions({
   queryKey: [KEY, "requests"],
   queryFn: ({ signal }) => ask(hubRequests, hub("requests"), undefined, signal),
+});
+export const documentsQuery = queryOptions({
+  queryKey: [KEY, "documents"],
+  queryFn: ({ signal }) => ask(hubDocuments, hub("documents"), undefined, signal),
+});
+export const resultsQuery = queryOptions({
+  queryKey: [KEY, "results"],
+  queryFn: ({ signal }) => ask(hubResults, hub("results"), undefined, signal),
 });
 export const requestQuery = (no: number) =>
   queryOptions({
@@ -133,7 +151,8 @@ export function useWrite<Body, Answer>(send: (body: Body) => Promise<Answer>) {
       then.read?.();
     },
     onError: (error) => {
-      if (!["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
+      const refused = error instanceof ApiFailure && error.said?.error !== undefined;
+      if (refused || !["offline", "no_answer"].includes(codeOf(error))) void readAgain(queries);
     },
   });
   const { mutate, status, submittedAt } = mutation;

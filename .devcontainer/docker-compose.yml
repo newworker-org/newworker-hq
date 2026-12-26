@@ -1,0 +1,18 @@
+# The workplace in the browser: Node and the database of infra/docker-compose.yml, side by side in one network, so the
+# demo finds the database where it looks for it on a laptop (localhost:54329).
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+      PGPORT: "54329"
+    volumes:
+      - ../infra/db-init.sql:/docker-entrypoint-initdb.d/10-hq.sql:ro
+  app:
+    image: mcr.microsoft.com/devcontainers/typescript-node:22-bookworm
+    command: sleep infinity
+    network_mode: service:db
+    volumes:
+      - ..:/workspaces/newworker-hq:cached

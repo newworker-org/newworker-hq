@@ -11,6 +11,7 @@
 import type { SCORE_ANSWERS, SCORE_HELD_BACK, SCORE_OUTCOMES } from "@hq/contracts";
 import { isPerson, type Place } from "./current.js";
 import type { Signal, StopRule, TeamFile, VersionFile } from "./forms.js";
+import { type Grades, isWeak } from "./grades.js";
 import { type Brand, type Found, findListed, saysOf } from "./listed.js";
 import { speakOfOneEvent } from "./same-event.js";
 
@@ -35,6 +36,8 @@ export type ClaimFact = {
   value: string | null;
   /** The newest check, if there is one. */
   verdict: "holds" | "does_not_hold" | "cannot_open" | null;
+  /** What the checker thinks of its source and of the thing itself. Left out: nobody graded it (grades.ts). */
+  grades?: Grades | null;
   /** Whether a later claim took its place (current.ts). */
   place: Place;
   /** The claims it was handed in to put right. */
@@ -111,7 +114,7 @@ function standing(
     return isPerson(c.who) || days === "always" || daysFrom(c.readOn, day) <= days;
   });
   if (young.length === 0) return no("too_old");
-  if (events === null || young.some((c) => isPerson(c.who))) return { stand: young, why: null };
+  if (events === null || young.some((c) => isPerson(c.who))) return firm(young, said);
 
   // A signal about something that happened: the event itself must be fresh, not only the page.
   const happened = young.filter((c) => c.event !== null && events.includes(c.event));
@@ -123,8 +126,18 @@ function standing(
     const days = team.events.find((e) => e.key === c.event)?.fresh_days ?? 0;
     return daysFrom(c.happenedOn ?? "", day) <= days;
   });
-  return fresh.length > 0 ? { stand: fresh, why: null } : no("too_old");
+  return fresh.length > 0 ? firm(fresh, said) : no("too_old");
 }
+
+const isWeakHere = (c: ClaimFact) => !isPerson(c.who) && isWeak(c.grades);
+/**
+ * A point whose every ground is weak doesn't count: it stays possible. The yes to a stop rule stands all the same, and then
+ * a person is asked before it ends anything (score, below).
+ */
+const firm = (stand: ClaimFact[], said: Said): { stand: ClaimFact[]; why: HeldBack | null } =>
+  said.said !== "yes" && stand.every(isWeakHere)
+    ? { stand: [], why: "weak_grade" }
+    : { stand, why: null };
 
 /**
  * Which of the answers handed in to one signal or rule counts, the oldest first. The newest, but:
@@ -328,7 +341,11 @@ export function score(input: Asked): Scored {
   // One that only warns does neither, whoever says yes.
   const holds = rules.filter((r) => r.line.answer === "yes" && !onlyWarns(r.rule, input.mode));
   const stopped = holds.find(
-    (r) => r.rule.modes[input.mode] === "stop" || r.stand.some((c) => isPerson(c.who)),
+    (r) =>
+      // What stands on weak ground alone asks a person first. The customer's own list has no ground to be weak.
+      (r.rule.modes[input.mode] === "stop" &&
+        (r.stand.length === 0 || !r.stand.every(isWeakHere))) ||
+      r.stand.some((c) => isPerson(c.who)),
   );
   if (stopped)
     return done("stopped", null, {

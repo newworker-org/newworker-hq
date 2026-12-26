@@ -1,5 +1,5 @@
-// Everything of a customer's person behind the sign-in: the Panel (Frame.tsx) and İş birliğimiz (src/hub/). Two apps,
-// each with its own router and look, over one history and one memory of what was read: the switch changes the one for
+// Everything of a customer's person behind the sign-in: the workspace (src/work/), İş birliğimiz (src/hub/) and the Panel
+// of a Brain (Frame.tsx). Each is an app with its own router and look, over one history and one memory of what was read: the switch changes the one for
 // the other without a new page, so nothing blinks, and a file on its way goes on.
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -28,16 +28,26 @@ const Hub = lazy(async () => {
   };
 });
 
+const Work = lazy(async () => {
+  const { WorkApp, makeWorkRouter } = await import("../work/WorkApp.js");
+  return {
+    default: ({ history, queries }: One) => {
+      const [router] = useState(() => makeWorkRouter(history));
+      return <WorkApp router={router} queries={queries} />;
+    },
+  };
+});
+
 export function TheirApp({ history, queries }: One) {
   const side = useSyncExternalStore(history.subscribe, () => sideOf(history.location.pathname));
   // The windows of one side do not stand over the other.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the side changes.
   useLayoutEffect(() => () => windows.reset(), [side]);
-  return side === "hub" ? (
+  if (side === "panel") return <Panel history={history} queries={queries} />;
+  const App = side === "work" ? Work : Hub;
+  return (
     <Suspense>
-      <Hub history={history} queries={queries} />
+      <App history={history} queries={queries} />
     </Suspense>
-  ) : (
-    <Panel history={history} queries={queries} />
   );
 }

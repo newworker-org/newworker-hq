@@ -6,7 +6,7 @@
 // so the SQL is too.
 
 import { cardEnds } from "../../customer/flow.js";
-import { isAsked } from "../../customer/forms.js";
+import { askedOf, isAsked } from "../../customer/forms.js";
 import type { DbPool } from "../../platform/types.js";
 import { MAX_TAKES } from "../loop.js";
 import { priceOn } from "../money.js";
@@ -20,13 +20,23 @@ export const CASE_RUN = "case-run";
 
 export type RunSetup = {
   /** Which model does which part, as config names it on the day of the order. */
-  models: { gather: string; check: string; write: string };
+  models: {
+    gather: string;
+    check: string;
+    write: string;
+    /** Who argues against, who has the ideas and who attacks them. An order from before them has none: the writer's does it. */
+    sceptic?: string | undefined;
+    ideas?: string | undefined;
+    attack?: string | undefined;
+  };
   /** The day of each price it is paid at: of a model, by its name, and of a search ("search"). */
   prices: Record<string, string>;
   depth: "quick" | "standard" | "deep";
   /** How many questions are asked, and how often an agent may look something up. */
   questions: number;
   lookups: number;
+  /** The lines of the workspace's memory it is given. Left out: there was none. */
+  memory?: string[];
 };
 export type NewRun = {
   caseId: string;
@@ -37,6 +47,8 @@ export type NewRun = {
   lookups?: number;
   /** The day of the price of a search. The days of the models' prices are read here. */
   searchPriced: string;
+  /** A version made for this start alone. Left out: the one in use. */
+  versionId?: string;
   /** The most this run may cost, in dollars. */
   limitUsd: string;
   who: string;
@@ -109,6 +121,16 @@ async function hasNoRun(tx: CustomerTx, caseId: string) {
   if (open[0]) refuse(`This case has a run already: ${open[0].id}`);
 }
 
+/** The version a start names, or the one in use. */
+async function versionFor(tx: CustomerTx, product: string, id: string | undefined) {
+  if (id === undefined) return newestVersion(tx, product);
+  const rows = await tx.query<Awaited<ReturnType<typeof newestVersion>>>(
+    "select id::text, n, folder, file from team_version where product_id = $1 and id = $2",
+    [product, id],
+  );
+  return rows[0] ?? refuse("There is no such version of this team");
+}
+
 /** What this order would start. It refuses what the order would refuse, and writes nothing. */
 export async function planRun(
   tx: CustomerTx,
@@ -117,22 +139,29 @@ export async function planRun(
 ): Promise<RunPlan & { versionId: string }> {
   const { product, mode, kind } = await takesWork(tx, o.caseId);
   await hasNoRun(tx, o.caseId);
-  const version = await newestVersion(tx, product);
+  const version = await versionFor(tx, product, o.versionId);
   const { team } = version.file;
   for (const job of ["case_research", "case_check"])
     if (!team.agents.some((a) => a.job === job))
       refuse(`The team has no agent for the job ${job}, so nothing can run for it`);
   const prices: Record<string, string> = { search: o.searchPriced };
-  for (const model of new Set(Object.values(o.models)))
+  for (const model of new Set(Object.values(o.models).filter((m) => m !== undefined)))
     prices[model] =
       (await priceOn(tx, model, day))?.valid_from ?? refuse(`There is no price for ${model}`);
+  // Only what a person accepted is given to the agents, and only at the start.
+  const memory = await tx.query<{ id: string }>(
+    `select id::text from work_memory where state = 'active' and erased_at is null
+        and (product_id is null or product_id = $1) and (case_id is null or case_id = $2) order by at, id limit 100`,
+    [product, o.caseId],
+  );
   return {
     ...{ versionId: version.id, mode },
     cardEnds: kind === "working" && o.goal === "file" ? null : cardEnds(team, mode),
     setup: {
       ...{ models: o.models, prices, depth: o.depth },
-      questions: team.questions.filter((q) => isAsked(q.depth, o.depth)).length,
+      questions: askedOf(team).filter((q) => isAsked(q.depth, o.depth)).length,
       lookups: o.lookups ?? team.limits.lookups[o.depth],
+      ...(memory.length > 0 ? { memory: memory.map((m) => m.id) } : {}),
     },
   };
 }
@@ -295,7 +324,7 @@ export async function waitRun(
 
 export type RunEnd =
   | { state: "done" }
-  | { state: "stopped"; reason: "rule" | "below_line" | "money"; detail?: string }
+  | { state: "stopped"; reason: "rule" | "below_line" | "money" | "gate"; detail?: string }
   | {
       state: "failed";
       reason: "refused_twice" | "declined" | "not_recorded" | "broken";
@@ -409,6 +438,10 @@ export type RunPart =
   | "check"
   | "repair"
   | "recheck"
+  | "sceptic"
+  | "ideas"
+  | "attack"
+  | "logo"
   | "write"
   | "file";
 export type RunStep = {
@@ -471,6 +504,15 @@ export async function addStep(tx: CustomerTx, run: RunHeld, step: RunStep): Prom
 
 /** Deletes what was said that many days ago or earlier. A run that lost some of it can't go on, so an open one ends. */
 export async function forgetTalks(tx: CustomerTx, days: number, now: Date): Promise<void> {
+  // A gate nobody answered in time asks no more: the run behind it can't go on, and a new one may start.
+  await tx.query(
+    `with late as (
+       update work_gate g set state = 'withdrawn', reason = 'Yanıt süresinde gelmedi, çalışma kayıtları silindi. Yeniden başlatılabilir.'
+        where g.state = 'open' and exists (select from case_step s where s.run_id = g.run_id and s.message is not null
+                                              and s.at <= $1::timestamptz - make_interval(days => $2)) returning g.run_id)
+     update case_run set reason = 'words_gone', detail = null where id in (select run_id from late) and state = 'stopped'`,
+    [now.toISOString(), days],
+  );
   await tx.query(
     `with gone as (
        update case_step set message = null

@@ -1,9 +1,10 @@
 # The look of the customer's hub
 
-The customer's pages (`apps/hq/src/hub/`) are light. The HQ stays dark, and `design/README.md` stays true for it. Every part of `ui/parts/` is used as it is: the same `--nw-*` names take other values under one attribute, `data-look`, in `hub/hub.css`. Nothing is drawn twice.
+The hub (`apps/hq/src/hub/`) and the workspace are one house: [workspace.md](workspace.md) is the standard for both. The same bar, the same menu at the left, the same page, panels, tables, type steps and main button (`work/kit/`, `work/work.css`). Every part of `ui/parts/` is used as it is: the `--nw-*` names take their values under one attribute, `data-look`, in `hub/hub.css`. Nothing is drawn twice.
 
-- `data-look="light"` on `<html>`: the hub. `data-look="dark"`: the Panel, with the HQ's own colours.
-- The bar over both is one part (`hub/Bar.tsx`) with one colour on both sides, so it does not change when a person switches. The colour is one setting, `BAR_LOOK` in `hub/look.ts`: dark for now.
+- **Dark for now.** One setting says it, `LOOK` in `hub/look.ts`, for the workspace, the hub, the bar and the sign-in. The light values below stay in the code, for the switch that comes later.
+- `data-desk` on `<html>` gives the workspace's sizes. The Panel has the look and not the sizes.
+- A state is a word in its colour, never a coloured ground. Yellow is only what waits for the person, and the square of a person of ours. A person of the customer has a grey square.
 - Our side (`hub/ours/`, at `/musteriler` in HQ) is the same pages in the same look. One mark in the bar says whose side it is, and what only we see stands on it: a private note has a dashed frame.
 - A test checks that the colours below and `hub.css` are the same, that none of them reaches the HQ's own CSS, and that words keep a contrast of 4.5 to 1.
 
@@ -15,7 +16,7 @@ The customer's pages (`apps/hq/src/hub/`) are light. The HQ stays dark, and `des
 
 ## What a colour says
 
-A soft ground and the word on it, light and dark. The words beside it always say the same.
+The word's colour, light and dark. The soft grounds are kept for the marks of the plan and the Panel; pages do not use them. The words always say the same.
 
 | | Light | Dark |
 | --- | --- | --- |
@@ -24,7 +25,7 @@ A soft ground and the word on it, light and dark. The words beside it always say
 | Late, refused | `#FFE7E4` `#A81D1D` | `#451915` `#FF9C90` |
 | A meeting, a person of the customer | `#DEEDFF` `#0A529D` | `#132946` `#97C1F7` |
 
-Yellow is the one main button of a view, the number of what waits, and the square of a person of ours. The five products keep their own colours, only in their mark and their name (mark, word, soft ground):
+The one main button of a page is paper. The five products keep their own colours, only in their mark and their name (mark, word, soft ground):
 
 - newmill: `#EC7C0E` `#A05000` `#FCEDDD`
 - newengine: `#269E5F` `#187C49` `#E6F4ED`
@@ -32,13 +33,21 @@ Yellow is the one main button of a view, the number of what waits, and the squar
 - newfleet: `#2A80E2` `#0961BB` `#E1EDFB`
 - newkeep: `#0097AB` `#007083` `#DBF0F3`
 
+On the dark look:
+
+- newmill: `#F08A24` `#F5A04D` `#2E1D0B`
+- newengine: `#2FB170` `#4CC38A` `#12301E`
+- newshift: `#A77BE0` `#B98CF2` `#261B38`
+- newfleet: `#3B8EEF` `#5BA4F5` `#132946`
+- newkeep: `#12AABF` `#3CC3D6` `#0B2B31`
+
 ## The marks of a plan
 
 One line of time, one lane a product, one numbered square a stage. Done is filled in the product's colour and has a tick, one in work has a thick edge in that colour, a planned one a thin grey edge. Late is red and stands on its corner, what waits for an answer is yellow, one that was dropped is struck through. Shape and colour both say it. A new day that was asked for stands beside the agreed one with a broken edge. Every mark is a link to its stage, and the stage's name, day and state are said in words beside the line.
 
 ## Type and size
 
-TASA Orbiter, the face of the public site, in one variable file (400 to 800). The sizes are a step larger than the HQ's, because a customer reads this once a week: words 15, lead 17, small 13. Buttons are 36 px high and fields 40; on a phone buttons are 42 and what one types is 16.
+TASA Orbiter, the face of the public site, in one variable file (400 to 800). The sizes are the workspace's: title 28, head 20, lead 16, words 14, labels 13. On a phone buttons are 42 px high and what one types is 16.
 
 The person's mark at the end of the bar opens a small menu on both sides: the name, the title, and the way out. It is as light or dark as the page under the bar.
 

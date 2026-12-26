@@ -147,9 +147,10 @@ export class ApiFailure extends Error {
     readonly missing?: number[],
     /**
      * C2.3: the refusal's own word when the contract's list does not name it yet (the invitation's 409s:
-     * already_member, not_a_customer, brain_closed, already_invited, no_seat), and the seats of no_seat.
+     * already_member, not_a_customer, brain_closed, already_invited, no_seat), and the seats of no_seat. The workspace
+     * adds a sentence for the person (`line`).
      */
-    readonly said?: { error: string; seats?: number },
+    readonly said?: { error: string; seats?: number; line?: string },
   ) {
     super(code);
     this.name = "ApiFailure";
@@ -279,7 +280,7 @@ export async function ask<T>(
   if (!reply.ok) {
     const refusal = apiError.safeParse(data);
     const gaps = reply.status === 409 ? partsMissing.safeParse(data) : null;
-    const word = (data ?? {}) as { error?: unknown; seats?: unknown };
+    const word = (data ?? {}) as { error?: unknown; seats?: unknown; line?: unknown };
     throw new ApiFailure(
       refusal.success ? refusal.data.error : "no_answer",
       reply.status,
@@ -288,6 +289,7 @@ export async function ask<T>(
         ? {
             error: word.error,
             ...(typeof word.seats === "number" ? { seats: word.seats } : {}),
+            ...(typeof word.line === "string" ? { line: word.line } : {}),
           }
         : undefined,
     );

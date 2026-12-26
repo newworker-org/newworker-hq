@@ -20,6 +20,9 @@ const STATUS: Record<HubOursRefusal, 400 | 401 | 403 | 404 | 409> = {
   same_day: 409,
   test_tried: 409,
   reason_missing: 400,
+  changed_meanwhile: 409,
+  nothing_to_publish: 409,
+  signs_in: 409,
 };
 export const refused = (c: Context, word: HubOursRefusal) => c.json({ error: word }, STATUS[word]);
 

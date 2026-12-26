@@ -4,14 +4,18 @@
 //
 //   /c/davet/<token>   an invitation: the company's name, then the e-mail
 //   /c/giris           the sign-in: the e-mail
-//   /c                 their first screen (/c/bugun, or /c/is-birligi without a Brain) when signed in, else the sign-in
+//   /c                 their first screen (the workspace, else the hub, else the Panel) when signed in, else the sign-in
 
 import { type ReactNode, useEffect, useState } from "react";
+import { useDesk } from "../hub/look.js";
 import { Lockup } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
+import { Digits } from "../ui/parts/Digits.js";
 import { Field } from "../ui/parts/Field.js";
 import { askCode, DoorError, firstScreen, invitation, signIn, where } from "./api.js";
 import { fromTime, W } from "./words.js";
+import "../hub/hub.css";
+import "../work/work.css";
 
 const SAY: Record<string, string> = {
   wrong_code: W.wrong,
@@ -47,19 +51,23 @@ export function DoorPage({ path, go }: { path: string; go: (to: string) => void 
   return <SignIn invitation={null} title={W.signIn} help={W.signInHelp} go={go} />;
 }
 
+/** One column, in the look of what is behind it: the workspace's face, colours and sizes (hub.css, work.css). */
 function Frame({ children }: { children: ReactNode }) {
+  useDesk();
   return (
-    <div className="h-full overflow-y-auto">
-      <header className="px-gutter py-6">
-        <Lockup />
-      </header>
-      <main className="mx-auto max-w-[440px] px-gutter pt-[10vh]">{children}</main>
+    <div className="h-full overflow-y-auto bg-night">
+      <main className="mx-auto w-full max-w-104 px-4 pt-[16vh] pb-16 max-rail:pt-12">
+        <div className="mb-10">
+          <Lockup />
+        </div>
+        {children}
+      </main>
     </div>
   );
 }
 
 function Line({ children }: { children: ReactNode }) {
-  return <p className="mt-3 text-name text-grey-6">{children}</p>;
+  return <p className="mt-2 text-pretty text-grey-6">{children}</p>;
 }
 
 /** The invitation's link: what it opens, then the e-mail. A used link goes on to the sign-in. */
@@ -97,7 +105,7 @@ function Invited({ token, go }: { token: string | null; go: (to: string) => void
   if (state.at === "closed")
     return (
       <Frame>
-        <h1 className="text-title font-medium">{W.invitationGone}</h1>
+        <h1 className="text-title text-pretty">{W.invitationGone}</h1>
         <Line>{W.invitationClosed}</Line>
         <div className="mt-8 flex gap-3">
           <Button kind="quiet" label={W.signIn} onPress={() => go("/c/giris")} />
@@ -153,6 +161,7 @@ export function SignIn({
   const [line, setLine] = useState<string | undefined>(first);
   // A lock or a closed access ends the code step: no box and no "Giriş yap", only the line and another address.
   const [stopped, setStopped] = useState(false);
+  const [wrong, setWrong] = useState(false);
   // When a new code can go to each address asked for on this page: the same for any address, known or not.
   const [openAt, setOpenAt] = useState<Record<string, number>>({});
   const seconds = useSecondsTo(sentTo === null ? 0 : (openAt[sentTo] ?? 0));
@@ -210,6 +219,7 @@ export function SignIn({
       go(firstScreen(await signIn(sentTo, typed)));
     } catch (err) {
       setLine(say(err));
+      setWrong(err instanceof DoorError && err.refusal === "wrong_code");
       setStopped(
         err instanceof DoorError && (err.refusal === "locked" || err.refusal === "no_access"),
       );
@@ -217,6 +227,10 @@ export function SignIn({
     }
   };
 
+  const typeCode = (digits: string) => {
+    setCode(digits);
+    setWrong(false);
+  };
   const otherAddress = () => {
     setSentTo(null);
     setCode("");
@@ -226,20 +240,18 @@ export function SignIn({
 
   return (
     <Frame>
-      <h1 className="text-title font-medium">{title}</h1>
+      <h1 className="text-title text-pretty">{title}</h1>
       <Line>{sentTo === null ? help : W.codeSent(sentTo)}</Line>
       {sentTo === null ? (
         <form
-          className="mt-8 flex flex-col gap-3"
+          className="mt-8 grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             void send();
           }}
         >
           <Field label={W.email} value={email} onChange={setEmail} onSend={() => void send()} />
-          <div className="flex gap-3">
-            <Button kind="main" type="submit" label={W.sendCode} loading={busy} />
-          </div>
+          <Button kind="main" type="submit" label={W.sendCode} loading={busy} className="w-full" />
         </form>
       ) : stopped ? (
         <div className="mt-8 flex gap-3">
@@ -247,28 +259,28 @@ export function SignIn({
         </div>
       ) : (
         <form
-          className="mt-8 flex flex-col gap-3"
+          className="mt-8 grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             void enter();
           }}
         >
-          <Field label={W.code} value={code} onChange={setCode} onSend={() => void enter()} />
-          <div className="flex flex-wrap gap-3">
-            <Button kind="main" type="submit" label={W.enter} loading={busy} />
+          <Digits label={W.code} value={code} onChange={typeCode} wrong={wrong} />
+          <Button kind="main" type="submit" label={W.enter} loading={busy} className="w-full" />
+          <div className="flex gap-3 max-rail:flex-col">
             <Button
               kind="quiet"
               label={seconds > 0 ? W.newCodeIn(seconds) : W.newCode}
-              className="min-w-48"
+              className="flex-1"
               closed={seconds > 0}
               loading={again}
               onPress={() => void sendAgain()}
             />
-            <Button kind="quiet" label={W.otherEmail} onPress={otherAddress} />
+            <Button kind="quiet" label={W.otherEmail} onPress={otherAddress} className="flex-1" />
           </div>
         </form>
       )}
-      <p role="alert" className="mt-4 min-h-5 text-name text-grey-6">
+      <p role="alert" className="mt-4 min-h-5 text-pretty text-(--nw-late-word)">
         {line}
       </p>
     </Frame>

@@ -25,6 +25,11 @@ import {
   SHORT_NAME,
   SITE_HOST,
   SITE_VERDICTS,
+  SOURCE_GRADES,
+  WORK_ON_FAIL,
+  WORK_ON_PASS,
+  WORK_PRODUCTS,
+  WORK_ROLES,
 } from "@hq/contracts";
 import { z } from "zod";
 import { doorOf, SEARCH_SITES_MOST, type SiteLine } from "../pages/doors.js";
@@ -203,10 +208,105 @@ const after = z.strictObject({
   stopped: z.strictObject({ state: key, result: key }),
 });
 
+// What the workspace shows of a team and what a company may change of it (docs/contracts/customer-files.md, "What the
+// workspace reads"). Every part may be left out: then customer/work/ works it out from the rest of the file.
+/** Left out of a choice: it is on. */
+const on = z.boolean().optional();
+const service = z.strictObject({ key, name: line(60), says: line(), on });
+/** Where a team looks. A page belongs to the place whose host or path fits it best. */
+const place = z.strictObject({
+  key,
+  name: line(80),
+  /** Which kind of source it is, as the questions name them. */
+  source: key.optional(),
+  hosts: z.array(site).default([]),
+  /** Paths on the case's own site: "/" is the whole of it. */
+  own: z
+    .array(
+      z
+        .string()
+        .regex(/^\/\S*$/)
+        .max(200),
+    )
+    .default([]),
+  /** How far the place itself can be trusted: "A" is first hand, "F" can't be judged. */
+  grade: z.enum(["A", "B", "C", "D", "E", "F"]).optional(),
+  /** It counts for how well a case is known. */
+  required: z.boolean().default(false),
+  /** Who gets in. "permission": the site has to say yes first. "person": only a person may look. "door": behind a sign-in. */
+  access: z.enum(["open", "permission", "person", "door"]).default("open"),
+  reason: line().optional(),
+  on,
+});
+const gate = z.strictObject({
+  key,
+  name: line(60),
+  /** The stage of the line it stands behind. */
+  after: key,
+  why: line(),
+  checks: z
+    .array(
+      z.strictObject({
+        key,
+        text: line(200),
+        min: z.number().optional(),
+        low: z.number().optional(),
+        high: z.number().optional(),
+        unit: line(20).optional(),
+      }),
+    )
+    .min(1),
+  on_pass: z.enum(WORK_ON_PASS),
+  on_fail: z.enum(WORK_ON_FAIL),
+  approver: z.enum(WORK_ROLES).optional(),
+  locked: z.boolean().default(false),
+});
+export type GateForm = z.infer<typeof gate>;
+/** One stage of the team's line, with the states of a case that stand in it. */
+const stage = z.strictObject({
+  key,
+  name: line(60),
+  does: line(),
+  states: z.array(key).default([]),
+  gate: key.optional(),
+});
+/** What a person may do with a case that waits for a decision: a button, and the state it leads to. */
+const decision = z.strictObject({
+  key,
+  label: line(60),
+  kind: z.enum(["main", "quiet", "danger"]),
+  leads: line(),
+  needs_reason: z.boolean().default(false),
+  to: key,
+  result: key.optional(),
+});
+
 export const teamFile = z.strictObject({
   format: z.literal("team/1"),
   team: teamKey,
   language: z.string().regex(/^[a-z]{2}$/),
+  /** What the team does, one sentence. */
+  about: line().optional(),
+  /** What the company sells, and so what a case may be good for. */
+  services: z.array(service).optional(),
+  places: z
+    .array(z.strictObject({ key, name: line(60), places: z.array(place).min(1) }))
+    .optional(),
+  stages: z.array(stage).min(2).optional(),
+  gates: z.array(gate).optional(),
+  decisions: z.array(decision).min(1).max(6).optional(),
+  outputs: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        does: line(),
+        on,
+        /** The part of a run that makes it. While every output of a part is off, no run does that part. */
+        made_by: z.enum(["write", "ideas"]).optional(),
+      }),
+    )
+    .optional(),
   words: z.strictObject({
     team: line(100),
     case: line(60),
@@ -235,14 +335,36 @@ export const teamFile = z.strictObject({
         /** A routing job in config/models.yaml. Never a model's name (CLAUDE.md, rule 4). */
         job: key,
         instructions: z.string().regex(/^[a-z][a-z0-9-]*\.md$/),
+        does: line().optional(),
+        /** The stage it works in, and what it may open or do, in words. */
+        stage: key.optional(),
+        tools: z.array(line(60)).optional(),
       }),
     )
     .min(1),
-  modes: z.array(z.strictObject({ key, name: line(60) })).min(1),
+  modes: z
+    .array(
+      z.strictObject({
+        key,
+        name: line(60),
+        does: line().optional(),
+        /** How many cases a start of it takes. Left out: one. */
+        takes: z.enum(["one", "many", "none"]).optional(),
+      }),
+    )
+    .min(1),
   limits: z.strictObject({
     line: z.number().int().min(1).max(100),
     lookups: z.strictObject({ quick: count, standard: count, deep: count }),
     quiet_checkups: z.number().int().min(1),
+    /** How deep a start goes when nobody says otherwise. */
+    depth: z.enum(["quick", "standard", "deep"]).optional(),
+    /** In dollars. The product's own month (customer_product.month_usd) stands above both. */
+    run_usd: z.number().positive().max(1000).optional(),
+    month_usd: z.number().positive().max(100_000).optional(),
+    /** How many finished files the company bought for a month. */
+    files_month: z.number().int().min(1).optional(),
+    on_limit: z.enum(["ask", "stop"]).optional(),
   }),
   sources: z.array(z.strictObject({ key, name: line(60) })).min(1),
   closed_hosts: z.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)).default([]),
@@ -286,6 +408,21 @@ export const teamFile = z.strictObject({
         .optional(),
       /** The stop rules whose answer a reader looks for first. A no is shown as well, with its reason. */
       rules: z.strictObject({ name: line(60), rules: z.array(key).min(1) }).optional(),
+      /** Which opening lines the workspace shows where. "reason" above is the verdict. */
+      brief: z
+        .strictObject({
+          reasons: z.array(key).max(3).default([]),
+          against: key.optional(),
+          unknown: key.optional(),
+          service: key.optional(),
+          opening: key.optional(),
+          /** What to do now, in order. The "because" of such a line is who does it, a semicolon, and by when. */
+          steps: z.array(key).max(4).optional(),
+          /** What is known about the money behind it, and who does this work for them today. */
+          budget: key.optional(),
+          today: key.optional(),
+        })
+        .optional(),
     })
     .optional(),
   questions: z
@@ -302,6 +439,16 @@ export const teamFile = z.strictObject({
         sources: z.array(key).min(1),
         fresh_days: z.union([z.number().int().min(1), z.literal("always")]),
         feeds: z.array(key),
+        on,
+        /** Written by the company beside the team's own. It feeds nothing. */
+        own: z.literal(true).optional(),
+        /**
+         * Its claims speak of other companies, one each: "value" is that company's name, and the report sets them side by
+         * side.
+         */
+        compares: z.literal(true).optional(),
+        /** Only the company's own records hold the answer. The product that would open them. */
+        needs: z.enum(WORK_PRODUCTS).optional(),
       }),
     )
     .min(1),
@@ -311,6 +458,8 @@ export const teamFile = z.strictObject({
         key,
         name: line(60),
         points: z.number().int().min(1).max(100),
+        /** What the part asks, one sentence. */
+        why: line().optional(),
         signals: z.array(signal).min(1),
       }),
     )
@@ -323,6 +472,11 @@ export const teamFile = z.strictObject({
       needs: key.optional(),
       /** Code answers it from this list of profile.yaml, and no agent is asked (listed.ts). */
       list: z.enum(["never_contact", "clients"]).optional(),
+      /**
+       * The agent that argues against answers it, and nobody else is asked: its yes says that its case weighs more than ours.
+       * What a yes does stands in "modes", as for every rule.
+       */
+      view: z.literal("against").optional(),
       /** Questions whose answers are names to look for on the list too, such as the owner's. */
       names_from: z.array(key).min(1).optional(),
       /** Only a person may look it up, here: the site forbids programs, or only the official list can say no. */
@@ -475,6 +629,17 @@ export const claimsFile = z.strictObject({
       }),
     )
     .default([]),
+  /** What the agent says of places it opened no page of. The rest is written from the pages (0116). */
+  places: z
+    .array(
+      z.strictObject({
+        place: key,
+        state: z.enum(["not_there", "person", "not_needed", "not_reached"]),
+        why: line(200),
+      }),
+    )
+    .max(200)
+    .optional(),
 });
 export type ClaimsFile = z.infer<typeof claimsFile>;
 
@@ -490,6 +655,30 @@ export const checksFile = z.strictObject({
         claim: z.number().int().min(1),
         verdict: z.enum(CASE_CHECK_VERDICTS),
         saw: line(2000),
+        /** Of a claim that holds: how good its source is for this one thing, and how sure the thing itself is (0116). */
+        source_grade: z
+          .enum(SOURCE_GRADES)
+          .optional()
+          .describe(
+            "of a claim with a page that holds, how far this source can be trusted for exactly this: A an official record or audited report, or the thing itself where it lives. B a newsroom or trade body that asked for itself. C the company about itself, wherever it is printed. D a site that copies others, or customers' words. E a source that was wrong before or sells its entries. F nobody can say who is behind it",
+          ),
+        fact_grade: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe(
+            "of a claim that holds, how sure the thing itself is: 1 a second source that doesn't depend on the first says the same. 2 one source that must know, with a definite day, number or name, and nothing against it; what a company does by announcing it is a 2. 3 only the one who gains by it says so, as with growth or rank, or it may have changed since. 4 something you saw speaks against it. 5 a better source says the opposite. 6 nothing to judge it by. Between two take the weaker one",
+          ),
+        same_text_as: z
+          .array(z.number().int().min(1))
+          .min(1)
+          .max(100)
+          .optional()
+          .describe(
+            "the numbers of claims whose pages carry the same words, or quote only the same spokesperson: together they are one source",
+          ),
         /** When it looked. The database writes its own time on the check, so this one is not kept. */
         at: moment.optional(),
       }),
@@ -562,6 +751,9 @@ export function customerFaults(file: CustomerFile): string[] {
   return faults;
 }
 
+/** The questions of a team that are asked. One a company switched off stays in the file and is asked no more. */
+export const askedOf = (team: Pick<TeamFile, "questions">) =>
+  team.questions.filter((q) => q.on !== false);
 export const DEPTHS = ["quick", "standard", "deep"] as const;
 /** Whether a question of depth "asked" is part of work done to depth "done". */
 export const isAsked = (asked: (typeof DEPTHS)[number], done: (typeof DEPTHS)[number]) =>
@@ -596,6 +788,46 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   const known = (place: string, value: string, list: readonly { key: string }[], what: string) => {
     if (!keys(list).has(value)) say(`${place}: there is no ${what} "${value}"`);
   };
+
+  // what the workspace shows
+  const places = (team.places ?? []).flatMap((f) => f.places);
+  const more = {
+    services: team.services ?? [],
+    families: team.places ?? [],
+    places,
+    stages: team.stages ?? [],
+    gates: team.gates ?? [],
+    decisions: team.decisions ?? [],
+    outputs: team.outputs ?? [],
+  };
+  for (const [name, list] of Object.entries(more))
+    for (const k of twice(list.map((x) => x.key))) say(`${name}: "${k}" stands twice`);
+  for (const p of places)
+    if (p.source !== undefined) known(`places.${p.key}`, p.source, team.sources, "source");
+  for (const s of team.stages ?? []) {
+    for (const k of s.states) known(`stages.${s.key}`, k, team.states, "state");
+    if (s.gate !== undefined) known(`stages.${s.key}`, s.gate, team.gates ?? [], "gate");
+  }
+  if (team.stages)
+    for (const g of team.gates ?? []) known(`gates.${g.key}`, g.after, team.stages, "stage");
+  for (const d of team.decisions ?? []) {
+    known(`decisions.${d.key}`, d.to, team.states, "state");
+    if (d.result !== undefined) known(`decisions.${d.key}`, d.result, team.results, "result");
+    if ((team.states.find((s) => s.key === d.to)?.kind === "closed") !== (d.result !== undefined))
+      say(`decisions.${d.key}: a closed state, and only one, needs a result`);
+  }
+  for (const q of team.questions) {
+    if (q.on === false && q.must) say(`questions.${q.key}: it must be asked, so it can't be off`);
+    if (q.own && (q.feeds.length > 0 || q.must))
+      say(`questions.${q.key}: a company's own question feeds nothing and is no must`);
+  }
+  const brief = team.front?.brief;
+  for (const k of [
+    ...(brief?.reasons ?? []),
+    ...[brief?.against, brief?.unknown, brief?.service, brief?.opening],
+    ...[...(brief?.steps ?? []), brief?.budget, brief?.today],
+  ])
+    if (k !== undefined) known("front.brief", k, team.front?.opening ?? [], "opening line");
 
   for (const p of team.search_pages ?? []) {
     const host = hostOf(p.address);
@@ -677,7 +909,11 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
       say(`stop_rules.${r.key}: profile.yaml has no value "${r.needs}"`);
     if (r.active && r.needs !== undefined && needed === null)
       say(`stop_rules.${r.key}: it is active, but nobody told us "${r.needs}" yet`);
-    const byItself = r.list !== undefined || r.look_up !== undefined;
+    const byItself = r.list !== undefined || r.look_up !== undefined || r.view !== undefined;
+    if (r.view !== undefined && (r.list !== undefined || fed.has(r.key)))
+      say(`stop_rules.${r.key}: the agent that argues against answers it, so nothing else does`);
+    if (r.view !== undefined && Object.values(r.modes).includes("stop"))
+      say(`stop_rules.${r.key}: an argument stops no case by itself, it asks or warns`);
     if (r.active && r.needs === undefined && !byItself && !fed.has(r.key))
       say(`stop_rules.${r.key}: it is active, but no question feeds it`);
     if (r.list !== undefined && (fed.has(r.key) || r.needs !== undefined))
@@ -878,6 +1114,8 @@ export function claimsFaults(
   for (const s of file.stops) {
     const known = rules.get(s.rule);
     if (!known) say(`stops: there is no stop rule "${s.rule}"`);
+    else if (known.view !== undefined)
+      say(`stop ${s.rule}: the agent that argues against answers it, so leave it out`);
     else if (known.list !== undefined)
       say(`stop ${s.rule}: code answers it from the customer's list, so leave it out`);
     else {
@@ -894,7 +1132,7 @@ export function claimsFaults(
     }
   }
   const have = new Set([...answered, ...file.claims.map((c) => c.question)]);
-  for (const q of team.questions)
+  for (const q of askedOf(team))
     if (q.must && isAsked(q.depth, file.depth) && !have.has(q.key))
       say(`question ${q.key}: no claim. If nothing was found, hand in an unknown`);
   return faults;

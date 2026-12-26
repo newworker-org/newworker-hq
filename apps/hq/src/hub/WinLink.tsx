@@ -34,6 +34,12 @@ export function useWinLink(to: HubWindow) {
   };
 }
 
+/** Where a row of a table that opens a window leads: the page one is on, with the window in its search words. */
+export function useWinHref() {
+  const { path, urun } = useHere();
+  return (win: HubWindow) => ({ to: path, search: { urun, ac: writeWindow(win) } });
+}
+
 export function WinLink({
   to,
   className = "",

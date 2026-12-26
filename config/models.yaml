@@ -32,10 +32,12 @@ routes:
   meaning: bge-m3
 
 # The set-ups a customer's run may be ordered with: which model gathers, which one opens the pages again, which one writes.
-# The one that checks is never the one that gathers. How they are asked is in config/case-run.yaml.
+# The one that checks is never the one that gathers, and never the one that argues against. "sceptic", "ideas" and "attack"
+# are one or two short calls without the web each: the case against needs the careful model, the ideas and the attack on them
+# don't, because code and a person look at both. Start values, no real run has compared them yet (26 Dec 2026). How they are asked is in config/case-run.yaml.
 case_setups:
-  a: {gather: claude-opus-5-6, check: claude-sonnet-5-6, write: claude-opus-5-6}
-  b: {gather: claude-sonnet-5-6, check: claude-opus-5-6, write: claude-sonnet-5-6}
+  a: {gather: claude-opus-5-6, check: claude-sonnet-5-6, write: claude-opus-5-6, sceptic: claude-opus-5-6, ideas: claude-sonnet-5-6, attack: claude-sonnet-5-6}
+  b: {gather: claude-sonnet-5-6, check: claude-opus-5-6, write: claude-sonnet-5-6, sceptic: claude-sonnet-5-6, ideas: claude-sonnet-5-6, attack: claude-sonnet-5-6}
 
 # Who reads the terms of a site nobody has read yet, before a customer's run opens it. It is asked only where code found
 # nothing against us, so its answer can shut a site and never open one that code would keep shut.

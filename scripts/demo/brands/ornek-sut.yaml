@@ -1,0 +1,42 @@
+name: Örnek Süt
+site: ornek-sut.example
+fields: {sector: Süt ürünleri, city: Balıkesir}
+mode: list
+src:
+  sik: [ornek-sikayet.example/ornek-sut, Örnek Süt şikâyetleri, 11-18]
+  sos: [reklamlar.ornek-ag.example/ornek-sut, Yayındaki reklamlar, 11-18]
+  ana: [/, Örnek Süt, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-01-05]
+  yon: [/yonetim, Yönetim, 2025-06-16]
+  sek: [ornek-sektor.example/sut-2026, 'Sütte ilk on ay', 11-12]
+  isl: [ornek-isler.example/ornek-sut, 'Sabah kapıda', 2026-09-10]
+bos: [tescil, reklam_dergisi, ajans_haberi]
+claims:
+  - [olcek, hak, '140 çalışanı var.', '140 kişilik bir aileyiz', {v: 140 çalışan}]
+  - [sikayet, sik, 'Son 90 günde yalnız 4 şikâyet var, ikisi dağıtım saatiyle ilgili.', 'Son 90 gün: 4 şikâyet', {v: az}]
+  - [harcama, sos, 'Sosyal ağda yayında reklamı yok.', 'Etkin reklam yok']
+  - [sahip, hak, 'Bölgesel bir süt üreticisi. Yalnız üç ilde satıyor.', 'Balıkesir, Bursa ve Çanakkale’de', {v: aile şirketi}]
+  - [pazarlama_yon, yon, 'Satış ve pazarlamayı Örnek Hale yürütüyor.', 'Örnek Hale, Satış ve Pazarlama Müdürü', {v: Örnek Hale, p: p1}]
+  - [unvan, yon, 'Satış ve pazarlama müdürü.', 'Satış ve Pazarlama Müdürü', {v: Satış ve Pazarlama Müdürü}]
+  - [olay, bilinmiyor, 'Son altı ayda tarihli bir değişiklik bulunamadı.', [basin_odasi, sektor_dergisi, ajans_haberi]]
+  - [buyume, sek, 'Satışı geçen yılla aynı.', 'Örnek Süt adet bazında değişmedi', {v: yerinde}]
+  - [mesaj, ana, 'Ana sayfada “Sabah kapıda” yazıyor.', 'Sabah kapıda', {v: Sabah kapıda}]
+  - [son_kampanya, isl, 'Eylülde bölgesel radyo kampanyası yaptı.', '“Sabah kapıda”, bölgesel radyo, Eylül 2026']
+  - [bugunku_ajans, isl, 'Beş yıldır yerel bir ajansla çalışıyor.', 'Beşinci yılımız: Örnek Süt', {v: Örnek Körfez Ajans}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Müşterileriniz arasında süt markası yok.', 'süt, yoğurt ve peynir', {v: hayır}]
+signals:
+  olcek_uyumu: [none, [olcek], 'Hayır: 140 çalışan.']
+  soz_farki: [none, [mesaj, sikayet], 'Hayır: sözü ile yaşanan aynı.']
+  butce_izi: [none, [harcama], 'Hayır: ücretli yayın yok.']
+  taze_olay: [none, [], 'Hayır: tarihli bir değişiklik bulunamadı.']
+  buyuyor: [half, [buyume], 'Kısmen: yerinde duruyor.']
+  karar_veren: [half, [pazarlama_yon, unvan], 'Kısmen: tek kaynak.']
+  hizmet_uyumu: [none, [son_kampanya], 'Hayır: işi yerel ajansı eylülde yaptı.']
+  ajans_durumu: [none, [bugunku_ajans], 'Hayır: ajansıyla beşinci yılında.']
+  yeni_gelen: [none, [unvan], 'Hayır.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['no', [bugunku_ajans], 'Hayır.']

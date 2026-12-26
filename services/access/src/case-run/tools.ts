@@ -68,6 +68,8 @@ export type Web = {
   customer: { names: readonly string[]; site: string | null };
   /** Pages of the team where an agent may put words of its own into the address. */
   searchPages: readonly SearchPage[];
+  /** The name of a place the company switched off, when this address belongs to it. */
+  placeOff?: (address: string) => string | null;
   searchKey: string;
   fetch?: typeof fetch;
 };
@@ -128,7 +130,9 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
   const NONE_LEFT = "There are no lookups left. Hand in what you have.";
 
   const ours = () =>
-    web.doors.sites.map((s) => s.host).filter((host) => doorOf(host, web.doors) === "open");
+    web.doors.sites
+      .map((s) => s.host)
+      .filter((host) => doorOf(host, web.doors) === "open" && !web.placeOff?.(`https://${host}/`));
   const door: DoorOf = (address) => {
     const is = doorOf(new URL(address).hostname, web.doors);
     return is === "closed" || is === "ask" ? "shut" : is;
@@ -213,6 +217,14 @@ export function webTools(n: Needs): { search: Tool; open: Tool } {
       );
     const held = heldBack(typedInto(to, web.searchPages) ?? "");
     if (held) return no_(call, talk, "secret", `Nothing was opened. ${held}`);
+    const off = web.placeOff?.(to);
+    if (off)
+      return no_(
+        call,
+        talk,
+        "place_off",
+        `Nothing was opened. The company switched this place off: ${off}. Look elsewhere.`,
+      );
     const had = [...talk.pages.values()].find((p) => p.address === to && isRead(p));
     if (had)
       return no_(

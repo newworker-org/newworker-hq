@@ -109,6 +109,42 @@ const PLACES = [
     write:
       "update case_page set address = $3, final_address = $4, title = $5 where id = $1 and $2 = ''",
   },
+  {
+    object: "gate",
+    columns: ["ask", "facts", "reason"],
+    read: "select id::text, '' as sub, null::int as no, ask, facts::text as facts, reason from work_gate where case_id = $1",
+    write:
+      "update work_gate set ask = $3, facts = $4::jsonb, reason = $5 where id = $1 and $2 = ''",
+  },
+  {
+    object: "place",
+    columns: ["reason"],
+    read: "select id::text, '' as sub, null::int as no, reason from case_place where case_id = $1 and reason is not null",
+    write: "update case_place set reason = $3 where id = $1 and $2 = ''",
+  },
+  {
+    object: "idea",
+    columns: ["text", "because", "why", "could_break"],
+    read: "select id::text, '' as sub, null::int as no, text, because, why, could_break from case_idea where case_id = $1",
+    write:
+      "update case_idea set text = $3, because = $4, why = $5, could_break = $6 where id = $1 and $2 = ''",
+  },
+  // What the teams believe about this company, and about none: that belongs to no other case either.
+  {
+    object: "memory",
+    columns: ["text", "why"],
+    read: `select m.id::text, '' as sub, null::int as no, m.text, m.why from work_memory m join customer_case c on c.customer_id = m.customer_id
+            where c.id = $1 and coalesce(m.case_id, c.id) = c.id and m.erased_at is null`,
+    write: "update work_memory set text = $3, why = $4 where id = $1 and $2 = ''",
+  },
+  {
+    object: "memory",
+    columns: ["text", "why"],
+    read: `select h.id::text, '' as sub, null::int as no, h.text, h.why
+             from work_memory_change h join work_memory m on m.id = h.memory_id join customer_case c on c.customer_id = m.customer_id
+            where c.id = $1 and coalesce(m.case_id, c.id) = c.id and h.erased_at is null`,
+    write: "update work_memory_change set text = $3, why = $4 where id = $1 and $2 = ''",
+  },
 ] as const;
 
 type Looked = { address: string; opened: string }[];
@@ -289,7 +325,8 @@ async function erasePerson(url: string, { caseId, label, names: typed, who }: Pe
   });
   await forget(url, [
     ...["case_claim", "case_claim_check", "case_answer", "case_score_answer", "case_state"],
-    "case_page",
+    ...["case_page", "work_gate", "work_memory", "work_memory_change"],
+    ...["case_place", "case_idea"],
   ]);
   return done;
 }
@@ -368,6 +405,9 @@ function saysPerson(p: Awaited<ReturnType<typeof erasePerson>>): string[] {
 // ---------- a customer ----------
 /** Every table with a customer's rows, those that point to another before it. */
 const TABLES = [
+  // The workspace (0115, 0116).
+  ...["case_idea", "case_place"],
+  ...["work_memory_change", "work_memory", "work_gate", "work_setup", "team_draft", "company_logo"],
   ...["customer_log", "case_state", "case_score_claim", "case_score_answer", "case_score"],
   ...[
     "case_step",
@@ -380,8 +420,15 @@ const TABLES = [
     "customer_case",
   ],
   "team_version",
-  // The hub (0108 to 0112).
-  ...["hub_private_note", "hub_draft", "hub_visit", "hub_letter", "hub_system_access"],
+  // The hub (0108 to 0114).
+  ...[
+    "hub_private_note",
+    "hub_draft",
+    "hub_visit",
+    "hub_letter",
+    "hub_system_access",
+    "hub_calendar",
+  ],
   ...["hub_measure_value", "hub_measure", "hub_document", "hub_task", "hub_decision"],
   ...["hub_meeting_note", "hub_meeting_point", "hub_meeting_person", "hub_request_line"],
   ...["hub_test_result", "hub_test", "hub_delivery", "hub_approval", "hub_stage_date"],

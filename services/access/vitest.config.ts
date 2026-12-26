@@ -25,6 +25,9 @@ export const OWN_DATABASE = [
   "test/db/hub-reads.test.ts",
   "test/db/hub-ours-reads.test.ts",
   "test/db/hub-ours-drafts.test.ts",
+  // The demo's agency, which stands on the same two customers, and takes its runs from the one queue there is.
+  "test/db/work-acts.test.ts",
+  "test/db/work-reads.test.ts",
   // F5.1: the upload rates sum every Brain's files of the last 30 days.
   "test/db/upload-rates.test.ts",
   // S4.1b (0072): the day round writes a card for every Brain marked for deletion whose day came.
@@ -112,6 +115,8 @@ export const ALONE = [
   "test/db/loop-paused.test.ts",
   "test/db/loop-archive.test.ts",
   "test/db/archive-scale.test.ts",
+  // A thousand cases with 28,000 findings, and a budget of 300 ms for a page of them.
+  "test/db/work-scale.test.ts",
   "test/db/workers-switch-time.test.ts",
 ];
 

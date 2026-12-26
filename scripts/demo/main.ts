@@ -5,7 +5,9 @@
 //
 // No key, no internet, no money. It reads no .env: a key or a real database written there can't reach it. It makes a
 // database of its own on the local server and drops it at the end. The server itself is stopped only when this started it.
-// The customer's hub stands in it too, with two invented customers. No mail leaves: a sign-in code is printed here.
+// The customer's hub stands in it too, with two invented customers. One of them, an agency, has its workspace beside it
+// (/c/alan): a team, sixteen invented brands and six weeks of work (workspace.ts). No mail leaves: a sign-in code is
+// printed here.
 // The pages, the runner, the money counter and the checks are HQ's own. Only the model, the search and the web are played
 // (world.ts).
 
@@ -38,11 +40,12 @@ import { seedHubTemplates } from "../lib/hub-templates.js";
 import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
+import { doorOf, guestsOf, nameOf, withNote } from "./door.js";
 import { whyNot } from "./guard.js";
+import { NEW_COMPANY } from "./new-company.js";
+import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
 import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 
-/** What every page of the demo says on top. */
-const NOTE = `<p style="position:sticky;top:0;z-index:1;margin:0;padding:8px 16px;background:var(--nw-yellow,#ffd400);color:var(--nw-night,#111);font:600 14px/1.4 var(--nw-sans,sans-serif)">Deneme: model, arama ve web uydurma. Buradaki hiçbir bilgi gerçek değil, para harcanmaz.</p>`;
 /** One person of each invented customer of the hub (packages/contracts/samples/hub/data). */
 const HUB_PEOPLE = ["derya@ornek-ajans.example", "orhan@ornek-uretim.example"];
 /** One who has the dashboard beside the hub: this company's Brain, empty, with this person in it. */
@@ -58,6 +61,8 @@ const { values: flags } = parseArgs({
     "run-seconds": { type: "string", default: "120" },
     port: { type: "string" },
     "no-build": { type: "boolean", default: false },
+    // The first page names the demo's people, and a press signs in as one of them.
+    door: { type: "boolean", default: false },
   },
 });
 const seconds = Number(flags["run-seconds"]);
@@ -131,7 +136,20 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** The invented customer, its team, its brands, and the prices of the made-up models. */
+/** The made-up models cost what a real one of the same kind costs. */
+async function fillPrices(owner: string) {
+  await withClient(owner, async (client) => {
+    for (const [part, model] of Object.entries(MODELS))
+      await client.query(
+        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
+           from model_price where model = $2 on conflict do nothing`,
+        [model, PRICED_AS[part as keyof typeof MODELS]],
+      );
+  });
+}
+
+/** The invented customer, its team and its brands. */
 async function fill(owner: string, access: string) {
   const customer = yaml(join(FIXTURES, "customer.yaml")) as CustomerFile;
   await withClient(owner, async (client) => {
@@ -140,13 +158,6 @@ async function fill(owner: string, access: string) {
       await client.query(
         "insert into person (id, email, name, role) values ($1, $2, $3, 'engineer') on conflict do nothing",
         [p.id, p.email, p.name],
-      );
-    for (const [part, model] of Object.entries(MODELS))
-      await client.query(
-        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
-         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
-           from model_price where model = $2 on conflict do nothing`,
-        [model, PRICED_AS[part as keyof typeof MODELS]],
       );
   });
 
@@ -195,6 +206,19 @@ async function fillHub(owner: string) {
   });
 }
 
+/** The workspace of the agency among them. */
+async function fillAgency(owner: string, access: string) {
+  const pool = nodePool(access, say);
+  const searchPriced = readCaseRunConfig().search.validFrom;
+  try {
+    await withClient(owner, (client) =>
+      fillWorkspace({ client, pool, models: MODELS, searchPriced }),
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
 /** The access service's own app, on this machine only, with the note on every page. */
 async function web(
   access: string,
@@ -214,8 +238,13 @@ async function web(
     log: () => {},
   });
   // Instead of the real sender, which this program never makes: whoever signs in reads the code in the terminal.
+  const codes = new Map<string, string>();
   platform.mail = {
-    send: async (to, _subject, text) => say(`Mail to ${to}: ${text.split("\n", 1)[0]}`),
+    send: async (to, _subject, text) => {
+      const code = /\b\d{6}\b/.exec(text)?.[0];
+      if (code) codes.set(to, code);
+      say(`Mail to ${to}: ${text.split("\n", 1)[0]}`);
+    },
   };
   platform.research = readResearchConfig();
   platform.things = readThingsConfig();
@@ -226,13 +255,21 @@ async function web(
     missing: null,
   };
   const app = buildApp(platform);
+  const guests = guestsOf([
+    {
+      ...{ email: NEW_COMPANY.person.email, name: NEW_COMPANY.person.name, to: "/c/alan/kurulum" },
+      says: "İlk gün. Kurulum açık.",
+    },
+    ...HUB_PEOPLE.slice(1).map((email) => ({
+      ...{ email, name: nameOf(email), to: "/c" },
+      says: "Yalnız İş birliğimiz açık. Örnek Üretim.",
+    })),
+  ]);
+  const door = flags.door ? doorOf(guests, (to) => codes.get(to) ?? null) : null;
   const noted = async (request: Request, env: unknown) => {
-    const response = await app.fetch(request, env as never);
-    if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
-    const headers = new Headers(response.headers);
-    headers.delete("content-length");
-    const html = (await response.text()).replace(/<body[^>]*>/, (body) => body + NOTE);
-    return new Response(html, { status: response.status, headers });
+    const served = async (one: Request) => app.fetch(one, env as never);
+    const answer = await (door ? door(request, served) : served(request));
+    return withNote(request, answer, door !== null);
   };
   const listen = (port: number) =>
     new Promise<Server>((done, failed) => {
@@ -285,8 +322,11 @@ async function demo() {
     await seedHubTemplates(owner);
     await ensureLogins(owner, {});
     const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, {});
-    const email = await fill(owner, access);
+    await fillPrices(owner);
     await fillHub(owner);
+    // Before the first order below: the story takes its runs from the same queue, and must find only its own there.
+    await fillAgency(owner, access);
+    const email = await fill(owner, access);
     const [server, endPool] = await web(access, hub, email, files);
     const { port } = server.address() as { port: number };
     close = async () => {
@@ -302,9 +342,15 @@ async function demo() {
     say(
       `${STOPS_FOR_MONEY.brand}'s run stops for money by itself: open it, give a higher limit, such as 5.`,
     );
+    say(`The customer's workspace: http://127.0.0.1:${port}/c/alan, as`);
+    for (const p of WORK_PEOPLE) say(`  ${p.email} (${p.says})`);
+    say(
+      `A customer on its first day: http://127.0.0.1:${port}/c/alan/kurulum, as ${NEW_COMPANY.person.email}`,
+    );
     say(`The customer's hub: http://127.0.0.1:${port}/c, as ${HUB_PEOPLE.join(" or ")}.`);
     say(`Our side of it: http://127.0.0.1:${port}/musteriler`);
     say(`With the dashboard beside it: ${BOTH_SIDES.person}.`);
+    if (flags.door) say(`Or press a name: http://127.0.0.1:${port}/demo`);
     say("The code of a sign-in is printed here. No mail leaves.");
     say("Ctrl-C ends it.\n");
 

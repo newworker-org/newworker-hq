@@ -1,0 +1,44 @@
+name: Örnek Dondurma
+site: ornek-dondurma.example
+fields: {sector: Dondurma, city: İzmir}
+mode: find
+src:
+  sik: [ornek-sikayet.example/ornek-dondurma, Örnek Dondurma şikâyetleri, 12-22]
+  sos: [reklamlar.ornek-ag.example/ornek-dondurma, Yayındaki reklamlar, 12-22]
+  ana: [/, Örnek Dondurma, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-04-01]
+  yon: [/yonetim, Yönetim, 08-24]
+  bas: [/basin/ev-tipi, 'Ev tipi kova', 12-10]
+  sek: [ornek-sektor.example/kisin-dondurma, 'Dondurmada kış satışı', 12-03]
+  isl: [ornek-isler.example/ornek-dondurma, 'Son top', 2026-05-30]
+bos: [tescil, urunler, reklam_dergisi]
+kapali: [fotograf]
+claims:
+  - [olcek, hak, '380 çalışanı var, 9 bin satış dolabında.', '380 çalışan, 9 bin dolap', {v: 380 çalışan}]
+  - [sikayet, sik, 'Son 90 günde 33 şikâyet. İlk konu kışın dolapta ürün bulunamaması.', 'Son 90 gün: 33 şikâyet. En sık konu: dolap boş (19)', {v: dolap boş}]
+  - [harcama, sos, 'Sosyal ağda 5 reklam yayında, hepsi {12-10 dan} sonra başlamış.', '5 etkin reklam. En eski başlangıç: {12-10}']
+  - [sahip, hak, 'Süt üreticisi bir kooperatifin markası.', '1.900 üretici ortağın markası', {v: Örnek Süt Kooperatifi}]
+  - [pazarlama_yon, yon, 'Pazarlama müdürü Örnek Pelin.', 'Örnek Pelin, Pazarlama Müdürü', {v: Örnek Pelin, p: p1}]
+  - [unvan, yon, 'Pazarlama müdürü. {08-24 de} başladı.', '{08-24 de} göreve başladı', {v: Pazarlama Müdürü}]
+  - [olay, bas, 'Kışın satılacak ev tipi kovayı {12-10 da} çıkardı.', 'Ev tipi kova {12-10 den} itibaren marketlerde', {e: yeni_urun, on: 12-10}]
+  - [buyume, sek, 'Kış satışını geçen yılın iki katına çıkardı.', 'Örnek Dondurma kasım satışını ikiye katladı', {v: büyüyor}]
+  - [mesaj, ana, 'Ana sayfada “Yaz bitmesin” yazıyor.', 'Yaz bitmesin', {v: Yaz bitmesin}]
+  - [son_kampanya, isl, 'Son filmi mayısta yayımlanan “Son top”.', '“Son top”, Mayıs 2026']
+  - [bugunku_ajans, isl, 'Mayıs filmini Örnek Atölye yaptı.', 'Ajans: Örnek Atölye', {v: Örnek Atölye}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Müşterileriniz arasında dondurma markası yok.', 'dondurma ve sütlü tatlı', {v: hayır}]
+signals:
+  olcek_uyumu: [full, [olcek], 'Evet: 380 çalışan.']
+  soz_farki: [half, [mesaj, sikayet], 'Kısmen: “yaz bitmesin” diyor, kışın dolap boş.']
+  butce_izi: [half, [harcama], 'Kısmen: yayın iki haftalık.']
+  taze_olay: [full, [olay], 'Evet: kış ürünü iki haftalık.']
+  buyuyor: [full, [buyume], 'Evet: kış satışı ikiye katlandı.']
+  karar_veren: [half, [pazarlama_yon, unvan], 'Kısmen: tek kaynak.']
+  hizmet_uyumu: [full, [son_kampanya], 'Evet: kış için söylenmiş bir söz yok.']
+  ajans_durumu: [half, [bugunku_ajans], 'Kısmen.']
+  yeni_gelen: [full, [unvan], 'Evet: dört aydır görevde.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['no', [bugunku_ajans], 'Hayır.']

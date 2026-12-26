@@ -20,7 +20,7 @@ import { ProductName } from "../ProductName.js";
 import { StageTag } from "../StageTag.js";
 import { sizeOf } from "../size.js";
 import { isClosed, isLate } from "../stages.js";
-import { useTools } from "../tools.js";
+import { Edit, useTools } from "../tools.js";
 import { WinLink } from "../WinLink.js";
 import { W } from "../words.js";
 import { Leaf, Part, Quiet, Reading, useFrame } from "./bits.js";
@@ -38,27 +38,32 @@ const BLOCKS = ["h-6 w-3/5", "h-48 w-full"];
 
 export function StageBody({ no, saying, answered }: { no: number } & Answering) {
   const tools = useTools();
-  const query = useQuery(stageQuery(no));
+  const query = useQuery({ ...stageQuery(no), select: tools?.over.stage });
   const stage = query.data;
   if (!stage) return <Reading query={query} blocks={BLOCKS} />;
   if (answered) return <Answered stage={stage} answer={answered} />;
+  return <StageView stage={stage} saying={saying} />;
+}
+
+export function StageView({ stage, saying = false }: { stage: HubStage; saying?: boolean }) {
+  const tools = useTools();
   return (
     <div className="@container" data-product={stage.product.product}>
       <Top stage={stage} />
       {saying && waiting(stage) && <Correction stage={stage} />}
       <div className="grid grid-cols-1 @min-[640px]:grid-cols-2 @min-[940px]:grid-cols-[5fr_6fr_4fr]">
         <Part name={W.deliveries} className="p-6 max-rail:p-4">
-          <Deliveries stage={stage} />
+          {tools ? <tools.Deliveries stage={stage} /> : <Deliveries stage={stage} />}
         </Part>
         <Part name={W.tests} className="p-6 max-rail:p-4">
-          <Tests stage={stage} />
+          {tools ? <tools.Tests stage={stage} /> : <Tests stage={stage} />}
         </Part>
         <div className="grid content-start gap-8 bg-night p-6 max-rail:p-4 @min-[640px]:col-span-2 @min-[640px]:grid-cols-2 @min-[940px]:col-span-1 @min-[940px]:grid-cols-1">
           <Approvals stage={stage} />
           <StageDecisions stage={stage} />
         </div>
       </div>
-      {tools && <tools.StageNotes no={no} />}
+      {tools && stage.no > 0 && <tools.StageNotes no={stage.no} />}
     </div>
   );
 }
@@ -77,9 +82,13 @@ function Top({ stage }: { stage: HubStage }) {
     <div className="grid gap-3 border-b border-grey-2 px-6 py-5 max-rail:px-4">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-lead">
         <span className="text-body">
-          <StageTag stage={stage} mine={stage.can.answer_approval} />
+          <Edit what={{ of: "stage", row: stage, field: "state" }}>
+            <StageTag stage={stage} mine={stage.can.answer_approval} />
+          </Edit>
         </span>
-        <span className="font-medium">{fullDay(day)}</span>
+        <span className="font-medium">
+          <Edit what={{ of: "stage", row: stage, field: "day" }}>{fullDay(day)}</Edit>
+        </span>
         {!closed && (
           <span className={isLate(stage, today) ? "text-(--nw-late-word)" : "text-grey-6"}>
             {isLate(stage, today)
@@ -87,7 +96,11 @@ function Top({ stage }: { stage: HubStage }) {
               : howFar(stage.date, today)}
           </span>
         )}
-        {stage.state === "working" && <Ready share={stage.ready} />}
+        {stage.state === "working" && (
+          <Edit what={{ of: "stage", row: stage, field: "ready" }}>
+            <Ready share={stage.ready} />
+          </Edit>
+        )}
         <span className="text-body rail:hidden">
           <ProductName product={stage.product.product} />
         </span>
@@ -103,7 +116,7 @@ function Top({ stage }: { stage: HubStage }) {
       ))}
       {stage.dropped_reason && <p>{stage.dropped_reason}</p>}
       {asked && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 bg-(--nw-wait-soft) px-4 py-3 text-(--nw-wait-word)">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-(--nw-wait-word)">
           <span className="flex items-center gap-2">
             {W.suggested}
             <s>{dayMonth(stage.date)}</s>
@@ -240,7 +253,7 @@ function TestLine({ test }: { test: Test }) {
   );
 }
 
-function TryLine({
+export function TryLine({
   one,
   limit,
   quiet = false,
@@ -296,10 +309,15 @@ function TryLine({
 
 function Approvals({ stage }: { stage: HubStage }) {
   const answered = stage.approvals.filter((one) => one.answer !== null).reverse();
-  if (!stage.approver && answered.length === 0) return null;
+  const tools = useTools();
+  if (!stage.approver && answered.length === 0 && !tools) return null;
   return (
     <Part name={answered.length > 0 ? W.approval : W.approver}>
-      {answered.length === 0 && stage.approver && <Named person={stage.approver} />}
+      {answered.length === 0 && (
+        <Edit what={{ of: "stage", row: stage, field: "approver" }}>
+          {stage.approver && <Named person={stage.approver} />}
+        </Edit>
+      )}
       {answered.map((one) => (
         <div key={one.id} className="grid gap-1.5">
           {one.answered_by && <Named person={one.answered_by} />}
@@ -420,6 +438,8 @@ export function StageFoot({ no, saying, say, answered, onAnswered }: { no: numbe
   const open = stage && waiting(stage);
   const [text, setText] = useTyped(`${me.id}.fix.${open?.id ?? ""}`);
   const step = stageStep(stage, plan);
+  const tools = useTools();
+  if (stage && tools) return <tools.StageFoot stage={stage} />;
   if (!stage || answered || step === null) return null;
   if (step === "next") {
     const next = nextStage(plan, stage);

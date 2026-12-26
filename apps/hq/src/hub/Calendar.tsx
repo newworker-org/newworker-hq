@@ -30,8 +30,8 @@ export function weeksOf(month: string): (string | null)[][] {
 }
 
 const CHIP = {
-  planned: "bg-(--nw-meet-soft) text-(--nw-meet-word)",
-  held: "bg-grey-2 text-grey-6",
+  planned: "bg-grey-2 text-paper",
+  held: "text-grey-5",
   cancelled: "text-grey-5 line-through",
 };
 
@@ -54,7 +54,7 @@ export function MonthCalendar({
   }
   return (
     <section aria-label={W.calendar} className="grid content-start gap-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex h-9 items-center justify-between gap-2">
         <h2 aria-live="polite" className="text-lead font-medium">
           {name}
         </h2>

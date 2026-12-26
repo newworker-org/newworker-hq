@@ -6,9 +6,9 @@ import { useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
 
 const TONE = {
-  asked: "bg-(--nw-wait-soft) text-(--nw-wait-word)",
-  done: "bg-(--nw-good-soft) text-(--nw-good-word)",
-  late: "bg-(--nw-late-soft) text-(--nw-late-word)",
+  asked: "text-(--nw-wait-word)",
+  done: "text-(--nw-good-word)",
+  late: "text-(--nw-late-word)",
   working: "bg-grey-2",
   planned: "text-grey-5",
   dropped: "text-grey-5",

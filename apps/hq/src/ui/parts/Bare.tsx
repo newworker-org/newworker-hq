@@ -2,7 +2,7 @@
 // keyboard focus, motion). The caller draws it with `className`: a road step, a quiet text link, a value
 // that turns into a field. It is the one place the frame's small custom controls draw a raw button.
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { look, press } from "./state.js";
 
 export function BareButton({
@@ -15,6 +15,8 @@ export function BareButton({
   label,
   data,
   closed,
+  expanded,
+  ref,
 }: {
   className?: string;
   children: ReactNode;
@@ -30,14 +32,20 @@ export function BareButton({
   data?: [name: string, value: string];
   /** Cannot be pressed now: read out as unavailable (aria-disabled), a press does nothing, the focus can still come. */
   closed?: boolean;
+  /** Opens something under it: read out as open or closed. */
+  expanded?: boolean;
+  /** To give the focus back to it. */
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       title={title}
       aria-label={label}
       aria-pressed={pressed}
       aria-current={current}
+      aria-expanded={expanded}
       aria-disabled={closed || undefined}
       {...(data ? { [`data-${data[0]}`]: data[1] } : {})}
       onPointerDown={closed ? undefined : press.onPointerDown}

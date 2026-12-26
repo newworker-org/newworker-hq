@@ -1,15 +1,18 @@
 // Templates as one of us presses them, over the preview's played server.
 
-import { hubTemplateBody, RESERVED_SHORT_NAMES } from "@hq/contracts";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { hubNewCustomerBody, hubTemplateBody, RESERVED_SHORT_NAMES } from "@hq/contracts";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { playOurs } from "../../../../preview/played-ours.js";
+import { forgetSetup } from "../../../../preview/played-setup.js";
 import { makeQueryClient } from "../../../api/queries.js";
 import { forgetTyped } from "../../kept.js";
+import { outside } from "../../nav.js";
 import { setPlace, THEIRS } from "../../place.js";
 import { oursApp } from "../OursApp.js";
 import { SETUP_DESKS } from "../setup.js";
+import { bodyOf, type Form, missingIn, planAsk, shortOf } from "./form.js";
 import { faultsOf, fileOf, inOrder, limitOf, rowsFrom } from "./rows.js";
 
 function open(at: string) {
@@ -25,6 +28,8 @@ function open(at: string) {
 }
 afterEach(() => {
   forgetTyped();
+  forgetSetup();
+  vi.restoreAllMocks();
   setPlace(THEIRS);
   document.documentElement.removeAttribute("data-look");
 });
@@ -126,5 +131,100 @@ describe("the page of the templates", () => {
     expect(within(again).getAllByRole("listitem")).toHaveLength(5);
     await user.click(within(again).getByRole("button", { name: "Vazgeç" }));
     expect(within(again).getAllByRole("listitem")).toHaveLength(4);
+  });
+});
+
+describe("what is typed for a new customer", () => {
+  const form: Form = {
+    ...{ name: " Örnek Işık A.Ş. ", short: null, person: "Örnek Selin", title: "Genel müdür" },
+    ...{ email: "selin@ornek.example", start: "2027-01-04", note: "Örnek not." },
+    products: [{ product: "newmill" }, { product: "newkeep", end: "2027-05-28" }],
+  };
+  const bare = new Set(["newkeep"]);
+  it("makes the short name, and sends only what counts", () => {
+    expect(shortOf(form)).toBe("ornek-isik-a-s");
+    expect(missingIn(form, bare)).toEqual({});
+    const body = bodyOf(form, new Map([["newmill", 3]]), bare);
+    expect(hubNewCustomerBody.safeParse(body).success).toBe(true);
+    expect(body.products).toEqual([
+      { product: "newmill", n: 3 },
+      { product: "newkeep", n: null, stage: "Kabul", end: "2027-05-28" },
+    ]);
+  });
+  it("says each thing that is missing at its own field", () => {
+    const nothing = { ...form, name: "", person: "", title: "", email: "a@", start: "", note: " " };
+    expect(Object.keys(missingIn({ ...nothing, products: [] }, bare)).sort()).toEqual(
+      ["email", "name", "note", "person", "products", "start", "title"].sort(),
+    );
+    expect(missingIn({ ...form, products: [{ product: "newkeep" }] }, bare)).toEqual({
+      "newkeep.end": "Bir gün seçin.",
+    });
+    expect(missingIn({ ...form, name: "Şablonlar" }, bare).short).toBe("Bu ad bize ayrılmış.");
+    expect(missingIn({ ...form, short: "Büyük" }, bare).short).toBe("Küçük harf, rakam ve tire");
+    expect(planAsk({ ...form, start: "" }, bare)).toBeNull();
+  });
+});
+
+describe("the page of a new customer", () => {
+  const box = (name: string) => screen.findByRole("textbox", { name });
+  const plan = () => screen.getByRole("region", { name: "Plan" });
+
+  it("is one press from all customers", async () => {
+    open("/musteriler");
+    const link = await screen.findByRole("link", { name: "Yeni müşteri" });
+    expect(link.getAttribute("href")).toBe("/musteriler/yeni");
+  });
+
+  it("does not finish without what is needed, and sends nothing", async () => {
+    const { user, sent } = open("/musteriler/yeni");
+    await user.click(await screen.findByRole("button", { name: "Müşteriyi oluştur" }));
+    for (const line of ["Şirketin adını yazın.", "En az bir ürün seçin.", "Notu yazın."])
+      expect(screen.getByText(line)).toBeTruthy();
+    expect(document.activeElement).toBe(await box("Şirket"));
+    expect(sent).toEqual([]);
+  });
+
+  it("grows the plan as it is filled, makes the customer and lands on its page", async () => {
+    const go = vi.spyOn(outside, "go").mockImplementation(() => {});
+    const { user, sent } = open("/musteriler/yeni");
+    await user.type(await box("Şirket"), "Örnek Ajans");
+    await user.type(await box("İlk kişi"), "Örnek Selin");
+    await user.type(await box("Unvan"), "Genel müdür");
+    await user.type(await box("E-posta"), "selin@ornek.example");
+    fireEvent.change(screen.getByLabelText("Başlangıç günü"), { target: { value: "2027-01-04" } });
+    await user.click(screen.getByRole("button", { name: "newfleet" }));
+    await user.click(screen.getByRole("button", { name: "newmill" }));
+    // In the order of the list, one after the other, whatever was pressed first.
+    const mill = await within(plan()).findByRole("region", { name: "newmill" });
+    expect(within(mill).getByText("8 Ocak, Cum")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("newfleet başlangıcı").value).toBe("2027-02-22");
+    fireEvent.change(screen.getByLabelText("newfleet başlangıcı"), {
+      target: { value: "2027-01-04" },
+    });
+    const fleet = within(plan()).getByRole("region", { name: "newfleet" });
+    expect(await within(fleet).findByText("7 Ocak, Per")).toBeTruthy();
+    await user.type(await box("Karşılama notu"), "Örnek not.");
+
+    // The short name of another customer is told at its field, and nothing typed is lost.
+    await user.click(screen.getByRole("button", { name: "Müşteriyi oluştur" }));
+    expect(await screen.findByText("Bu ad kullanılıyor.")).toBeTruthy();
+    expect(go).not.toHaveBeenCalled();
+    const short = await box("Kısa ad");
+    await user.clear(short);
+    await user.type(short, "ornek-ikinci");
+    await user.click(screen.getByRole("button", { name: "Müşteriyi oluştur" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("/musteriler/ornek-ikinci"));
+    expect(sent.some((one) => /davet|invite/.test(one.path))).toBe(false);
+    expect((await box("Şirket")).getAttribute("value")).toBe("");
+  });
+
+  it("takes a product without a template: one stage, and its last day", async () => {
+    const { user } = open("/musteriler/yeni");
+    await user.click(await screen.findByRole("button", { name: "newkeep" }));
+    await user.click(screen.getByRole("button", { name: "Müşteriyi oluştur" }));
+    expect(screen.getByText("Bir gün seçin.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("newkeep bitişi"), { target: { value: "2027-05-28" } });
+    const keep = await within(plan()).findByRole("region", { name: "newkeep" });
+    expect(await within(keep).findByText("28 Mayıs, Cum")).toBeTruthy();
   });
 });

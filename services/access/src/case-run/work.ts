@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import type { ChecksFile, ClaimsFile, ReadingFile } from "../customer/forms.js";
+import type { AgainstFile, IdeasFile } from "../data/customer/views.js";
 import type { ModelTool } from "../model/provider.js";
 import type { Clock } from "../platform/types.js";
 import type { Said, Talk } from "./talk.js";
@@ -12,9 +13,12 @@ import type { Said, Talk } from "./talk.js";
 export type Known = Pick<Talk, "took" | "refused" | "left" | "pages" | "lookups" | "orderedAt">;
 export type Handed = {
   /** What its step keeps, with the words for the agent. */
-  said: Pick<Said, "text" | "took" | "refused" | "left" | "note" | "gaveOrders" | "failed">;
+  said: Pick<
+    Said,
+    "text" | "took" | "refused" | "left" | "note" | "gaveOrders" | "failed" | "kept"
+  >;
   /** The whole work, when the agent says that it is done and nothing is open. Null: it is done, and there is nothing to save. */
-  file?: ClaimsFile | ChecksFile | ReadingFile | null;
+  file?: ClaimsFile | ChecksFile | ReadingFile | AgainstFile | IdeasFile | null;
 };
 /** One kind of work an agent hands in. */
 export type Work = {

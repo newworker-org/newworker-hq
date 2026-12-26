@@ -24,6 +24,7 @@ import {
   HUB_SHELVES,
   HUB_STAGE_STATES,
 } from "./hub.js";
+import { workRole } from "./workspace.js";
 
 /** What a draft may change. Meetings, files, documents, people, requests and tasks are seen at once. */
 export const HUB_DRAFT_OBJECTS = [
@@ -62,6 +63,8 @@ export const customerAccess = z.object({
   their_person: uuid,
   hub: bool,
   panel: bool,
+  /** 0115: what they may do in the workspace. Null: it is not open to them. */
+  work_role: workRole.nullable(),
   since: timestamp,
   until: timestamp.nullable(),
   ...stamped,
@@ -75,6 +78,7 @@ export const hubInvitation = z.object({
   email: text.nullable(),
   hub: bool,
   panel: bool,
+  work_role: workRole.nullable(),
   token_sha256: text,
   session_id: uuid,
   expires_at: timestamp,
@@ -131,6 +135,16 @@ export const hubUploadRow = z.object({
   meeting_id: uuid.nullable(),
   request_id: uuid.nullable(),
   at: timestamp,
+});
+
+/** A private calendar address of a customer's person, as the hash of its secret. One that has not ended per person. */
+export const hubCalendarRow = z.object({
+  id: uuid,
+  customer_id: uuid,
+  their_person: uuid,
+  token_sha256: text,
+  ended_at: timestamp.nullable(),
+  ...stamped,
 });
 
 export const hubStageRow = z.object({
@@ -304,6 +318,8 @@ export const hubMeetingRow = z.object({
   ended_at: timestamp.nullable(),
   /** The start before the last move. */
   moved_from: timestamp.nullable(),
+  /** What the customer reads beside a meeting that was moved or called off (0114). */
+  change_why: line(300).nullable(),
   note_state: z.enum(HUB_NOTE_STATES),
   shared_at: timestamp.nullable(),
   shared_by: who.nullable(),
@@ -500,6 +516,7 @@ export const hubTables = {
   hub_count: hubCount,
   hub_file: hubFileRow,
   hub_upload: hubUploadRow,
+  hub_calendar: hubCalendarRow,
   hub_stage: hubStageRow,
   hub_stage_date: hubStageDateRow,
   hub_approval: hubApprovalRow,
@@ -558,7 +575,10 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((off_from ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))",
     "CHECK (((char_length(time_zone) >= 1) AND (char_length(time_zone) <= 60)))",
   ],
-  customer_access: ["CHECK ((hub OR panel))", "CHECK ((until >= since))"],
+  customer_access: [
+    "CHECK ((hub OR panel OR (work_role IS NOT NULL)))",
+    "CHECK ((until >= since))",
+  ],
   hub_approval: [
     "CHECK ((((answer IS NULL) = (answered_at IS NULL)) AND ((answer IS NULL) = (answered_by IS NULL)) AND ((answer IS NULL) OR (taken_back_at IS NULL))))",
     "CHECK (((char_length(note) >= 1) AND (char_length(note) <= 1000)))",
@@ -612,7 +632,7 @@ export const HUB_EXPECTED_CHECKS = {
   hub_invitation: [
     "CHECK (((expires_at > at) AND (expires_at <= (at + '30 days'::interval))))",
     "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
-    "CHECK ((hub OR panel))",
+    "CHECK ((hub OR panel OR (work_role IS NOT NULL)))",
     "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((((used_at IS NULL) = (access_id IS NULL)) AND ((used_at IS NULL) OR (revoked_at IS NULL))))",
   ],
@@ -633,6 +653,8 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK ((no > 0))",
     "CHECK ((((note_state = 'shared'::text) = (shared_at IS NOT NULL)) AND ((shared_at IS NULL) = (shared_by IS NULL))))",
     "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))",
+    "CHECK (((char_length(change_why) >= 1) AND (char_length(change_why) <= 300)))",
+    "CHECK (((change_why IS NULL) OR (moved_from IS NOT NULL) OR (state = 'cancelled'::text)))",
   ],
   hub_meeting_note: [
     "CHECK ((ord > 0))",
@@ -708,6 +730,7 @@ export const HUB_EXPECTED_CHECKS = {
     "CHECK (((char_length(sentence) >= 1) AND (char_length(sentence) <= 300)))",
   ],
   hub_test_result: ["CHECK (((out_of IS NULL) OR (result IS NOT NULL)))"],
+  hub_calendar: ["CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))"],
   hub_upload: [
     "CHECK (((bytes >= 1) AND (bytes <= 104857600)))",
     "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 300)))",

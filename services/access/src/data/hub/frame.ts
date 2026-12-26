@@ -17,5 +17,5 @@ export async function frame(tx: HubTx): Promise<HubFrame> {
   );
   if (!rows[0]) throw new Error("the hub has no company or no person");
   const { waits, ...frame } = rows[0];
-  return { ...frame, sides: { hub: { waits }, panel: null } };
+  return { ...frame, sides: { work: null, hub: { waits }, panel: null } };
 }

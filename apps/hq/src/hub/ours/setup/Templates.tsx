@@ -12,7 +12,7 @@ import { Pick } from "../../../ui/parts/Pick.js";
 import { dayMonth, placeInTime } from "../../dates.js";
 import { usePageTitle } from "../../Frame.js";
 import { useTyped } from "../../kept.js";
-import { useLook } from "../../look.js";
+import { useDesk } from "../../look.js";
 import { Mark } from "../../Mark.js";
 import { useNarrow } from "../../narrow.js";
 import { nameOf } from "../../People.js";
@@ -45,7 +45,7 @@ export function DeskPage({
   children: ReactNode;
 }) {
   usePageTitle(name);
-  useLook("light");
+  useDesk();
   return (
     <main className="mx-auto grid w-full max-w-360 content-start gap-6 px-4.5 py-6 max-rail:p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -60,7 +60,7 @@ export function DeskPage({
 
 /** The first field that says what is missing takes the hand, and comes into view. */
 export function toFirstFault(within: HTMLElement | null) {
-  const field = within?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  const field = within?.querySelector<HTMLElement>('[aria-invalid="true"], [data-missing] button');
   field?.focus({ preventScroll: true });
   field?.scrollIntoView?.({ block: "center" });
 }
@@ -231,7 +231,7 @@ function Editor({
         </div>
       </header>
       {(behind || failed) && (
-        <p role="alert" className="mb-5 bg-(--nw-late-soft) px-3 py-2 text-(--nw-late-word)">
+        <p role="alert" className="mb-5 text-(--nw-late-word)">
           {behind ? S.behind : failed}
         </p>
       )}

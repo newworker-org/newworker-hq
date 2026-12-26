@@ -4,11 +4,25 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      // In development too, everything under /c is the customer's page.
+      name: "customer-page",
+      configureServer: (server) => {
+        server.middlewares.use((req, _res, next) => {
+          if (/^\/c([/?]|$)/.test(req.url ?? "")) req.url = "/door.html";
+          next();
+        });
+      },
+    },
+  ],
   server: {
     port: 5173,
-    // In development the page asks the access service for everything under /api.
-    proxy: { "/api": "http://localhost:8787" },
+    // In development the page asks the access service for everything under /api (HQ_API: another port, as "pnpm demo
+    // --port 8800" takes).
+    proxy: { "/api": process.env.HQ_API ?? "http://localhost:8787" },
   },
   // Three pages: the HQ, the prospect's page (share.html, served at /p/<token>), and the customer's door (door.html,
   // served at /c and under it).

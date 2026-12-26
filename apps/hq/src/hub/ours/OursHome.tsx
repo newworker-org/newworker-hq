@@ -1,18 +1,22 @@
 // What our side adds to the main page: what waits for us, what waits for the customer, and what the customer does not see.
 
-import type { HubHome, HubOursDraft, HubOursWait, HubWait } from "@hq/contracts";
+import type { HubHome, HubOursWait, HubWait } from "@hq/contracts";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "../../ui/parts/Button.js";
+import { Menu } from "../../ui/parts/Menu.js";
 import type { HubWindow } from "../address.js";
 import { dayMonth, daysBetween, placeInTime } from "../dates.js";
 import { WaitCard } from "../Home.js";
+import { useHubNav } from "../nav.js";
 import { PageLink } from "../PageLink.js";
 import { nameOf } from "../People.js";
 import { ProductName } from "../ProductName.js";
 import { pageAt } from "../place.js";
 import { WinLink } from "../WinLink.js";
 import { useFrame } from "../windows/bits.js";
-import { homeMarks } from "./api.js";
+import { homeMarks, useHomeMarks } from "./api.js";
+import { MeetingActions } from "./meetings.js";
 import { Notes } from "./Notes.js";
 import { O } from "./words.js";
 
@@ -24,7 +28,7 @@ export const headline = (home: HubHome) => {
 export function Lead({ home }: { home: HubHome }) {
   const marks = homeMarks(home);
   if (!marks) return null;
-  const { waits, drafts, hidden, notes } = marks;
+  const { waits, hidden } = marks;
   return (
     <>
       {waits.length > 0 && (
@@ -47,13 +51,8 @@ export function Lead({ home }: { home: HubHome }) {
           ))}
         </List>
       )}
-      {drafts.length + hidden.length > 0 && (
+      {hidden.length > 0 && (
         <List name={O.unseen}>
-          {drafts.map((one) => (
-            <li key={one.id}>
-              <Draft draft={one} home={home} />
-            </li>
-          ))}
           {hidden.map((one) => (
             <li key={`${one.kind}-${one.no}`}>
               <Line to={windowOf(one)} name={one.name} line={O.hidden[one.kind]} />
@@ -61,14 +60,58 @@ export function Lead({ home }: { home: HubHome }) {
           ))}
         </List>
       )}
-      <Notes notes={notes} />
+    </>
+  );
+}
+
+/** Under the hours: our notes, and the first day's note as it stands. */
+export function Aside({ home }: { home: HubHome }) {
+  const nav = useHubNav();
+  const marks = homeMarks(home);
+  if (!marks) return null;
+  const changed = marks.drafts.some((one) => one.object === "letter");
+  return (
+    <div className="grid items-start gap-6 px-5 max-rail:px-0 rail:grid-cols-2">
+      <Notes notes={marks.notes} stages={home.products.flatMap((one) => one.stages)} />
       {home.letter && (
         <section aria-label={O.letter} className="grid gap-2 border border-grey-2 bg-grey-1 p-4">
-          <h2 className="text-lead font-medium">{O.letter}</h2>
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-lead font-medium">{O.letter}</h2>
+            <Button
+              label={O.change}
+              onPress={() => nav.open({ kind: "ours", name: "mektup", about: null })}
+              className="-my-1"
+            />
+          </div>
           <p className="text-pretty">{home.letter.text}</p>
-          <p className="text-grey-5">{nameOf(home.letter.signed_by)}</p>
+          <p className="text-grey-5">
+            {nameOf(home.letter.signed_by)}
+            {changed && `, ${O.unpublished}`}
+          </p>
         </section>
       )}
+    </div>
+  );
+}
+
+/** What is done now and then, in one menu beside the buttons of the main page. */
+export function Actions() {
+  const nav = useHubNav();
+  const measures = useHomeMarks()?.measures ?? [];
+  const open = (name: string) => () => nav.open({ kind: "ours", name, about: null });
+  return (
+    <>
+      <MeetingActions />
+      <Menu
+        dots
+        label={O.otherThings}
+        items={[
+          { label: O.addNote, onPick: open("not") },
+          ...(measures.length > 0 ? [{ label: O.writeValue, onPick: open("deger") }] : []),
+          { label: O.letter, onPick: open("mektup") },
+          { label: O.access, onPick: open("erisim") },
+        ]}
+      />
     </>
   );
 }
@@ -139,19 +182,6 @@ function TheirWait({ wait: w }: { wait: HubWait }) {
       name={w.on.name}
       line={[O.theirKind[w.kind], words].filter(Boolean).join(", ")}
       product={w.product?.product}
-    />
-  );
-}
-
-/** A change that is not published: what it is about, and whose it is. */
-function Draft({ draft: d, home }: { draft: HubOursDraft; home: HubHome }) {
-  const stage = home.products.flatMap((one) => one.stages).find((one) => one.no === d.stage);
-  const what = O.draft[d.object] ?? O.change;
-  return (
-    <Line
-      to={d.stage === null ? null : { kind: "stage", no: d.stage, step: null }}
-      name={stage?.name ?? what}
-      line={`${stage ? what : O.change}, ${O.notPublished(d.by ? nameOf(d.by) : "newworker")}`}
     />
   );
 }

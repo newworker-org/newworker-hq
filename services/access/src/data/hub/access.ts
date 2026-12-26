@@ -6,7 +6,7 @@
 import type { HUB_INVITE_REFUSALS } from "@hq/contracts";
 import type { DbPool } from "../../platform/types.js";
 import { writeAudit } from "../audit.js";
-import { customerIds, inCustomer, insideCustomer } from "../customer/tx.js";
+import { type CustomerTx, customerIds, inCustomer, insideCustomer } from "../customer/tx.js";
 import type { Tx } from "../tx.js";
 
 export type HubInviteRefusal = (typeof HUB_INVITE_REFUSALS)[number];
@@ -84,47 +84,47 @@ export async function inviteToHub(
 }
 
 /** Takes back a person's open invitation. False: there is none. */
-export function takeBackInvitation(
+export async function takeBackIn(tx: CustomerTx, theirPerson: string, by: string) {
+  const rows = await tx.query<{ id: string }>(
+    `update hub_invitation set revoked_at = clock_timestamp()
+      where their_person = $1 and used_at is null and revoked_at is null and expires_at > clock_timestamp()
+      returning id::text`,
+    [theirPerson],
+  );
+  if (!rows[0]) return false;
+  await writeAudit(tx, by, "hub.take_back", `hub_invitation:${rows[0].id}`, {
+    customer_id: tx.customerId,
+  });
+  return true;
+}
+export const takeBackInvitation = (
   pool: DbPool,
   customerId: string,
   theirPerson: string,
   by: string,
-): Promise<boolean> {
-  return inCustomer(pool, customerId, `ours:${by}`, async (tx) => {
-    const rows = await tx.query<{ id: string }>(
-      `update hub_invitation set revoked_at = clock_timestamp()
-        where their_person = $1 and used_at is null and revoked_at is null and expires_at > clock_timestamp()
-        returning id::text`,
-      [theirPerson],
-    );
-    if (!rows[0]) return false;
-    await writeAudit(tx, by, "hub.take_back", `hub_invitation:${rows[0].id}`, {
-      customer_id: customerId,
-    });
-    return true;
-  });
-}
+): Promise<boolean> =>
+  inCustomer(pool, customerId, `ours:${by}`, (tx) => takeBackIn(tx, theirPerson, by));
 
 /** Ends a person's access, and with it every session they have. False: they have none open. */
-export function endAccess(
+export async function endAccessIn(tx: CustomerTx, theirPerson: string, by: string) {
+  const rows = await tx.query<{ id: string }>(
+    `update customer_access set until = clock_timestamp() where their_person = $1 and until is null
+      returning id::text`,
+    [theirPerson],
+  );
+  if (!rows[0]) return false;
+  await writeAudit(tx, by, "hub.end_access", `customer_access:${rows[0].id}`, {
+    customer_id: tx.customerId,
+  });
+  return true;
+}
+export const endAccess = (
   pool: DbPool,
   customerId: string,
   theirPerson: string,
   by: string,
-): Promise<boolean> {
-  return inCustomer(pool, customerId, `ours:${by}`, async (tx) => {
-    const rows = await tx.query<{ id: string }>(
-      `update customer_access set until = clock_timestamp() where their_person = $1 and until is null
-        returning id::text`,
-      [theirPerson],
-    );
-    if (!rows[0]) return false;
-    await writeAudit(tx, by, "hub.end_access", `customer_access:${rows[0].id}`, {
-      customer_id: customerId,
-    });
-    return true;
-  });
-}
+): Promise<boolean> =>
+  inCustomer(pool, customerId, `ours:${by}`, (tx) => endAccessIn(tx, theirPerson, by));
 
 /**
  * The first use of an invitation, inside the sign-in that brought its code: the person (never one of us, never switched
@@ -148,10 +148,14 @@ export async function useHubInvitation(
 
 async function useHere(tx: Tx, customerId: string, invitationId: string, email: string) {
   const inv = (
-    await tx.query<{ their_person: string; hub: boolean; panel: boolean }>(
-      "select their_person::text, hub, panel from hub_invitation where id = $1",
-      [invitationId],
-    )
+    await tx.query<{
+      their_person: string;
+      hub: boolean;
+      panel: boolean;
+      work_role: string | null;
+    }>("select their_person::text, hub, panel, work_role from hub_invitation where id = $1", [
+      invitationId,
+    ])
   )[0];
   if (!inv) return null;
   await tx.query(
@@ -171,9 +175,9 @@ async function useHere(tx: Tx, customerId: string, invitationId: string, email: 
   try {
     const access = (
       await tx.query<{ id: string }>(
-        `insert into customer_access (customer_id, person_id, their_person, hub, panel) values ($1, $2, $3, $4, $5)
+        `insert into customer_access (customer_id, person_id, their_person, hub, panel, work_role) values ($1, $2, $3, $4, $5, $6)
          returning id::text`,
-        [customerId, person.id, inv.their_person, inv.hub, inv.panel],
+        [customerId, person.id, inv.their_person, inv.hub, inv.panel, inv.work_role],
       )
     )[0];
     await tx.query(
@@ -199,6 +203,7 @@ async function useHere(tx: Tx, customerId: string, invitationId: string, email: 
     customer_id: customerId,
     hub: inv.hub,
     panel: inv.panel,
+    work: inv.work_role,
   });
   return "used";
 }

@@ -62,15 +62,15 @@ describe("a customer's place", () => {
   it("has the customer's pages under a bar that says it is our side", async () => {
     const { asked, user, at } = open(HOME);
     await heading("Bizi bekleyen konu yok");
-    const bar = screen.getByRole("banner");
+    const bar = screen.getAllByRole("banner")[0] as HTMLElement;
     expect(within(bar).getByText("Örnek Ajans")).toBeTruthy();
     expect(within(bar).getByText("Bizim taraf")).toBeTruthy();
     expect(within(bar).getByRole("link", { name: "Bütün müşteriler" }).getAttribute("href")).toBe(
       "/musteriler",
     );
     expect(within(bar).queryByRole("navigation", { name: "Alan" })).toBeNull();
-    expect(document.documentElement.getAttribute("data-look")).toBe("light");
-    await user.click(screen.getByRole("tab", { name: "Plan" }));
+    expect(document.documentElement.getAttribute("data-look")).toBe("dark");
+    await user.click(screen.getByRole("link", { name: "Plan" }));
     await heading("Plan");
     expect(at()).toBe(`${HOME}/plan`);
     expect(asked.every((path) => path.startsWith("/api/customers/ornek-ajans/hub/"))).toBe(true);
@@ -83,8 +83,9 @@ describe("a customer's place", () => {
       /^Yeni sektörler.*Yeni tarih, 8 Ocak yerine 14 Ocak$/,
     );
     expect((await region("Notlarımız")).textContent).toContain("Örnek iç not.");
-    const unseen = await region("Müşterinin görmedikleri");
-    await user.click(within(unseen).getByRole("link", { name: /^Yeni sektörler.*yayınlanmadı/ }));
+    // What is not published is said by the bar at the foot, once, and its list opens the stage.
+    await user.click(await screen.findByRole("button", { name: "Değişiklikleri gör" }));
+    await user.click(await screen.findByRole("link", { name: "Yeni sektörler" }));
     expect(at()).toBe(`${HOME}/?ac=asama-8`);
     const win = await screen.findByRole("dialog");
     expect(within(win).getByRole("region", { name: "Notlarımız" }).textContent).toContain(

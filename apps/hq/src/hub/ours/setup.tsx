@@ -10,15 +10,22 @@ import type { HubWindow } from "../address.js";
 import type { PageKey } from "../Frame.js";
 import type { Inside } from "../Windows.js";
 import { ALL } from "./place.js";
+import { NewCustomer } from "./setup/NewCustomer.js";
 import { Templates } from "./setup/Templates.js";
 import { S } from "./setup/words.js";
 
 export const SETUP_DESKS: Partial<Record<string, () => ReactNode>> = {
   sablonlar: Templates,
+  yeni: NewCustomer,
 };
 
 /** The ways to them, for the page of all customers. */
-export const SetupLinks = () => <Button label={S.templates} href={`${ALL}/sablonlar`} />;
+export const SetupLinks = () => (
+  <div className="flex flex-wrap gap-2">
+    <Button label={S.templates} href={`${ALL}/sablonlar`} />
+    <Button kind="main" icon="plus" label={S.add} href={`${ALL}/yeni`} />
+  </div>
+);
 
 export const SETUP_PAGES: Partial<Record<PageKey, () => ReactNode>> = {};
 

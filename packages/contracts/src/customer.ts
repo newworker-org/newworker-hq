@@ -54,7 +54,10 @@ export const SCORE_HELD_BACK = [
   "replaced",
   "not_yet",
   "fell_with",
+  "weak_grade",
 ] as const;
+/** How good a source is for this one thing: A first hand, F nobody can say. */
+export const SOURCE_GRADES = ["A", "B", "C", "D", "E", "F"] as const;
 /** What a claim says of a page it looked at. "part": seen, but not whole. */
 export const PAGE_OPENED = ["content", "part", "refused", "empty"] as const;
 /** What the page reader says (docs/page-reader.md), and why it saw a part, or nothing. */
@@ -94,7 +97,8 @@ export const CUSTOMER_LOG_OBJECTS = [
   ...["file", "stage", "stage_date", "approval", "delivery", "test", "test_result"],
   ...["draft", "private_note"],
   ...["meeting", "meeting_person", "point", "note", "decision", "task", "request", "request_line"],
-  ...["document", "measure", "measure_value", "system_access", "letter"],
+  ...["document", "measure", "measure_value", "system_access", "letter", "calendar"],
+  ...["gate", "memory", "team_draft", "logo", "setup"],
 ] as const;
 
 // ---------- a run of a team on one case (0101) ----------
@@ -103,7 +107,7 @@ export const CASE_RUN_GOALS = ["card", "file"] as const;
 export const CASE_RUN_STATES = ["waiting", "running", "done", "stopped", "failed"] as const;
 /** Why it stopped, why it failed, or why it waits again. */
 export const CASE_RUN_REASONS = [
-  ...["rule", "below_line", "money", "person", "case_closed", "words_gone", "waited"],
+  ...["rule", "below_line", "money", "person", "case_closed", "words_gone", "waited", "gate"],
   ...["refused_twice", "declined", "not_recorded", "broken"],
   ...["model_down", "search_down", "cut_off"],
 ] as const;
@@ -115,7 +119,9 @@ export const CASE_STEP_PARTS = [
   "check",
   "repair",
   "recheck",
+  ...["sceptic", "ideas", "attack"],
   "write",
+  "logo",
   "file",
 ] as const;
 export const CASE_STEP_KINDS = [
@@ -258,6 +264,12 @@ export const teamVersion = z.object({
   file: jsonObject,
   who,
   at: timestamp,
+  /** 0115: the version it was changed from, what changed (workPatch), and why. */
+  made_from: uuid.nullable(),
+  patch: jsonObject.nullable(),
+  note: line(300).nullable(),
+  /** One start's own settings. It has the number of the version it was made from and is never the one in use. */
+  for_run: bool,
 });
 
 export const customerCase = z.object({
@@ -340,6 +352,11 @@ export const caseClaimCheck = z.object({
   run_id: uuid.nullable(),
   who,
   at: timestamp,
+  source_grade: z.enum(SOURCE_GRADES).nullable(),
+  /** 1 a second source says the same, to 6 nobody can say. */
+  fact_grade: int.min(1).max(6).nullable(),
+  /** The numbers of the claims whose pages carry the same words: together they are one source. */
+  same_text_as: z.array(int).nullable(),
 });
 
 export const caseScore = z.object({
@@ -462,6 +479,8 @@ export const casePage = z.object({
 export const caseRun = z.object({
   id: uuid,
   customer_id: uuid,
+  /** 0115: its number in the customer. The database counts. */
+  no: count,
   case_id: uuid,
   version_id: uuid,
   goal: z.enum(CASE_RUN_GOALS),
@@ -613,6 +632,7 @@ export const CUSTOMER_CHECKED_VALUES = {
   "case_claim.mark": CASE_CLAIM_MARKS,
   "case_claim_tie.kind": CASE_TIE_KINDS,
   "case_claim_check.verdict": CASE_CHECK_VERDICTS,
+  "case_claim_check.source_grade": SOURCE_GRADES,
   "case_answer.kind": SCORE_ANSWER_KINDS,
   "case_answer.said": SCORE_ANSWERS,
   "case_page.opened": CASE_PAGE_OPENED,
@@ -681,6 +701,9 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (\nCASE\n    WHEN (erased_at IS NOT NULL) THEN ((text IS NULL) AND (value IS NULL) AND (quote IS NULL) AND (basis IS NULL) AND (looked_at IS NULL) AND (searched IS NULL) AND (source_address IS NULL) AND (source_title IS NULL) AND (about_person IS NOT NULL))\n    WHEN (text IS NULL) THEN false\n    WHEN (mark = 'guess'::text) THEN ((basis IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN (mark = 'unknown'::text) THEN ((looked_at IS NOT NULL) AND (value IS NULL) AND (quote IS NULL) AND (source_address IS NULL))\n    WHEN absent THEN ((looked_at IS NOT NULL) AND (read_at IS NOT NULL) AND (quote IS NULL) AND (source_address IS NULL) AND (NOT jsonb_path_exists(looked_at, '$[*]?(@.\"opened\" != \"content\")'::jsonpath)))\n    WHEN ((who ~~ 'agent:%'::text) OR (who ~~ 'rule:%'::text)) THEN ((source_address IS NOT NULL) AND (source_title IS NOT NULL) AND (quote IS NOT NULL) AND (read_at IS NOT NULL))\n    ELSE true\nEND)",
   ],
   case_claim_check: [
+    "CHECK (((fact_grade >= 1) AND (fact_grade <= 6)))",
+    "CHECK (((cardinality(same_text_as) >= 1) AND (cardinality(same_text_as) <= 100)))",
+    "CHECK (((verdict = 'holds'::text) OR ((source_grade IS NULL) AND (fact_grade IS NULL))))",
     "CHECK (((who ~~ 'agent:%'::text) = (model IS NOT NULL)))",
     "CHECK (((char_length(model) >= 1) AND (char_length(model) <= 100)))",
     "CHECK (((char_length(saw) >= 1) AND (char_length(saw) <= 2000)))",
@@ -697,13 +720,14 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK (\nCASE\n    WHEN (opened = ANY (ARRAY['content'::text, 'part'::text])) THEN ((sha256 IS NOT NULL) AND ((text IS NULL) = (beside IS NULL)))\n    ELSE ((title IS NULL) AND (page_day IS NULL) AND (text IS NULL) AND (beside IS NULL) AND (sha256 IS NULL))\nEND)",
   ],
   case_run: [
+    "CHECK ((no > 0))",
     "CHECK ((jsonb_typeof(setup) = 'object'::text))",
     "CHECK ((jsonb_typeof(tally) = 'object'::text))",
     "CHECK (((limit_usd > (0)::numeric) AND (limit_usd < 'Infinity'::numeric)))",
     "CHECK ((detail ~ '^[a-z][a-z0-9_]{0,59}$'::text))",
     "CHECK ((tries >= 0))",
     "CHECK ((lapses >= 0))",
-    "CHECK (\nCASE state\n    WHEN 'stopped'::text THEN COALESCE((reason = ANY (ARRAY['rule'::text, 'below_line'::text, 'money'::text, 'person'::text, 'case_closed'::text, 'words_gone'::text, 'waited'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((reason = ANY (ARRAY['refused_twice'::text, 'declined'::text, 'not_recorded'::text, 'broken'::text])), false)\n    WHEN 'waiting'::text THEN ((reason IS NULL) OR (reason = ANY (ARRAY['model_down'::text, 'search_down'::text, 'cut_off'::text])))\n    ELSE (reason IS NULL)\nEND)",
+    "CHECK (\nCASE state\n    WHEN 'stopped'::text THEN COALESCE((reason = ANY (ARRAY['rule'::text, 'below_line'::text, 'money'::text, 'person'::text, 'case_closed'::text, 'words_gone'::text, 'waited'::text, 'gate'::text])), false)\n    WHEN 'failed'::text THEN COALESCE((reason = ANY (ARRAY['refused_twice'::text, 'declined'::text, 'not_recorded'::text, 'broken'::text])), false)\n    WHEN 'waiting'::text THEN ((reason IS NULL) OR (reason = ANY (ARRAY['model_down'::text, 'search_down'::text, 'cut_off'::text])))\n    ELSE (reason IS NULL)\nEND)",
     "CHECK (((state = 'running'::text) = (lease_until IS NOT NULL)))",
     "CHECK (((state = ANY (ARRAY['done'::text, 'stopped'::text, 'failed'::text])) = (ended_at IS NOT NULL)))",
     "CHECK ((has_words OR (state <> ALL (ARRAY['waiting'::text, 'running'::text]))))",
@@ -817,5 +841,8 @@ export const CUSTOMER_EXPECTED_CHECKS = {
     "CHECK ((n > 0))",
     "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
     "CHECK ((team ~ '^[a-z][a-z0-9-]{1,39}$'::text))",
+    "CHECK ((jsonb_typeof(patch) = 'object'::text))",
+    "CHECK (((char_length(note) >= 1) AND (char_length(note) <= 300)))",
+    "CHECK ((((made_from IS NULL) = (patch IS NULL)) AND ((made_from IS NOT NULL) OR (NOT for_run))))",
   ],
 } as const;

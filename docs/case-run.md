@@ -53,13 +53,19 @@ After every step the run asks again what comes next (`steps.ts`), from the case 
 | `check` | the checker | opens the pages again, `check_claims` at a time, each time in an empty talk. The claims of one page go together. A conclusion comes once what it rests on was seen, in a talk without web: it has no page |
 | `repair` | the researcher, same talk | once: what fell, with what the checker saw, and the answers that stood on it. `repair_lookups` more |
 | `recheck` | the checker | looks at what the repair brought |
+| `sceptic` | the sceptic | argues against, from the claims that stand, with their numbers. No web. It never sees the score, the line, or that there is one |
+| `ideas` | the ideas agent | writes up to `ideas` proposals (`config/case-run.yaml`), each on claims that hold and on a service that is switched on. Only for a case over the line |
+| `attack` | somebody else | tries to bring each idea down, and says at what it fell. At most `ideas_kept` stay, in order. The others are kept with the reason |
 | `write` | the writer | the opening lines and a line for each part. No web. A team without a writer skips it |
-| `recheck` again | the checker | holds each of those lines against the claims and the lines of the profile it names. No web, one talk for all of them |
-| `file` | code | the last score moves the case |
+| `recheck` again | the checker | holds each of those lines against the claims and the lines of the profile it names. No web, one talk for all of them. The lines of the sceptic and what stands in the page's own words are held the same way |
+| `logo` | code | takes the company's own mark from its own site, once for a company ([page-reader.md](page-reader.md), "A company's logo") |
+| `file` | code | writes the state of every place, and the last score moves the case |
 
 Between them stands `terms`, whenever a site has no line yet: a program reads the site's terms, for the brand's own site before the quick look begins ([page-reader.md](page-reader.md), "The terms of a site"). It is no talk, so nobody has these texts in theirs.
 
-- **The model that checks is never the one that gathered.** The three models stand in the order (`case_setups` in `config/models.yaml`).
+- **The model that checks is never the one that gathered,** and never the one that argues against. The models of the six parts stand in the order (`case_setups` in `config/models.yaml`). An order from before there were six uses the writer's for the new ones.
+- **A team without a sceptic, or without both `ideas` and `attack`, skips that part.** Nothing in its file has to change.
+- **A place that is switched off is shut:** the tools refuse it (`place_off`), and the agent doesn't hear of it. When the coverage gate sends the researcher back, its order names the needed places that have no state yet.
 - **The researcher's one talk** holds up to three orders, so nothing is read or paid for twice.
 - **A line of the writer is shown only when it holds.** One that falls is left out of the page, and nobody writes it again. The case keeps it, with the reason. On the run's page this look is a part of its own, "Yazılanların denetimi".
 - **While a run works on a case, the case stays in work.** Its scores are made and kept. Only a stop rule, the quick look and the end of the run move it. A person who takes the case in hand stops the run.
@@ -71,7 +77,9 @@ Between them stands `terms`, whenever a site has no line yet: a program reads th
 | --- | --- | --- |
 | researcher | its instructions, the questions up to the depth, the signals they feed, the stop rules of the mode, the profile and the customer's own clients | brand, mode, day, lookups, and the claims of the case by number |
 | checker | its instructions | the claims with their pages and quotes, and nothing of what they are good for: no question, no signal, no reason. For a conclusion and for a line of the writer: the claims it names with their quotes, the lines of the profile it names, and how it was drawn from them |
-| writer | its instructions and the profile | the claims that stand, without a source. Names of people stand as `[ad]`. A claim the page warns of carries the name of its rule as `warning` |
+| sceptic | its instructions, the profile and the rule it answers | the claims that stand, with their grades. Not the score, not the line, not what anybody remembers of other cases |
+| ideas agent, and the one that attacks | their instructions, the services that are on, the profile, what the company remembers | the claims that hold. The attack also gets the ideas, and not who wrote them |
+| writer | its instructions and the profile | the ideas that stayed, and the claims that stand, without a source. Names of people stand as `[ad]`. A claim the page warns of carries the name of its rule as `warning` |
 
 No agent sees points, the line, where a case goes, or the list of whom never to contact. Whatever came from a page stands in an order between two marks, as data.
 
@@ -128,3 +136,55 @@ It can do nothing else. It can't send, write elsewhere, or reach another case.
 | the model declines, or the finished work is refused twice | `failed`, for a person. We never change the model quietly |
 | it asks for nothing and hands in nothing, twice | `failed` |
 | it asks again and again without an end | `failed`, after its lookups and `turns_over_lookups` more answers |
+
+## What a run fills on the company's pages
+
+The shapes are in `packages/contracts/src/workspace.ts`. "By rule" means that a program works it out from the rows of the run, at the moment somebody looks.
+
+| Field | Who writes it |
+| --- | --- |
+| **workCase** `verdict`, `reasons` | the writer (`front.brief`), held by the last `recheck`. No writer: by rule, from the score |
+| `against` | the sceptic. No sceptic: the opening line named in `front.brief.against`, else the strongest finding against |
+| `unknown` | by rule: the open question whose answer would move the score most. The sceptic's "what would change this" comes first when it stands against |
+| `advice.service`, `opening`, `contact` | the first idea that stayed, else the writer's lines. The contact is a person of a claim that holds, never one who asked to be left out |
+| `advice.ideas`, `refused` | `ideas` and `attack` |
+| `score`, `gates`, `evidence` | by rule, from the score's rows, the gates of the file and the places |
+| `about.logo` | the `logo` step. None: a face with a letter |
+| **claims** `text`, `quote`, `event`, `because` | the researcher. The quote is found on the page by code |
+| `source.name`, `address`, `publishedOn`, `readOn` | code, from what the reader kept |
+| `check`, `certainty`, `source.grade` | the checker, lowered by code (`customer-files.md`, "Two grades") |
+| `carries`, `against` | by rule, from the score's rows and the ties |
+| **score** points, `held`, `moves` | by rule. The reason why a point does not count is said in words, also "its only ground is weak" |
+| **questions** `answer`, `state` | by rule, from the claims of each question |
+| **places** `state`, `reason`, `on` | code, at the end of a run: read, shut, did not open. "There is none" and "a person must look" come from the researcher (`places` in its hand-in), and never over a page that was opened |
+| **report** `summary`, a part's `lead`, `means` | the writer: `<part>` and `means_<part>`. No writer: the first finding stands as lead, and `means` stays empty |
+| a part's `table` | by rule: companies side by side for a question with `compares: true`, else dated events from three on |
+| `advice` | as on the case |
+| `method` | by rule, from the pages, the claims, the cost and the time |
+| **run** and **steps** | code, with every step. `ozet` in words comes from the step's kind, never from a page |
+
+**What stays empty after a run:**
+
+- No proposals for a case under the line, or one that a stop rule ended: they would cost money for nobody.
+- The outputs of the demo's file that nobody makes: only an output with `made_by: write` or `ideas` has a maker. Others can be switched on and off, and change nothing.
+- An idea that fell can be read. Nobody can bring it back yet.
+
+## Which setting changes a run
+
+| Setting | Where it is obeyed |
+| --- | --- |
+| `services` | the ideas, their attack and the writer get only those that are on. An idea for another one is refused |
+| `depth` | which questions are asked, and how many lookups there are |
+| `questions` on and off, `ownQuestions` | the researcher's order, the coverage, the questions page |
+| a question's age (`freshDays`) | the researcher is told, and the score holds back what is older. **It can't be changed in the settings,** only in the file |
+| `places` on and off | left out of the order, shut in the tools, and out of the coverage |
+| `gates`: thresholds, `onPass`, `onFail`, `approver` | `run-gate.ts`, behind the gate's stage |
+| `line`, `points` | the score, and whether ideas are made. No agent is told |
+| `rules` | the researcher answers those that are on. One with `view: against` is the sceptic's to answer |
+| `assumptions` | the researcher, the ideas and the writer hear what is confirmed or still a guess. Never one that was rejected |
+| `never`, `clients` | the door ends the run, and no search names them |
+| `limits` | the run's before every call, the month's before every call, `onLimit` says whether to ask or to stop |
+| `outputs` | `write` and `ideas` are skipped when their output is off |
+| memory | the researcher, the ideas and the writer. **Not the sceptic,** or it would repeat what we think already |
+
+One test walks a company through a whole run with a made-up model and asks every page (`test/db/case-full.test.ts`). The settings have a test each there and in `test/case-run/settings.test.ts`.

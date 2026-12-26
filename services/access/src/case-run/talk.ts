@@ -24,6 +24,8 @@ export type PageSeen = {
 
 /** What the message of a step holds, by who speaks: we, the model, or a tool. */
 export type Said = {
+  /** The numbers of the ideas that stayed, the best first. */
+  kept?: readonly number[];
   /** We: the first order of a talk also has our words that never change, and the tools. */
   system?: string;
   tools?: ModelTool[];
@@ -34,6 +36,10 @@ export type Said = {
   /** The model: its content as it came, as one text, so that nobody changes a letter of it, and why it stopped. */
   reply?: string;
   stop?: string | null;
+  /** Code: a gate of the team it measured, and what came of it. "again": the part that is done once more. */
+  gate?: string;
+  gateSaid?: "passed" | "repair";
+  again?: "gather" | "write";
   /** A tool: which call it answers, and whether it could not. */
   tool?: string;
   failed?: true;
@@ -73,6 +79,7 @@ export type No =
   | "form"
   | "secret"
   | "none_left"
+  | "place_off"
   | "no_list"
   | "words"
   | "not_given"

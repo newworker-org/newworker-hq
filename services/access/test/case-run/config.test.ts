@@ -29,7 +29,11 @@ describe("how a customer's run asks and searches", () => {
   it("names a model for each part of a run, and the one that checks never gathered", () => {
     expect(Object.keys(c.setups).length).toBeGreaterThanOrEqual(2);
     for (const s of Object.values(c.setups)) {
-      expect(Object.keys(s).sort()).toEqual(["check", "gather", "write"]);
+      expect(Object.keys(s).sort()).toEqual([
+        ...["attack", "check", "gather", "ideas", "sceptic", "write"],
+      ]);
+      // Whoever argues against writes sentences the checker reads, so it is another model too.
+      expect(s.sceptic).not.toBe(s.check);
       expect(s.check).not.toBe(s.gather);
     }
   });

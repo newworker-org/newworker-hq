@@ -7,9 +7,13 @@
 //   GET /api/c/hub/meetings     every meeting, the newest start first
 //   GET /api/c/hub/meetings/search?q=   a word or a decision in the shared notes
 //   GET /api/c/hub/meetings/:no one meeting whole
+//   GET /api/c/hub/requests     every request, and how soon we answer one
 //   GET /api/c/hub/requests/:no one request whole, with what was said under it
 //   GET /api/c/hub/people       the people of both sides, and who opens which system
+//   GET /api/c/hub/documents    the papers, the guides, and the files that belong to nothing else
+//   GET /api/c/hub/results      the agreed measures with their values, and the hours they give back
 //   GET /api/c/hub/files/:no    a file, always as a download
+//   GET /api/c/hub/calendar     whether this person has a private calendar address (routes/calendar.ts answers it)
 //   PUT /api/c/hub/files/:id    the bytes of a file that "add_file" announced
 //   POST /api/c/hub/acts/:act   what a customer does: an answer to a day or an approval, a task done, a request, a line
 //
@@ -22,6 +26,8 @@ import {
   HUB_FILE_MAX_BYTES,
   HUB_SEARCH_LETTERS,
   type HubRefusal,
+  hubCalendar,
+  hubDocuments,
   hubFileSent,
   hubFrame,
   hubHome,
@@ -31,19 +37,24 @@ import {
   hubPeople,
   hubPlan,
   hubRequest,
+  hubRequests,
+  hubResults,
   hubStage,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { customerOf, type Found } from "../auth/customer.js";
 import { acts, HubRefused, isAct, refusalOf } from "../data/hub/acts.js";
+import { calendar } from "../data/hub/calendar.js";
 import { download, keep } from "../data/hub/files.js";
 import { frame } from "../data/hub/frame.js";
 import { home } from "../data/hub/home.js";
 import { meeting, meetings, search } from "../data/hub/meetings.js";
+import { documents } from "../data/hub/papers.js";
 import { people } from "../data/hub/people.js";
 import { plan, stage } from "../data/hub/plan.js";
-import { request } from "../data/hub/requests.js";
+import { request, requests } from "../data/hub/requests.js";
+import { results } from "../data/hub/results.js";
 import { type HubTx, hubWork, NotOpen } from "../data/hub/tx.js";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
@@ -94,13 +105,18 @@ export function hubRoutes(platform: Platform, data: Data) {
     const place = await data.customerPlace(sessionId, person.id);
     // Nothing in the panel waits for a customer today: what it asks of a person, it asks of us.
     const panel = place?.panel ? { waits: 0 } : null;
-    return c.json(hubFrame.parse({ ...found, sides: { ...found.sides, panel } }));
+    const work = place?.work ? { waits: 0 } : null;
+    return c.json(hubFrame.parse({ ...found, sides: { ...found.sides, work, panel } }));
   });
 
   api.get("/home", async (c) => c.json(hubHome.parse(await inHub(c, home))));
   api.get("/plan", async (c) => c.json(hubPlan.parse(await inHub(c, plan))));
   api.get("/people", async (c) => c.json(hubPeople.parse(await inHub(c, people))));
   api.get("/meetings", async (c) => c.json(hubMeetings.parse(await inHub(c, meetings))));
+  api.get("/requests", async (c) => c.json(hubRequests.parse(await inHub(c, requests))));
+  api.get("/documents", async (c) => c.json(hubDocuments.parse(await inHub(c, documents))));
+  api.get("/results", async (c) => c.json(hubResults.parse(await inHub(c, results))));
+  api.get("/calendar", async (c) => c.json(hubCalendar.parse(await inHub(c, calendar))));
 
   api.get("/stages/:no", async (c) => {
     const no = numberIn(c.req.param("no"));
@@ -149,8 +165,12 @@ export function hubRoutes(platform: Platform, data: Data) {
         const body = HUB_ACTS[name].body.safeParse(sent);
         if (!body.success) throw new HubRefused("bad_request");
         // The name picks the shape and the act together. TypeScript cannot follow one name through two lists.
-        const act = acts[name] as (tx: HubTx, body: unknown) => Promise<unknown>;
-        return HUB_ACTS[name].answer.parse(await act(tx, body.data));
+        const act = acts[name] as (
+          tx: HubTx,
+          b: unknown,
+          s: Platform["crypto"],
+        ) => Promise<unknown>;
+        return HUB_ACTS[name].answer.parse(await act(tx, body.data, platform.crypto));
       });
       return c.json(done);
     },

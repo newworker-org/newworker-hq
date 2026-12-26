@@ -47,12 +47,18 @@ const MARK: Record<string, { word: string; ink: ReactNode; part: string }> = {
   },
 };
 
+/** The products that have a mark, in the order of our list. */
+export const PRODUCTS = Object.keys(MARK);
+
 export function ProductMark({
   product,
   className = "size-4",
+  off = false,
 }: {
   product: string;
   className?: string;
+  /** Not at work here: the whole mark in the colour of the words. */
+  off?: boolean;
 }) {
   const mark = MARK[product];
   if (!mark) return null;
@@ -60,12 +66,12 @@ export function ProductMark({
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
-      data-product={product}
+      data-product={off ? undefined : product}
       className={`flex-none ${className}`}
       fill="currentColor"
     >
       {mark.ink}
-      <path d={mark.part} className="fill-(--p)" />
+      <path d={mark.part} className={off ? undefined : "fill-(--p)"} />
     </svg>
   );
 }

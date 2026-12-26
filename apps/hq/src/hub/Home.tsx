@@ -4,11 +4,14 @@
 
 import type { HubHome, HubMeetingShort, HubNews, HubProduct, HubWait } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { H1 } from "../ui/bits.js";
 import { Button } from "../ui/parts/Button.js";
-import type { HubWindow } from "./address.js";
+import { Page } from "../work/kit/Page.js";
+import { Nothing, Panel } from "../work/kit/Panel.js";
+import { Word } from "../work/kit/Say.js";
+import { type Column, Table } from "../work/kit/Table.js";
+import { type HubWindow, stageWindow } from "./address.js";
 import { homeQuery, meetingQuery, useAct } from "./api.js";
 import { dayMonth, dayName, daysBetween, fullDay, howFar, placeInTime } from "./dates.js";
 import { usePageTitle } from "./Frame.js";
@@ -20,25 +23,22 @@ import { useHubNav } from "./nav.js";
 import { PageLink } from "./PageLink.js";
 import { Face, Named, nameOf } from "./People.js";
 import { StageDay } from "./Plan.js";
-import { ProductName } from "./ProductName.js";
+import { ProductMark, ProductName } from "./ProductName.js";
 import { isOurs, pageAt } from "./place.js";
 import { type Sending, useSending } from "./sending.js";
 import { isClosed, lookOf, nextOf } from "./stages.js";
 import { Timeline } from "./Timeline.js";
 import { useTools } from "./tools.js";
-import { WinLink } from "./WinLink.js";
+import { useWinHref, WinLink } from "./WinLink.js";
 import { Leaf, Quiet, Reading, useFrame } from "./windows/bits.js";
 import { W } from "./words.js";
-
-/** Three beside each other on a phone: the words need the room of the padding. */
-const third = () => ({ className: "max-rail:px-0! max-rail:whitespace-nowrap", closed: isOurs() });
 
 export function Home() {
   usePageTitle(W.tabs.home);
   const nav = useHubNav();
   const tools = useTools();
   const { today, company, me } = useFrame();
-  const query = useQuery(homeQuery);
+  const query = useQuery({ ...homeQuery, select: tools?.over.home });
   const home = query.data;
   const files = fileWord(useSending());
   const open = (kind: "ask" | "newRequest" | "file") => () => nav.open({ kind });
@@ -46,64 +46,77 @@ export function Home() {
   const day = company.first_day ? daysBetween(company.first_day, today) + 1 : 0;
   const room = next && placeInTime(next.starts_at).day === today ? next.link : null;
   const news = home ? newsLines(home, me.id) : [];
-  const left = home && (tools || home.waits.length > 0 || next || news.length > 0);
-  const right = home && (home.products.length > 0 || home.hours);
+  const left = home && (next || news.length > 0 || home.products.length > 0);
+  const right = home && (tools || home.products.length > 0 || home.hours);
+  const acts = tools ? (
+    <tools.Actions />
+  ) : (
+    <>
+      {room && <Button kind="main" label={W.joinMeet} href={room} />}
+      <Button label={W.askMeeting} onPress={open("ask")} closed={isOurs()} />
+      <Button label={files} onPress={open("file")} closed={isOurs()} />
+      <Button
+        kind={room ? "quiet" : "main"}
+        label={W.newRequest}
+        onPress={open("newRequest")}
+        closed={isOurs()}
+      />
+    </>
+  );
   return (
-    <div className="grid gap-6 px-4.5 py-6 max-rail:gap-5 max-rail:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-        <div className="grid gap-1">
-          <H1 className="text-title leading-tight outline-none">
-            {home ? (tools?.headline(home) ?? headline(home.waits)) : W.tabs.home}
-          </H1>
-          <p className="flex flex-wrap gap-x-4 text-grey-5">
-            <span>{fullDay(today)}</span>
-            {day > 0 && <span>{W.together(day)}</span>}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2 max-rail:grid max-rail:w-full max-rail:grid-cols-3 max-rail:gap-1.5">
-          {room && (
-            <Button kind="main" label={W.joinMeet} href={room} className="max-rail:col-span-3" />
-          )}
-          {tools ? (
-            <tools.Actions />
-          ) : (
+    <Page
+      title={home ? (tools?.headline(home) ?? headline(home.waits)) : W.tabs.home}
+      facts={
+        <>
+          <span>{fullDay(today)}</span>
+          {day > 0 && (
             <>
-              <Button label={W.askMeeting} onPress={open("ask")} {...third()} />
-              <Button label={W.newRequest} onPress={open("newRequest")} {...third()} />
-              <Button label={files} onPress={open("file")} {...third()} />
+              {" · "}
+              <span>{W.together(day)}</span>
             </>
           )}
-        </div>
-      </div>
+        </>
+      }
+      acts={acts}
+    >
       {!home ? (
         <Reading query={query} blocks={["h-40 w-full", "h-60 w-full"]} />
       ) : (
-        <div
-          className={`grid items-start gap-x-6 gap-y-6 ${left && right ? "side:grid-cols-[minmax(340px,5fr)_minmax(0,11fr)]" : ""}`}
-        >
+        <>
           {home.letter && !tools && <Letter letter={home.letter} />}
+          {tools ? <tools.Lead home={home} /> : <Waits waits={home.waits} />}
           {!left && !right && <Quiet>{W.noPlan}</Quiet>}
-          {left && (
-            // On a narrow page the news come last, under the plan and the hours.
-            <div className="grid min-w-0 gap-6 max-side:contents">
-              {tools ? (
-                <tools.Lead home={home} />
-              ) : (
-                home.waits.length > 0 && <Waits waits={home.waits} />
-              )}
-              {next && <NextMeeting meeting={next} />}
-              {news.length > 0 && <News lines={news} />}
-            </div>
-          )}
-          {right && (
-            <div className="grid min-w-0 gap-6">
-              {home.products.length > 0 && <PlanBlock products={home.products} />}
-              {home.hours && home.hours.total > 0 && <Hours hours={home.hours} />}
-            </div>
-          )}
-        </div>
+          <div
+            className={`grid items-start gap-6 ${left && right ? "side:grid-cols-[minmax(340px,5fr)_minmax(0,11fr)]" : ""}`}
+          >
+            {left && (
+              // On a narrow page the news come last, under the plan and the hours.
+              <div className="grid min-w-0 gap-6 max-side:contents">
+                {next ? (
+                  <NextMeeting meeting={next} />
+                ) : (
+                  <Panel title={W.nextMeeting}>
+                    <Nothing line={W.noPlanned} />
+                  </Panel>
+                )}
+                {news.length > 0 && <News lines={news} />}
+              </div>
+            )}
+            {right && (
+              <div className="grid min-w-0 gap-6">
+                {home.products.length > 0 && <PlanBlock products={home.products} />}
+                {home.hours && home.hours.total > 0 && (
+                  <Panel title={W.hoursTitle} flush={false}>
+                    <Hours hours={home.hours} />
+                  </Panel>
+                )}
+                {tools && <tools.Aside home={home} />}
+              </div>
+            )}
+          </div>
+        </>
       )}
-    </div>
+    </Page>
   );
 }
 
@@ -121,10 +134,10 @@ function Letter({ letter }: { letter: NonNullable<HubHome["letter"]> }) {
   return (
     <section
       aria-label={W.letter}
-      className="col-span-full flex items-start gap-4 border border-grey-2 bg-grey-1 py-5 pr-3 pl-5 max-rail:pl-4"
+      className="flex items-start gap-4 border border-grey-2 bg-grey-1 py-4 pr-2 pl-4"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-x-10 gap-y-5">
-        <div className="grid max-w-[84ch] gap-1.5 text-head leading-snug">
+        <div className="grid max-w-[84ch] gap-1 text-lead leading-snug">
           {me.address_as && <p>{me.address_as},</p>}
           <p className="text-pretty">{letter.text}</p>
         </div>
@@ -150,55 +163,91 @@ function Letter({ letter }: { letter: NonNullable<HubHome["letter"]> }) {
   );
 }
 
-const SHOWN = 4;
+/** The first look holds this many; the rest is one press away. */
+const SHOWN = 5;
 /** What waits for me, one row a thing. A row opens the window where it is answered. */
 function Waits({ waits }: { waits: HubWait[] }) {
+  const { today } = useFrame();
+  const nav = useHubNav();
+  const href = useWinHref();
   const [all, setAll] = useState(false);
   const shown = all || waits.length <= SHOWN + 1 ? waits : waits.slice(0, SHOWN);
+  const columns: Column<HubWait>[] = [
+    {
+      key: "what",
+      head: W.column.what,
+      cell: ({ on, product }) => (
+        <span className="flex min-w-0 items-center gap-3" title={on.name}>
+          {product && <ProductMark product={product.product} className="size-4 flex-none" />}
+          <span className="truncate font-medium text-paper">{on.name}</span>
+        </span>
+      ),
+    },
+    {
+      key: "kind",
+      head: W.column.wanted,
+      cell: ({ kind }) => <Word tone="waits">{W.waitKind[kind]}</Word>,
+      wide: "w-48 max-rail:w-36",
+      phone: true,
+    },
+    {
+      key: "date",
+      head: W.column.change,
+      cell: ({ date }) =>
+        date && (
+          <span title={date.reason ?? undefined}>
+            {dayMonth(date.from)} yerine {dayMonth(date.to)}
+          </span>
+        ),
+      wide: "w-56",
+      extra: true,
+    },
+    {
+      key: "due",
+      head: W.column.due,
+      cell: ({ due }) =>
+        due && <span className={due < today ? "text-(--nw-late-word)" : ""}>{dayMonth(due)}</span>,
+      wide: "w-28",
+      right: true,
+    },
+  ];
   return (
-    <section aria-label={W.waitsList} className="grid gap-0.5">
-      <ul className="grid gap-0.5">
-        {shown.map((one) => (
-          <li key={`${one.kind}-${one.on.kind}-${one.on.no}`}>
-            <WaitRow wait={one} />
-          </li>
-        ))}
-      </ul>
-      {shown.length < waits.length && (
-        <Button
-          label={W.showRest(waits.length - shown.length)}
-          onPress={() => setAll(true)}
-          className="mt-2 justify-self-start"
+    <Panel title={W.waitsList} count={waits.length || undefined}>
+      {waits.length === 0 ? (
+        <Nothing line={W.nothingWaitsLine} />
+      ) : (
+        <Table
+          label={W.waitsList}
+          rows={shown}
+          columns={
+            waits.some((one) => one.date) ? columns : columns.filter((c) => c.key !== "date")
+          }
+          keyOf={(one) => `${one.kind}-${one.on.kind}-${one.on.no}`}
+          to={(one) => {
+            const win = windowOf(one);
+            const change =
+              one.date && `, ${dayMonth(one.date.from)} yerine ${dayMonth(one.date.to)}`;
+            const label = `${one.on.name}: ${W.waitKind[one.kind]}${change ?? ""}`;
+            return win
+              ? { ...href(win), label, open: () => nav.open(win) }
+              : { to: pageAt("plan"), label };
+          }}
         />
       )}
-    </section>
+      {shown.length < waits.length && (
+        <div className="border-t border-grey-2 px-4 py-2">
+          <Button label={W.showRest(waits.length - shown.length)} onPress={() => setAll(true)} />
+        </div>
+      )}
+    </Panel>
   );
 }
 
-function WaitRow({ wait: w }: { wait: HubWait }) {
-  const { kind, no, name } = w.on;
-  const to: HubWindow | null =
-    kind === "stage"
-      ? { kind, no, step: w.kind === "date" ? "date" : null }
-      : kind === "meeting"
-        ? { kind, no, step: null }
-        : kind === "request"
-          ? { kind, no }
-          : null;
-  return (
-    <WaitCard to={to} name={name} product={w.product?.product}>
-      {w.date ? (
-        <span className="flex items-center gap-1.5">
-          <span className="sr-only">{W.newDate} </span>
-          {dayMonth(w.date.from)}
-          <ArrowRight aria-hidden="true" size={14} strokeWidth={2} />
-          <b className="font-medium">{dayMonth(w.date.to)}</b>
-        </span>
-      ) : (
-        <span>{w.due ? W.waitUntil[w.kind](dayMonth(w.due)) : W.waitKind[w.kind]}</span>
-      )}
-    </WaitCard>
-  );
+/** Where a thing that waits is answered. Null: in the plan, among the tasks. */
+function windowOf({ kind: want, on: { kind, no } }: HubWait): HubWindow | null {
+  if (kind === "stage") return { kind, no, step: want === "date" ? "date" : null };
+  if (kind === "meeting") return { kind, no, step: null };
+  return kind === "request" ? { kind, no } : null;
 }
 
 /** One thing that waits: its name, its product, and in a word or two what is wanted. Without a window it opens a page. */
@@ -228,7 +277,7 @@ export function WaitCard({
     </>
   );
   const className =
-    "flex items-center gap-3 border border-transparent bg-(--nw-wait-soft) py-3 pr-3 pl-5 text-(--nw-wait-word) hov:border-(--nw-wait-word) prs:border-paper max-rail:pl-4";
+    "flex items-center gap-3 border border-grey-2 bg-grey-1 py-2.5 pr-3 pl-4 hov:bg-grey-2 prs:border-grey-3";
   return to ? (
     <WinLink to={to} className={className}>
       {inside}
@@ -246,39 +295,36 @@ function NextMeeting({ meeting: m }: { meeting: HubMeetingShort }) {
   const { day, time } = placeInTime(m.starts_at);
   const coming = m.people.filter((one) => one.coming !== "no");
   return (
-    <section
-      aria-label={W.nextMeeting}
-      className="relative grid gap-4 border border-grey-2 bg-grey-1 p-4 hov:border-grey-4"
+    <Panel
+      title={W.nextMeeting}
+      side={<span className="lbl-plain text-grey-5">{howFar(day, today)}</span>}
+      className="relative hov:border-grey-3"
     >
-      <div className="flex items-center gap-4">
-        <Leaf day={day} look="meet" />
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <WinLink
-            to={{ kind: "meeting", no: m.no, step: null }}
-            className="text-lead font-medium after:absolute after:inset-0"
-          >
-            {m.title}
-          </WinLink>
-          <p className="text-grey-6">
-            {dayName(day)} {time}, {W.place[m.place]}
-          </p>
-          <p className="text-grey-5 rail:hidden">{howFar(day, today)}</p>
+      <div className="grid gap-4 p-4">
+        <div className="flex items-center gap-4">
+          <Leaf day={day} look="meet" />
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <WinLink
+              to={{ kind: "meeting", no: m.no, step: null }}
+              className="font-medium after:absolute after:inset-0"
+            >
+              {m.title}
+            </WinLink>
+            <p className="text-grey-6">
+              {dayName(day)} {time}, {W.place[m.place]}
+            </p>
+          </div>
         </div>
-        <span
-          className={`flex-none self-start max-rail:hidden ${day === today ? "bg-(--nw-meet-soft) px-1.5 text-(--nw-meet-word)" : "text-grey-5"}`}
-        >
-          {howFar(day, today)}
-        </span>
+        {m.points > 0 && <NextAgenda meeting={m} />}
+        <ul aria-label={W.invited} className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+          {coming.map(({ person }) => (
+            <li key={person.id} className="min-w-0">
+              <Named person={person} />
+            </li>
+          ))}
+        </ul>
       </div>
-      {m.points > 0 && <NextAgenda meeting={m} />}
-      <ul aria-label={W.invited} className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-        {coming.map(({ person }) => (
-          <li key={person.id} className="min-w-0">
-            <Named person={person} />
-          </li>
-        ))}
-      </ul>
-    </section>
+    </Panel>
   );
 }
 
@@ -326,31 +372,22 @@ function NextAgenda({ meeting: m }: { meeting: HubMeetingShort }) {
 function PlanBlock({ products }: { products: HubProduct[] }) {
   const { today } = useFrame();
   const narrow = useNarrow();
-  const title = (
-    <h2 className="text-lead font-medium">
-      <PageLink to={pageAt("plan")} className="inline-flex items-center gap-1.5 hov:underline">
-        {W.tabs.plan}
-        <ArrowRight aria-hidden="true" size={16} strokeWidth={2} />
-      </PageLink>
-    </h2>
-  );
-  if (!narrow)
-    return (
-      <section aria-label={W.tabs.plan} className="border border-grey-2 bg-grey-1 px-5 pt-3 pb-1">
-        <Timeline products={products} today={today} title={title} />
-      </section>
-    );
   return (
-    <section aria-label={W.tabs.plan} className="grid gap-2 border border-grey-2 bg-grey-1 p-4">
-      {title}
-      <ul className="divide-y divide-grey-2">
-        {products.map((one) => (
-          <li key={one.id} className="py-3 last:pb-0">
-            <PlanLine product={one} today={today} />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Panel title={W.tabs.plan} link={{ to: pageAt("plan"), label: W.openPlan }}>
+      {narrow ? (
+        <ul className="divide-y divide-grey-2 px-4">
+          {products.map((one) => (
+            <li key={one.id} className="py-3">
+              <PlanLine product={one} today={today} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="px-4 pt-3 pb-1">
+          <Timeline products={products} today={today} />
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -370,10 +407,7 @@ function PlanLine({ product: p, today }: { product: HubProduct; today: string })
         )}
       </p>
       {next && (
-        <WinLink
-          to={{ kind: "stage", no: next.no, step: null }}
-          className="flex items-center gap-3 prs:bg-grey-2"
-        >
+        <WinLink to={stageWindow(next)} className="flex items-center gap-3 prs:bg-grey-2">
           <Mark look={lookOf(next, today)} n={next.order} product={p.product} />
           <span className="min-w-0 flex-1 font-medium">{next.name}</span>
           <StageDay stage={next} />
@@ -386,19 +420,15 @@ function PlanLine({ product: p, today }: { product: HubProduct; today: string })
 /** What happened since I was last here. A line leads to its thing once that thing has a place to open. */
 function News({ lines }: { lines: HubNews[] }) {
   return (
-    <section
-      aria-label={isOurs() ? W.lastDays : W.sinceLast}
-      className="grid gap-2 max-side:order-last"
-    >
-      <h2 className="text-lead font-medium">{isOurs() ? W.lastDays : W.sinceLast}</h2>
-      <ul className="border-t border-grey-3">
+    <Panel title={isOurs() ? W.lastDays : W.sinceLast} className="max-side:order-last">
+      <ul className="divide-y divide-grey-2">
         {lines.map((one) => (
-          <li key={`${one.at}-${one.on.kind}-${one.on.no}`} className="border-b border-grey-2">
+          <li key={`${one.at}-${one.on.kind}-${one.on.no}`}>
             <NewsLine line={one} />
           </li>
         ))}
       </ul>
-    </section>
+    </Panel>
   );
 }
 
@@ -417,8 +447,8 @@ function NewsLine({ line }: { line: HubNews }) {
       </span>
     </>
   );
-  const row = "flex gap-3 py-2.5";
-  const press = `${row} hov:bg-grey-1 prs:bg-grey-2`;
+  const row = "flex gap-3 px-4 py-2";
+  const press = `${row} hov:bg-grey-2 prs:bg-grey-2`;
   const to: HubWindow | null =
     line.on.kind === "stage" || line.on.kind === "meeting"
       ? { kind: line.on.kind, no: line.on.no, step: null }

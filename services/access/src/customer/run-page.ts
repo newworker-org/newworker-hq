@@ -8,7 +8,7 @@ import type { No, Said, SiteSaid, Tally } from "../case-run/talk.js";
 import type { RunStands } from "../data/customer/index.js";
 import type { RunShown, StepShown } from "../data/customer/run-look.js";
 import type { TermsLine } from "../pages/types.js";
-import { isAsked } from "./forms.js";
+import { askedOf, isAsked } from "./forms.js";
 import { type Html, html, type Part, raw, write } from "./html.js";
 import { day, link } from "./page.js";
 import { CSS, FORMS } from "./page-look.js";
@@ -63,6 +63,7 @@ const PART: Record<Shown, string> = {
   check: "Denetim",
   repair: "Düzeltme",
   recheck: "Düzeltilenin denetimi",
+  ...{ sceptic: "Karşı görüş", ideas: "Fikirler", attack: "Fikirlerin elenmesi", logo: "Logo" },
   write: "Yazım",
   lines: "Yazılanların denetimi",
   file: "Kapanış",
@@ -213,6 +214,7 @@ const NO: Record<No, string> = {
   form: "İsteği anlaşılmadı",
   secret: "Dışarı söylenmeyecek bir söz vardı, gönderilmedi",
   none_left: "Bakış hakkı bitmişti",
+  place_off: "Ayarlarda kapatılmış bir yeri açmak istedi, açılmadı",
   no_list: "Açık site listesi yok",
   words: "Arama servisi bu sözleri kabul etmedi",
   not_given: "Kendisine verilmemiş bir adresi açmak istedi, açılmadı",
@@ -360,7 +362,7 @@ function toKnow(r: RunShown): Html[] {
     ),
   ]);
   const depth = stands.goal === "card" ? "quick" : setup.depth;
-  const open = team.questions.filter((q) => isAsked(q.depth, depth) && !has.has(q.key));
+  const open = askedOf(team).filter((q) => isAsked(q.depth, depth) && !has.has(q.key));
   const of = partIn(steps);
   const isDone = (part: Shown) => steps.some((s) => of(s) === part && saidIn(s).done);
   const later = steps.reduce((at, s) => Math.max(at, TO_THE_FILE.indexOf(of(s))), -1);

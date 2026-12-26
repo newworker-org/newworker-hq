@@ -150,9 +150,14 @@ export const HUB_OURS_DRAFT_ACTS = {
     ],
     answer: z.object({ ok: z.literal(true), id: id.nullable() }),
   },
-  /** Drops drafts, one or many. What hangs on a new stage goes with it. */
+  /** Drops drafts, one or many. What hangs on a new stage goes with it. `only`: one word of one draft, the rest stays. */
   take_back: {
-    body: z.strictObject({ drafts: z.array(id).min(1).max(500) }),
+    body: z
+      .strictObject({
+        drafts: z.array(id).min(1).max(500),
+        only: z.string().min(1).max(40).optional(),
+      })
+      .refine((b) => b.only === undefined || b.drafts.length === 1, { message: "of one draft" }),
     refusals: [],
     answer: z.object({ ok: z.literal(true) }),
   },
@@ -166,8 +171,9 @@ export function placed(
   rows: readonly string[],
   moves: readonly { id: string; after?: string | null }[],
 ): string[] {
-  const list = [...rows];
-  let waiting = [...moves];
+  const fresh = moves.filter((one) => one.after === undefined && !rows.includes(one.id));
+  const list = [...rows, ...fresh.map((one) => one.id)];
+  let waiting = moves.filter((one) => one.after !== undefined);
   for (let before = -1; waiting.length !== before; ) {
     before = waiting.length;
     waiting = waiting.filter(({ id: one, after: behind }) => {

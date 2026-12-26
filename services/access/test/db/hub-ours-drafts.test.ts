@@ -243,6 +243,23 @@ describe("what is new", () => {
     await act("take_back", { drafts: (await drafts()).map((one) => one.id) });
   });
 
+  it("goes when it is taken back: nobody heard the question or knew of the stage", async () => {
+    const stage = find((one) => one.state === "working" || one.state === "planned");
+    const asked = await edit({ object: "approval", change: { stage_id: stage.id } });
+    expect(
+      await edit({ object: "approval", id: asked as string, change: { taken_back: true } }),
+    ).toBeNull();
+    const fresh = { product_id: stage.product.id, name: "Örnek", day: "2027-05-01" };
+    const made = await edit({ object: "stage", change: fresh });
+    await edit({ object: "delivery", change: { stage_id: made as string, name: "Örnek" } });
+    await edit({
+      object: "stage",
+      id: made as string,
+      change: { state: "dropped", reason: "Örnek" },
+    });
+    expect(await drafts()).toEqual([]);
+  });
+
   it("is a value, the first day's note, and who opens a system", async () => {
     const [measure] = hubOursHome.parse(await call("home")).marks.measures;
     expect(measure?.last).not.toBeNull();
@@ -337,6 +354,12 @@ describe("the order after the moves", () => {
         { id: "x", after: "a" },
       ]),
     ).toEqual([...["a", "x", "y", "b", "c"]]);
+    // A plan that is all new.
+    expect(placed([], [{ id: "a" }, { id: "b" }, { id: "x", after: "a" }])).toEqual([
+      "a",
+      "x",
+      "b",
+    ]);
     expect(
       placed(rows, [{ id: "x" }, { id: "b", after: "gone" }, { id: "a", after: "a" }]),
     ).toEqual([...["a", "b", "c", "x"]]);

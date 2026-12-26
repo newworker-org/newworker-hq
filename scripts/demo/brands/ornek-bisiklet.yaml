@@ -1,0 +1,42 @@
+name: Örnek Bisiklet
+site: ornek-bisiklet.example
+fields: {sector: Elektrikli bisiklet, city: Sakarya}
+mode: find
+src:
+  sik: [ornek-forum.example/elektrikli-bisiklet, 'Menzil gerçekte ne kadar?', 11-28]
+  sos: [reklamlar.ornek-ag.example/ornek-bisiklet, Yayındaki reklamlar, 12-15]
+  ara: [reklam.ornek-arama.example/ornek-bisiklet, Arama reklamları, 12-15]
+  ana: [/, Örnek Bisiklet, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-03-09]
+  eko: [ornek-ekonomi.example/ornek-bisiklet, 'Örnek Bisiklet kargoya girdi', 11-13]
+  isl: [ornek-isler.example/ornek-bisiklet, 'Yokuş yok', 2026-04-25]
+bos: [tescil, reklam_dergisi]
+acilmadi: [urunler]
+claims:
+  - [olcek, hak, '260 çalışanı var.', 'İki mühendis, bir atölye, şimdi 260 kişi', {v: 260 çalışan}]
+  - [sikayet, sik, 'Forumda en çok konuşulan konu, yazan menzile yokuşta ulaşılamaması.', 'Düz yolda 70, bizim yokuşta 38 kilometre gidiyor', {v: menzil}]
+  - [harcama, sos, 'Sosyal ağda 24 reklam yayında.', '24 etkin reklam']
+  - [harcama, ara, 'Arama reklamları kesintisiz.', 'Son gösterim: bugün', {tie: harcama}]
+  - [sahip, hak, 'İki mühendisin kurduğu elektrikli bisiklet üreticisi.', 'İki mühendis, bir atölye, şimdi 260 kişi', {v: kurucular}]
+  - [pazarlama_yon, bilinmiyor, 'Pazarlamayı yönetenin adı bulunamadı.', [hakkimizda, reklam_dergisi]]
+  - [unvan, bilinmiyor, 'Unvan bulunamadı.', [hakkimizda]]
+  - [olay, eko, 'Kargo şirketleri için üç tekerlekli modelini {11-13 de} çıkardı.', 'üç tekerlekli model {11-13 de} tanıtıldı', {e: yeni_urun, on: 11-13}]
+  - [buyume, eko, 'Üretimini bir yılda iki katına çıkardı.', 'yılda 24 bin adet, geçen yılın iki katı', {v: büyüyor}]
+  - [mesaj, ana, 'Ana sayfada “Yokuş yok” yazıyor.', 'Yokuş yok', {v: Yokuş yok}]
+  - [son_kampanya, isl, 'Son işi nisandaki “Yokuş yok” filmi.', '“Yokuş yok”, Nisan 2026']
+  - [bugunku_ajans, isl, 'Filmi Örnek Kıvılcım yaptı.', 'Ajans: Örnek Kıvılcım', {v: Örnek Kıvılcım}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Müşterileriniz arasında ulaşım aracı satan yok.', 'elektrikli bisiklet', {v: hayır}]
+signals:
+  olcek_uyumu: [full, [olcek], 'Evet: 260 çalışan.']
+  soz_farki: [full, [mesaj, sikayet], 'Evet: “yokuş yok” diyor, forumda yokuş konuşuluyor.']
+  butce_izi: [full, [harcama, harcama2], 'Evet: iki kanalda yayın var.']
+  taze_olay: [full, [olay], 'Evet: yeni model altı haftalık.']
+  buyuyor: [full, [buyume], 'Evet: üretim ikiye katlandı.']
+  hizmet_uyumu: [half, [son_kampanya], 'Kısmen.']
+  ajans_durumu: [half, [bugunku_ajans], 'Kısmen.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['no', [bugunku_ajans], 'Hayır.']

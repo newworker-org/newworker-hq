@@ -7,14 +7,20 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readCaseRunConfig } from "../../src/case-run/config.js";
 import { type Runs, workRun } from "../../src/case-run/run.js";
+import type { VersionFile } from "../../src/customer/forms.js";
 import { runPage } from "../../src/customer/run-page.js";
 import { customers, type TakenRun } from "../../src/data/customer/index.js";
+import { inCustomer } from "../../src/data/customer/tx.js";
+import { answerAsk } from "../../src/data/work/answer.js";
+import { waiting } from "../../src/data/work/approvals.js";
+import { loadTeams } from "../../src/data/work/teams.js";
+import type { WorkTx } from "../../src/data/work/tx.js";
 import { createModel } from "../../src/model/index.js";
 import { doorOf } from "../../src/pages/doors.js";
 import { lookAt } from "../../src/pages/look.js";
 import type { Look, TermsSeen } from "../../src/pages/types.js";
 import { nodePool } from "../../src/platform/node.js";
-import { FIXTURES } from "../customer/sample.js";
+import { FIXTURES, version } from "../customer/sample.js";
 import {
   ALL,
   CHECK,
@@ -679,5 +685,117 @@ describe("a site nobody has read the terms of", () => {
     expect(doorOf("haber.ornek-eski.example", doors)).toBe("ask");
     expect(doorOf("ornek-eski.example", await db.doors(caseId, 0))).toBe("unread");
     expect(doorOf("ornek-eski.example", await db.doors(caseId))).toBe("unread");
+  });
+});
+
+describe("a gate of the team that asks", () => {
+  type Gate = NonNullable<VersionFile["team"]["gates"]>[number];
+  const gate = (more: Partial<Gate>): Gate => ({
+    ...{ key: "coverage", name: "Kapsama", after: "arastirma", why: "Eksik bakılmasın." },
+    checks: [{ key: "questions", text: "Zorunlu sorulara bakıldı", min: 0, low: 0, high: 100 }],
+    ...{ on_pass: "continue", on_fail: "stop", locked: false, ...more },
+  });
+  async function gated(...gates: Gate[]) {
+    const mine = await makeCustomer(db);
+    const file = version();
+    file.profile.customer = mine.customer.short;
+    file.team.gates = gates;
+    await db.loadTeam({
+      ...{ productId: mine.productId, folder: "2026-12-25-2", version: file, who: mine.by },
+    });
+    const caseId = await mine.newCase("Örnek Ambalaj", SITE);
+    const { id } = await db.orderRun({
+      ...{ caseId, goal: "file", limitUsd: "100", who: mine.by, models: MODELS },
+      ...{ depth: "standard", lookups: 12, searchPriced: "2026-12-25" },
+    });
+    return { mine, caseId, id };
+  }
+  const asked = (id: string) =>
+    owner("select gate, state, ask, facts from work_gate where run_id = $1 order by at", [id]);
+  /** What the person's press does, through the same function as the route. */
+  const press = (mine: { customer: { id: string }; by: string }, id: string, option: string) =>
+    inCustomer(pool, mine.customer.id, mine.by, async (tx) => {
+      const work = {
+        ...{ ...tx, me: { person: "", role: "manager" }, teams: await loadTeams(tx) },
+        company: { name: "", timeZone: "UTC", today: "2026-12-25", monthStart: "2026-12-01" },
+        ...{ mostUsd: 10, wordsDays: 30 },
+      } as WorkTx;
+      const [open] = await waiting(work, { runId: id });
+      await answerAsk(work, open?.id ?? "", { option, reason: "Bu kadarı yeter." });
+    });
+
+  it("stops before the checker costs anything, and goes on to the end when a person says so", async () => {
+    const { mine, caseId, id } = await gated(gate({ on_pass: "ask" }));
+    w.plays(...ALL);
+    await works();
+    expect(await state(id)).toEqual({ state: "stopped", reason: "gate", detail: "coverage" });
+    expect((await orders(id)).map((o) => o[0])).toEqual(["quick", "gather"]);
+    const [ask] = await asked(id);
+    expect(ask).toMatchObject({ gate: "coverage", state: "open" });
+    expect(String(ask?.ask)).toContain("Sürsün mü?");
+    expect(await taken()).toBeNull();
+
+    await press(mine, id, "go_on");
+    expect(await state(id)).toMatchObject({ state: "waiting" });
+    await works();
+    expect(await state(id)).toEqual({ state: "done", reason: null, detail: null });
+    expect((await orders(id)).map((o) => o[0]).slice(0, 3)).toEqual(["quick", "gather", "check"]);
+    expect(await claims(caseId)).toEqual([...FOUND, ...LINES]);
+    // It asked once, and the answer is in the log with who gave it.
+    expect((await asked(id)).map((a) => a.state)).toEqual(["passed"]);
+    expect(
+      await owner(
+        "select who, result from customer_log where object = 'gate' and run_id = $1 order by seq",
+        [id],
+      ),
+    ).toEqual([
+      { who: "rule:runner", result: "open/coverage" },
+      { who: mine.by, result: "passed/coverage" },
+    ]);
+  });
+
+  it("ends for good when the person says stop, and a second answer finds nothing", async () => {
+    const { mine, id } = await gated(gate({ on_pass: "ask" }));
+    w.plays(...ALL);
+    await works();
+    await press(mine, id, "stop");
+    expect(await state(id)).toMatchObject({ state: "stopped", reason: "gate" });
+    expect(await taken()).toBeNull();
+    await expect(press(mine, id, "go_on")).rejects.toThrow();
+  });
+
+  it("stops without a question where the file says so, and goes on where what it checks holds", async () => {
+    const stops = await gated(
+      gate({ checks: [{ key: "places", text: "Yerlere bakıldı", min: 101 }] }),
+    );
+    w.plays(...ALL);
+    await works();
+    expect(await state(stops.id)).toEqual({ state: "stopped", reason: "gate", detail: "coverage" });
+    expect(await asked(stops.id)).toEqual([]);
+
+    w = makeWorld(HOME, PRESS, NEWS);
+    const passes = await gated(gate({}));
+    w.plays(...ALL);
+    await works();
+    expect(await state(passes.id)).toMatchObject({ state: "done" });
+  });
+
+  it("lays the case aside, and sends the work back once before it asks", async () => {
+    const never = [{ key: "places", text: "Yerlere bakıldı", min: 101 }];
+    const rests = await gated(gate({ checks: never, on_fail: "rest" }));
+    w.plays(...ALL);
+    await works();
+    expect(await state(rests.id)).toMatchObject({ state: "stopped", reason: "gate" });
+    const kind = await owner("select kind from case_state where case_id = $1 and until is null", [
+      rests.caseId,
+    ]);
+    expect(kind).toEqual([{ kind: "resting" }]);
+
+    w = makeWorld(HOME, PRESS, NEWS);
+    const again = await gated(gate({ checks: never, on_fail: "repair" }));
+    w.plays(...QUICK, ...GATHER, hand({ done: true }), hand({ done: true }));
+    await works();
+    expect((await orders(again.id)).map((o) => o[0])).toEqual(["quick", "gather", "gather"]);
+    expect((await asked(again.id)).map((a) => a.state)).toEqual(["open"]);
   });
 });

@@ -29,8 +29,10 @@ import {
   type VersionFile,
   workFaults,
 } from "../../customer/forms.js";
+import { type Graded, settled } from "../../customer/grades.js";
 import { peopleIn } from "../../customer/labels.js";
 import { type Brand, compareBrands } from "../../customer/listed.js";
+import { READING } from "../../customer/reading.js";
 import {
   answerFromList,
   type ClaimFact,
@@ -42,6 +44,8 @@ import {
   score,
 } from "../../customer/score.js";
 import { siteOf } from "../../customer/site.js";
+import { againstRule } from "../../customer/views.js";
+import { hostOf } from "../../customer/work/host.js";
 import { keyOf, normalise, onNeverList } from "../../search/address.js";
 import { newestVersion, versionOfRun } from "./customer.js";
 import {
@@ -55,6 +59,7 @@ import {
 } from "./runs.js";
 import { newestSites } from "./sites.js";
 import { type CustomerTx, refuse } from "./tx.js";
+import { withdrawAgainst } from "./views.js";
 
 type Version = Awaited<ReturnType<typeof newestVersion>>;
 
@@ -286,6 +291,15 @@ async function enter(
   );
 }
 
+/** Lays a case aside because a gate of its team says so. One that rests or waits for a person already stays there. */
+export async function layAside(tx: CustomerTx, at: At): Promise<void> {
+  const { kind } = await stands(tx, at.caseId);
+  const to = at.version.file.team.states.find((s) => s.kind === "resting");
+  if (!to || (kind !== "working" && kind !== "new")) return;
+  await tx.as("rule:flow");
+  await enter(tx, at, { state: to.key, because: "under_line" });
+}
+
 /** Who answers for what today. A person of theirs who has left, or was erased, answers for nothing. */
 function openDuties(tx: CustomerTx, today: string) {
   return tx.query<Parameters<typeof ownerOf>[1][number]>(
@@ -349,6 +363,70 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
     },
   );
   return stands(tx, m.caseId);
+}
+
+/** What an undone decision says in the history of its case. */
+export const UNDONE = "Karar geri alındı.";
+/**
+ * Takes a person's last decision back: the case stands again where it stood before, as a new line of its history. Null: the
+ * decision is not theirs, is too old, or something was built on it.
+ */
+export async function takeBack(
+  tx: CustomerTx,
+  o: { stateId: string; who: string; minutes: number },
+  today: string,
+): Promise<Stands | null> {
+  type Before = Record<"case" | "state" | "owner" | "next" | "on", string> & {
+    score: string | null;
+  };
+  const [b] = await tx.query<Before>(
+    `select s.case_id::text as "case", b.state, b.owner, b.next_step as next, b.next_on::text as "on", b.score_id::text as score
+       from case_state s join case_state b on b.case_id = s.case_id and b.until = s.at and b.asks_for = 'decision'
+      where s.id = $1 and s.until is null and s.because = 'person' and s.who = $2
+        and s.at > clock_timestamp() - make_interval(mins => $3)
+        and not exists (select from case_run r where r.case_id = s.case_id and r.at >= s.at)
+        and not exists (select from case_score z where z.case_id = s.case_id and z.at >= s.at)`,
+    [o.stateId, o.who, o.minutes],
+  );
+  if (!b) return null;
+  const { version } = await held(tx, b.case);
+  await enter(
+    tx,
+    { caseId: b.case, version, today },
+    {
+      ...{ state: b.state, because: "person", scoreId: b.score, reason: UNDONE },
+      ...{ next: b.next, on: b.on, owner: b.owner },
+    },
+  );
+  return stands(tx, b.case);
+}
+
+/**
+ * A person of the customer says that a finding is wrong. It is a check like any other, by a person: the finding stays, no
+ * longer counts, and the score is made again without it.
+ */
+export async function refuteClaim(
+  tx: CustomerTx,
+  r: { caseId: string; no: number; why: string; who: string },
+  today: string,
+): Promise<"done" | "not_there" | "fell_already" | "a_persons"> {
+  const { version, mode } = await held(tx, r.caseId);
+  const [c] = await tx.query<{ id: string; agents: boolean; fell: boolean }>(
+    `select k.id::text, k.who like 'agent:%' as agents,
+            coalesce((select h.verdict = 'does_not_hold' from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1), false) as fell
+       from case_claim k where k.case_id = $1 and k.no = $2 and k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, $3)`,
+    [r.caseId, r.no, READING],
+  );
+  if (!c) return "not_there";
+  if (!c.agents) return "a_persons";
+  if (c.fell) return "fell_already";
+  await tx.as(r.who);
+  await tx.query(
+    `insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw) values ($1, $2, $3, 'does_not_hold', $4)`,
+    [tx.customerId, r.caseId, c.id, r.why],
+  );
+  await rescore(tx, { caseId: r.caseId, version, today }, mode, null);
+  return "done";
 }
 
 /** The first way the team's file has from here into a state where its agents work. */
@@ -683,12 +761,13 @@ export async function addChecks(
   const rows = await tx.query<{
     id: string;
     no: number;
+    question: string;
     mark: string;
     model: string | null;
     who: string;
     rests: boolean;
   }>(
-    `select c.id::text, c.no, c.mark, c.model, c.who,
+    `select c.id::text, c.no, c.question, c.mark, c.model, c.who,
             exists (select from case_claim_tie t where t.from_claim = c.id and t.kind = 'rests_on') as rests
        from case_claim c where c.case_id = $1`,
     [caseId],
@@ -716,16 +795,40 @@ export async function addChecks(
       faults.push(
         `claim ${k.claim}: the same model or agent wrote it, and nobody checks their own work`,
       );
-    else return [{ ...k, id: c.id }];
+    else return [{ ...k, id: c.id, question: c.question }];
     return [];
   });
   if (faults.length > 0) refuse(...faults);
   await handedIn(tx, version, h, "checks", today);
-  for (const k of found)
+  const all = found.some((k) => k.fact_grade === 1 || k.same_text_as)
+    ? await gradedOf(
+        tx,
+        caseId,
+        new Set(found.filter((k) => k.verdict === "holds").map((k) => k.claim)),
+      )
+    : [];
+  for (const k of found) {
+    const mine = all.find((c) => c.no === k.claim);
+    const given = { fact: k.fact_grade ?? null, same: k.same_text_as ?? [] };
+    const isGraded = k.verdict === "holds";
+    const { fact, same } = mine && isGraded ? settled(mine, given, all) : given;
     await tx.query(
-      "insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model, run_id) values ($1, $2, $3, $4, $5, $6, $7)",
-      [tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model, runId],
+      `insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw, model, run_id, source_grade, fact_grade, same_text_as)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::int[])`,
+      [
+        ...[tx.customerId, caseId, k.id, k.verdict, k.saw, file.by.model, runId],
+        ...[isGraded ? (k.source_grade ?? null) : null, isGraded ? fact : null],
+        same.length > 0 ? same : null,
+      ],
     );
+  }
+  // The sentence the case against rests on fell: its yes to the team's rule goes with it.
+  const rule = againstRule(version.file);
+  const line = version.file.team.front?.brief?.against;
+  const fell = found.some(
+    (k) => k.verdict === "does_not_hold" && k.question === `${READING}${line}`,
+  );
+  if (rule && fell) await withdrawAgainst(tx, caseId, rule);
   return rescore(tx, { caseId, version, today, runId }, mode, null);
 }
 
@@ -786,7 +889,33 @@ function whatTheySaid(
 
 // ---------- the score ----------
 /** Every answer is kept as it was handed in. Which of them counts is the score's to say. */
-async function addAnswers(tx: CustomerTx, caseId: string, said: readonly Said[]): Promise<void> {
+/** Every sourced claim of the case with the words of its page, to see which of them are one text (grades.ts). */
+async function gradedOf(
+  tx: CustomerTx,
+  caseId: string,
+  holdNow: ReadonlySet<number>,
+): Promise<Graded[]> {
+  const rows = await tx.query<
+    Omit<Graded, "host" | "holds"> & { address: string | null; verdict: string | null }
+  >(
+    `select c.no, c.question, c.event, c.happened_on::text as "happenedOn", c.source_address as address,
+            coalesce((select left(p.text, 200000) from case_page p where p.case_id = c.case_id and p.address = split_part(c.source_address, '#', 1)
+                                                            and p.text is not null order by p.at desc limit 1), '') as text,
+            (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict,
+            array(select x.no from case_claim_tie t join case_claim x on x.id = t.to_claim where t.from_claim = c.id and t.kind = 'confirms') as confirms
+       from case_claim c where c.case_id = $1 and c.mark = 'sourced' and not c.absent and c.erased_at is null order by c.no`,
+    [caseId],
+  );
+  return rows.map(({ address, verdict, ...c }) => ({
+    ...{ ...c, host: hostOf(address), holds: verdict === "holds" || holdNow.has(c.no) },
+  }));
+}
+
+export async function addAnswers(
+  tx: CustomerTx,
+  caseId: string,
+  said: readonly Said[],
+): Promise<void> {
   for (const s of said)
     await tx.query(
       `insert into case_answer (customer_id, case_id, no, kind, key, said, claims, why)
@@ -964,8 +1093,11 @@ async function facts(tx: CustomerTx, caseId: string): Promise<ClaimFact[]> {
     `select c.id::text, c.question, c.mark, c.event, c.happened_on::text as "happenedOn", c.who, c.test, c.value,
             to_char(coalesce(c.read_at, c.at) at time zone u.time_zone, 'YYYY-MM-DD') as "readOn", c.erased_at is not null as erased,
             array(select t.to_claim::text from case_claim_tie t where t.from_claim = c.id and t.kind = 'corrects') as corrects,
-            (select k.verdict from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) as verdict
-       from case_claim c join customer u on u.id = c.customer_id where c.case_id = $1 order by c.no`,
+            k.verdict, case when k.source_grade is null and k.fact_grade is null then null
+                            else json_build_object('source', k.source_grade, 'fact', k.fact_grade) end as grades
+       from case_claim c join customer u on u.id = c.customer_id
+       left join lateral (select verdict, source_grade, fact_grade from case_claim_check k where k.claim_id = c.id order by k.at desc, k.id limit 1) k on true
+      where c.case_id = $1 order by c.no`,
     [caseId],
   );
   const places = await claimPlaces(tx, caseId);

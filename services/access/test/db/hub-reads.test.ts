@@ -123,7 +123,7 @@ describe.each(["ajans", "uretim"] as const)(
       expect(frame).toEqual({
         ...sample,
         today: now?.today,
-        sides: { hub: sample.sides.hub, panel: null },
+        sides: { work: null, hub: sample.sides.hub, panel: null },
       });
     });
 

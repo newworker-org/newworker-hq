@@ -1,0 +1,88 @@
+// The words of the frame and of what every page shares. A page's own words stand in its own file. The words of a team
+// (what a case is called, its stages, its gates) are never here: they come from the team.
+
+export const W = {
+  menu: "Menü",
+  openMenu: "Menüyü aç",
+  pages: {
+    home: "Genel bakış",
+    approvals: "Onaylar",
+    memory: "Hafıza",
+    log: "Kayıtlar",
+    usage: "Kullanım",
+    people: "Kişiler",
+    connections: "Bağlantılar",
+    settings: "Ayarlar",
+    system: "Sistem",
+    catalogue: "Ekip ekle",
+    setup: "Kurulum",
+  },
+  teams: "Ekipler",
+  system: "Sistem",
+  manage: "Yönetim",
+  running: (n: number) => `${n} çalışma sürüyor`,
+  runs: "çalışma sürüyor",
+  /** How a product stands in this company. */
+  product: { active: "etkin", building: "kuruluyor", done: "tamamlandı", none: null },
+  search: "Ara",
+  sides: "Alanlar",
+  work: "Çalışma alanı",
+  hub: "İş birliğimiz",
+  brain: "Beyin",
+  setupLine: (step: number, of: number) => `Kurulum sürüyor: ${step} / ${of} adım bitti`,
+  goOn: "Devam et",
+  start: "Çalışma başlat",
+  all: (n: number) => `Tümü (${n})`,
+  retry: "Yeniden dene",
+  loading: "Yükleniyor",
+  toHome: "Genel bakışa dön",
+  noPage: "Bu adreste bir sayfa yok.",
+  /** Under a failure: what happened, and what can be done. */
+  failed: {
+    not_signed_in: "Oturumunuz kapandı. Yeniden giriş yapın.",
+    not_open: "Çalışma alanı hesabınıza açık değil. Yöneticinizden açmasını isteyin.",
+    not_found: "Aradığınız şey burada yok. Kaldırılmış ya da adresi yanlış olabilir.",
+    not_yours: "Bunu yapmaya yetkiniz yok. Yöneticinize sorun.",
+    already_answered: "Bu soruyu sizden önce biri yanıtladı.",
+    changed_since: "Siz bakarken biri bunu değiştirdi. Sayfa yenilendi.",
+    not_possible: "Bu değişiklik yapılamıyor.",
+    over_limit: "Bu, ayın sınırını aşıyor.",
+    too_many: "Çok sık denendi. Bir dakika sonra yeniden deneyin.",
+    bad_request: "Eksik ya da hatalı bir bilgi var.",
+    offline: "İnternet bağlantınız yok.",
+    no_answer: "Sunucu yanıt vermedi. Biraz sonra yeniden deneyin.",
+    bad_reply: "Sunucudan beklenmeyen bir yanıt geldi. Sayfayı yenileyin.",
+  } as Record<string, string>,
+  signIn: "Giriş yap",
+  /** What a claim's check says. */
+  check: {
+    holds: "Doğrulandı",
+    does_not_hold: "Tutmadı",
+    cannot_open: "Açılamadı",
+    unchecked: "Denetlenmedi",
+  },
+  mark: { sourced: "Kaynaklı", guess: "Yorum", unknown: "Bulunamadı" },
+  outcome: {
+    passed: "Sınırı geçti",
+    one_answer: "Bir yanıt eksik",
+    under_line: "Sınırın altında",
+    stopped: "Durduruldu",
+  },
+  evidence: { strong: "Güçlü", fair: "Yeterli", thin: "Zayıf" },
+  ask: { decision: "Karar", answer: "Yanıt", gate: "Kapı", limit: "Sınır", memory: "Hafıza" },
+  run: {
+    waiting: "Sırada",
+    running: "Çalışıyor",
+    asks: "Size soruyor",
+    done: "Bitti",
+    stopped: "Durdu",
+    failed: "Hata verdi",
+  },
+  source: "Kaynak",
+  sources: "Kaynaklar",
+  score: "Puan",
+  line: "sınır",
+};
+
+export const failure = (word: string, line?: string) =>
+  line ?? W.failed[word] ?? (W.failed.no_answer as string);

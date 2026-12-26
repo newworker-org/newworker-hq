@@ -9,6 +9,8 @@ import { hasName, namesIn } from "./person-name.js";
 /** A line of the writer is a claim about this question and the key it is about. No question of a team may begin so. */
 export const READING = "reading_";
 export const isReading = (question: string) => question.startsWith(READING);
+/** A second line for a part of the file: what the part means for the customer. */
+export const MEANS = "means_";
 
 /** A claim, as far as a line that rests on it needs to know. */
 export type Carrier = {
@@ -46,6 +48,28 @@ export function whyNot(c: Omit<Carrier, "no" | "value" | "aboutPerson" | "words"
     : "nobody has checked it";
 }
 
+/** Whom a claim names stands on the page once, in the claim itself, where an erase finds it. */
+export function peopleNamed(
+  claims: readonly Pick<Carrier, "no" | "question" | "value" | "aboutPerson">[],
+  team: VersionFile["team"],
+): { no: number; name: string }[] {
+  const asked = team.questions.filter((q) => q.about === "person" && q.answer === "name");
+  return claims.flatMap((c) => {
+    if (c.aboutPerson === null || c.value === null) return [];
+    const isAsked = asked.some((q) => q.key === c.question);
+    return namesIn(c.value, isAsked).map((name) => ({ no: c.no, name }));
+  });
+}
+/** The name of a person that stands in one of these texts, and the claim that says it. */
+export const nameWithin = (texts: readonly string[], named: ReturnType<typeof peopleNamed>) =>
+  named.find((n) => texts.some((t) => hasName(t, n.name)));
+
+/** Who does a step, and by when: "Müşteri direktörü; bu hafta". */
+export function stepOf(because: string | null): { who: string; when: string } | null {
+  const [who, when, ...more] = (because ?? "").split(";").map((t) => t.trim());
+  return who && when && more.length === 0 ? { who, when: when.replace(/\.$/, "") } : null;
+}
+
 /** What must hold between a writer's file, the team's version and the claims of the case. */
 export function readingFaults(
   file: ReadingFile,
@@ -59,19 +83,15 @@ export function readingFaults(
   const opening = (team.front?.opening ?? []).map((o) => o.key);
   const parts = new Map(team.file_parts.map((p) => [p.key, p.name]));
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));
-  // Whom a claim names stands on the page once, in the claim itself, where an erase finds it.
-  const asked = team.questions.filter((q) => q.about === "person" && q.answer === "name");
-  const named = claims.flatMap((c) => {
-    if (c.aboutPerson === null || c.value === null) return [];
-    const isAsked = asked.some((q) => q.key === c.question);
-    return namesIn(c.value, isAsked).map((name) => ({ no: c.no, name }));
-  });
+  const means = new Set([...parts.keys()].map((k) => MEANS + k));
+  const named = peopleNamed(claims, team);
+  const steps = new Set(team.front?.brief?.steps ?? []);
 
   const seen = new Set<string>();
   for (const l of file.lines) {
     if (seen.has(l.about)) say(`lines: "${l.about}" stands twice`);
     seen.add(l.about);
-    if (!opening.includes(l.about) && !parts.has(l.about))
+    if (!opening.includes(l.about) && !parts.has(l.about) && !means.has(l.about))
       say(`lines: "${l.about}" is no opening line and no part of the file`);
     const mine = l.claims.flatMap((no) => {
       const c = claims.find((x) => x.no === no);
@@ -84,6 +104,8 @@ export function readingFaults(
     }
     if (mine.length > 0 && mine.every((c) => c.mark === "guess"))
       say(`${l.about}: it rests on guesses alone`);
+    if (steps.has(l.about) && stepOf(l.because) === null)
+      say(`${l.about}: "because" of a step is who does it, a semicolon, and by when`);
     if (parts.has(l.about) && !mine.some((c) => partOf.get(c.question) === l.about))
       say(`${l.about}: none of its claims belongs to this part`);
     const known = l.profile.flatMap((k) => {

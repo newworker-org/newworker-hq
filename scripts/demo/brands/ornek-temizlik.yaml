@@ -1,0 +1,43 @@
+name: Örnek Temizlik
+site: ornek-temizlik.example
+fields: {sector: Ev temizliği, city: İstanbul}
+mode: list
+src:
+  sik: [ornek-sikayet.example/ornek-temizlik, Örnek Temizlik şikâyetleri, 12-20]
+  sos: [reklamlar.ornek-ag.example/ornek-temizlik, Yayındaki reklamlar, 12-20]
+  ana: [/, Örnek Temizlik, null]
+  hak: [/hakkimizda, Hakkımızda, 2026-03-22]
+  yon: [/yonetim, Yönetim, 10-12]
+  bas: [/basin/dolum, 'Doldur götür', 12-04]
+  eko: [ornek-ekonomi.example/ornek-temizlik, 'Temizlikte dolum dönemi', 12-07]
+  isl: [ornek-isler.example/ornek-temizlik, 'Camda kalan', 2026-02-20]
+bos: [tescil, reklam_dergisi]
+claims:
+  - [olcek, hak, '890 çalışanı ve iki fabrikası var.', '890 çalışan, iki fabrika', {v: 890 çalışan}]
+  - [sikayet, sik, 'Son 90 günde 46 şikâyet. İlk konu dolum makinesinin yanında kimsenin olmaması.', 'Son 90 gün: 46 şikâyet. En sık konu: dolum makinesi (21)', {v: dolum makinesi}]
+  - [harcama, sos, 'Sosyal ağda 11 reklam yayında. Hiçbiri dolumu anlatmıyor.', '11 etkin reklam']
+  - [sahip, hak, 'Deterjan ve yüzey temizleyici üreten yerli bir şirket.', 'Deterjan, yüzey temizleyici ve sabun', {v: Örnek Kimya Ev}]
+  - [pazarlama_yon, yon, 'Pazarlama direktörü Örnek Mert.', 'Örnek Mert, Pazarlama Direktörü', {v: Örnek Mert, p: p1}]
+  - [unvan, yon, 'Pazarlama direktörü. {10-12 de} başladı.', '{10-12 de} atandı', {v: Pazarlama Direktörü}]
+  - [olay, bas, 'Boş şişeyi mağazada dolduran makineleri {12-04 de} 60 markete koydu.', 'Doldur götür makineleri {12-04 de} 60 markette', {e: yeni_urun, on: 12-04}]
+  - [buyume, eko, 'Cirosu yüzde 38 arttı.', 'Örnek Temizlik cirosunu yüzde 38 büyüttü', {v: büyüyor}]
+  - [mesaj, ana, 'Ana sayfada “Beyazdan beyaz” diyor. Dolum makinesi hiç geçmiyor.', 'Beyazdan beyaz', {v: Beyazdan beyaz}]
+  - [son_kampanya, isl, 'Son işi şubattaki “Camda kalan”.', '“Camda kalan”, Şubat 2026']
+  - [bugunku_ajans, isl, 'Şubat işini Örnek Fikir Evi yaptı.', 'Ajans: Örnek Fikir Evi', {v: Örnek Fikir Evi}]
+  - [odeme, yok, 'Konkordato ya da iflas kaydı yok.', [konkordato], {v: hayır}]
+  - [rakip_cakisma, hak, 'Müşterileriniz arasında temizlik markası yok.', 'deterjan, yüzey temizleyici', {v: hayır}]
+signals:
+  olcek_uyumu: [full, [olcek], 'Evet: 890 çalışan.']
+  soz_farki: [half, [mesaj, sikayet], 'Kısmen: söz beyazlık, dert dolum.']
+  butce_izi: [half, [harcama], 'Kısmen: tek kanalda.']
+  taze_olay: [full, [olay], 'Evet: dolum makineleri üç haftalık.']
+  buyuyor: [full, [buyume], 'Evet: ciro yüzde 38 arttı.']
+  karar_veren: [half, [pazarlama_yon, unvan], 'Kısmen: tek kaynak.']
+  hizmet_uyumu: [full, [son_kampanya], 'Evet: yeni düzeni anlatan bir iş yok.']
+  ajans_durumu: [half, [bugunku_ajans], 'Kısmen.']
+  yeni_gelen: [full, [unvan], 'Evet: on haftadır görevde.']
+stops:
+  yasakli_alan: ['no', [sahip], 'Hayır.']
+  odeme_durdu: ['no', [odeme], 'Hayır: ilan yok.']
+  musteri_rakibi: ['no', [rakip_cakisma], 'Hayır.']
+  yeni_ajansli: ['no', [bugunku_ajans], 'Hayır.']
