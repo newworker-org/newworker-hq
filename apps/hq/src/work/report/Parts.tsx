@@ -295,7 +295,7 @@ export function Method({ method }: { method: WorkReport["method"] }) {
           </div>
         ))}
       </dl>
-      <p className="text-grey-5">
+      <p className="break-before-avoid text-grey-5">
         Bu rapor yalnız açık sayfalara dayanır. Açılamayan sayfalarda ne yazdığı bilinmiyor. “Yorum”
         diye işaretlenen cümleler ekibin kendi okumasıdır, bir kaynağa dayanmaz.
       </p>
