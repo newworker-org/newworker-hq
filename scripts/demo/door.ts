@@ -31,7 +31,7 @@ ${guests.map((g) => `<form method="post" action="/demo/${encodeURIComponent(g.em
 </main></html>`;
 
 // The pages of the app allow no style inside themselves, so the note brings its own small file.
-const NOTE_CSS = `.demo-note{position:fixed;right:0;bottom:0;z-index:9;padding:4px 10px;background:#ffd400;color:#111;
+const NOTE_CSS = `.demo-note{margin:0;position:fixed;right:0;bottom:0;z-index:9;padding:4px 10px;background:#ffd400;color:#111;
 font:600 12px/1.4 system-ui,sans-serif;text-decoration:none}@media print{.demo-note{display:none}}`;
 
 /** What every page of the demo says in its corner; with a door it leads back to it. */
@@ -42,8 +42,8 @@ export async function withNote(request: Request, response: Response, door: boole
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   const note = door
-    ? '<a class="demo-note" href="/demo">Uydurma veri. Kişi değiştir</a>'
-    : '<p class="demo-note">Uydurma veri, para harcanmaz</p>';
+    ? '<a class="demo-note" href="/demo">Deneme: model, arama ve web uydurma. Kişi değiştir</a>'
+    : '<p class="demo-note">Deneme: model, arama ve web uydurma. Para harcanmaz</p>';
   const html = (await response.text())
     .replace("</head>", '<link rel="stylesheet" href="/demo/note.css"></head>')
     .replace(/<body[^>]*>/, (body) => body + note);
