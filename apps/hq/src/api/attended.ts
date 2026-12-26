@@ -8,7 +8,8 @@ export const AWAY_MS = 2 * 60_000;
 
 let touched = Date.now();
 const SIGNS = ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart"] as const;
-for (const sign of SIGNS)
+// Without a window (a test of dates or sums) there is nobody to watch.
+for (const sign of typeof window === "undefined" ? [] : SIGNS)
   window.addEventListener(
     sign,
     () => {

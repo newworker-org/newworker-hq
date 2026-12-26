@@ -4,7 +4,7 @@ The app online, for us to look at: one container, one Worker called `hq-test`, o
 
 ## Who comes in, and how
 
-- **The app has its own sign-in:** an address, then a code of six numbers by mail. The code comes from `giris@app.newworker.ai`. A session lasts 30 days.
+- **The app has its own sign-in:** an address, then a code of six numbers by mail. The code comes from the name `giris` at `app.newworker.ai`. A session lasts 30 days.
 - **One person sees every role.** The person in `TEST_PERSON_EMAIL` is five people, each with an address of its own in the same mailbox. Google and Outlook put them all into one inbox. Which word belongs to whom: `LOOKS_AS` in `scripts/lib/test-copy-samples.ts`.
 
 | Address | Who that is |

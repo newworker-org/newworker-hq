@@ -13,12 +13,10 @@ const file = z
   .strictObject({
     zone: name,
     host: name,
-    mail_from: z.string().regex(/^[a-z0-9.-]+@[a-z0-9.-]+$/),
+    mail_name: z.string().regex(/^[a-z0-9-]+$/),
     our_side: z.enum(["closed", "open"]),
   })
-  .refine((p) => p.host.endsWith(`.${p.zone}`), "the host is a name below the zone")
-  // A mail rule of the zone itself would also be the office mail's.
-  .refine((p) => p.mail_from.split("@")[1] === p.host, "mails come from the host, never the zone");
+  .refine((p) => p.host.endsWith(`.${p.zone}`), "the host is a name below the zone");
 
 export function readPlace(path = join(REPO_ROOT, "infra", "test", "address.yaml")): Place {
   const read = file.safeParse(load(readFileSync(path, "utf8")));
@@ -26,6 +24,7 @@ export function readPlace(path = join(REPO_ROOT, "infra", "test", "address.yaml"
     throw new Error(
       `infra/test/address.yaml: ${read.error.issues.map((i) => i.message).join(", ")}`,
     );
-  const { zone, host, mail_from: mailFrom, our_side: ourSide } = read.data;
-  return { zone, host, mailFrom, ourSide };
+  const { zone, host, mail_name: mailName, our_side: ourSide } = read.data;
+  // Never from the zone itself: a mail rule for it would also be the office mail's.
+  return { zone, host, mailFrom: `${mailName}@${host}`, ourSide };
 }

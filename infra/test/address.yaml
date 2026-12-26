@@ -4,9 +4,9 @@
 zone: newworker.ai
 host: app.newworker.ai
 
-# Sign-in codes and invitations come from here. The sending domain is the app's own address and never the zone itself:
+# Sign-in codes and invitations come from this name at the host above. The sending domain is the app's own address and never the zone itself:
 # taking a domain into Cloudflare's Email Sending can add a strict mail rule for it, and the office mail runs on the zone.
-mail_from: giris@app.newworker.ai
+mail_name: giris
 
 # Our own side of HQ. "closed": it does not exist on any address. "open": on the Worker's own address, behind Cloudflare
 # Access, which needs Zero Trust and three more rights on the token.
