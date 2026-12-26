@@ -13,6 +13,7 @@
 import { CUSTOMER_SESSION_DAYS, type Person } from "@hq/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { parse } from "hono/utils/cookie";
 import type { Data } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
 import type { Settings } from "../settings.js";
@@ -21,7 +22,7 @@ import type { SignedIn } from "./sign-in.js";
 export const CUSTOMER_SESSION_MS = CUSTOMER_SESSION_DAYS * 24 * 60 * 60 * 1000;
 
 /** "__Host-" in production: the browser takes it only when Secure, for the whole site and this host alone. */
-export function customerCookieName(settings: Settings): string {
+export function customerCookieName(settings: Pick<Settings, "env">): string {
   return settings.env === "production" ? "__Host-hq_customer" : "hq_customer";
 }
 
@@ -44,6 +45,12 @@ export function setCustomerCookie(c: Context, settings: Settings, token: string)
 
 export function dropCustomerCookie(c: Context, settings: Settings): void {
   deleteCookie(c, customerCookieName(settings), cookieOptions(settings));
+}
+
+/** The token in a "cookie" header of production, for the Worker in front of a container (infra/test/sessions.ts). */
+export function customerTokenIn(header: string | null): string | null {
+  const name = customerCookieName({ env: "production" });
+  return (header && parse(header, name)[name]) || null;
 }
 
 /** The hash of this browser's customer token, or null when it sends none. */

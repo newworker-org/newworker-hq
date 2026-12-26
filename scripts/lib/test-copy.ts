@@ -15,14 +15,93 @@ import { withClient } from "./db.js";
 import { ensureLogins, LOGINS } from "./logins.js";
 import { migrate } from "./migrate.js";
 import { seed } from "./seed.js";
-import { ask, bearer, LIVE_WORKERS, lookAt, MARK, type Reply } from "./test-copy-keys.js";
+import {
+  ask,
+  bearer,
+  CLOUDFLARE,
+  LIVE_WORKERS,
+  lookAt,
+  MARK,
+  type Reply,
+  zoneNamed,
+} from "./test-copy-keys.js";
+import type { Place } from "./test-copy-place.js";
+import { plus } from "./test-copy-samples.js";
 
 /** Ends the deploy. Its words may stand in the public log. */
 export class Stop extends Error {
   override name = "Stop";
 }
 
-// ---------- the sign-in ----------
+type Cloudflare = { token: string; fetch: typeof fetch };
+type Said = Reply & { what: string };
+/** One question to Cloudflare. `what` is all the log ever says of it. */
+const asker =
+  (cf: Cloudflare) =>
+  async (what: string, path: string, method?: string, send?: unknown): Promise<Said> => {
+    const headers = { ...bearer(cf.token), "content-type": "application/json" };
+    const url = path.startsWith(CLOUDFLARE) ? path : `${CLOUDFLARE}${path}`;
+    const reply = await ask(cf, url, headers, method, send);
+    if (reply === null) throw new Stop(`${what}: Cloudflare did not answer`);
+    return { what, ...reply };
+  };
+function good<T>(r: Said): T {
+  if (r.status < 300 && r.result) return r.result as T;
+  const number = r.code === null ? "" : `, number ${r.code}`;
+  throw new Stop(`${r.what}: Cloudflare answered ${r.status}${number}`);
+}
+/** The one account of the token, which must not be the live HQ's. */
+async function accountOf(to: ReturnType<typeof asker>): Promise<string> {
+  const [one, ...more] = good<{ id: string }[]>(await to("the account", "/accounts"));
+  if (!one || more.length > 0) throw new Stop("The token must open one account, the new one");
+  const workers = good<{ id: string }[]>(
+    await to("what is online", `/accounts/${one.id}/workers/scripts`),
+  );
+  if (workers.some((w) => LIVE_WORKERS.includes(w.id)))
+    throw new Stop("This is the account of the live HQ. Nothing was changed");
+  return one.id;
+}
+
+// ---------- the app's address ----------
+/**
+ * Looks whether the app may stand at its address, and has Cloudflare send mails from it. wrangler takes over an address
+ * without a question when nobody sits at it, so the question is asked here: a record or a Worker of somebody else ends the
+ * deploy. Returns the account, and whether sending was switched on just now.
+ */
+export async function takeAddress(
+  cf: Cloudflare,
+  place: Place,
+): Promise<{ account: string; mailIsNew: boolean }> {
+  const to = asker(cf);
+  const account = await accountOf(to);
+  const zone = good<{ id: string; account?: { id: string } }[]>(
+    await to("the domain", zoneNamed(place.zone)),
+  ).find((z) => z.account?.id === account)?.id;
+  if (!zone) throw new Stop(`The domain ${place.zone} is not in this account`);
+  const at = `hostname=${encodeURIComponent(place.host)}`;
+  const holders = good<{ hostname: string; service: string }[]>(
+    await to("who has the address", `/accounts/${account}/workers/domains?${at}`),
+  ).filter((d) => d.hostname === place.host);
+  if (holders.some((d) => d.service !== MARK))
+    throw new Stop(`Another Worker stands at ${place.host}. Nothing was changed`);
+  if (holders.length === 0) {
+    const name = `name=${encodeURIComponent(place.host)}`;
+    const records = good<{ name: string }[]>(
+      await to("the records of the address", `/zones/${zone}/dns_records?${name}`),
+    ).filter((r) => r.name === place.host);
+    if (records.length > 0)
+      throw new Stop(`${place.host} has records already. Nothing was changed`);
+  }
+  const path = `/zones/${zone}/email/sending/subdomains`;
+  const sending = good<{ name: string; enabled: boolean }[]>(await to("the mails", path));
+  const ours = sending.find((s) => s.name === place.host);
+  if (ours && !ours.enabled) throw new Stop(`Sending mails from ${place.host} is switched off`);
+  // The host alone. The zone, where the office mail runs, is never named here (test-copy-place.ts).
+  if (!ours) good(await to("the mails", path, "POST", { name: place.host }));
+  return { account, mailIsNew: !ours };
+}
+
+// ---------- our side's sign-in ----------
 export type Door = {
   account: string;
   /** The name of the account's Workers: <subdomain>.workers.dev. */
@@ -40,31 +119,11 @@ type App = { id: string; aud: string; policies?: Rule[]; [more: string]: unknown
  * "Any valid service token" lets in a robot that is made later without another deploy. What it may do is the HQ's to say.
  * The sign-in is this file's: whoever is added by hand in Cloudflare is taken out at the next deploy.
  */
-export async function setUpDoor(
-  cf: { token: string; fetch: typeof fetch },
-  person: string,
-): Promise<Door> {
-  const to = async (what: string, path: string, method?: string, send?: unknown) => {
-    const url = `https://api.cloudflare.com/client/v4/accounts${path}`;
-    const headers = { ...bearer(cf.token), "content-type": "application/json" };
-    const reply = await ask(cf, url, headers, method, send);
-    if (reply === null) throw new Stop(`${what}: Cloudflare did not answer`);
-    return { what, ...reply };
-  };
-  const good = <T>(r: Reply & { what: string }): T => {
-    if (r.status < 300 && r.result) return r.result as T;
-    const number = r.code === null ? "" : `, number ${r.code}`;
-    throw new Stop(`${r.what}: Cloudflare answered ${r.status}${number}`);
-  };
+export async function setUpDoor(cf: Cloudflare, person: string): Promise<Door> {
+  const to = asker(cf);
+  const account = await accountOf(to);
 
-  const [one, ...more] = good<{ id: string }[]>(await to("the account", ""));
-  if (!one || more.length > 0) throw new Stop("The token must open one account, the new one");
-  const account = one.id;
-  const workers = good<{ id: string }[]>(await to("what is online", `/${account}/workers/scripts`));
-  if (workers.some((w) => LIVE_WORKERS.includes(w.id)))
-    throw new Stop("This is the account of the live HQ. Nothing was changed");
-
-  const nameOf = `/${account}/workers/subdomain`;
+  const nameOf = `/accounts/${account}/workers/subdomain`;
   const named = await to("the name for the Workers", nameOf);
   const subdomain =
     named.status === 404
@@ -74,7 +133,7 @@ export async function setUpDoor(
     good(await to("the name for the Workers", nameOf, "PUT", { subdomain }));
   const host = `hq-test.${subdomain}.workers.dev`;
   const { auth_domain: team } = good<{ auth_domain: string }>(
-    await to("the sign-in team", `/${account}/access/organizations`),
+    await to("the sign-in team", `/accounts/${account}/access/organizations`),
   );
 
   const wanted = {
@@ -105,7 +164,7 @@ export async function setUpDoor(
       )
     );
   };
-  const apps = `/${account}/access/apps`;
+  const apps = `/accounts/${account}/access/apps`;
   const found = good<App[]>(
     await to("the sign-in", `${apps}?domain=${encodeURIComponent(host)}&exact=true`),
   ).find((a) => a.domain === host);
@@ -167,7 +226,9 @@ export function moneyLimit(file = join(REPO_ROOT, "infra", "test", "limit.yaml")
 }
 
 /**
- * Our mark, the tables, the logins, the two people and the money limit. Safe to repeat. Returns how many migrations
+ * Our mark, the tables, the logins, the two people and the money limit. The founder's sign-in on our side is
+ * name+newworker@…: the address itself belongs to a customer's sign-in (test-copy-samples.ts), and one address is one
+ * sign-in. Safe to repeat. Returns how many migrations
  * were new.
  */
 export async function fillDatabase(
@@ -194,7 +255,7 @@ export async function fillDatabase(
        on conflict (scope) do update set usd = excluded.usd`,
       [moneyLimit()],
     );
-    for (const p of [{ ...PEOPLE.founder, email }, PEOPLE.robot])
+    for (const p of [{ ...PEOPLE.founder, email: plus(email, "newworker") }, PEOPLE.robot])
       await c.query(
         `insert into person (id, email, name, role) values ($1, $2, $3, $4)
          on conflict (id) do update set email = excluded.email`,
@@ -205,15 +266,21 @@ export async function fillDatabase(
 }
 
 // ---------- the Worker ----------
+/** What the Worker is told beside its secrets: where the app stands and whether our own side is there. */
+export const workerVars = (place: Place) => ({
+  HQ_ADDRESS: `https://${place.host}`,
+  MAIL_FROM: place.mailFrom,
+  ...(place.ourSide === "closed" ? { HQ_OUR_SIDE: "closed" } : {}),
+});
+
 /**
  * What the Worker is given. The owner's address stays here. The two research keys come with the counter that holds the
  * money limit: until then nothing in the test copy can spend.
  */
-export const workerSecrets = (door: Door, accessUrl: string, hubUrl: string) => ({
+export const workerSecrets = (door: Door | null, accessUrl: string, hubUrl: string) => ({
   ACCESS_DATABASE_URL: accessUrl,
   HUB_DATABASE_URL: hubUrl,
-  CF_ACCESS_AUD: door.aud,
-  CF_ACCESS_TEAM_DOMAIN: door.team,
+  ...(door ? { CF_ACCESS_AUD: door.aud, CF_ACCESS_TEAM_DOMAIN: door.team } : {}),
 });
 
 const LINES = 60;
@@ -235,12 +302,44 @@ export function scrub(said: string, values: readonly string[]): string {
 }
 
 const TRIES = 18;
+type Fetch = typeof fetch;
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** What a stranger must get at the app's address: the sign-in page, and "no" to all the rest. */
+const STRANGER: [path: string, headers: Record<string, string>, status: number][] = [
+  ["/c/giris", {}, 200],
+  ["/api/c/session", {}, 401],
+  ["/api/c/work/home", { cookie: `__Host-hq_customer=${"x".repeat(43)}` }, 401],
+  ["/api/me", { "cf-access-jwt-assertion": "x.y.z" }, 404],
+  ["/cases", {}, 404],
+];
+/** Asks the app as a stranger would. A new address needs a moment until the whole world knows it. */
+export async function asStranger(host: string, fetcher: Fetch = fetch, wait = pause) {
+  let last = "";
+  for (let i = 0; i < TRIES; i++) {
+    if (i > 0) await wait(10_000);
+    last = "";
+    for (const [path, headers, status] of STRANGER)
+      try {
+        const r = await fetcher(`https://${host}${path}`, {
+          ...{ headers, redirect: "manual", signal: AbortSignal.timeout(20_000) },
+        });
+        await r.body?.cancel();
+        if (r.status !== status) last ||= `${path} answered ${r.status} and not ${status}`;
+      } catch {
+        last ||= `${path} gave no answer`;
+      }
+    if (last === "") return;
+  }
+  throw new Stop(`The app is online and not as it should be for a stranger: ${last}`);
+}
+
 /** Whether a visitor without a sign-in is sent to it. A new address needs a moment until the whole world knows it. */
 export async function behindTheDoor(
   host: string,
   team: string,
-  fetcher: typeof fetch = fetch,
-  wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+  fetcher: Fetch = fetch,
+  wait = pause,
 ): Promise<void> {
   let last = "no answer";
   for (let i = 0; i < TRIES; i++) {

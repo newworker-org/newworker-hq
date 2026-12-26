@@ -48,7 +48,17 @@ function ago(days: number, clock: string): Date {
 const later = (at: Date, ms: number) => new Date(at.getTime() + ms);
 
 type Models = { gather: string; check: string; write: string };
-type Stage = { client: pg.Client; pool: DbPool; models: Models; searchPriced: string };
+type Stage = {
+  client: pg.Client;
+  pool: DbPool;
+  models: Models;
+  searchPriced: string;
+  /**
+   * Without the runs that wait or are at work. Where a real runner stands beside the page (the test copy), it would take
+   * them up one day and look for invented brands with real money.
+   */
+  ended?: boolean;
+};
 type Set_ = Stage & {
   db: Customers;
   /** The clock the functions read: the moment of the story. */
@@ -775,7 +785,8 @@ export async function fillWorkspace(stage: Stage): Promise<void> {
       opened: new Date(now - 8 * MINUTE),
     },
   ];
-  for (const t of stories) await tell(s, t);
+  const open: Story["goes"][] = [null, "checks", "gathers"];
+  for (const t of stories) if (!(stage.ended && open.includes(t.goes))) await tell(s, t);
 
   // A second customer, on its first day: the team is loaded and the set-up waits for its manager.
   const fresh = await addNewCompany(client, ours);

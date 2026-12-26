@@ -3,8 +3,8 @@
 // can't tell any more fails here first.
 
 import { expect } from "vitest";
+import { MODELS, PRICED_AS } from "../../../../scripts/demo/models.js";
 import { fillWorkspace } from "../../../../scripts/demo/workspace.js";
-import { MODELS, PRICED_AS } from "../../../../scripts/demo/world.js";
 import { withClient } from "../../../../scripts/lib/db.js";
 import { loadHubSamples } from "../../../../scripts/lib/hub-samples.js";
 import { seedHubTemplates } from "../../../../scripts/lib/hub-templates.js";

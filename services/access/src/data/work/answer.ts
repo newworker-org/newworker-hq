@@ -158,7 +158,11 @@ async function pass(tx: WorkTx, gate: string, goesOn: boolean, reason?: string) 
   if (goesOn) await onward(tx, g.run, g.case);
 }
 /** The run goes on where it stood. A case that was laid aside meanwhile is taken back to work first. */
+const noRunner = () =>
+  new WorkRefused("not_possible", "Şu anda çalışma sürdürülemiyor. Bize yazın, bakalım.");
+
 async function onward(tx: WorkTx, runId: string, caseId: string, limitUsd?: string) {
+  if (tx.mostUsd === null) throw noRunner();
   const [now] = await tx.query<{ kind: string }>(
     "select kind from case_state where case_id = $1 and until is null",
     [caseId],
@@ -178,8 +182,7 @@ async function raise(tx: WorkTx, team: Team, runId: string, to: number | null) {
   }
   const r = await runOf(tx, team, runId);
   if (to <= r.limit) throw no(`Yeni sınır şimdikinden yüksek olmalı: ${usd(r.limit)}.`);
-  if (tx.mostUsd === null)
-    throw new WorkRefused("not_possible", "Şu anda çalışma sürdürülemiyor. Bize yazın, bakalım.");
+  if (tx.mostUsd === null) throw noRunner();
   if (to > tx.mostUsd)
     throw new WorkRefused(
       "over_limit",

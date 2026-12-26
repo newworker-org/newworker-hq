@@ -17,7 +17,7 @@ const GOOD = {
   TEST_PARALLEL_API_KEY: "ornek-parallel-key",
   TEST_PERSON_EMAIL: "kisi@ornek.example",
 };
-const EMPTY: DatabaseFacts = { version: 160_004, tables: 0, mark: null, refused: [] };
+const EMPTY: DatabaseFacts = { version: 180_004, tables: 0, mark: null, refused: [] };
 const MODELS = ["claude-one", "claude-two"];
 
 type Reply = [status: number, body: unknown];
@@ -37,6 +37,9 @@ const REPLIES: Record<string, Reply> = {
     404,
     { error: "x" },
   ],
+  "GET /client/v4/zones": cf([{ id: "zone" }]),
+  "GET /client/v4/zones/zone/dns_records": cf([]),
+  "GET /client/v4/zones/zone/email/sending/subdomains": cf([]),
   [`GET ${A}/access/organizations`]: cf({ auth_domain: "ornek.cloudflareaccess.com" }),
   [`DELETE ${A}/access/apps/00000000-0000-4000-8000-000000000000`]: no(404, 11021),
   "GET /v1/models": [200, { data: MODELS.map((id) => ({ id })) }],
@@ -48,6 +51,7 @@ async function look(
     env?: Partial<Record<keyof typeof GOOD, string | undefined>>;
     replies?: Record<string, Reply>;
     database?: DatabaseFacts | Error;
+    ourSide?: "closed" | "open";
   } = {},
 ) {
   const asked: string[] = [];
@@ -55,6 +59,7 @@ async function look(
     { ...GOOD, ...change.env },
     {
       models: MODELS,
+      place: { zone: "app.example", ourSide: change.ourSide ?? "open" },
       fetch: async (input, init) => {
         const url = new URL(String(input));
         const what = `${init?.method ?? "GET"} ${url.pathname}`;
@@ -89,17 +94,27 @@ describe("the five keys", () => {
     expect(ok, text).toBe(true);
     for (const key of KEYS) expect(about(text, key)).toMatch(/^ok /);
     expect(text).toMatch(/Nothing is created/);
-    expect(text).toMatch(/All five are in place/);
+    expect(text).toMatch(/Nothing is wrong/);
   });
 
   it("names every one that is missing, and still tries the others", async () => {
     const { ok, text } = await look({
-      env: { TEST_PARALLEL_API_KEY: "", TEST_PERSON_EMAIL: undefined },
+      env: { TEST_DATABASE_URL: "", TEST_PERSON_EMAIL: undefined },
     });
     expect(ok).toBe(false);
-    expect(about(text, "TEST_PARALLEL_API_KEY")).toMatch(/not there/);
+    expect(about(text, "TEST_DATABASE_URL")).toMatch(/not there/);
     expect(about(text, "TEST_PERSON_EMAIL")).toMatch(/not there/);
     expect(about(text, "TEST_ANTHROPIC_API_KEY")).toMatch(/^ok /);
+  });
+
+  it("the two of the research may come later: the app goes online without them", async () => {
+    const { ok, text, asked } = await look({
+      env: { TEST_ANTHROPIC_API_KEY: "", TEST_PARALLEL_API_KEY: undefined },
+    });
+    expect(ok).toBe(true);
+    expect(about(text, "TEST_ANTHROPIC_API_KEY")).toMatch(/^later .*no new run starts/);
+    expect(about(text, "TEST_PARALLEL_API_KEY")).toMatch(/^later /);
+    expect(asked.join()).not.toContain("/v1/");
   });
 
   it("a space or a line break that came along with the paste is named, and nobody is asked", async () => {
@@ -149,6 +164,24 @@ describe("the Cloudflare token", () => {
     expect(said).toContain(
       'the right "Access: Organizations, Identity Providers, and Groups, Read" is missing',
     );
+  });
+
+  it("while our own side is closed no right for a sign-in is asked for", async () => {
+    const { ok, text, asked } = await look({ ourSide: "closed" });
+    expect(ok, text).toBe(true);
+    expect(asked.join()).not.toContain("/access/");
+  });
+
+  it("a domain it does not see, and a right on it that is missing", async () => {
+    const none = await token({ "GET /client/v4/zones": cf([]) });
+    expect(none.said).toMatch(/does not see the domain/);
+    const less = await token({
+      "GET /client/v4/zones/zone/dns_records": no(403, 10000),
+      "GET /client/v4/zones/zone/email/sending/subdomains": no(403, 10000),
+    });
+    expect(less.said).toContain('the right "DNS, Read" is missing');
+    expect(less.said).toContain('the right "Email Sending, Edit" is missing');
+    expect([none.ok, less.ok]).toEqual([false, false]);
   });
 
   it("the live account is refused before anything else is asked", async () => {
@@ -220,7 +253,8 @@ describe("the database", () => {
     const less = await db({ ...EMPTY, refused: ["make a login"] });
     expect(less).toMatchObject({ ok: false });
     expect(less.said).toMatch(/may not make a login/);
-    expect((await db({ ...EMPTY, version: 170_002 })).said).toMatch(/Postgres 17.*16/);
+    expect((await db({ ...EMPTY, version: 170_002 })).said).toMatch(/Postgres 17.*Postgres 18/);
+    expect((await db({ ...EMPTY, version: 180_007 })).ok).toBe(true);
   });
 });
 

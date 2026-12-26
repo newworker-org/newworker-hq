@@ -25,9 +25,9 @@ import type { Platform } from "../platform/types.js";
 const BODY_LIMIT_BYTES = 2 * 1024;
 const idShape = z.guid();
 
-/** The address an invitation's link opens: /c/davet/<token> on this service's own origin. */
-export function invitationLink(c: Context, token: string): string {
-  return `${new URL(c.req.url).origin}/c/davet/${token}`;
+/** The address an invitation's link opens: /c/davet/<token> on this service's own address. */
+export function invitationLink(c: Context, platform: Platform, token: string): string {
+  return `${platform.settings.address ?? new URL(c.req.url).origin}/c/davet/${token}`;
 }
 
 /**
@@ -161,7 +161,7 @@ export function invitationRoutes(platform: Platform, data: Data) {
       to: made.email,
       company,
       inviter: person.name || person.email,
-      link: invitationLink(c, token),
+      link: invitationLink(c, platform, token),
     });
     return c.json(
       inviteReply.parse({

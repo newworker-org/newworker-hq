@@ -1,18 +1,36 @@
 # The test copy
 
-A small second copy of the HQ for the customer research team: one container, one Worker called `hq-test`, one database of its own. It lives in a Cloudflare account of its own, so nothing in it can reach the live HQ. The container, its Worker and the job that puts them online are built and tried on a machine. The first real run waits for the five keys.
+The app online, for us to look at: one container, one Worker called `hq-test`, one database of its own. It stands at **https://app.newworker.ai** and shows invented customers only. It lives in a Cloudflare account that holds nothing of the live HQ, so nothing in it can reach the live HQ. It was built and tried on a machine. The first real deploy waits for the keys.
+
+## Who comes in, and how
+
+- **The app has its own sign-in:** an address, then a code of six numbers by mail. The code comes from `giris@app.newworker.ai`. A session lasts 30 days.
+- **One person sees every role.** The person in `TEST_PERSON_EMAIL` is five people, each with an address of its own in the same mailbox. Google and Outlook put them all into one inbox. Which word belongs to whom: `LOOKS_AS` in `scripts/lib/test-copy-samples.ts`.
+
+| Address | Who that is |
+| --- | --- |
+| `name@…` | the manager of the invented agency: every page and button |
+| `name+kerem@…` | somebody there who decides, and changes no settings |
+| `name+nil@…` | somebody there who only looks |
+| `name+ilkgun@…` | the manager of a new customer on the first day: the set-up |
+| `name+hub@…` | a customer who has only the hub |
+
+- **What a stranger can do** (`infra/test/door.ts`): open the sign-in page, ask for a code, try one, open an invitation by its secret address, and ask for a calendar file by its secret address. Everything else needs a session that was started there. The page itself comes from the Worker, so opening it does not wake the container.
+- **What a stranger can cost us:** asking for a code wakes the container, 12 times a minute at most for each visitor. The service sends an address one code a minute, and only to somebody who is on the list.
+- **Our own side of HQ is closed** (`our_side` in `infra/test/address.yaml`): no address leads to it. To open it, Cloudflare Access has to stand in front, and the token needs three more rights.
+- **A new run cannot start yet.** The page says so. The two research keys are not given to the container, so nothing in it can spend.
 
 ## How it gets online
 
-`.github/workflows/test-copy.yml` runs after each merge into our branch that changes something the copy is made of. Before the keys are there it says so and ends green. The steps are in `scripts/test-copy.ts`, in this order, so the address is never open, not even for a minute:
+`.github/workflows/test-copy.yml` runs after each merge into our branch that changes something the copy is made of. Before the keys are there it says so and ends green. The steps are in `scripts/test-copy.ts`, in this order:
 
-1. **The five keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
-2. **The sign-in.** It finds or makes the Cloudflare Access application for `hq-test.<name>.workers.dev`, with two rules: the one person in `TEST_PERSON_EMAIL`, and any service token of that account (a sign-in for a robot). So a robot's token that is made later works without another deploy. The job owns the sign-in: somebody added by hand in Cloudflare is taken out at the next deploy.
-3. **The database** gets our mark, the migrations, the seed, the four logins and two people: the one who signs in, and "newworker kurulum ekibi" for our robot. The logins' passwords are worked out from the owner's, so they stay the same.
-4. **The image is built and the Worker goes online.** It gets three secrets: the page's own database login and the sign-in's two values. It doesn't get the two research keys yet: nothing in the copy uses them until the part that does the research is in it.
-5. **A visit without a sign-in** must be sent to the sign-in. If it isn't, the job fails. The Worker itself lets nobody in without one.
+1. **The keys** are looked at first. A key of the live HQ's account, or a database that holds something else, ends the job before anything is written.
+2. **The address** (`infra/test/address.yaml`). When somebody else's record or Worker stands there, the job ends. Then it lets Cloudflare send mails from `app.newworker.ai`, and from nothing else. That writes a few records under `app.newworker.ai`. The domain's own mail records, on which the office mail runs, are never touched.
+3. **The database.** An empty one is filled in one piece (`scripts/lib/test-copy-first.ts`): the tables and the invented customers are made in a database beside the job and sent over, because 20,000 small steps to Frankfurt would take longer than half an hour. A later deploy only adds what is new. The logins' passwords are worked out from the owner's, so they stay the same.
+4. **The image is built and the Worker goes online.** It gets two secrets: the page's own database logins.
+5. **A visit as a stranger:** the sign-in page must be there, and everything else must say no. If not, the job fails.
 
-**Where the address stands:** in Cloudflare, under Workers & Pages. The log doesn't say it.
+**Start again with fresh samples:** empty the database in Neon (a new project, or drop and make the database) and run the job again.
 
 **Not done:** old images stay in the account. It has room for 50 GB, and one image takes about 0.4 GB.
 
@@ -30,6 +48,8 @@ The rule in full: [contracts/events.md](contracts/events.md), "Money", rule 3.
 
 ## How a customer's files get in
 
+Not while our own side is closed: this whole part needs it open. No real customer's data goes into the copy without a yes to exactly that.
+
 Real files never lie in this repository, so they go straight into the running copy, behind its sign-in.
 
 - **Our own sessions send them as a robot,** "newworker kurulum ekibi", with a service token of that account. The token is saved once in the settings of our cloud environment, for this one address, and is added to a request after it has left the session's machine. No session can read it. The robot may hand in files, start cases, order, stop and go on with runs, and look. It cannot decide for a customer, erase anything, or change who signs in.
@@ -46,27 +66,30 @@ curl -H 'sec-fetch-site: same-origin' -F to=<case> -F file=@claims.json https://
 
 Awake costs money, so nothing keeps it awake but a person who uses it or a job that runs. The code is `infra/test/keep.ts`.
 
-- **Opening a page wakes it.** That took about 2 seconds on a machine with half a processor. The first visit after a deploy may take longer, because Cloudflare has to fetch the image.
+- **Asking for a code, or a page behind the sign-in, wakes it.** That took about 2 seconds on a machine with half a processor. The first visit after a deploy may take longer, because Cloudflare has to fetch the image.
 - **It sleeps after 15 minutes without use**, unless a job runs or waits. A forgotten open tab does not count as use: what a page asks for by itself neither wakes it nor keeps it up. The page of a run asks for itself again while the run is open. The run keeps the copy up then, not the page.
 - **A job is never cut by a deploy.** The new version starts when a person opens a page and no job runs.
 - **A job that hangs ends 6 hours after the last use.**
 - **Nothing wakes it by the clock.** Work that comes due while it sleeps starts with the next visit. Daily work belongs to a later group, and needs a clock then.
 - **Its own disk is empty after each sleep.** Everything that must last is in the database.
-- **A stranger cannot wake it.** Cloudflare Access asks for the sign-in first, and the Worker checks Access's signature once more before it starts anything.
+- **A calendar program does not wake it.** A calendar that somebody subscribed to gets its news while the copy is awake.
+- **A made-up session does not wake it.** The object that owns the container keeps the fingerprint of each session it saw start (`infra/test/sessions.ts`). After a sign-out the fingerprint is gone.
 
-To try the image on a machine with docker: `docker build --tag hq-test --file infra/test/Dockerfile .`, then `pnpm with-db bash infra/test/try-image.sh hq-test`.
+To try the image on a machine with docker: `docker build --tag hq-test --file infra/test/Dockerfile .`, then `pnpm with-db bash infra/test/try-image.sh hq-test`. The first fill of the database, on a Postgres 18: `pnpm exec tsx scripts/test-copy-try-fill.ts`.
 
-## The five keys
+## The keys
 
-They stand in GitHub, in the environment `test`, which only the branch `claude/project-thread-1xk1os` may use. Nobody sends one in a chat.
+They stand in GitHub, in the environment `test`, which only the branch `claude/project-thread-1xk1os` may use. Nobody sends one in a chat. The first three are enough to go online. The two for research can come later.
 
 | Name | What it is |
 | --- | --- |
-| `TEST_CLOUDFLARE_API_TOKEN` | a token of the new account, with four rights on the whole account: Workers Scripts (Edit), Containers (Edit), Access: Apps and Policies (Edit), Access: Organizations, Identity Providers, and Groups (Read) |
-| `TEST_DATABASE_URL` | the address of an empty Neon project: Postgres 16, Frankfurt, "Connection pooling" off |
-| `TEST_ANTHROPIC_API_KEY` | a key of the workspace `hq-test`, which has its own limit |
-| `TEST_PARALLEL_API_KEY` | a key for search and page reading |
-| `TEST_PERSON_EMAIL` | who may sign in first |
+| `TEST_CLOUDFLARE_API_TOKEN` | a token for one account and one domain. On the account: Workers Scripts (Edit), Containers (Edit). On the domain `newworker.ai`: Zone (Read), DNS (Read), Workers Routes (Edit), Email Sending (Edit) |
+| `TEST_DATABASE_URL` | the address of an empty Neon project: Postgres 18, Frankfurt, "Connection pooling" off |
+| `TEST_PERSON_EMAIL` | who signs in, as all five people |
+| `TEST_ANTHROPIC_API_KEY` | later: a key of the workspace `hq-test`, which has its own limit |
+| `TEST_PARALLEL_API_KEY` | later: a key for search and page reading |
+
+The account needs Workers Paid (5 dollars a month): containers and sending mails are not in the free plan.
 
 ## The job that looks at them
 

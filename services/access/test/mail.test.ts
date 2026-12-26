@@ -237,3 +237,33 @@ describe("the invitation text", () => {
     ]);
   });
 });
+
+describe("the sender of a container behind a Worker", () => {
+  const settings = readMailSettings({ MAIL_URL: "http://192.0.2.1/", MAIL_API_KEY: KEY });
+  it("hands the mail to the Worker, with no key and no sender", async () => {
+    const asked: [string, unknown][] = [];
+    const mail = mailFromSettings(
+      settings,
+      () => {},
+      async (url, init) => {
+        asked.push([String(url), JSON.parse(String(init?.body))]);
+        return new Response(null, { status: 202 });
+      },
+    );
+    await mail.send("a@ornek.example", "Kod", "123456");
+    expect(asked).toEqual([
+      ["http://192.0.2.1/", { to: "a@ornek.example", subject: "Kod", text: "123456" }],
+    ]);
+  });
+  it("says that it was not sent, without the address", async () => {
+    for (const fetcher of [
+      async () => new Response(null, { status: 502 }),
+      async () => Promise.reject(new Error("a@ornek.example")),
+    ])
+      await expect(
+        mailFromSettings(settings, () => {}, fetcher).send("a@ornek.example", "Kod", "1"),
+      ).rejects.toThrow(
+        /^(The mail was not sent: status 502\.|The Worker that sends the mails could not be reached\.)$/,
+      );
+  });
+});

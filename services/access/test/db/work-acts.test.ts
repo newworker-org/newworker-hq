@@ -3,7 +3,7 @@
 
 import type { WorkApproval, WorkConfig, WorkPatch } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MODELS } from "../../../../scripts/demo/world.js";
+import { MODELS } from "../../../../scripts/demo/models.js";
 import { readRunOffer } from "../../src/case-run/config.js";
 import { asOwner } from "./support.js";
 import { agency, DERYA, KEREM, NIL, ORHAN, TEAM, workRole } from "./work-support.js";
@@ -293,6 +293,27 @@ describe("what an outside look found", () => {
 });
 
 describe("a start", () => {
+  it("is refused while the program that works on runs lacks a key, and the plan says so before", async () => {
+    const { caseRuns } = h.platform;
+    if (!caseRuns) throw new Error("no offer");
+    const body = {
+      mode: "one",
+      about: [{ name: "Örnek Bekler", address: "https://ornekbekler.example" }],
+      patch: {},
+    };
+    const line = "Şu anda çalışma başlatılamıyor. Bize yazın, bakalım.";
+    h.platform.caseRuns = { ...caseRuns, missing: "a key" };
+    try {
+      const plan = await ok("POST", `${TEAM}/plan`, decider, body);
+      expect(plan.notes).toContainEqual({ kind: "stops", text: line });
+      expect((await send("POST", `${TEAM}/runs`, decider, body)).json).toEqual({
+        ...{ error: "not_possible", line },
+      });
+    } finally {
+      h.platform.caseRuns = caseRuns;
+    }
+  });
+
   const plan = (about: object[], patch: WorkPatch = {}, mode = "one") => ({ mode, about, patch });
   const fresh = (name: string) => ({
     name,

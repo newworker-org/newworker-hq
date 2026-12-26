@@ -117,6 +117,7 @@ beforeEach(() => {
       get: async <T>(k: string) => kept.get(k) as T | undefined,
       put: async (k, v) => void kept.set(k, v),
       delete: async (k) => kept.delete(k),
+      list: async <T>() => new Map(kept) as Map<string, T>,
       getAlarm: async () => alarm,
       setAlarm: async (at) => {
         alarm = at;
@@ -125,9 +126,38 @@ beforeEach(() => {
   };
 });
 
+describe("the way out for mails", () => {
+  const MAIL = { ...ENV, MAIL_URL: "http://192.0.2.1/" };
+  it("stands before the container does, and leads to this Worker", async () => {
+    const out = {};
+    const way = copy as Copy & {
+      interceptOutboundHttp?: (a: string, to: unknown) => Promise<void>;
+    };
+    way.interceptOutboundHttp = async (address, to) => {
+      expect(to).toBe(out);
+      copy.done.push(`mails ${address}`);
+    };
+    await visit({ ...state, exports: { MailOut: out } }, MAIL, page(), tools);
+    expect(copy.done[0]).toBe("mails 192.0.2.1");
+    expect(copy.done[1]).toMatch(/^start/);
+    expect(copy.env.MAIL_URL).toBe("http://192.0.2.1/");
+  });
+  it("is needed when the container is told of it: else codes would be lost without a word", async () => {
+    await expect(visit(state, MAIL, page(), tools)).rejects.toThrow("nothing takes the mails");
+    expect(copy.running).toBe(false);
+  });
+});
+
 describe("what counts as use", () => {
   it.each<[string, Request, boolean]>([
     ["opening a page", page("/"), true],
+    ["a customer's page that asks while somebody is at it", open("/api/c/work/home"), true],
+    [
+      "the same page with nobody at it",
+      open("/api/c/work/home", { headers: { "x-hq-unattended": "1" } }),
+      false,
+    ],
+    ["a calendar program", open(`/api/c/calendar/${"k".repeat(43)}.ics`), false],
     ["a change", open("/api/brains/x/ask", { method: "POST" }), true],
     ["reading something new", open("/api/brains/x"), true],
     ["the page asking for news of jobs", open("/api/jobs"), false],
@@ -284,6 +314,9 @@ describe("its settings", () => {
   it("without the database or the sign-in it does not start, and the names are said, no value", () => {
     const { ACCESS_DATABASE_URL: _, CF_ACCESS_AUD: __, ...rest } = ENV;
     expect(() => settingsFor(rest)).toThrow(/ACCESS_DATABASE_URL, CF_ACCESS_AUD/);
+    const { ACCESS_DATABASE_URL } = ENV;
+    const closed = settingsFor({ ...rest, ACCESS_DATABASE_URL, HQ_OUR_SIDE: "closed" });
+    expect(closed.HQ_OUR_SIDE).toBe("closed");
   });
   it("the customer's hub has its login when there is one, and the copy starts without", () => {
     const hub = "postgresql://hq_customer:ornek@db.example.com/ornek";

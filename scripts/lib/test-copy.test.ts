@@ -4,7 +4,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { behindTheDoor, PEOPLE, passwords, scrub, setUpDoor, workerSecrets } from "./test-copy.js";
+import {
+  asStranger,
+  behindTheDoor,
+  PEOPLE,
+  passwords,
+  scrub,
+  setUpDoor,
+  takeAddress,
+  workerSecrets,
+  workerVars,
+} from "./test-copy.js";
+import { readPlace } from "./test-copy-place.js";
+import { plus } from "./test-copy-samples.js";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -69,6 +81,92 @@ const RIGHT = [
   ["allow", [{ email: { email: EMAIL } }]],
   ["non_identity", [{ any_valid_service_token: {} }]],
 ];
+
+describe("the app's address", () => {
+  const PLACE = {
+    zone: "ornek.example",
+    host: "app.ornek.example",
+    mailFrom: "g@app.ornek.example",
+    ourSide: "closed",
+  } as const;
+  const domain = (
+    has: { account?: string; holder?: string; records?: string[]; mail?: boolean } = {},
+  ) => {
+    const { cf } = cloudflare({ subdomain: "ornek-ad" });
+    const sent: unknown[] = [];
+    const ok = (result: unknown) => Response.json({ success: true, errors: [], result });
+    const fetcher: typeof fetch = async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (init?.method === "POST") {
+        sent.push([pathname, JSON.parse(String(init.body))]);
+        return ok({ tag: "x" });
+      }
+      if (pathname.endsWith("/zones"))
+        return ok([{ id: "zone", account: { id: has.account ?? ACCOUNT } }]);
+      if (pathname.endsWith("/workers/domains"))
+        return ok(has.holder ? [{ hostname: PLACE.host, service: has.holder }] : []);
+      if (pathname.endsWith("/dns_records"))
+        return ok((has.records ?? []).map((name) => ({ name })));
+      if (pathname.endsWith("/subdomains"))
+        return ok(has.mail === undefined ? [] : [{ name: PLACE.host, enabled: has.mail }]);
+      return cf.fetch(input, init);
+    };
+    return { sent, take: () => takeAddress({ ...cf, fetch: fetcher }, PLACE) };
+  };
+
+  it("is free: mails are switched on for the address alone, never for the domain", async () => {
+    const { sent, take } = domain();
+    expect(await take()).toEqual({ account: ACCOUNT, mailIsNew: true });
+    expect(sent).toEqual([
+      ["/client/v4/zones/zone/email/sending/subdomains", { name: "app.ornek.example" }],
+    ]);
+  });
+  it("is ours since the last deploy: nothing is written", async () => {
+    const { sent, take } = domain({
+      holder: "hq-test",
+      records: ["app.ornek.example"],
+      mail: true,
+    });
+    expect(await take()).toEqual({ account: ACCOUNT, mailIsNew: false });
+    expect(sent).toEqual([]);
+  });
+  it.each([
+    ["another Worker", { holder: "baska" }, /Another Worker/],
+    ["a record made by hand", { records: ["app.ornek.example"] }, /has records already/],
+    ["a domain of another account", { account: "other" }, /not in this account/],
+    ["mails switched off", { mail: false }, /switched off/],
+  ])("%s ends the deploy before anything is written", async (_, has, why) => {
+    const { sent, take } = domain(has);
+    await expect(take()).rejects.toThrow(why);
+    expect(sent).toEqual([]);
+  });
+
+  it("the file's mails come from the app's address, below the domain of the office mail", () => {
+    const { zone, host, mailFrom } = readPlace();
+    expect(mailFrom.endsWith(`@${host}`)).toBe(true);
+    expect(host).not.toBe(zone);
+  });
+
+  it("answers a stranger with the sign-in page and with no to all the rest, or the deploy fails", async () => {
+    const right: Record<string, number> = { "/c/giris": 200, "/api/me": 404, "/cases": 404 };
+    const app = (change: Record<string, number>) => async (input: string | URL | Request) =>
+      new Response(null, {
+        status: { ...right, ...change }[new URL(String(input)).pathname] ?? 401,
+      });
+    const wait = async () => {};
+    await expect(asStranger("h.example", app({}), wait)).resolves.toBeUndefined();
+    await expect(asStranger("h.example", app({ "/api/me": 200 }), wait)).rejects.toThrow(
+      "/api/me answered 200 and not 404",
+    );
+  });
+});
+
+describe("the addresses of the invented people", () => {
+  it("lie in the person's own mailbox, also when the address has a word already", () => {
+    expect(plus("kisi@ornek.example", "kerem")).toBe("kisi+kerem@ornek.example");
+    expect(plus("kisi+is@ornek.example", "nil")).toBe("kisi+is.nil@ornek.example");
+  });
+});
 
 describe("the sign-in, before anything is online", () => {
   it("is made for one person and for the robots of this account, and for nobody else", async () => {
@@ -178,6 +276,13 @@ describe("what the Worker is given", () => {
       CF_ACCESS_AUD: "a",
       CF_ACCESS_TEAM_DOMAIN: TEAM,
     });
+    expect(Object.keys(workerSecrets(null, "a", hub))).toEqual([
+      ...["ACCESS_DATABASE_URL", "HUB_DATABASE_URL"],
+    ]);
+  });
+  it("and where the app stands. Our own side is closed unless the file opens it", () => {
+    expect(workerVars(readPlace())).toMatchObject({ HQ_OUR_SIDE: "closed" });
+    expect(workerVars({ ...readPlace(), ourSide: "open" })).not.toHaveProperty("HQ_OUR_SIDE");
   });
 });
 

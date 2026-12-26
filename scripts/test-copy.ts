@@ -1,8 +1,8 @@
 // Puts the test copy online (docs/test-copy.md). Run by .github/workflows/test-copy.yml, after the look at the five keys:
 //   pnpm exec tsx scripts/test-copy.ts
 //
-// In this order: the sign-in, the database, the Worker with its container, and last a visit without a sign-in. So the
-// address is never open, not even for a minute.
+// In this order: the address, the database, the Worker with its container, and last a visit of a stranger. The app's
+// address asks for a sign-in from its first minute: the Worker lets nobody else through.
 //
 // THE LOG IS PUBLIC. It gets one plain line for each step. What wrangler and docker say goes into a file, and only when
 // they fail its end is shown, through scrub().
@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { REPO_ROOT } from "./lib/config.js";
 import { loginUrls } from "./lib/logins.js";
 import {
+  asStranger,
   behindTheDoor,
   type Door,
   fillDatabase,
@@ -24,9 +25,14 @@ import {
   Stop,
   scrub,
   setUpDoor,
+  takeAddress,
   workerSecrets,
+  workerVars,
 } from "./lib/test-copy.js";
-import type { KEYS } from "./lib/test-copy-keys.js";
+import { fillBeside } from "./lib/test-copy-first.js";
+import { type KEYS, lookAt } from "./lib/test-copy-keys.js";
+import { type Place, readPlace } from "./lib/test-copy-place.js";
+import { fillSamples, plus } from "./lib/test-copy-samples.js";
 
 const say = (line: string) => console.log(line);
 /** Everything that must not be read in the log, whatever prints it. GitHub hides each from here on. */
@@ -45,13 +51,13 @@ function need(name: (typeof KEYS)[number]): string {
 
 /** Builds the image and puts the Worker online. Neither tool sees a key it does not need. */
 async function online(
-  door: Door,
+  to: { place: Place; account: string; door: Door | null },
   token: string,
   urls: { access: string; hub: string },
   log: string,
 ): Promise<void> {
   const secrets = join(folder, "secrets.json");
-  writeFileSync(secrets, JSON.stringify(workerSecrets(door, urls.access, urls.hub)), {
+  writeFileSync(secrets, JSON.stringify(workerSecrets(to.door, urls.access, urls.hub)), {
     mode: 0o600,
   });
   const own = Object.entries(process.env).filter(([k]) => !k.startsWith("TEST_"));
@@ -63,14 +69,18 @@ async function online(
     [
       ...["--filter", "@hq/access", "exec", "wrangler", "deploy"],
       ...["--config", join(REPO_ROOT, "infra", "test", "wrangler.jsonc")],
-      ...["--secrets-file", secrets, "--var", `DEPLOY:${deploy}`],
+      ...["--secrets-file", secrets, "--domain", to.place.host],
+      ...Object.entries({ ...workerVars(to.place), DEPLOY: deploy }).flatMap(([k, v]) => [
+        "--var",
+        `${k}:${v}`,
+      ]),
     ],
     {
       cwd: REPO_ROOT,
       env: {
         ...Object.fromEntries(own),
         CLOUDFLARE_API_TOKEN: token,
-        CLOUDFLARE_ACCOUNT_ID: door.account,
+        CLOUDFLARE_ACCOUNT_ID: to.account,
         WRANGLER_SEND_METRICS: "false",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -100,10 +110,27 @@ async function main(): Promise<void> {
   hide(owner, url.hostname, url.password, decodeURIComponent(url.password), person);
   hide(...Object.values(four));
 
-  const door = await setUpDoor({ token, fetch }, person);
-  hide(...Object.values(door));
-  say("ok    The sign-in stands in front: one person, and the robots of this account");
+  const place = readPlace();
+  const cf = { token, fetch };
+  const { account, mailIsNew } = await takeAddress(cf, place);
+  hide(account);
+  say(`ok    ${place.host} is free or ours, and may send mails${mailIsNew ? " from now on" : ""}`);
+  const door = place.ourSide === "open" ? await setUpDoor(cf, plus(person, "newworker")) : null;
+  if (door) hide(...Object.values(door));
+  say(
+    door
+      ? "ok    Our own side has its sign-in: one person, and the robots of this account"
+      : "ok    Our own side of HQ stays closed",
+  );
 
+  if ((await lookAt(owner)).tables === 0) {
+    await fillBeside(owner, async (beside) => {
+      await fillDatabase(beside, person);
+      const { ACCESS_DATABASE_URL } = loginUrls(beside, passwords(beside));
+      await fillSamples(beside, ACCESS_DATABASE_URL, person);
+    });
+    say("ok    The empty database got everything in one piece");
+  }
   const added = await fillDatabase(owner, person);
   say(`ok    The database is ready: ${added} new changes to its tables, 4 logins, 2 people`);
   say(`ok    The money limit is in it: ${moneyLimit()} dollars in all, over every month`);
@@ -111,11 +138,19 @@ async function main(): Promise<void> {
   const { ACCESS_DATABASE_URL: access, HUB_DATABASE_URL: hub } = loginUrls(owner, four);
   if (!hub) throw new Stop("The customer's hub has no login");
   hide(access, hub);
-  await online(door, token, { access, hub }, join(folder, "wrangler.log"));
+  const samples = await fillSamples(owner, access, person);
+  say(
+    `ok    The invented customers are in it${samples === "there" ? ", since an earlier deploy" : ""}`,
+  );
+  await online({ place, account, door }, token, { access, hub }, join(folder, "wrangler.log"));
   say("ok    The image is built and the Worker hq-test is online");
 
-  await behindTheDoor(door.host, door.team);
-  say("ok    A visitor without a sign-in is sent to the sign-in");
+  await asStranger(place.host);
+  say(`ok    A stranger gets the sign-in page at https://${place.host} and nothing else`);
+  if (door) {
+    await behindTheDoor(door.host, door.team);
+    say("ok    On our own side a visitor without a sign-in is sent to the sign-in");
+  }
 }
 
 main()

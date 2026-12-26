@@ -30,19 +30,8 @@ import {
   wordsOf,
 } from "../../services/access/test/support/case-world.js";
 import { reply } from "../../services/access/test/support/model.js";
+import { MODELS } from "./models.js";
 
-/** One setup, under names no provider has: the page of a run names them. Each takes the price of a real one, for the count. */
-export const SETUP = "deneme";
-export const MODELS = {
-  gather: "ornek-model-toplar",
-  check: "ornek-model-denetler",
-  write: "ornek-model-yazar",
-};
-export const PRICED_AS: Record<keyof typeof MODELS, string> = {
-  gather: "claude-opus-5-6",
-  check: "claude-sonnet-5-6",
-  write: "claude-opus-5-6",
-};
 /** About how many model calls a run to the finished file takes. The speed setting is shared out over them. */
 const CALLS_A_RUN = 16;
 

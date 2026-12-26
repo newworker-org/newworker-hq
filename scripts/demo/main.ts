@@ -42,9 +42,10 @@ import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
 import { doorOf, guestsOf, nameOf, withNote } from "./door.js";
 import { whyNot } from "./guard.js";
+import { fillPrices, MODELS, SETUP } from "./models.js";
 import { NEW_COMPANY } from "./new-company.js";
 import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
-import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
+import { BRANDS, demoWorld, sites } from "./world.js";
 
 /** One person of each invented customer of the hub (packages/contracts/samples/hub/data). */
 const HUB_PEOPLE = ["derya@ornek-ajans.example", "orhan@ornek-uretim.example"];
@@ -134,19 +135,6 @@ function isRunning(pid: number): boolean {
   } catch (cause) {
     return (cause as NodeJS.ErrnoException).code === "EPERM";
   }
-}
-
-/** The made-up models cost what a real one of the same kind costs. */
-async function fillPrices(owner: string) {
-  await withClient(owner, async (client) => {
-    for (const [part, model] of Object.entries(MODELS))
-      await client.query(
-        `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
-         select $1, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h
-           from model_price where model = $2 on conflict do nothing`,
-        [model, PRICED_AS[part as keyof typeof MODELS]],
-      );
-  });
 }
 
 /** The invented customer, its team and its brands. */

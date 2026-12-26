@@ -11,13 +11,17 @@
 //   - CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is not "production": Cloudflare
 //     Access is only ever in front of production, and production must be said out loud
 //   - only one of CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD is set
-//   - HQ_ENV is "production" and Cloudflare Access is not configured
+//   - HQ_ENV is "production" and Cloudflare Access is not configured, unless HQ_OUR_SIDE says "closed"
+//   - HQ_OUR_SIDE is set to anything but "closed", or together with Cloudflare Access
+//   - HQ_ADDRESS is not a plain https address
 //   - DEV_SIGN_IN_EMAIL is not an address in its one form (see src/email.ts)
 //   - HQ_ROBOT_PERSON_EMAIL is set with HQ_ROBOT_ACCESS_CLIENT_ID and is not an address
 //   - HQ_SETUP_ROBOT is set to anything but "on", or together with HQ_ROBOT_ACCESS_CLIENT_ID: an HQ has one robot
 // The robot's two settings are both optional: with one missing, the robot's way in is off. The test copy has
 // HQ_SETUP_ROBOT in the place of the client id.
-// So Cloudflare Access is configured exactly when HQ_ENV is "production".
+// So Cloudflare Access is configured exactly when HQ_ENV is "production". The one exception is the test copy, which starts
+// without it when HQ_OUR_SIDE is "closed": every call of our own side then answers 401, and only the customer's door,
+// which has its own sign-in, lets anybody in.
 
 import { normalEmail } from "./email.js";
 
@@ -54,6 +58,11 @@ export type Settings = {
   devSignInEmail: string | null;
   /** Null (the robot's way in is off) unless both HQ_ROBOT_ACCESS_CLIENT_ID and HQ_ROBOT_PERSON_EMAIL are set. */
   robot: RobotSettings | null;
+  /**
+   * The address people open, like https://app.ornek.example, where the service cannot see it itself: the Worker in front
+   * of a container asks it over http. Links in mails begin with it. Not set: the address the request came to.
+   */
+  address?: string;
 };
 
 /** The service must not start with these settings. The message says why, in plain words. */
@@ -107,11 +116,21 @@ export function readSettings(env: Env): Settings {
         "cannot check a Cloudflare Access token.",
     );
   }
-  if (hqEnv === "production" && !teamDomainGiven) {
+  const ourSide = value(env, "HQ_OUR_SIDE");
+  if (ourSide !== null && (ourSide !== "closed" || teamDomainGiven)) {
+    throw new SettingsError(
+      'HQ_OUR_SIDE is "closed" or not set, and never beside CF_ACCESS_TEAM_DOMAIN. It is only for the test copy.',
+    );
+  }
+  if (hqEnv === "production" && !teamDomainGiven && ourSide === null) {
     throw new SettingsError(
       "HQ_ENV is production and Cloudflare Access is not configured. Set CF_ACCESS_TEAM_DOMAIN " +
         "and CF_ACCESS_AUD.",
     );
+  }
+  const address = value(env, "HQ_ADDRESS");
+  if (address !== null && !(address.startsWith("https://") && HOSTNAME.test(address.slice(8)))) {
+    throw new SettingsError("HQ_ADDRESS must be a plain address like https://app.ornek.example.");
   }
 
   let access: AccessSettings | null = null;
@@ -164,7 +183,7 @@ export function readSettings(env: Env): Settings {
     robot = { clientId: robotId, personEmail };
   }
 
-  return { env: hqEnv, access, devSignInEmail, robot };
+  return { env: hqEnv, access, devSignInEmail, robot, ...(address === null ? {} : { address }) };
 }
 
 /** The fake key that .env.example holds. It is taken as no key, so a copied file calls nothing. */
@@ -232,6 +251,8 @@ export type MailSettings = {
   from: string | null;
   /** Why mail is held, in plain words, when it is. Never the key. */
   missing: string | null;
+  /** MAIL_URL: the Worker in front sends instead (src/mail/worker.ts), and knows the sending address itself. */
+  url?: string;
 };
 
 /**
@@ -240,6 +261,8 @@ export type MailSettings = {
  * with no key or no address, mail is held (src/mail/index.ts). No message holds the key.
  */
 export function readMailSettings(env: Env): MailSettings {
+  const url = value(env, "MAIL_URL");
+  if (url !== null) return { apiKey: null, from: null, missing: null, url };
   const key = value(env, "MAIL_API_KEY");
   const from = value(env, "MAIL_FROM");
   if (key === null) return { apiKey: null, from, missing: "no key" };
