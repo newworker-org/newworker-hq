@@ -68,10 +68,12 @@ export async function homeOf(tx: WorkTx) {
   const waits = (await waiting(tx)).filter((w) => w.mine);
   const running = await runningNow(tx);
   const month = await monthOf(tx, tx.teams);
-  const { rows: events } = await logOf(tx, { page: 1, size: HOME_LINES });
+  const { rows: events } = await logOf(tx, { page: 1, size: HOME_LINES, linesOnly: true });
   const teams = [];
   for (const t of tx.teams) {
-    const { rows } = await logOf(tx, { team: t.key, kind: "output", page: 1, size: 1 });
+    const { rows } = await logOf(tx, {
+      ...{ team: t.key, kind: "output", page: 1, size: 1, linesOnly: true },
+    });
     const [last] = rows;
     teams.push({
       ...{ ...refOf(t), about: aboutOf(t), running: running(t), month: month(t) },
