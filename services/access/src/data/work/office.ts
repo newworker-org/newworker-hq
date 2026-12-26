@@ -1,13 +1,19 @@
 // The pages around the teams: what is spent, who may come in, what is connected, what else newworker could do here, and
 // the first set-up. Every count is of this workspace's own rows.
 
-import { WORK_PRODUCTS, WORK_ROLES, type WorkProduct, type WorkRole } from "@hq/contracts";
+import {
+  type WORK_PRODUCT_STATES,
+  WORK_PRODUCTS,
+  WORK_ROLES,
+  type WorkProduct,
+  type WorkRole,
+} from "@hq/contracts";
 import { familiesOf } from "../../customer/work/evidence.js";
 import { gatesOf } from "../../customer/work/gates.js";
 import { number, ROLE_NAMES, SETUP_STEPS } from "../../customer/work/words.js";
 import { ownLogo } from "./faces.js";
 import { namesOf } from "./names.js";
-import { monthOf, runRow, runsBy } from "./runs.js";
+import { monthOf, runRow, runsBy, wroteFile } from "./runs.js";
 import { refOf } from "./teams.js";
 import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 
@@ -79,7 +85,7 @@ export async function peopleOf(tx: WorkTx) {
   const people = await rowsOf<Person>(
     tx,
     `select p.id, p.name, p.job_title as title, p.email, a.work_role as role,
-            (select max(l.at) from customer_log l where l.who = 'theirs:' || p.id) as "lastSeen", p.id::text = $1 as you
+            (select l.at from work_last_seen() l where l.their_person = p.id) as "lastSeen", p.id::text = $1 as you
        from customer_person p join customer_access a on a.their_person = p.id and a.until is null and a.work_role is not null
       where p.erased_at is null order by p.name, p.id`,
     [tx.me.person],
@@ -166,6 +172,37 @@ const PARTS: Record<
     ],
   },
 };
+type ProductState = (typeof WORK_PRODUCT_STATES)[number];
+/**
+ * How each product stands in this company, the same for everybody who asks: at work when a team of it runs here or its
+ * brain is open, being set up or finished as its stages in the hub's plan say, or not here.
+ */
+export async function productStates(tx: WorkTx): Promise<Record<WorkProduct, ProductState>> {
+  type Row = { product: string; state: string; stages: number; open: number; begun: number };
+  const rows = await tx.query<Row>(
+    `select p.product, p.state, count(s.id)::int as stages,
+            count(s.id) filter (where s.state not in ('done', 'dropped'))::int as open, count(s.id) filter (where s.state <> 'planned')::int as begun
+       from customer_product p left join hub_stage s on s.product_id = p.id and s.customer_id = p.customer_id
+      where p.customer_id = current_customer() group by p.id, p.product, p.state`,
+  );
+  const [brain] = await tx.query<{ open: boolean }>(
+    "select exists (select from customer_access where panel and until is null) as open",
+  );
+  const stateOf = (key: WorkProduct): ProductState => {
+    if (tx.teams.some((t) => t.product === key)) return "active";
+    const mine = rows.filter((r) => r.product === key);
+    if (mine.length === 0) return key === "newengine" && brain?.open ? "active" : "none";
+    if (mine.some((r) => r.stages > 0 && r.open > 0) || mine.some((r) => r.state === "preparing"))
+      return "building";
+    // A job that ended is done. What goes on after its stages is at work.
+    if (key === "newmill" || mine.every((r) => r.state === "ended")) return "done";
+    return "active";
+  };
+  return Object.fromEntries(WORK_PRODUCTS.map((k) => [k, stateOf(k)])) as Record<
+    WorkProduct,
+    ProductState
+  >;
+}
 type Point = { text: string; n: number | null; to: string | null };
 
 export async function systemOf(tx: WorkTx) {
@@ -174,11 +211,11 @@ export async function systemOf(tx: WorkTx) {
             (select count(*)::int from customer_case c join case_state s on s.case_id = c.id and s.until is null where s.kind = 'resting') as waiting,
             (select count(*)::int from case_page p where p.opened in ('content', 'part')) as pages,
             (select count(*)::int from customer_case c join case_state s on s.case_id = c.id and s.until is null where s.kind <> 'closed') as open,
-            (select count(distinct r.case_id)::int from case_run r where r.state = 'done' and r.goal = 'file') as finished`,
+            (select count(distinct r.case_id)::int from case_run r where ${wroteFile("r")}) as finished`,
   );
   if (!n) throw new Error("nothing was counted");
   const asked = await askedFor(tx);
-  const active = new Set(tx.teams.map((t) => t.product));
+  const states = await productStates(tx);
   const first = tx.teams[0];
   const to = (path: string) => (first ? `/ekipler/${first.key}${path}` : null);
   /** Questions the team can't answer from outside, for each product that would open them. */
@@ -232,7 +269,8 @@ export async function systemOf(tx: WorkTx) {
   };
   return {
     products: WORK_PRODUCTS.map((key) => ({
-      ...{ key, active: active.has(key), does: DOES[key], ...PARTS[key] },
+      ...{ key, active: states[key] === "active", state: states[key] },
+      ...{ does: DOES[key], ...PARTS[key] },
       teams: tx.teams.filter((t) => t.product === key).map(refOf),
       // A place where there is nothing of theirs to show is left out.
       points: points[key].filter((p) => p.n !== 0),
@@ -393,12 +431,8 @@ export async function setupStep(tx: WorkTx, key: string): Promise<void> {
   );
 }
 /** Until the set-up says who, what and how much, no run starts. The last step is the first run itself. */
-export async function readyToStart(tx: WorkTx): Promise<void> {
+export async function notReady(tx: WorkTx): Promise<string[]> {
   const { steps } = await setupOf(tx);
   const open = steps.find((s) => !s.done && s.key !== "first_run");
-  if (open)
-    throw new WorkRefused(
-      "not_possible",
-      `Kurulum bitmeden çalışma başlamaz. Sıradaki adım: “${open.name}”.`,
-    );
+  return open ? [`Kurulum bitmeden çalışma başlamaz. Sıradaki adım: “${open.name}”.`] : [];
 }

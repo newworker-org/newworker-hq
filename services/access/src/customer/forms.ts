@@ -416,6 +416,11 @@ export const teamFile = z.strictObject({
           unknown: key.optional(),
           service: key.optional(),
           opening: key.optional(),
+          /** What to do now, in order. The "because" of such a line is who does it, a semicolon, and by when. */
+          steps: z.array(key).max(4).optional(),
+          /** What is known about the money behind it, and who does this work for them today. */
+          budget: key.optional(),
+          today: key.optional(),
         })
         .optional(),
     })
@@ -820,6 +825,7 @@ export function versionFaults({ team, profile, instructions }: VersionFile): str
   for (const k of [
     ...(brief?.reasons ?? []),
     ...[brief?.against, brief?.unknown, brief?.service, brief?.opening],
+    ...[...(brief?.steps ?? []), brief?.budget, brief?.today],
   ])
     if (k !== undefined) known("front.brief", k, team.front?.opening ?? [], "opening line");
 

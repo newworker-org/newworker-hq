@@ -71,8 +71,13 @@ export function changesOf({ team, profile }: VersionFile, patch: WorkPatch): str
   }
   switched("kurallar", patch.rules, (k) => name(team.stop_rules, k));
   for (const [key, a] of Object.entries(patch.assumptions ?? {})) {
-    const says = a.says ?? profile.lines.find((l) => l.key === key)?.says ?? key;
-    out.push(`“${says}”: ${STATE[a.state]}`);
+    const was = profile.lines.find((l) => l.key === key)?.says;
+    const isCorrected = a.state !== "rejected" && a.says !== undefined && a.says !== was;
+    out.push(
+      isCorrected && was !== undefined
+        ? `“${was}” düzeltildi: “${a.says}”`
+        : `“${a.says ?? was ?? key}”: ${STATE[a.state]}`,
+    );
   }
   if (patch.never)
     out.push(`Çalışılmayacak şirketler listesi: ${number(patch.never.length)} kayıt`);

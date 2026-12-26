@@ -20,7 +20,7 @@ it("keeps who said that a guess is right, and the file stays whole", () => {
     ...{ status: "confirmed", confirmed_by: said.by, confirmed_on: said.on },
   });
   const patch = { assumptions: { "price-floor": { state: "confirmed" as const } } };
-  expect(wrongIn(file, patch, { monthUsd: 120, forRun: false })).toEqual([]);
+  expect(wrongIn(file, patch, { monthUsd: 120, mostUsd: 10, forRun: false })).toEqual([]);
 });
 
 it("keeps the first name on a line that was right before, until its words change", () => {

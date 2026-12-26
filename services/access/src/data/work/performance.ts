@@ -5,11 +5,14 @@ import { familiesOf, placeOf } from "../../customer/work/evidence.js";
 import { gatesOf } from "../../customer/work/gates.js";
 import { hostOf } from "../../customer/work/host.js";
 import { number, usd, WORDS } from "../../customer/work/words.js";
+import { wroteFile } from "./runs.js";
 import type { Team } from "./teams.js";
 import { rowsOf, type WorkTx } from "./tx.js";
 
 const DAYS = 28;
 const OTHER = "Diğer sayfalar";
+/** Fewer decisions than this say nothing about how often the team was right. */
+const DECISIONS_NEEDED = 5;
 type Half = {
   files: number;
   cost: number;
@@ -66,9 +69,9 @@ export async function performanceOf(tx: WorkTx, team: Team) {
   const half = async (from: string, days: number): Promise<Half> => {
     const [h] = await tx.query<Half>(
       `with r as (select r.id from case_run r join customer_case c on c.id = r.case_id
-                   where c.product_id = $1 and r.state = 'done' and r.goal = 'file' and r.ended_at >= $2::date and r.ended_at < $2::date + $3::int),
+                   where c.product_id = $1 and ${wroteFile("r")} and r.ended_at >= $2::date and r.ended_at < $2::date + $3::int),
             k as (select (select h.verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) as verdict
-                    from case_claim k where k.run_id in (select id from r) and k.mark = 'sourced' and k.erased_at is null),
+                    from case_claim k where k.run_id in (select id from r) and k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, 'reading_')),
             d as (select * from (${DECIDED}) x where at >= $2::date and at < $2::date + $3::int)
        select (select count(*)::int from r) as files,
               (select coalesce(sum(cost_usd), 0)::float8 from case_step where run_id in (select id from r)) as cost,
@@ -87,6 +90,7 @@ export async function performanceOf(tx: WorkTx, team: Team) {
     say: (n: number) => string,
     isUpGood: boolean,
     how: string,
+    from: (h: Half) => string,
   ) => {
     const [a, b] = [of(now), of(was)];
     const better =
@@ -95,7 +99,9 @@ export async function performanceOf(tx: WorkTx, team: Team) {
       ...{
         key,
         name,
-        value: a === null ? "Henüz yok" : say(a),
+        of: from(now),
+        value:
+          a !== null ? say(a) : key === "agreement" && now.decided > 0 ? "Az karar" : "Henüz yok",
         before: b === null ? null : say(b),
       },
       ...({ better, how } as { better: "up" | "down" | "same" | null; how: string }),
@@ -145,7 +151,7 @@ export async function performanceOf(tx: WorkTx, team: Team) {
             (select coalesce(round(sum(s.cost_usd), 2), 0)::float8 from case_step s join case_run r on r.id = s.run_id join customer_case c on c.id = r.case_id
               where c.product_id = $1 and s.at >= w.d and s.at < w.d + interval '7 days') as usd,
             (select count(*)::int from case_run r join customer_case c on c.id = r.case_id
-              where c.product_id = $1 and r.state = 'done' and r.goal = 'file' and r.ended_at >= w.d and r.ended_at < w.d + interval '7 days') as files
+              where c.product_id = $1 and ${wroteFile("r")} and r.ended_at >= w.d and r.ended_at < w.d + interval '7 days') as files
        from generate_series(date_trunc('week', $2::date::timestamp), $3::date::timestamp, interval '7 days') w(d) order by 1`,
     [team.productId, dates.before, dates.to],
   );
@@ -159,33 +165,37 @@ export async function performanceOf(tx: WorkTx, team: Team) {
     `select outcome, state, count(*)::int as n, bool_and(${SAME}) as same from (${DECIDED}) x where at >= $2::date group by 1, 2 order by 3 desc, 1, 2`,
     [team.productId, dates.from],
   );
-  const pages = await rowsOf<{
-    address: string;
+  // The same runs and the same findings as in the figure above: the finished files of the period, and what was checked.
+  const seen = await rowsOf<{
+    address: string | null;
     own: string | null;
-    opened: string;
-    claims: number;
+    opened: string | null;
+    checked: number;
     held: number;
   }>(
     tx,
-    `select p.address, c.address as own, p.opened, k.claims, k.held from case_page p join customer_case c on c.id = p.case_id,
-            lateral (select count(*)::int as claims, count(*) filter (where (select h.verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) = 'holds')::int as held
-                       from case_claim k where k.run_id = p.run_id and k.case_id = p.case_id and k.source_address = p.address and k.erased_at is null
-                        and not exists (select from case_page q where q.run_id = p.run_id and q.case_id = p.case_id and q.address = p.address and (q.at, q.id) < (p.at, p.id))) k
-      where c.product_id = $1 and p.at >= $2::date`,
-    [team.productId, dates.from],
+    `with r as (select r.id, r.case_id, c.address as own from case_run r join customer_case c on c.id = r.case_id
+                 where c.product_id = $1 and ${wroteFile("r")} and r.ended_at >= $2::date and r.ended_at < $2::date + $3::int)
+     select p.address, r.own, p.opened, 0 as checked, 0 as held from case_page p join r on r.id = p.run_id
+     union all
+     select k.source_address, r.own, null, (h.verdict is not null)::int, coalesce(h.verdict = 'holds', false)::int
+       from case_claim k join r on r.id = k.run_id
+       left join lateral (select verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
+      where k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, 'reading_')`,
+    [team.productId, dates.from, DAYS],
   );
   const families = familiesOf(team.file.team);
   const of = new Map<
     string,
     { family: string; pages: number; shut: number; claims: number; held: number }
   >();
-  for (const p of pages) {
-    const place = placeOf(p.address, families, hostOf(p.own));
+  for (const p of seen) {
+    const place = p.address === null ? null : placeOf(p.address, families, hostOf(p.own));
     const family = families.find((f) => f.places.some((x) => x.key === place?.key))?.name ?? OTHER;
     const row = of.get(family) ?? { family, pages: 0, shut: 0, claims: 0, held: 0 };
     if (p.opened === "content" || p.opened === "part") row.pages += 1;
-    else row.shut += 1;
-    row.claims += p.claims;
+    else if (p.opened !== null) row.shut += 1;
+    row.claims += p.checked;
     row.held += p.held;
     of.set(family, row);
   }
@@ -208,7 +218,8 @@ export async function performanceOf(tx: WorkTx, team: Team) {
         (h) => h.files,
         number,
         true,
-        "Bu dönemde sonuna kadar giden çalışmalar.",
+        "Bu dönemde biten ve dosyası yazılan çalışmalar.",
+        (h) => `${number(h.files)} çalışmanın dosyası yazıldı`,
       ),
       figure(
         "cost",
@@ -217,6 +228,7 @@ export async function performanceOf(tx: WorkTx, team: Team) {
         usd,
         false,
         "Biten çalışmaların toplam maliyeti, biten dosya sayısına bölünür.",
+        (h) => `${usd(h.cost)}, ${number(h.files)} dosya`,
       ),
       figure(
         "held",
@@ -225,14 +237,19 @@ export async function performanceOf(tx: WorkTx, team: Team) {
         percent,
         true,
         "Denetçinin yeniden açtığı bulgulardan kaynağında duranların payı.",
+        (h) => `${number(h.checked)} denetlenen bulgunun ${number(h.held)} tanesi doğrulandı`,
       ),
       figure(
         "agreement",
         "Kararla uyum",
-        (h) => share(h.same, h.decided),
+        (h) => (h.decided < DECISIONS_NEEDED ? null : share(h.same, h.decided)),
         percent,
         true,
         "Ekibin önerisiyle aynı yönde verilen kararların payı.",
+        (h) =>
+          h.decided < DECISIONS_NEEDED
+            ? `${number(h.decided)} karar var, oran için en az ${number(DECISIONS_NEEDED)} gerekir`
+            : `${number(h.decided)} kararın ${number(h.same)} tanesi öneriyle aynı yönde`,
       ),
     ],
     gates: gatesOf(team.file.team).map((g) => {

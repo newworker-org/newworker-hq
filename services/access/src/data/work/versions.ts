@@ -12,6 +12,7 @@ import { toScore } from "../customer/case.js";
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
 import { namesOf } from "./names.js";
+import { wroteFile } from "./runs.js";
 import type { Team } from "./teams.js";
 import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 
@@ -30,8 +31,8 @@ const draftOf = async (tx: WorkTx, team: Team, lock = false): Promise<Draft | nu
 };
 const CHANGED = "Siz çalışırken başka biri taslağı değiştirdi. Sayfayı yenileyip yeniden deneyin.";
 
-function fits(team: Team, patch: WorkPatch, forRun = false): void {
-  const wrong = wrongIn(team.file, patch, { monthUsd: team.monthUsd, forRun });
+function fits({ mostUsd }: WorkTx, team: Team, patch: WorkPatch): void {
+  const wrong = wrongIn(team.file, patch, { monthUsd: team.monthUsd, mostUsd, forRun: false });
   if (wrong.length > 0) throw new WorkRefused("not_possible", wrong.join(" "));
 }
 
@@ -51,13 +52,15 @@ export async function configOf(tx: WorkTx, team: Team): Promise<WorkConfig> {
     tx,
     `select v.id, v.n, v.at, v.who, v.note, v.patch, b.file as before,
             (select count(*)::int from case_run r join team_version x on x.id = r.version_id
-              where r.state = 'done' and r.goal = 'file' and (x.id = v.id or (x.for_run and x.made_from = v.id))) as files
+              where ${wroteFile("r")} and (x.id = v.id or (x.for_run and x.made_from = v.id))) as files
        from team_version v left join team_version b on b.id = v.made_from
       where v.product_id = $1 and not v.for_run order by v.at desc, v.n desc limit 200`,
     [team.productId],
   );
   return {
-    live: settingsOf(team.file, { version: team.version.n, monthUsd: team.monthUsd }),
+    live: settingsOf(team.file, {
+      ...{ version: team.version.n, monthUsd: team.monthUsd, mostUsd: tx.mostUsd },
+    }),
     draft: draft?.patch
       ? {
           ...{ patch: draft.patch, changes: changesOf(team.file, draft.patch), rev: draft.rev },
@@ -81,7 +84,7 @@ export async function saveDraft(
   const now = await draftOf(tx, team, true);
   if (rev !== undefined && rev !== (now?.patch ? now.rev : null))
     throw new WorkRefused("changed_since", CHANGED);
-  if (patch) fits(team, patch);
+  if (patch) fits(tx, team, patch);
   if (!patch && !now?.patch) return;
   await tx.query(
     `insert into team_draft (product_id, customer_id, patch) values ($1, $2, $3::jsonb)
@@ -121,13 +124,18 @@ export async function publish(tx: WorkTx, team: Team, given: { note: string; rev
   if (!now?.patch || now.rev !== given.rev) throw new WorkRefused("changed_since", CHANGED);
   if (changesOf(team.file, now.patch).length === 0)
     throw new WorkRefused("not_possible", "Taslakta bir değişiklik yok.");
-  fits(team, now.patch);
+  fits(tx, team, now.patch);
   await makeVersion(tx, team, { patch: now.patch, note: given.note, forRun: false });
   await saveDraft(tx, team, { patch: null });
 }
 
 /** What leads from the settings in use back to an older version's: the draft a person looks at before they publish it. */
-export async function restore(tx: WorkTx, team: Team, n: number): Promise<void> {
+export async function restore(
+  tx: WorkTx,
+  team: Team,
+  n: number,
+  rev: number | null,
+): Promise<void> {
   const [old] = await rowsOf<{ file: VersionFile }>(
     tx,
     "select file from team_version where product_id = $1 and n = $2 and not for_run",
@@ -135,7 +143,7 @@ export async function restore(tx: WorkTx, team: Team, n: number): Promise<void> 
   );
   if (!old) throw new WorkRefused("not_found");
   if (n === team.version.n) throw new WorkRefused("not_possible", "Bu sürüm zaten kullanımda.");
-  await saveDraft(tx, team, { patch: backTo(team.file, old.file) });
+  await saveDraft(tx, team, { patch: backTo(team.file, old.file), rev });
 }
 
 /** Only what a patch can say. What else an older file had different is ours, and stays as it is now. */
@@ -199,16 +207,24 @@ export function backTo(now: VersionFile, old: VersionFile): WorkPatch {
   return Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as WorkPatch;
 }
 
+const MEANS = [
+  [
+    "one_answer",
+    "“Bir yanıt eksik”: puan sınırın altında, ama yalnız sizin bilebileceğiniz tek bir yanıt onu sınırın üstüne çıkarabilir.",
+  ],
+  ["stopped", "“Durduruldu”: puana bakılmadan, durduran bir kural dosyayı durdurdu."],
+] as const;
+
 /** The draft over every finished case: the same answers and checks, counted again. Nothing is read, paid or written. */
 export async function tryDraft(tx: WorkTx, team: Team) {
   const draft = await draftOf(tx, team);
   if (!draft?.patch) throw new WorkRefused("not_possible", "Denenecek bir taslak yok.");
   const { patch } = draft;
-  fits(team, patch);
+  fits(tx, team, patch);
   const cases = await rowsOf<{ id: string; mode: string; about: Face }>(
     tx,
     `select c.id, c.mode, ${FACE} as about from customer_case c
-      where c.product_id = $1 and exists (select from case_score z where z.case_id = c.id and z.stage = 'file') order by c.no limit 500`,
+      where c.product_id = $1 and exists (select from case_run r where r.case_id = c.id and ${wroteFile("r")}) order by c.no limit 500`,
     [team.productId],
   );
   // Both sides are counted now, by the same day, so only the draft makes a difference.
@@ -225,14 +241,16 @@ export async function tryDraft(tx: WorkTx, team: Team) {
       return { value: scored.proven, outcome: scored.outcome };
     };
     const [before, after] = [await count(team.file), await count(next)];
-    if (before.value !== after.value || before.outcome !== after.outcome)
-      moved.push({ about: c.about, before, after });
+    // A number that moves and leads to the same place changes nothing a person would do.
+    if (before.outcome !== after.outcome) moved.push({ about: c.about, before, after });
   }
-  const crosses = (m: (typeof moved)[number]) => (m.before.outcome === m.after.outcome ? 1 : 0);
   return {
     cases: cases.length,
-    moved: moved.toSorted((x, y) => crosses(x) - crosses(y) || x.about.no - y.about.no),
+    moved: moved.toSorted((x, y) => x.about.no - y.about.no),
     notCounted: notCounted(patch),
+    means: MEANS.filter(([o]) =>
+      moved.some((m) => m.before.outcome === o || m.after.outcome === o),
+    ).map(([, says]) => says),
   };
 }
 

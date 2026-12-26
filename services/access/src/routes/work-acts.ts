@@ -7,11 +7,13 @@ import {
   WORK_MEMORY_STATES,
   workAnswer,
   workApprovals,
+  workCase,
   workCatalogue,
   workConfig,
   workConnections,
   workDraftIn,
   workInvite,
+  workInvited,
   workMemory,
   workMemoryChange,
   workMemoryIn,
@@ -30,14 +32,15 @@ import {
 } from "@hq/contracts";
 import type { Context } from "hono";
 import { z } from "zod";
-import { answerAsk, carryOn, stopRun } from "../data/work/answer.js";
+import { answerAsk, carryOn, refute, stopRun, undo } from "../data/work/answer.js";
 import { answered, waiting } from "../data/work/approvals.js";
+import { wholeCase } from "../data/work/case.js";
+import { caseRow } from "../data/work/facts.js";
 import { addMemory, changeMemory, memoryOf } from "../data/work/memory.js";
 import {
   catalogueOf,
   connectionsOf,
   peopleOf,
-  readyToStart,
   setupOf,
   setupStep,
   systemOf,
@@ -84,6 +87,24 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
     await inside(c, (tx) => answerAsk(tx, param(c, "id"), body), DECIDER);
     return c.json(await inside(c, approvals));
   });
+  api.post("/approvals/:id/undo", async (c) => {
+    await inside(c, (tx) => undo(tx, param(c, "id")), DECIDER);
+    return c.json(await inside(c, approvals));
+  });
+  api.post("/teams/:team/cases/:no/claims/:claim/refute", async (c) => {
+    const { why } = await given(c, z.strictObject({ why: z.string().trim().min(3).max(500) }));
+    const page = await inside(
+      c,
+      async (tx) => {
+        const team = teamOf(tx, param(c, "team"));
+        const row = await caseRow(tx, team, param(c, "no"));
+        await refute(tx, row.id, param(c, "claim"), why);
+        return wholeCase(tx, team, await caseRow(tx, team, param(c, "no")));
+      },
+      DECIDER,
+    );
+    return c.json(workCase.parse(page));
+  });
   for (const [path, act] of [
     ["stop", stopRun],
     ["go-on", carryOn],
@@ -114,7 +135,6 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
       c,
       async (tx) => {
         const team = teamOf(tx, param(c, "team"));
-        await readyToStart(tx);
         return start(tx, team, body, platform.caseRuns ?? null);
       },
       DECIDER,
@@ -136,9 +156,15 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
     const body = await given(c, workDraftIn);
     return change(c, (tx, team) => saveDraft(tx, team, body));
   });
-  api.delete(`${config}/draft`, (c) =>
-    change(c, (tx, team) => saveDraft(tx, team, { patch: null })),
-  );
+  /** The draft the person saw: its number, or nothing when none was open. */
+  const seen = (c: WorkContext) => {
+    const { rev } = askedIn(c, z.object({ rev: z.coerce.number().int().min(1).optional() }));
+    return rev ?? null;
+  };
+  api.delete(`${config}/draft`, (c) => {
+    const rev = seen(c);
+    return change(c, (tx, team) => saveDraft(tx, team, { patch: null, rev }));
+  });
   api.post(`${config}/try`, async (c) => {
     const tried = await inside(c, (tx) => tryDraft(tx, teamOf(tx, param(c, "team"))), {
       needs: "manager",
@@ -151,7 +177,8 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
   });
   api.post(`${config}/restore/:n`, async (c) => {
     const n = /^[1-9]\d{0,8}$/.test(param(c, "n")) ? Number(param(c, "n")) : 0;
-    return change(c, (tx, team) => restore(tx, team, n));
+    const rev = seen(c);
+    return change(c, (tx, team) => restore(tx, team, n, rev));
   });
   api.get("/teams/:team/performance", async (c) =>
     c.json(
@@ -222,11 +249,21 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
       ]),
     ).catch(notInvited);
     const people = await inside(c, peopleOf);
-    await sendInvitation(platform, {
+    const mail = await sendInvitation(platform, {
       ...{ to: email, company: made?.company ?? "", link: invitationLink(c, token) },
       inviter: people.people.find((p) => p.id === me)?.name ?? "",
     });
-    return c.json(workPeople.parse(people), 201);
+    return c.json(workInvited.parse({ ...people, sent: mail === "sent" }), 201);
+  });
+  api.post("/people/invite/:id/withdraw", async (c) => {
+    const id = param(c, "id");
+    await inside(c, async () => {}, { needs: "manager" });
+    if (!z.uuid().safeParse(id).success) throw new WorkRefused("not_found");
+    const [done] = await atDoor(platform.db, c.get("who").sessionId, (tx) =>
+      tx.query<{ ok: boolean }>("select work_invite_withdraw($1) as ok", [id]),
+    );
+    if (!done?.ok) throw new WorkRefused("not_found");
+    return c.json(workPeople.parse(await inside(c, peopleOf)));
   });
   api.post("/people/:id/role", async (c) => {
     const { role } = await given(c, z.object({ role: workRole }).strict());
@@ -241,7 +278,11 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
       );
     const [done] = await atDoor(platform.db, c.get("who").sessionId, (tx) =>
       tx.query<{ ok: boolean }>("select work_role_change($1, $2) as ok", [id, role]),
-    );
+    ).catch((cause: unknown) => {
+      // Somebody took their own right away at the same moment.
+      if ((cause as { code?: string } | null)?.code === "42501") throw new WorkRefused("not_yours");
+      throw cause;
+    });
     if (!done?.ok) throw new WorkRefused("not_found");
     return c.json(workPeople.parse(await inside(c, peopleOf)));
   });
@@ -249,7 +290,9 @@ export function workActs({ api, platform, inside }: WorkDoor): void {
 
 /** Why an address was not invited, in words that say nothing about other companies. */
 function notInvited(cause: unknown): never {
-  const { code } = (cause ?? {}) as { code?: string };
+  const { code, constraint } = (cause ?? {}) as { code?: string; constraint?: string };
+  if (constraint === "work_invite_day")
+    throw new WorkRefused("too_many", "Bir günde en çok 20 davet gönderilebilir. Yarın deneyin.");
   if (code === "23505") throw new WorkRefused("not_possible", "Bu kişinin açık bir daveti var.");
   if (code === "23514")
     throw new WorkRefused("not_possible", "Bu adres davet edilemiyor. Zaten girişi olabilir.");

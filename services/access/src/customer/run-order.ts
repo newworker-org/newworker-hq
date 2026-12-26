@@ -13,6 +13,8 @@ export type RunOffer = {
   searchPriced: string;
   /** The highest limit one order may ask for, in dollars. */
   limitUsdMost: number;
+  /** So many days what was said in a run is kept (config/pages.yaml). */
+  wordsDays?: number;
 };
 /** The words of an order. Left out: a run to the finished file, at the usual depth, with the team's own lookups. */
 export type TypedOrder = Partial<

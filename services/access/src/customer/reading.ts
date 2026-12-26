@@ -64,6 +64,12 @@ export function peopleNamed(
 export const nameWithin = (texts: readonly string[], named: ReturnType<typeof peopleNamed>) =>
   named.find((n) => texts.some((t) => hasName(t, n.name)));
 
+/** Who does a step, and by when: "Müşteri direktörü; bu hafta". */
+export function stepOf(because: string | null): { who: string; when: string } | null {
+  const [who, when, ...more] = (because ?? "").split(";").map((t) => t.trim());
+  return who && when && more.length === 0 ? { who, when: when.replace(/\.$/, "") } : null;
+}
+
 /** What must hold between a writer's file, the team's version and the claims of the case. */
 export function readingFaults(
   file: ReadingFile,
@@ -79,6 +85,7 @@ export function readingFaults(
   const partOf = new Map(team.questions.map((q) => [q.key, q.part]));
   const means = new Set([...parts.keys()].map((k) => MEANS + k));
   const named = peopleNamed(claims, team);
+  const steps = new Set(team.front?.brief?.steps ?? []);
 
   const seen = new Set<string>();
   for (const l of file.lines) {
@@ -97,6 +104,8 @@ export function readingFaults(
     }
     if (mine.length > 0 && mine.every((c) => c.mark === "guess"))
       say(`${l.about}: it rests on guesses alone`);
+    if (steps.has(l.about) && stepOf(l.because) === null)
+      say(`${l.about}: "because" of a step is who does it, a semicolon, and by when`);
     if (parts.has(l.about) && !mine.some((c) => partOf.get(c.question) === l.about))
       say(`${l.about}: none of its claims belongs to this part`);
     const known = l.profile.flatMap((k) => {

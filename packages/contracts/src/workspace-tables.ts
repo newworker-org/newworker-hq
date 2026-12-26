@@ -43,6 +43,8 @@ export const teamDraft = z.object({
 });
 
 /** A gate at which a run stopped to ask a person, and what they said. */
+/** Why a gate asks: it is set to, a repair was not enough, or there was nothing to measure. */
+export const WORK_GATE_BECAUSE = ["set", "repaired", "unmeasured"] as const;
 export const workGateRow = z.object({
   id: uuid,
   customer_id: uuid,
@@ -58,6 +60,9 @@ export const workGateRow = z.object({
   at: timestamp,
   answered_by: text.nullable(),
   answered_at: timestamp.nullable(),
+  /** Whether what the gate checks held when it asked, and why it asked. Null: a row from before (0116). */
+  held: z.boolean().nullable(),
+  because: z.enum(WORK_GATE_BECAUSE).nullable(),
 });
 
 /** What the teams of a workspace know and follow. Its words may go with an erase of a person. */
@@ -149,6 +154,7 @@ export const WORK_CHECKED_VALUES = {
   "hub_invitation.work_role": WORK_ROLES,
   "company_logo.type": COMPANY_LOGO_TYPES,
   "work_gate.state": WORK_GATE_STATES,
+  "work_gate.because": WORK_GATE_BECAUSE,
   "work_memory.kind": WORK_MEMORY_KINDS,
   "work_memory.state": WORK_MEMORY_STATES,
   "work_memory_change.state": WORK_MEMORY_STATES,

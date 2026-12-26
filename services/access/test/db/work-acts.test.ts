@@ -4,8 +4,9 @@
 import type { WorkApproval, WorkConfig, WorkPatch } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODELS } from "../../../../scripts/demo/world.js";
+import { readRunOffer } from "../../src/case-run/config.js";
 import { asOwner } from "./support.js";
-import { agency, DERYA, KEREM, NIL, ORHAN, TEAM } from "./work-support.js";
+import { agency, DERYA, KEREM, NIL, ORHAN, TEAM, workRole } from "./work-support.js";
 
 let h: Awaited<ReturnType<typeof agency>>;
 let manager = "";
@@ -15,8 +16,8 @@ let viewer = "";
 beforeAll(async () => {
   h = await agency();
   h.platform.caseRuns = {
-    setups: { a: MODELS },
-    ...{ searchPriced: "2026-12-25", limitUsdMost: 100, missing: null },
+    // The real configuration, so a limit that no run may have is refused here too.
+    ...{ ...readRunOffer(), setups: { a: MODELS }, missing: null },
   };
   manager = (await h.enter(DERYA)).cookie;
   decider = (await h.enter(KEREM)).cookie;
@@ -78,7 +79,7 @@ describe("an answer", () => {
     expect(answered[0]).toMatchObject({ kind: "decision", reason: "Tanıdığımız biri var." });
     const [row] = await owner(
       "select state, who, reason from case_state where case_id = $1 and until is null",
-      [d.id.slice("decision.".length)],
+      [d.id.split(".")[1]],
     );
     expect(row).toMatchObject({ state: "gorusmede", reason: "Tanıdığımız biri var." });
     expect(String(row?.who)).toMatch(/^theirs:/);
@@ -95,7 +96,7 @@ describe("an answer", () => {
 
   it("to a question changes the score and moves the case", async () => {
     const q = await open("answer");
-    const caseId = q.id.slice("answer.".length);
+    const caseId = q.id.split(".")[1];
     const [before] = await owner("select max(n) as n from case_score where case_id = $1", [caseId]);
     const main = q.options[0]?.key;
     const reply = await answer(q.id, { option: main, text: "Evet, bütçeleri var." });
@@ -128,13 +129,13 @@ describe("an answer", () => {
     expect(low.json.line).toContain("yüksek olmalı");
     const high = await answer(l.id, { option: "raise", usd: 999 }, manager);
     expect(high.json.error).toBe("over_limit");
-    const reply = await answer(l.id, { option: "raise", usd: 12 }, manager);
+    const reply = await answer(l.id, { option: "raise", usd: 9 }, manager);
     expect(reply.status, reply.text).toBe(200);
     const [run] = await owner(
       "select state, limit_usd::float8 as usd from case_run where id = $1",
       [l.run?.id],
     );
-    expect(run).toEqual({ state: "waiting", usd: 12 });
+    expect(run).toEqual({ state: "waiting", usd: 9 });
   });
 
   it("to a proposed line of the memory can put it right first", async () => {
@@ -144,6 +145,118 @@ describe("an answer", () => {
     const { rows } = await ok("GET", "/memory?q=pazarlama%20müdürünü", viewer);
     expect(rows[0]).toMatchObject({ text, state: "active" });
     expect(rows[0].history).toHaveLength(2);
+  });
+});
+
+describe("what an outside look found", () => {
+  it("an answer lands only on the question that was seen", async () => {
+    const { open: all } = await ok("GET", "/approvals", manager);
+    for (const a of all as WorkApproval[]) {
+      if (a.kind === "gate" || a.kind === "memory") continue;
+      const [kind, row] = a.id.split(".");
+      const other = await answer(
+        `${kind}.${row}.baska_soru`,
+        { option: a.options[0]?.key },
+        manager,
+      );
+      expect([kind, other.status, other.json.error]).toEqual([kind, 409, "already_answered"]);
+    }
+  });
+
+  it("a gate's approver is the only one who answers, and nobody else counts it", async () => {
+    const { open: all } = await ok("GET", "/approvals", decider);
+    const theirs = (all as WorkApproval[]).filter((a) => !a.mine);
+    for (const a of theirs) expect(a.who).toBe("Yönetici");
+    const frame = await ok("GET", "/frame", decider);
+    expect(frame.waits).toBe(all.length - theirs.length);
+    expect((await ok("GET", "/frame", viewer)).waits).toBe(0);
+    expect((await ok("GET", "/home", viewer)).waits).toEqual([]);
+    const d = (all as WorkApproval[]).find((a) => a.kind === "decision");
+    if (!d) return;
+    await owner("alter table team_version disable trigger user");
+    const set = (to: string) =>
+      owner(
+        `update team_version v set file = jsonb_set(v.file, '{team,gates}', (select jsonb_agg(case when g ->> 'key' = 'score' then g || jsonb_build_object('approver', $1::text) else g end) from jsonb_array_elements(v.file #> '{team,gates}') g))
+          where jsonb_typeof(v.file #> '{team,gates}') = 'array'`,
+        [to],
+      );
+    await set("manager");
+    const no = await answer(d.id, { option: "gorus" });
+    expect([no.status, no.json.error]).toEqual([403, "not_yours"]);
+    await set("decider");
+    await owner("alter table team_version enable trigger user");
+  });
+
+  it("a finding a person calls wrong stops counting, and the score is made again", async () => {
+    const list = await ok("GET", `${TEAM}/cases`, viewer);
+    for (const c of list.rows as { no: number }[]) {
+      const { claims } = await ok("GET", `${TEAM}/cases/${c.no}/claims`, viewer);
+      const one = claims.find(
+        (k: { check: string; carries: string[]; mark: string }) =>
+          k.check === "holds" && k.mark === "sourced" && k.carries.length > 0,
+      );
+      const before = await ok("GET", `${TEAM}/cases/${c.no}`, viewer);
+      if (!one || !before.score) continue;
+      const path = `${TEAM}/cases/${c.no}/claims/${one.no}/refute`;
+      const why = "Bu bilgi geçen yıl değişti.";
+      const no = await send("POST", path, viewer, { why });
+      expect([no.status, no.json.error]).toEqual([403, "not_yours"]);
+      const reply = await send("POST", path, decider, { why });
+      if (reply.json.error === "not_possible") continue; // what a person said is put right by another answer
+      expect(reply.status, reply.text).toBe(200);
+      expect(reply.json.score.value).toBeLessThan(before.score.value);
+      const after = await ok("GET", `${TEAM}/cases/${c.no}/claims`, viewer);
+      const same = after.claims.find((k: { no: number }) => k.no === one.no);
+      expect(same.check).toBe("does_not_hold");
+      expect(same.because).toContain(why);
+      const log = await ok("GET", `${TEAM}/cases/${c.no}/log`, viewer);
+      expect(log.rows.map((r: { line: string }) => r.line).join()).toContain(
+        "yanlış olduğunu bildirdi",
+      );
+      expect((await send("POST", path, decider, { why })).json.error).toBe("already_answered");
+      return;
+    }
+    throw new Error("no finding of the demo carries a point");
+  });
+
+  it("a decision can be taken back by who gave it, through the history", async () => {
+    const { answered } = await ok("GET", "/approvals", decider);
+    const last = answered.find((a: { undoUntil: string | null }) => a.undoUntil);
+    expect(last).toBeDefined();
+    expect(last.effect).toContain("durumuna geçti");
+    const other = await send("POST", `/approvals/${last.id}/undo`, manager);
+    expect(other.json.error).toBe("not_yours");
+    const back = await ok("POST", `/approvals/${last.id}/undo`, decider);
+    const again = back.open.find(
+      (a: WorkApproval) => a.kind === "decision" && a.about?.no === last.about.no,
+    );
+    expect(again).toBeDefined();
+    const row = back.answered.find((a: { id: string }) => a.id === last.id);
+    expect([row.undoUntil, row.effect.includes("geri alındı")]).toEqual([null, true]);
+    const twice = await send("POST", `/approvals/${last.id}/undo`, decider);
+    expect(twice.json.error).toBe("not_possible");
+  });
+
+  it("a gate nobody answered in time asks no more, and a new run may start", async () => {
+    const [g] = await owner(
+      `select g.run_id as run, g.case_id as case, g.customer_id as customer from work_gate g where g.state = 'open' limit 1`,
+    );
+    if (!g) return;
+    const { inCustomer } = await import("../../src/data/customer/tx.js");
+    const { forgetTalks } = await import("../../src/data/customer/runs.js");
+    const later = new Date(Date.now() + 400 * 86_400_000);
+    await inCustomer(h.pool, String(g.customer), "rule:page_words", (tx) =>
+      forgetTalks(tx, 30, later),
+    );
+    const [r] = await owner("select state, reason, has_words from case_run where id = $1", [g.run]);
+    const [w] = await owner(
+      "select state, reason from work_gate where run_id = $1 order by at desc limit 1",
+      [g.run],
+    );
+    if (r?.has_words === false) {
+      expect(r).toMatchObject({ state: "stopped", reason: "words_gone" });
+      expect(w).toMatchObject({ state: "withdrawn" });
+    }
   });
 });
 
@@ -236,9 +349,11 @@ describe("a start", () => {
   it("stays inside the month, the lists and the locks", async () => {
     const refused = async (body: object) =>
       (await send("POST", `${TEAM}/runs`, decider, body)).json;
-    expect((await refused(plan([fresh("Örnek Pahalı")], { limits: { runUsd: 119 } }))).error).toBe(
-      "over_limit",
-    );
+    // The same sentence stops the plan and the start, and it is the number of config/case-run.yaml.
+    const dear = plan([fresh("Örnek Pahalı")], { limits: { runUsd: 11 } });
+    expect((await refused(dear)).line).toContain("en çok 10,00 $");
+    const told = await ok("POST", `${TEAM}/plan`, decider, dear);
+    expect(told.notes.find((n: { kind: string }) => n.kind === "stops").text).toContain("10,00 $");
     expect(
       (await refused(plan([fresh("Örnek Kilit")], { gates: { scope: { onFail: "ask" } } }))).line,
     ).toContain("sabittir");
@@ -305,7 +420,14 @@ describe("the settings", () => {
 
     const back = await ok("POST", `${TEAM}/config/restore/${live.version}`, manager);
     expect(back.draft.patch).toEqual({ line: 65 });
-    expect((await ok("DELETE", `${TEAM}/config/draft`, manager)).draft).toBeNull();
+    expect((await send("DELETE", `${TEAM}/config/draft`, manager)).json.error).toBe(
+      "changed_since",
+    );
+    const { rev } = back.draft;
+    expect((await ok("DELETE", `${TEAM}/config/draft?rev=${rev}`, manager)).draft).toBeNull();
+    const { rows } = await ok("GET", "/log?q=", manager);
+    // The version tells that its draft was published. Only a draft that was thrown away is a line of its own.
+    expect(rows.filter((r: { line: string }) => r.line.includes("taslağı sildi"))).toHaveLength(1);
   });
 });
 
@@ -389,9 +511,15 @@ describe("the pages around the teams", () => {
     expect(made.invited).toEqual([
       expect.objectContaining({ email: invited.email, role: "viewer" }),
     ]);
-    expect((await send("POST", "/people/invite", manager, invited)).json.error).toBe(
-      "not_possible",
-    );
+    expect(made.sent).toBe(true);
+    // A second one takes the place of the first, and a manager can take it back.
+    const second = await ok("POST", "/people/invite", manager, { ...invited, role: "decider" });
+    expect(second.invited).toHaveLength(1);
+    expect(second.invited[0]).toMatchObject({ role: "decider" });
+    const gone = `/people/invite/${second.invited[0].id}/withdraw`;
+    expect((await send("POST", gone, decider)).json.error).toBe("not_yours");
+    expect((await ok("POST", gone, manager)).invited).toEqual([]);
+    expect((await send("POST", gone, manager)).json.error).toBe("not_found");
     const { people } = await ok("GET", "/people", manager);
     const me = people.find((p: { you: boolean }) => p.you);
     const nil = people.find((p: { role: string }) => p.role === "viewer");
@@ -417,5 +545,24 @@ describe("the pages around the teams", () => {
     expect((await ok("POST", "/setup/people", manager)).done).toBe(false);
     await ok("POST", `${TEAM}/runs`, decider, body);
     expect((await ok("POST", "/setup/first_run", manager)).done).toBe(true);
+  });
+});
+
+describe("at the very end, because it signs people out", () => {
+  it("two managers who take each other's role at once leave one of them", async () => {
+    const { people } = await ok("GET", "/people", manager);
+    const kerem = people.find((p: { email: string }) => p.email === KEREM);
+    const me = people.find((p: { you: boolean }) => p.you);
+    await workRole(KEREM, "manager");
+    const both = await Promise.all([
+      send("POST", `/people/${kerem.id}/role`, manager, { role: "viewer" }),
+      send("POST", `/people/${me.id}/role`, decider, { role: "viewer" }),
+    ]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    const [n] = await owner(
+      "select count(*)::int as n from customer_access where until is null and work_role = 'manager' and customer_id = (select customer_id from customer_person where id = $1)",
+      [me.id],
+    );
+    expect(n?.n).toBe(1);
   });
 });

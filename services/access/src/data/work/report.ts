@@ -6,12 +6,26 @@ import { MEANS } from "../../customer/reading.js";
 import { WORDS } from "../../customer/work/words.js";
 import { adviceOf, briefOf, claimsShown, hasReport, scoreFace } from "./case.js";
 import { FACE } from "./faces.js";
-import { type CaseRow, type ClaimRow, type Face, factsOf, holds } from "./facts.js";
+import {
+  type CaseRow,
+  type ClaimRow,
+  type Face,
+  FOUND,
+  factsOf,
+  findingsOf,
+  holds,
+  nosOf,
+  pagesOf,
+} from "./facts.js";
+import { WORKED_MS, wroteFile } from "./runs.js";
 import { refOf, type Team } from "./teams.js";
 import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 
 /** A finding with a day stands in its part's table: three of them are a story, one is a sentence. */
 const TABLE_FROM = 3;
+/** A guess whose ground holds, and an unknown, are said as what they are. */
+const standsAsSaid = (c: ClaimRow) =>
+  c.verdict !== "does_not_hold" && (c.mark !== "guess" || c.grounded);
 const inTurkish = (day: string | null) => (day ? day.split("-").reverse().join(".") : "");
 
 /** Other companies, one row each: what is known of it, since when, and where it stands. */
@@ -37,11 +51,24 @@ export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
   const file = team.file.team;
   const score = f.scores.findLast((z) => z.stage === "file");
   const brief = briefOf(f);
-  const stands = f.claims.filter(
-    (c) => c.verdict !== "does_not_hold" && c.verdict !== "cannot_open",
-  );
+  // A fact stands here only when it held in its check, or when a person of the company said it.
+  const stands = f.claims.filter((c) => (c.mark === "sourced" ? holds(c) : standsAsSaid(c)));
   const partOf = new Map(file.questions.map((q) => [q.key, q.part]));
-  const line = (c: ClaimRow) => ({ text: c.text, claims: [c.no], mark: c.mark });
+  const used = new Set(stands.map((c) => c.id));
+  const line = (c: ClaimRow) => {
+    // Two findings that say the opposite: whoever reads one hears of the other.
+    const other = f.ties.flatMap((t) =>
+      t.kind !== "conflicts" || (t.from_claim !== c.id && t.to_claim !== c.id)
+        ? []
+        : [t.from_claim === c.id ? t.to_claim : t.from_claim],
+    );
+    const nos = nosOf(
+      f,
+      other.filter((id) => used.has(id)),
+    );
+    const says = nos.length > 0 ? ` Başka bir bulgu bununla çelişiyor: ${nos.join(", ")}.` : "";
+    return { text: `${c.text}${says}`, claims: [c.no, ...nos], mark: c.mark };
+  };
   /** The questions about other companies: their claims stand side by side, one row for each company. */
   const compared = new Set(file.questions.filter((q) => q.compares).map((q) => q.key));
   const events = new Map(file.events.map((e) => [e.key, e.name]));
@@ -101,18 +128,14 @@ export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
     ended: string;
   }>(
     tx,
-    `select r.no, v.n as version, coalesce(r.ended_at, r.at) as ended, (extract(epoch from r.ended_at - r.started_at) * 1000)::bigint as ms,
+    `select r.no, v.n as version, coalesce(r.ended_at, r.at) as ended, ${WORKED_MS} as ms,
             (select coalesce(sum(s.cost_usd), 0)::float8 from case_step s where s.run_id = r.id) as cost
        from case_run r join team_version v on v.id = r.version_id where r.case_id = $1 and r.started_at is not null order by r.at`,
     [row.id],
   );
   const last = runs.at(-1);
   const asked = askedOf(file).filter((q) => isAsked(q.depth, "standard"));
-  const sourced = f.every.filter((c) => c.mark === "sourced");
-  const read = new Set(
-    f.pages.filter((p) => p.opened === "content" || p.opened === "part").map((p) => p.address),
-  );
-  const shut = new Set(f.pages.map((p) => p.address).filter((a) => !read.has(a)));
+  const [found, pages] = [findingsOf(f.every), pagesOf(f)];
   return {
     ...{ about: row.face, team: refOf(team), title: `${row.face.name}: ${file.words.team}` },
     ...{ at: last?.ended ?? score?.at ?? row.at, version: last?.version ?? team.version.n },
@@ -131,8 +154,8 @@ export async function reportOf(tx: WorkTx, team: Team, row: CaseRow) {
       answered: asked.filter((q) =>
         f.claims.some((c) => c.question === q.key && c.mark === "sourced" && holds(c)),
       ).length,
-      ...{ pagesRead: read.size, pagesShut: shut.size, claims: f.every.length },
-      held: sourced.filter(holds).length,
+      ...{ pagesRead: pages.read, pagesShut: pages.shut },
+      ...{ claims: found.checked, held: found.held },
       costUsd: Math.round(runs.reduce((n, r) => n + r.cost, 0) * 100) / 100,
       ms: runs.reduce((n, r) => n + (r.ms ?? 0), 0),
     },
@@ -164,15 +187,13 @@ export async function outputsOf(tx: WorkTx, team: Team) {
     result: string | null;
   }>(
     tx,
-    `select ${FACE} as about, z.outcome, z.at, v.n as version, r.no, n.claims, n.held, d.state, d.result,
+    `select ${FACE} as about, z.outcome, z.at, v.n as version, r.no, n.checked as claims, n.held, d.state, d.result,
             (select k.text from case_claim k where k.case_id = c.id and k.question = $2 and k.erased_at is null order by k.no desc limit 1) as verdict
        from customer_case c
        join lateral (select outcome, run_id, at from case_score where case_id = c.id and stage = 'file' order by n desc limit 1) z on true
-       join lateral (select x.no, x.version_id from case_run x where x.case_id = c.id and x.goal = 'file' and x.state = 'done' order by x.at desc limit 1) r on true
+       join lateral (select x.no, x.version_id from case_run x where x.case_id = c.id and ${wroteFile("x")} order by x.at desc limit 1) r on true
        join team_version v on v.id = r.version_id
-       left join lateral (select count(*)::int as claims, count(*) filter (where h.verdict = 'holds')::int as held
-                            from case_claim k left join lateral (select verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
-                           where k.case_id = c.id and not starts_with(k.question, 'reading_')) n on true
+       left join lateral (${FOUND}) n on true
        left join lateral (select s.state, s.result from case_state s where s.case_id = c.id and s.because = 'person' order by s.at desc limit 1) d on true
       where c.product_id = $1 and exists (select from case_claim k where k.case_id = c.id and starts_with(k.question, 'reading_') and k.erased_at is null)
       order by z.at desc limit 500`,

@@ -118,7 +118,14 @@ export function workRoutes(platform: Platform, data: Data) {
   });
 
   const inside: WorkDoor["inside"] = (c, run, how = {}) =>
-    inWorkspace(platform.db, c.get("who").sessionId, how, run);
+    inWorkspace(
+      ...([
+        platform.db,
+        c.get("who").sessionId,
+        { ...how, offer: platform.caseRuns },
+        run,
+      ] as const),
+    );
   /** A page of one team. The key is the address's own word. */
   const inTeam = <T>(c: WorkContext, run: (tx: WorkTx, team: Team) => Promise<T>) =>
     inside(c, (tx) => run(tx, teamOf(tx, c.req.param("team") ?? "")));
@@ -131,9 +138,6 @@ export function workRoutes(platform: Platform, data: Data) {
     return c.json(
       workFrame.parse({
         ...{ ...found, person: { ...found.person, email: person.email } },
-        products: found.products.map((one) =>
-          one.key === "newengine" && place?.panel ? { ...one, active: true } : one,
-        ),
         sides: { hub: place?.hub ?? false, panel: Boolean(place?.panel) },
       }),
     );
@@ -171,7 +175,10 @@ export function workRoutes(platform: Platform, data: Data) {
   api.get("/teams/:team", async (c) => c.json(workTeam.parse(await inTeam(c, teamPage))));
   api.get("/teams/:team/settings", async (c) => {
     const found = await inTeam(c, async (_, t) =>
-      settingsOf(t.file, { version: t.version.n, monthUsd: t.monthUsd }),
+      settingsOf(t.file, {
+        ...{ version: t.version.n, monthUsd: t.monthUsd },
+        mostUsd: platform.caseRuns?.limitUsdMost ?? null,
+      }),
     );
     return c.json(workSettings.parse(found));
   });

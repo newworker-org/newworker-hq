@@ -55,7 +55,8 @@ function viewsOf(c: RunCase): RunPart[] {
 }
 
 const saidIn = (s: StepSaid) => (s.message ?? {}) as Said;
-const isDone = (s: StepSaid) => s.state === "ok" && saidIn(s).done === true;
+/** A view that could not be had is behind the run too: its step says "skipped". */
+const isDone = (s: StepSaid) => s.state !== "failed" && saidIn(s).done === true;
 
 export function whatNext(
   goal: "card" | "file",
@@ -159,7 +160,10 @@ export function gateDue(
     if (gate.locked || ELSEWHERE.has(gate.key) || settled.has(gate.key)) continue;
     // What the checker threw out goes back to the researcher first. A gate that does not ask for that is read before it.
     const early = isRepair && gate.after === STAGE.check && gate.on_fail !== "repair";
-    if ((!early && !behind.includes(gate.after)) || !did(BEHIND[gate.after])) continue;
+    // Where nothing was found there was nothing to check. The gate behind the check stands there all the same.
+    const wasThere =
+      did(BEHIND[gate.after]) || (gate.after === STAGE.check && !isRepair && did("gather"));
+    if ((!early && !behind.includes(gate.after)) || !wasThere) continue;
     const part = { [STAGE.gather]: "gather", [STAGE.score]: "write" }[gate.after] ?? null;
     const isDoneTwice = steps.some(
       (s) => saidIn(s).gate === gate.key && saidIn(s).gateSaid === "repair",

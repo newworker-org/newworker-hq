@@ -17,7 +17,13 @@ export type WorkTx = CustomerTx & {
   readonly me: Me;
   readonly company: { name: string; timeZone: string; today: string; monthStart: string };
   readonly teams: readonly Team[];
+  /** The most one run may ever cost, from config/case-run.yaml. Null: no run starts from this program. */
+  readonly mostUsd: number | null;
+  /** So many days the words of a run are kept (config/pages.yaml). After them it can't go on. */
+  readonly wordsDays: number | null;
 };
+/** What this program knows from its configuration, for every call. */
+export type Offered = { limitUsdMost: number; wordsDays?: number | undefined };
 
 /** What a call is refused with. "line" is a sentence for the person, where there is something they can do. */
 export class WorkRefused extends Error {
@@ -63,7 +69,7 @@ async function door(pool: DbPool, sessionId: string): Promise<(Me & { customer: 
 export async function inWorkspace<T>(
   pool: DbPool,
   sessionId: string,
-  how: { needs?: WorkRole; writes?: boolean },
+  how: { needs?: WorkRole; writes?: boolean; offer?: Offered | null | undefined },
   run: (tx: WorkTx) => Promise<T>,
 ): Promise<T> {
   const found = await door(pool, sessionId);
@@ -83,7 +89,10 @@ export async function inWorkspace<T>(
     if (!company) throw new WorkRefused("not_open");
     const { name, timeZone, today, monthStart } = company;
     const teams = await loadTeams(tx);
-    return run({ ...tx, me, company: { name, timeZone, today, monthStart }, teams });
+    return run({
+      ...{ ...tx, me, company: { name, timeZone, today, monthStart }, teams },
+      ...{ mostUsd: how.offer?.limitUsdMost ?? null, wordsDays: how.offer?.wordsDays ?? null },
+    });
   });
 }
 

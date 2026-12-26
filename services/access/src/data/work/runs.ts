@@ -5,7 +5,7 @@ import type { WorkRunStage } from "@hq/contracts";
 import { gatesOf } from "../../customer/work/gates.js";
 import { number, usd, WORDS, whyRun } from "../../customer/work/words.js";
 import { FACE } from "./faces.js";
-import { caseRow, type Face, factsOf } from "./facts.js";
+import { caseRow, type Face, factsOf, findingsOf } from "./facts.js";
 import { type Measured, measured } from "./gates.js";
 import { type NameOf, namesOf } from "./names.js";
 import type { Team } from "./teams.js";
@@ -42,18 +42,39 @@ export type RunRow = {
   gate: string | null;
   /** The newest of its case, and the case takes work: a run at its limit still asks. */
   asks_money: boolean;
+  /** What was said in it is still there, so it can go on. */
+  has_words: boolean;
+  /** It left a file: the writer's lines. One that ended without them is no finished file in any count. */
+  wrote: boolean;
 };
 
 /** A team whose file says "stop" at the limit asks nobody: its run is over. */
 export const ASKS_AT_LIMIT = `not exists (select from team_version v where v.id = r.version_id and v.file #>> '{team,limits,on_limit}' = 'stop')`;
 
+/**
+ * How long a run worked, in milliseconds: from step to step. A gap longer than ten minutes, and longer than the step that
+ * ends it, is a person who had not answered yet, a switch or a service that was off, and counts for nothing.
+ */
+const GAP = `case when s.at - coalesce(lag(s.at) over (order by s.n), r.started_at) <= greatest(interval '10 minutes', coalesce(s.ms, 0) * interval '1.5 milliseconds')
+    then greatest(s.at - coalesce(lag(s.at) over (order by s.n), r.started_at), interval '0') else coalesce(s.ms, 0) * interval '1 millisecond' end`;
+export const WORKED_MS = `(select (extract(epoch from sum(g.gap)) * 1000)::bigint from (select ${GAP} as gap from case_step s where s.run_id = r.id) g)`;
+
+/** The writer's lines are what makes a run a finished file. "r": the name of the run in the query around it. */
+const WROTE = (
+  r: string,
+) => `exists (select from case_claim w join team_version y on y.id = ${r}.version_id
+     where w.run_id = ${r}.id and starts_with(w.question, 'reading_')
+       and exists (select from jsonb_array_elements(y.file #> '{team,agents}') a where a ->> 'job' = 'case_write' and w.who = 'agent:' || (a ->> 'key')))`;
+export const wroteFile = (r: string) =>
+  `${r}.state = 'done' and ${r}.goal = 'file' and ${WROTE(r)}`;
+
 const RUN = `select r.id, r.no, c.product_id, r.case_id, c.no as case_no, ${FACE} as about, r.goal, r.state, r.reason, r.detail, r.limit_usd::float8 as limit, r.who, r.at,
     r.started_at as started, r.ended_at as ended,
-    (extract(epoch from coalesce(r.ended_at, case when r.state = 'running' then now() end) - r.started_at) * 1000)::bigint as ms,
+    case when r.started_at is not null then coalesce(${WORKED_MS}, 0) end as ms, r.has_words, ${WROTE("r")} as wrote,
     (select coalesce(sum(s.cost_usd), 0)::float8 from case_step s where s.run_id = r.id) as cost,
     (select s.part from case_step s where s.run_id = r.id order by s.n desc limit 1) as part,
     (select g.gate from work_gate g where g.run_id = r.id and g.state = 'open') as gate,
-    r.state = 'stopped' and r.reason = 'money' and ${ASKS_AT_LIMIT} and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
+    r.state = 'stopped' and r.reason = 'money' and r.has_words and ${ASKS_AT_LIMIT} and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
       and exists (select from case_state t where t.case_id = r.case_id and t.until is null and t.kind <> 'closed') as asks_money
   from case_run r join customer_case c on c.id = r.case_id`;
 
@@ -94,10 +115,34 @@ export function runRow(team: Team, r: RunRow, names: NameOf) {
     },
     ...{ startedAt: r.started, endedAt: r.ended, ms: r.ms, costUsd: cents(r.cost) },
     ...{ limitUsd: r.limit, by: names(r.who).name },
-    line: r.state === "running" || isDone ? null : whyRun({ ...r, limitUsd: r.limit, rule, gate }),
+    line: noFile(r)
+      ? WORDS.noFile
+      : r.state === "running" || isDone
+        ? null
+        : whyRun({ ...r, limitUsd: r.limit, rule, gate }),
   };
 }
 const cents = (n: number) => Math.round(n * 10_000) / 10_000;
+const noFile = (r: RunRow) => r.state === "done" && r.goal === "file" && !r.wrote;
+
+/**
+ * What the rest of a run will roughly cost: what the last finished files of its team cost from the part it stands at, less
+ * what it spent there itself. Null: fewer than three are finished, so nobody knows.
+ */
+export async function restOf(tx: Pick<WorkTx, "query">, r: RunRow): Promise<number | null> {
+  const parts = PARTS.flatMap((p) => p.parts as readonly string[]);
+  const left = parts.slice(Math.max(0, parts.indexOf(r.part ?? "")));
+  const [x] = await tx.query<{ n: number; usual: number; spent: number }>(
+    `with f as (select r.id from case_run r join customer_case c on c.id = r.case_id
+                 where c.product_id = $1 and ${wroteFile("r")} order by r.ended_at desc limit 50)
+     select (select count(*)::int from f) as n,
+            coalesce((select sum(s.cost_usd) from case_step s where s.run_id in (select id from f) and s.part = any($2)), 0)::float8 as usual,
+            coalesce((select sum(s.cost_usd) from case_step s where s.run_id = $3 and s.part = any($2)), 0)::float8 as spent`,
+    [r.product_id, left, r.id],
+  );
+  if (!x || x.n < 3) return null;
+  return Math.max(0.01, Math.round(100 * (x.usual / x.n - x.spent)) / 100);
+}
 
 type Where = { team?: Team; caseId?: string; state?: string; ids?: string[] };
 /** The runs of these teams that a filter leaves, the newest first. */
@@ -130,7 +175,7 @@ export async function runList(
     `select count(*)::int as total from case_run r join customer_case c on c.id = r.case_id
       where c.product_id = $1 and ($2::text is null or $2 = case
         when exists (select from work_gate g where g.run_id = r.id and g.state = 'open') then 'asks'
-        when r.state = 'stopped' and r.reason = 'money' and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
+        when r.state = 'stopped' and r.reason = 'money' and r.has_words and ${ASKS_AT_LIMIT} and not exists (select from case_run x where x.case_id = r.case_id and x.at > r.at)
              and exists (select from case_state t where t.case_id = r.case_id and t.until is null and t.kind <> 'closed') then 'asks'
         else r.state end)`,
     [team.productId, asked.state ?? null],
@@ -176,11 +221,12 @@ export async function wholeRun(tx: WorkTx, team: Team, r: RunRow) {
   }>(
     `select v.n as version, case when v.for_run then v.patch end as patch, v.note, v.file -> 'team' as team,
             (select coalesce(json_agg(x), '[]') from (
-               select s.part, (extract(epoch from max(s.at) - min(s.at - coalesce(s.ms, 0) * interval '1 millisecond')) * 1000)::bigint as ms,
+               select s.part, (extract(epoch from sum(g.gap)) * 1000)::bigint as ms,
                       count(*) filter (where s.kind = 'model')::int as calls, count(*) filter (where s.kind = 'search')::int as searches,
                       count(*) filter (where s.kind = 'page' and p.opened in ('content', 'part'))::int as pages,
                       count(*) filter (where s.state = 'failed')::int as failed, sum(s.cost_usd)::float8 as cost
-                 from case_step s left join case_page p on p.id = s.page_id where s.run_id = r.id group by s.part) x) as sums,
+                 from case_step s join (select s.n, ${GAP} as gap from case_step s where s.run_id = r.id) g on g.n = s.n
+                      left join case_page p on p.id = s.page_id where s.run_id = r.id group by s.part) x) as sums,
             (select count(*)::int from case_page p where p.run_id = r.id and p.opened not in ('content', 'part')) as shut
        from case_run r join team_version v on v.id = r.version_id where r.id = $1`,
     [r.id],
@@ -190,13 +236,12 @@ export async function wholeRun(tx: WorkTx, team: Team, r: RunRow) {
   const own: Team = { ...team, file: { ...team.file, team: more.team } };
   const facts = await factsOf(tx, own, await caseRow(tx, team, String(r.case_no)));
   const mine = facts.every.filter((c) => c.run_id === r.id && c.mark === "sourced");
-  const held = mine.filter((c) => c.verdict === "holds").length;
+  const { held, checked } = findingsOf(mine);
   const gates = measured(facts, r, await answeredGates(tx, r.id), names);
   const row = runRow(own, r, names);
   const stages = stagesOfRun(own, r, more.sums, gates, {
     claims: facts.every.filter((c) => c.run_id === r.id).length,
-    held,
-    checked: mine.filter((c) => c.verdict !== null).length,
+    ...{ held, checked },
     score: facts.scores.findLast((z) => z.run_id === r.id && z.stage === "file") ?? null,
     quick: facts.scores.find((z) => z.run_id === r.id && z.stage === "card") ?? null,
   });
@@ -217,6 +262,7 @@ export async function wholeRun(tx: WorkTx, team: Team, r: RunRow) {
         mayAct &&
         (r.state === "stopped" || r.state === "failed") &&
         r.gate === null &&
+        r.has_words &&
         !["words_gone", "rule", "case_closed", "money"].includes(r.reason ?? ""),
     },
     /** What this start changed, for the one who knows how to say a patch in words (the plan and the configuration). */
@@ -229,11 +275,13 @@ export type GateAnswer = {
   state: "open" | "passed" | "refused" | "withdrawn";
   answered_by: string | null;
   answered_at: string | null;
+  /** Whether what the gate checks held when it asked. */
+  held: boolean | null;
 };
 export const answeredGates = (tx: WorkTx, runId: string) =>
   rowsOf<GateAnswer>(
     tx,
-    "select gate, state, answered_by, answered_at from work_gate where run_id = $1 order by at",
+    "select gate, state, answered_by, answered_at, held from work_gate where run_id = $1 order by at",
     [runId],
   );
 
@@ -362,6 +410,12 @@ export async function runSteps(tx: WorkTx, r: RunRow, stage: string | undefined)
   };
 }
 
+/** A view that could not be had: the file goes on without it, and says so. */
+const LEFT_OUT: Record<string, string> = {
+  sceptic: "Karşı görüş alınamadı, dosya onsuz sürdü",
+  ideas: "Fikirler alınamadı, dosya onlarsız sürdü",
+  attack: "Fikirler sınanamadı, bu yüzden dosyaya girmedi",
+};
 function lineOfStep(s: StepRow): string {
   switch (s.kind) {
     case "order":
@@ -390,6 +444,7 @@ function lineOfStep(s: StepRow): string {
       if (s.part === "attack") return "Fikirleri eledi";
       return s.part === "write" ? "Raporun satırlarını teslim etti" : "Bulgularını teslim etti";
     default:
+      if (s.state === "skipped" && LEFT_OUT[s.part]) return LEFT_OUT[s.part] ?? "";
       if (s.part === "logo") return "Şirketin logosuna baktı";
       return s.part === "door" ? "Listelerinize baktı" : "Kural çalıştı";
   }
@@ -402,7 +457,7 @@ export async function monthOf(tx: WorkTx, teams: readonly Team[]) {
             (select coalesce(sum(s.cost_usd), 0)::float8 from case_step s join case_run r on r.id = s.run_id join customer_case c on c.id = r.case_id
               where s.customer_id = p.customer_id and c.product_id = p.id and s.at >= $2::date::timestamptz) as cost,
             (select count(*)::int from case_run r join customer_case c on c.id = r.case_id
-              where c.product_id = p.id and r.goal = 'file' and r.state = 'done' and r.ended_at >= $2::date::timestamptz) as files
+              where c.product_id = p.id and ${wroteFile("r")} and r.ended_at >= $2::date::timestamptz) as files
        from customer_product p where p.id = any($1::uuid[])`,
     [teams.map((t) => t.productId), tx.company.monthStart],
   );

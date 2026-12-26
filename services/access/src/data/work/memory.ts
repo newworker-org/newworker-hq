@@ -37,6 +37,9 @@ type Row = {
   at: string;
   used: number;
   used_at: string | null;
+  /** A line of a team's settings: where it stands there, and where it came from. */
+  settings?: { team: string; key: string };
+  source?: string;
   history: { at: string; who: string; state: State; text: string | null; why: string | null }[];
 };
 
@@ -53,11 +56,14 @@ export async function memoryOf(
             (select coalesce(json_agg(json_build_object('at', h.at, 'who', h.who, 'state', h.state, 'text', h.text, 'why', h.why) order by h.at desc), '[]')
                from work_memory_change h where h.memory_id = m.id) as history
        from work_memory m left join customer_case c on c.id = m.case_id left join case_run r on r.id = m.run_id,
-            lateral (select count(*)::int as used, max(x.at) as used_at from case_run x where x.setup -> 'memory' @> to_jsonb(m.id::text)) u
+            -- Handed to a run that began while the line was in force. One from before has not seen it, whatever its order says.
+            lateral (select count(*)::int as used, max(x.started_at) as used_at from case_run x where x.setup -> 'memory' @> to_jsonb(m.id::text) and x.started_at is not null
+                        and x.at >= (select min(h.at) from work_memory_change h where h.memory_id = m.id and h.state = 'active')) u
       where m.text is not null and ($1::text is null or m.text ilike '%' || $1 || '%')
       order by m.state = 'proposed' desc, m.at desc, m.id limit 1000`,
     [asked.q ? like(asked.q) : null],
   );
+  all.push(...(await believed(tx, all, asked.q)));
   const teamKey = (r: Row) =>
     tx.teams.find((t) => t.productId === r.product_id)?.key ?? (r.product_id ? "" : EVERY_TEAM);
   const is = {
@@ -82,14 +88,15 @@ export async function memoryOf(
       .filter((r) => is.kind(r) && is.state(r) && is.team(r))
       .map((r) => {
         const team = tx.teams.find((t) => t.productId === r.product_id);
-        const by = names(r.who).name;
+        const by = r.settings ? r.who : names(r.who).name;
         return {
           ...{ id: r.id, kind: r.kind, text: r.text, state: r.state, about: r.about, why: r.why },
           team: team ? refOf(team) : null,
-          from: r.run_no === null ? by : `Çalışma ${r.run_no}`,
+          from: r.source ?? (r.run_no === null ? by : `Çalışma ${r.run_no}`),
+          settings: r.settings ?? null,
           ...{ by, at: r.at, used: r.used, usedAt: r.used_at },
           history: r.history.map((h, i) => ({
-            ...{ at: h.at, by: names(h.who).name },
+            ...{ at: h.at, by: r.settings ? h.who : names(h.who).name },
             line: `${lineOf(h, r.history[i + 1])}${h.why && h.why !== r.history[i + 1]?.why ? `. Neden: ${h.why}` : ""}`,
           })),
         };
@@ -100,6 +107,47 @@ export async function memoryOf(
       team: facet("team", teamKey, teams),
     },
   };
+}
+/**
+ * What the teams believe of the company by their published settings: the same lines the agents read. One that also stands in
+ * the memory is shown once, there. It is corrected in the settings.
+ */
+async function believed(tx: WorkTx, all: readonly Row[], q: string | undefined): Promise<Row[]> {
+  const low = (t: string) =>
+    t
+      .trim()
+      .replace(/[.\s]+$/, "")
+      .toLocaleLowerCase("tr");
+  const have = new Set(all.map((r) => low(r.text)));
+  const word = low(q ?? "");
+  const runs = await tx.query<{ product: string; n: number; at: string | null }>(
+    `select v.product_id::text as product, count(*)::int as n, to_json(max(r.started_at)) #>> '{}' as at from case_run r
+       join team_version v on v.id = r.version_id
+       join lateral (select max(x.at) as since from team_version x where x.product_id = v.product_id and not x.for_run) l on true
+      where r.started_at is not null and r.at >= l.since group by 1`,
+  );
+  return tx.teams.flatMap((t) =>
+    t.file.profile.lines
+      .filter((l) => !have.has(low(l.says)) && (!word || low(l.says).includes(word)))
+      .map((l): Row => {
+        const isSure = l.status === "confirmed";
+        const who = isSure ? (l.confirmed_by ?? "newworker") : "newworker";
+        const at = `${(isSure ? l.confirmed_on : null) ?? l.read_on}T09:00:00Z`;
+        const used = runs.find((r) => r.product === t.productId);
+        return {
+          ...{ id: `settings.${t.key}.${l.key}`, kind: "assumption", text: l.says },
+          ...{ state: isSure ? "active" : "proposed", product_id: t.productId, about: null },
+          ...{ run_no: null, why: null, who, at, used: used?.n ?? 0, used_at: used?.at ?? null },
+          ...{ settings: { team: t.key, key: l.key }, source: l.from },
+          history: [
+            {
+              ...{ at, who, state: isSure ? "active" : "proposed", why: null },
+              text: l.says,
+            },
+          ],
+        };
+      }),
+  );
 }
 function lineOf(h: Row["history"][number], before: Row["history"][number] | undefined): string {
   const text = h.text ?? "Silindi";

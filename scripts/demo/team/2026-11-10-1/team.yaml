@@ -207,9 +207,14 @@ front:
     - {key: karsi, name: Karşı görüş, ask: Bu markayla görüşmemek için en güçlü neden ne?}
     - {key: hizmet, name: Hangi hizmet, ask: Hangi hizmetle ve hangi işle gidilmeli?}
     - {key: ilk_cumle, name: İlk cümle, ask: Görüşme hangi cümleyle açılmalı?}
+    - {key: adim_1, name: Birinci adım, ask: Şimdi ilk olarak ne yapılmalı?}
+    - {key: adim_2, name: İkinci adım, ask: Ondan sonra ne yapılmalı?}
+    - {key: adim_3, name: Üçüncü adım, ask: Görüşmede ne öğrenilmeli?}
+    - {key: butce, name: Bütçe, ask: Bu iş için parası olduğunu ne gösteriyor ve ne bilinmiyor?}
+    - {key: bugun, name: Bugünkü ajans, ask: Bu işi bugün onlar için kim yapıyor?}
   reason: {line: karar_cumlesi, questions: [olay]}
   contact: {name: Kiminle, questions: [pazarlama_yon, unvan]}
-  brief: {reasons: [neden_1, neden_2, neden_3], against: karsi, service: hizmet, opening: ilk_cumle}
+  brief: {reasons: [neden_1, neden_2, neden_3], against: karsi, service: hizmet, opening: ilk_cumle, steps: [adim_1, adim_2, adim_3], budget: butce, today: bugun}
 
 questions:
   - {key: sahip, part: sirket, depth: quick, must: true, ask: Şirket kime ait ve ne satıyor?, answer: text, sources: [site, registry], fresh_days: 365, feeds: [yasakli_alan]}
@@ -436,7 +441,7 @@ gates:
 decisions:
   - {key: gorus, label: Görüşmeye geç, kind: main, leads: 'Marka “Görüşmede” olur, iki hafta sonra sonucu sorulur.', to: gorusmede}
   - {key: sonra, label: Sonraya bırak, kind: quiet, leads: 'İzlemeye alınır, yeni bir olay olunca haber verilir.', needs_reason: true, to: sonra}
-  - {key: vazgec, label: Vazgeç, kind: danger, leads: 'Dosya kapanır, nedeniniz sonraki aramalarda kullanılır.', needs_reason: true, to: kapandi, result: istenmedi}
+  - {key: vazgec, label: Görüşmeyelim, kind: danger, leads: 'Dosya kapanır, nedeniniz sonraki aramalarda kullanılır.', needs_reason: true, to: kapandi, result: istenmedi}
 
 outputs:
   - {key: rapor, name: Karar dosyası, does: 'Yanıt önce gelir: karar, nedenleri, karşı görüş, bütün bulgular ve kaynakları.', made_by: write}

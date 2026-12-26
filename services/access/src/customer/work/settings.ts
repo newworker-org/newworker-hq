@@ -4,7 +4,7 @@
 import type { WorkSettings } from "@hq/contracts";
 import { askedOf, isAsked, type Signal, type TeamFile, type VersionFile } from "../forms.js";
 import { familiesOf } from "./evidence.js";
-import { gatesOf } from "./gates.js";
+import { gatesOf, mayFail, mayPass, saysOf } from "./gates.js";
 import { stagesOf } from "./line.js";
 
 export const DEPTH = {
@@ -44,7 +44,7 @@ export const defaultOutputs: NonNullable<TeamFile["outputs"]> = [
 
 export function settingsOf(
   { team, profile }: VersionFile,
-  about: { version: number; monthUsd: number | null },
+  about: { version: number; monthUsd: number | null; mostUsd?: number | null },
 ): WorkSettings {
   const names = new Map([
     ...team.score.flatMap((p) => p.signals.map((s) => [s.key, `${p.name} · ${s.ask}`] as const)),
@@ -92,6 +92,7 @@ export function settingsOf(
     ),
     gates: gatesOf(team).map((g) => ({
       ...{ key: g.key, name: g.name, why: g.why, onPass: g.on_pass, onFail: g.on_fail },
+      ...{ says: saysOf(g), mayPass: mayPass(g.key), mayFail: mayFail(g.key) },
       after: stages.find((s) => s.key === g.after)?.name ?? g.after,
       checks: g.checks.map((c) => ({
         ...{ key: c.key, text: c.text, min: c.min ?? null, low: c.low ?? null },
@@ -126,6 +127,7 @@ export function settingsOf(
       monthUsd: team.limits.month_usd ?? about.monthUsd,
       files: team.limits.files_month ?? null,
       onLimit: team.limits.on_limit ?? "ask",
+      mostUsd: about.mostUsd ?? null,
     },
     outputs: (team.outputs ?? defaultOutputs).map((o) => ({ ...o, on: o.on !== false })),
     agents: team.agents.map((a) => ({

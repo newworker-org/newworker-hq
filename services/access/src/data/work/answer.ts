@@ -4,18 +4,16 @@
 
 import type { WorkAnswer, WorkApproval } from "@hq/contracts";
 import { decisionsOf } from "../../customer/work/line.js";
-import { usd } from "../../customer/work/words.js";
-import { answer as answerCase, backToWork, move } from "../customer/case.js";
+import { ROLE_NAMES, usd } from "../../customer/work/words.js";
+import { answer as answerCase, backToWork, move, refuteClaim, takeBack } from "../customer/case.js";
 import { goOnRun, stopRuns } from "../customer/runs.js";
 import { Refused } from "../customer/tx.js";
-import { askOf, mayAnswer, waiting } from "./approvals.js";
+import { approverOf, askOf, UNDO_MINUTES, waiting } from "./approvals.js";
 import { monthOf, runOf, wholeRun } from "./runs.js";
 import type { Team } from "./teams.js";
-import { WorkRefused, type WorkTx } from "./tx.js";
+import { mayDo, WorkRefused, type WorkTx } from "./tx.js";
 
 export const GONE = "Bu soru artık beklemiyor. Başka biri yanıtlamış ya da iş ilerlemiş olabilir.";
-/** The highest limit a run may be given from the workspace (config/case-run.yaml says the same for our desk). */
-const RUN_MOST = 100;
 
 const SAID: [RegExp, string][] = [
   [/has a run already/, "Bu şirket için açık bir çalışma var."],
@@ -63,10 +61,11 @@ export async function answerAsk(tx: WorkTx, id: string, a: WorkAnswer): Promise<
   const named = askOf(id);
   if (!named) throw new WorkRefused("not_found");
   const { kind, row } = named;
-  if (!mayAnswer(tx, kind)) throw new WorkRefused("not_yours");
   await hold(tx, kind, row);
   const ask = (await waiting(tx)).find((w) => w.id === id);
   if (!ask) throw new WorkRefused("already_answered", GONE);
+  if (!ask.mine)
+    throw new WorkRefused("not_yours", `Bunu yalnız şu rol yanıtlayabilir: ${ask.who}.`);
   const option = ask.options.find((o) => o.key === a.option);
   if (!option) throw new WorkRefused("bad_request", "Bu soru için böyle bir yanıt yok.");
   const reason = a.reason || undefined;
@@ -93,6 +92,43 @@ async function decide(tx: WorkTx, team: Team, caseId: string, key: string, reaso
   if (!to) throw new WorkRefused("already_answered", GONE);
   const result = to.result ?? undefined;
   await move(tx, { caseId, to: to.to, result, reason, who: mine(tx) }, tx.company.today);
+}
+
+/** Takes a decision back: "id" is the one it has among the answers. */
+export async function undo(tx: WorkTx, id: string): Promise<void> {
+  const [, stateId] = /^decision\.([0-9a-f-]{36})$/.exec(id) ?? [];
+  if (!stateId) throw new WorkRefused("not_found");
+  const [s] = await tx.query<{ who: string }>(
+    `select s.who from case_state s join customer_case c on c.id = s.case_id where s.id = $1 and s.because = 'person' for no key update of c`,
+    [stateId],
+  );
+  if (!s) throw new WorkRefused("not_found");
+  if (s.who !== mine(tx)) throw new WorkRefused("not_yours", "Bir kararı yalnız veren geri alır.");
+  const back = await inTheirWords(() =>
+    takeBack(tx, { stateId, who: mine(tx), minutes: UNDO_MINUTES }, tx.company.today),
+  );
+  if (!back)
+    throw new WorkRefused(
+      "not_possible",
+      "Bu karar artık geri alınamaz: süresi doldu ya da üstüne iş yapıldı. Yeni bir kararla değiştirebilirsiniz.",
+    );
+}
+
+/** A person says that a finding of a case is wrong, and why. */
+export async function refute(tx: WorkTx, caseId: string, claim: string, why: string) {
+  const no = /^[1-9]\d{0,8}$/.test(claim) ? Number(claim) : 0;
+  await tx.query("select 1 from customer_case where id = $1 for no key update", [caseId]);
+  const done = await inTheirWords(() =>
+    refuteClaim(tx, { caseId, no, why, who: mine(tx) }, tx.company.today),
+  );
+  if (done === "not_there") throw new WorkRefused("not_found");
+  if (done === "fell_already")
+    throw new WorkRefused("already_answered", "Bu bulgu zaten sayılmıyor.");
+  if (done === "a_persons")
+    throw new WorkRefused(
+      "not_possible",
+      "Bunu şirketinizden biri söyledi. Doğrusunu yeni bir yanıtla yazın.",
+    );
 }
 
 type Said = Parameters<typeof answerCase>[1]["answer"];
@@ -142,8 +178,13 @@ async function raise(tx: WorkTx, team: Team, runId: string, to: number | null) {
   }
   const r = await runOf(tx, team, runId);
   if (to <= r.limit) throw no(`Yeni sınır şimdikinden yüksek olmalı: ${usd(r.limit)}.`);
-  if (to > RUN_MOST)
-    throw new WorkRefused("over_limit", `Bir çalışmanın sınırı en çok ${usd(RUN_MOST)} olabilir.`);
+  if (tx.mostUsd === null)
+    throw new WorkRefused("not_possible", "Şu anda çalışma sürdürülemiyor. Bize yazın, bakalım.");
+  if (to > tx.mostUsd)
+    throw new WorkRefused(
+      "over_limit",
+      `Bir çalışmanın sınırı en çok ${usd(tx.mostUsd)} olabilir.`,
+    );
   const month = (await monthOf(tx, tx.teams))(team);
   const left = month.limitUsd === null ? null : month.limitUsd - month.costUsd;
   if (left !== null && to - r.cost > left)
@@ -183,11 +224,20 @@ export async function carryOn(tx: WorkTx, team: Team, id: string): Promise<void>
       : no("Bu çalışma sürdürülemez. Yeni bir çalışma başlatın.");
   // A gate that held it back is passed by the person who presses, and the log says so.
   const gate = r.reason === "gate" ? r.detail : r.reason === "below_line" ? "quick" : null;
-  if (gate)
+  if (gate) {
+    // Whoever may answer at the gate may let the run through it, by the file the run was worked with.
+    const [v] = await tx.query<{ team: Team["file"]["team"] }>(
+      "select v.file -> 'team' as team from case_run r join team_version v on v.id = r.version_id where r.id = $1",
+      [r.id],
+    );
+    const needs = approverOf(v?.team ?? team.file.team, gate);
+    if (!mayDo(tx.me.role, needs))
+      throw new WorkRefused("not_yours", `Bunu yalnız şu rol yapabilir: ${ROLE_NAMES[needs]}.`);
     await tx.query(
-      `insert into work_gate (customer_id, case_id, run_id, gate, ask, state, answer, answered_by, answered_at)
-       values ($1, $2, $3, $4, $5, 'passed', 'go_on', $6, clock_timestamp())`,
+      `insert into work_gate (customer_id, case_id, run_id, gate, ask, state, answer, answered_by, answered_at, held)
+       values ($1, $2, $3, $4, $5, 'passed', 'go_on', $6, clock_timestamp(), false)`,
       [tx.customerId, r.case_id, r.id, gate, `${r.about.name} sürsün mü?`, mine(tx)],
     );
+  }
   await inTheirWords(() => onward(tx, r.id, r.case_id));
 }

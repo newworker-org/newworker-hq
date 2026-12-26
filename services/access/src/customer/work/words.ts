@@ -15,6 +15,9 @@ export const reasonAlone = (why: string) =>
   );
 
 export const WORDS = {
+  /** A run that ended and left no file. */
+  noFile:
+    "Çalışma bitti ama dosya çıkmadı: bu şirket hakkında kaynağıyla doğrulanan yeterli bulgu yok. Adını ve sitesini denetleyip yeniden başlatın ya da daha derin bir çalışma seçin.",
   gone: "Silinen kişi",
   us: "newworker",
   rule: "Kural",
@@ -42,6 +45,8 @@ export function whyRun(r: {
   reason: string | null;
   detail: string | null;
   limitUsd: number;
+  /** What it cost so far. */
+  cost?: number;
   rule: string | null;
   gate: string | null;
 }): string | null {
@@ -55,7 +60,9 @@ export function whyRun(r: {
     case "gate":
       return r.gate ? `“${r.gate}” kapısında durdu ve size soruyor.` : "Bir kapıda durduruldu.";
     case "money":
-      return `${usd(r.limitUsd)} sınırına geldi. Sürmesi için sınırı yükseltmeniz gerekir.`;
+      return r.cost !== undefined && r.cost < r.limitUsd
+        ? `${usd(r.cost)} harcandı, sıradaki adım ${usd(r.limitUsd)} sınırını aşabilirdi. Sürmesi için sınırı yükseltmeniz gerekir.`
+        : `${usd(r.limitUsd)} sınırına geldi. Sürmesi için sınırı yükseltmeniz gerekir.`;
     case "rule":
       return r.rule ? `“${r.rule}” kuralı durdurdu.` : "Bir durdurma kuralı durdurdu.";
     case "below_line":
@@ -65,7 +72,7 @@ export function whyRun(r: {
     case "case_closed":
       return "Dosya kapandığı için durdu.";
     case "words_gone":
-      return "Eski çalışma kayıtları silindiği için sürdürülemez.";
+      return "Yanıt süresinde gelmediği için çalışma kayıtları silindi ve sürdürülemiyor. Bulunanlar dosyada duruyor, yeniden başlatabilirsiniz.";
     case "waited":
       return "Bir hizmet uzun süre yanıt vermedi.";
     case "declined":
@@ -85,6 +92,9 @@ export const LOG = {
   opened: (name: string) => `${name} için dosya açtı`,
   started: (name: string, goal: string) => `${name} için ${goal.toLocaleLowerCase("tr")} başlattı`,
   finished: (name: string, goal: string) => `${name}: ${goal.toLocaleLowerCase("tr")} bitti`,
+  noFile: (name: string) => `${name} çalışması bitti, ama dosya çıkmadı`,
+  refuted: (name: string, no: number) =>
+    `${name} dosyasında ${no} numaralı bulgunun yanlış olduğunu bildirdi`,
   finishedFile: (name: string) => `${name} dosyasını tamamladı`,
   stoppedRun: (name: string, why: string | null) =>
     `${name} çalışması durdu${why ? `: ${lower(why)}` : ""}`,

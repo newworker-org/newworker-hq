@@ -4,6 +4,7 @@
 import { isPerson } from "../../customer/current.js";
 import type { Signal } from "../../customer/forms.js";
 import { groundOf } from "../../customer/grades.js";
+import { stepOf } from "../../customer/reading.js";
 import { againstRule, FELL } from "../../customer/views.js";
 import type { PlaceState } from "../../customer/work/evidence.js";
 import { hostOf } from "../../customer/work/host.js";
@@ -21,6 +22,7 @@ import {
   holds,
   nosOf,
   type PageRow,
+  pagesOf,
   placesSeen,
   writersOwn,
 } from "./facts.js";
@@ -77,14 +79,22 @@ const restsOn = (f: Facts, c: ClaimRow) =>
     f.ties.filter((t) => t.kind === "rests_on" && t.from_claim === c.id).map((t) => t.to_claim),
   );
 
+/** A reason shorter than this is an answer to a question the reader doesn't see. */
+const MIN_WORDS = 4;
 /** The three lines a decision needs beside the verdict. Where the writer left one out, the score says it. */
 export function briefOf(f: Facts) {
   const { front, score } = f.team.file.team;
   const signals = new Map(score.flatMap((p) => p.signals).map((s) => [s.key, s]));
-  const line = (a: AnswerRow) => ({
-    text: reasonAlone(a.why ?? signals.get(a.key)?.ask ?? a.key),
-    claims: nosOf(f, a.claims),
-  });
+  const line = (a: AnswerRow) => {
+    // "Yerinde duruyor" says nothing without its question: then the finding under it speaks, or the question itself.
+    const why = reasonAlone(a.why ?? "");
+    const under = f.claims.find((c) => a.claims.includes(c.id) && !fell(c));
+    const says = why.split(/\s+/).length >= MIN_WORDS ? why : null;
+    return {
+      text: says ?? under?.text ?? (why || (signals.get(a.key)?.ask ?? a.key)),
+      claims: nosOf(f, a.claims),
+    };
+  };
   const mine = f.answers.filter((a) => a.kind === "signal");
   const rule = f.answers.find((a) => a.kind === "rule" && a.answer === "yes");
   const own = (front?.brief?.reasons ?? []).flatMap((k) => written(f, k) ?? []);
@@ -127,28 +137,59 @@ export function briefOf(f: Facts) {
   };
 }
 
+/** Every one of these findings still stands: it held in its check, a person said it, or it is a guess whose ground holds. */
+function stand(f: Facts, nos: readonly number[]): boolean {
+  const live = new Map(f.claims.map((c) => [c.no, c]));
+  return (
+    nos.length > 0 &&
+    nos.every((no) => {
+      const c = live.get(no);
+      return c !== undefined && (c.mark === "guess" ? c.grounded && !fell(c) : holds(c));
+    })
+  );
+}
+const fell = (c: ClaimRow) => c.verdict === "does_not_hold" || c.verdict === "cannot_open";
+
 export function adviceOf(f: Facts) {
   const { front, services } = f.team.file.team;
+  const brief = front?.brief;
+  // Whom to talk to is said only when the finding held. An unchecked name is no contact.
   const [name, title] = (front?.contact?.questions ?? []).map((q) =>
-    f.claims.findLast((c) => c.question === q && c.value && c.verdict !== "does_not_hold"),
+    f.claims.findLast((c) => c.question === q && c.value && holds(c)),
   );
   const nameOf = (k: string | null) => services?.find((s) => s.key === k)?.name ?? null;
   const known = new Set(f.claims.map((c) => c.no));
   const on = (claims: readonly number[]) => claims.filter((n) => known.has(n));
+  const face = (i: Facts["ideas"][number]) => ({
+    ...{ text: i.text, service: nameOf(i.service), claims: on(i.claims) },
+  });
   const kept = f.ideas.filter((i) => i.state === "kept");
-  const ideas = kept.map((i) => ({
-    ...{ text: i.text, service: nameOf(i.service), because: i.because },
-    ...{ couldBreak: i.could_break, claims: on(i.claims) },
-  }));
+  const ideas = kept
+    .filter((i) => stand(f, i.claims))
+    .map((i) => ({ ...face(i), because: i.because, couldBreak: i.could_break }));
+  const lost = kept
+    .filter((i) => !stand(f, i.claims))
+    .map((i) => {
+      const gone = i.claims.filter((n) => !stand(f, [n]));
+      return { ...face(i), why: `Dayandığı bulgu düştü: ${gone.join(", ")}.` };
+    });
   const refused = f.ideas
     .filter((i) => i.state === "refused")
-    .map((i) => ({
-      ...{ text: i.text, service: nameOf(i.service), claims: on(i.claims) },
-      why: i.fell_at ? `${FELL[i.fell_at]}: ${i.why}` : i.why,
-    }));
-  const service = written(f, front?.brief?.service)?.text ?? ideas[0]?.service ?? null;
-  const opening = written(f, front?.brief?.opening)?.text ?? null;
-  if (!service && !opening && !name && f.ideas.length === 0) return null;
+    .map((i) => ({ ...face(i), why: i.fell_at ? `${FELL[i.fell_at]}: ${i.why}` : i.why }));
+  /** A line of the writer that still has its ground. */
+  const solid = (key: string | undefined) => {
+    const line = written(f, key);
+    return line && stand(f, line.claims) ? line : null;
+  };
+  const service = solid(brief?.service)?.text ?? ideas[0]?.service ?? null;
+  const opening = solid(brief?.opening)?.text ?? null;
+  const steps = (brief?.steps ?? []).flatMap((key) => {
+    const line = solid(key);
+    const by = stepOf(f.reading.get(key)?.basis ?? null);
+    return line ? [{ what: line.text, who: by?.who ?? null, when: by?.when ?? null }] : [];
+  });
+  const [budget, today] = [solid(brief?.budget), solid(brief?.today)];
+  if (!service && !opening && !name && f.ideas.length === 0 && steps.length === 0) return null;
   return {
     ...{ service, opening },
     contact: name
@@ -157,7 +198,10 @@ export function adviceOf(f: Facts) {
           claims: [name.no, ...(title ? [title.no] : [])],
         }
       : null,
-    ...(f.ideas.length > 0 ? { ideas, refused } : {}),
+    ...(steps.length > 0 ? { steps } : {}),
+    ...(brief?.budget ? { budget } : {}),
+    ...(brief?.today ? { today } : {}),
+    ...(f.ideas.length > 0 ? { ideas, refused: [...lost, ...refused] } : {}),
   };
 }
 
@@ -264,17 +308,19 @@ export function claimsShown(f: Facts) {
       check: said ? ("holds" as const) : (c.verdict ?? "unchecked"),
       because: said
         ? "Bunu şirketinizden biri söyledi."
-        : c.mark === "sourced" && !c.absent
-          ? [
-              c.saw,
-              groundOf(c.verdict === "holds" ? gradesOf(c) : null, c.same_text_as?.length ?? 0),
-            ]
-              .filter(Boolean)
-              .join(" ") || null
-          : (c.basis ??
-            (looked > 0
-              ? `${looked} sayfaya bakıldı, ${c.absent ? "yok" : "bulunamadı"}.`
-              : c.saw)),
+        : c.refuted_by
+          ? `${c.refuted_by} bunun yanlış olduğunu bildirdi: ${c.saw ?? ""}`
+          : c.mark === "sourced" && !c.absent
+            ? [
+                c.saw,
+                groundOf(c.verdict === "holds" ? gradesOf(c) : null, c.same_text_as?.length ?? 0),
+              ]
+                .filter(Boolean)
+                .join(" ") || null
+            : (c.basis ??
+              (looked > 0
+                ? `${looked} sayfaya bakıldı, ${c.absent ? "yok" : "bulunamadı"}.`
+                : c.saw)),
       source:
         c.source_address === null
           ? null
@@ -482,8 +528,7 @@ export function casePlaces(f: Facts) {
     seen.flatMap((x) => x.places.flatMap((p) => p.pages.map((g) => [g, p.place.name] as const))),
   );
   const claimsOf = (address: string) => f.claims.filter((c) => c.source_address === address).length;
-  // A page opened twice stands once, as it was the last time.
-  const pages = [...new Map(f.pages.map((p) => [p.address, p])).values()];
+  const pages = pagesOf(f).all;
   return {
     families: seen.map(({ family, places }) => ({
       ...{ key: family.key, name: family.name },

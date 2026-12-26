@@ -802,6 +802,7 @@ export const workConfig = z.object({
 export const workDraftIn = z.object({ patch: workPatch, rev: count.nullable() });
 /** The draft tried on finished cases: nothing is read or paid again, only counted again. */
 export const workTry = z.object({
+  /** Finished files it was tried on. */
   cases: count,
   moved: z.array(
     z.object({
@@ -812,6 +813,8 @@ export const workTry = z.object({
   ),
   /** What cannot be known without a new run. */
   notCounted: z.array(text),
+  /** What an outcome among the moved ones means, in a sentence: "Bir yanıt eksik" says nothing to a first reader. */
+  means: z.array(text).default([]),
 });
 export const workPublishIn = z.object({ note: z.string().trim().min(3).max(300), rev: count });
 

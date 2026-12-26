@@ -365,6 +365,70 @@ export async function move(tx: CustomerTx, m: ByHand, today: string): Promise<St
   return stands(tx, m.caseId);
 }
 
+/** What an undone decision says in the history of its case. */
+export const UNDONE = "Karar geri alındı.";
+/**
+ * Takes a person's last decision back: the case stands again where it stood before, as a new line of its history. Null: the
+ * decision is not theirs, is too old, or something was built on it.
+ */
+export async function takeBack(
+  tx: CustomerTx,
+  o: { stateId: string; who: string; minutes: number },
+  today: string,
+): Promise<Stands | null> {
+  type Before = Record<"case" | "state" | "owner" | "next" | "on", string> & {
+    score: string | null;
+  };
+  const [b] = await tx.query<Before>(
+    `select s.case_id::text as "case", b.state, b.owner, b.next_step as next, b.next_on::text as "on", b.score_id::text as score
+       from case_state s join case_state b on b.case_id = s.case_id and b.until = s.at and b.asks_for = 'decision'
+      where s.id = $1 and s.until is null and s.because = 'person' and s.who = $2
+        and s.at > clock_timestamp() - make_interval(mins => $3)
+        and not exists (select from case_run r where r.case_id = s.case_id and r.at >= s.at)
+        and not exists (select from case_score z where z.case_id = s.case_id and z.at >= s.at)`,
+    [o.stateId, o.who, o.minutes],
+  );
+  if (!b) return null;
+  const { version } = await held(tx, b.case);
+  await enter(
+    tx,
+    { caseId: b.case, version, today },
+    {
+      ...{ state: b.state, because: "person", scoreId: b.score, reason: UNDONE },
+      ...{ next: b.next, on: b.on, owner: b.owner },
+    },
+  );
+  return stands(tx, b.case);
+}
+
+/**
+ * A person of the customer says that a finding is wrong. It is a check like any other, by a person: the finding stays, no
+ * longer counts, and the score is made again without it.
+ */
+export async function refuteClaim(
+  tx: CustomerTx,
+  r: { caseId: string; no: number; why: string; who: string },
+  today: string,
+): Promise<"done" | "not_there" | "fell_already" | "a_persons"> {
+  const { version, mode } = await held(tx, r.caseId);
+  const [c] = await tx.query<{ id: string; agents: boolean; fell: boolean }>(
+    `select k.id::text, k.who like 'agent:%' as agents,
+            coalesce((select h.verdict = 'does_not_hold' from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1), false) as fell
+       from case_claim k where k.case_id = $1 and k.no = $2 and k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, $3)`,
+    [r.caseId, r.no, READING],
+  );
+  if (!c) return "not_there";
+  if (!c.agents) return "a_persons";
+  if (c.fell) return "fell_already";
+  await tx.as(r.who);
+  await tx.query(
+    `insert into case_claim_check (customer_id, case_id, claim_id, verdict, saw) values ($1, $2, $3, 'does_not_hold', $4)`,
+    [tx.customerId, r.caseId, c.id, r.why],
+  );
+  await rescore(tx, { caseId: r.caseId, version, today }, mode, null);
+  return "done";
+}
+
 /** The first way the team's file has from here into a state where its agents work. */
 export async function backToWork(tx: CustomerTx, caseId: string, who: string, today: string) {
   const { version } = await held(tx, caseId);

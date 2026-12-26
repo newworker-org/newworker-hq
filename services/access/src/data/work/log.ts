@@ -19,6 +19,7 @@ import {
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
 import { namesOf, type Who } from "./names.js";
+import { wroteFile } from "./runs.js";
 import type { Team } from "./teams.js";
 import { rowsOf, type WorkTx } from "./tx.js";
 
@@ -50,7 +51,9 @@ type Line = {
   result: string | null;
   product: string | null;
   about: Face | null;
-  run: { id: string; goal: keyof typeof WORDS.goal; limit: number } | null;
+  run: { id: string; goal: keyof typeof WORDS.goal; limit: number; wrote: boolean } | null;
+  /** The number of the finding a person called wrong. */
+  claim: number | null;
   version: { n: number; note: string | null } | null;
   person: string | null;
 };
@@ -61,10 +64,10 @@ type Line = {
  * start, a run that stopped because its gate asks, an access that came from an invitation.
  */
 const LINES = `select l.id, l.seq, l.at, l.who, l.object, l.act, l.object_id, l.result, l.case_id, l.run_id, l.version_id,
-       coalesce(c.product_id, v.product_id, m.product_id, case when l.object = 'team_draft' then l.object_id end) as product_id,
-       case l.object when 'gate' then 'gate' when 'state' then 'decision' when 'memory' then 'memory'
+       coalesce(c.product_id, v.product_id, m.product_id, case when l.object = 'team_draft' then l.object_id end) as product_id, l.source as claim_id,
+       case l.object when 'gate' then 'gate' when 'state' then 'decision' when 'check' then 'decision' when 'memory' then 'memory'
             when 'access' then 'access' when 'invitation' then 'access'
-            when 'case' then 'run' when 'run' then case when split_part(l.result, '/', 1) = 'done' and r.goal = 'file' then 'output' else 'run' end
+            when 'case' then 'run' when 'run' then case when split_part(l.result, '/', 1) = 'done' and ${wroteFile("r")} then 'output' else 'run' end
             else 'config' end as kind
   from customer_log l
   left join customer_case c on c.id = l.case_id
@@ -72,7 +75,7 @@ const LINES = `select l.id, l.seq, l.at, l.who, l.object, l.act, l.object_id, l.
   left join team_version v on v.id = l.version_id and l.object = 'version'
   left join work_memory m on m.id = l.object_id and l.object = 'memory'
   left join case_state s on s.id = l.object_id and l.object = 'state'
- where l.object in ('run', 'gate', 'state', 'case', 'version', 'team_draft', 'memory', 'access', 'invitation', 'setup')
+ where (l.object in ('run', 'gate', 'state', 'case', 'version', 'team_draft', 'memory', 'access', 'invitation', 'setup') or (l.object = 'check' and starts_with(l.who, 'theirs:')))
    and ($1::uuid is null or l.case_id = $1)
    and ($2::text is null or ${latinSql(foldSql("c.name", 8, 9), 10, 11)} like '%' || $2 || '%')
    and case l.object
@@ -80,7 +83,9 @@ const LINES = `select l.id, l.seq, l.at, l.who, l.object, l.act, l.object_id, l.
          when 'run' then l.act = 'added' or split_part(l.result, '/', 1) in ('done', 'failed') or (l.result like 'stopped/%' and l.result not like 'stopped/gate%')
          when 'state' then l.act = 'added' and s.because <> 'opened' and (s.kind in ('waiting', 'closed') or starts_with(l.who, 'theirs:') or starts_with(l.who, 'ours:'))
          when 'version' then l.act = 'added' and not v.for_run
-         when 'team_draft' then l.result = 'dropped'
+         -- What was published left the draft. That is one act, and the version tells it.
+         when 'team_draft' then l.result = 'dropped' and not exists (select from customer_log b join team_version d on d.id = b.version_id where b.object = 'version' and b.act = 'added'
+                                                                      and b.seq between l.seq - 10 and l.seq and b.who = l.who and d.product_id = l.object_id and not d.for_run)
          when 'memory' then l.act <> 'erased'
          when 'access' then l.result = 'ended' or (l.result like '%work_%' and not exists (select from hub_invitation i where i.access_id = l.object_id and l.act = 'added'))
          else true end`;
@@ -110,7 +115,8 @@ export async function logOf(tx: WorkTx, asked: LogAsked) {
             (select coalesce(json_agg(x order by x.at desc, x.seq desc), '[]') from (
                select p.id, p.seq, p.at, p.who, p.kind, p.object, p.act, p.object_id, p.result, p.product_id as product,
                       (select ${FACE} from customer_case c where c.id = p.case_id) as about,
-                      (select json_build_object('id', r.id, 'goal', r.goal, 'limit', r.limit_usd::float8) from case_run r
+                      (select k.no from case_claim k where k.id = p.claim_id) as claim,
+                      (select json_build_object('id', r.id, 'goal', r.goal, 'limit', r.limit_usd::float8, 'wrote', ${wroteFile("r")}) from case_run r
                         where r.id = coalesce(p.run_id, (select g.run_id from work_gate g where g.id = p.object_id))) as run,
                       (select json_build_object('n', v.n, 'note', v.note) from team_version v where v.id = p.version_id) as version,
                       coalesce((select h.name from customer_access a join customer_person h on h.id = a.their_person where a.id = p.object_id),
@@ -172,6 +178,8 @@ function saidOf(l: Line, team: Team | undefined): { line: string; to: string | n
     case "run": {
       const goal = WORDS.goal[l.run?.goal ?? "file"];
       if (l.act === "added") return { line: LOG.started(name, goal), to: run };
+      if (first === "done" && l.run?.goal === "file" && !l.run.wrote)
+        return { line: LOG.noFile(name), to: run };
       if (first === "done")
         return l.run?.goal === "file"
           ? {
@@ -207,6 +215,8 @@ function saidOf(l: Line, team: Team | undefined): { line: string; to: string | n
         line: LOG.version(l.version?.n ?? 1, l.version?.note ?? null),
         to: settings,
       };
+    case "check":
+      return { line: LOG.refuted(name, l.claim ?? 0), to: page };
     case "team_draft":
       return { line: LOG.dropped, to: settings };
     case "memory":

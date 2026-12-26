@@ -7,6 +7,7 @@ import { placedCases, stagesNow } from "./cases.js";
 import { ownLogo } from "./faces.js";
 import { logOf } from "./log.js";
 import { namesOf } from "./names.js";
+import { productStates } from "./office.js";
 import { monthOf, runRow, runsBy } from "./runs.js";
 import { refOf, type Team } from "./teams.js";
 import { mayDo, rowsOf, type WorkTx } from "./tx.js";
@@ -35,12 +36,11 @@ export async function frameOf(tx: WorkTx) {
     [tx.me.person],
   );
   if (!row) throw new Error("the workspace has no person");
-  const waits = await waiting(tx);
+  // What this person may answer. The page of the approvals shows the rest, and who may.
+  const waits = (await waiting(tx)).filter((w) => w.mine);
   const running = await runningNow(tx);
   const { role } = tx.me;
-  // At work here: a team of it runs in this workspace. What is planned for later stands in the hub's plan, not here. A
-  // Brain that is open to this person puts newengine on in the route.
-  const active = new Set(tx.teams.map((t) => t.product));
+  const states = await productStates(tx);
   const steps = SETUP_STEPS.filter((s) => row.steps.includes(s.key)).length;
   return {
     workspace: { name: tx.company.name, logo: await ownLogo(tx), timeZone: tx.company.timeZone },
@@ -53,7 +53,9 @@ export async function frameOf(tx: WorkTx) {
       ...refOf(t),
       ...{ running: running(t), waits: waits.filter((w) => w.team?.key === t.key).length },
     })),
-    products: WORK_PRODUCTS.map((key) => ({ key, active: active.has(key) })),
+    products: WORK_PRODUCTS.map((key) => ({
+      ...{ key, active: states[key] === "active", state: states[key] },
+    })),
     waits: waits.length,
     setup: { done: steps === SETUP_STEPS.length, step: steps, of: SETUP_STEPS.length },
   };
@@ -62,7 +64,8 @@ export async function frameOf(tx: WorkTx) {
 const aboutOf = (t: Team) => t.file.team.about ?? t.file.team.words.team;
 
 export async function homeOf(tx: WorkTx) {
-  const waits = await waiting(tx);
+  // What this person may answer. The page of the approvals shows the rest, and who may.
+  const waits = (await waiting(tx)).filter((w) => w.mine);
   const running = await runningNow(tx);
   const month = await monthOf(tx, tx.teams);
   const { rows: events } = await logOf(tx, { page: 1, size: HOME_LINES });

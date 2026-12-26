@@ -5,7 +5,7 @@
 // limit, a person or HQ's switch says is asked at every call, by the money wrapper and by every write.
 
 import { type Customers, Refused, type RunEnd } from "../data/customer/index.js";
-import { NOT_MINE, type RunStep, type StepSaid } from "../data/customer/runs.js";
+import { NOT_MINE, type RunPart, type RunStep, type StepSaid } from "../data/customer/runs.js";
 import type { Model, ModelData } from "../model/index.js";
 import { modelWaitSeconds } from "../work/fail.js";
 import type { CaseRunConfig } from "./config.js";
@@ -42,6 +42,14 @@ export type Talking = Speaker & {
 };
 /** "done": the work is in the case. "left": the run ended, waits, or belongs to somebody else. It was written down. */
 export type TalkEnd = "done" | "left";
+
+/** The talks beside the findings: worth no lost file. Each may ask its model so often, and then it is left out. */
+const VIEWS = new Set<RunPart>(["sceptic", "ideas", "attack"]);
+const VIEW_TURNS = 6;
+const isGivenUp = (next: Exclude<Next, "on" | "left">, steps: readonly StepSaid[]) =>
+  "fail" in next ||
+  (next.tries !== undefined &&
+    steps.length - steps.findLastIndex((s) => s.state === "ok") >= next.tries);
 
 export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
   const { db, config, stops, cut } = r;
@@ -106,6 +114,18 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
   }
   /** How it ends or waits, written on the run. A run that is not ours any more stays as it is. */
   async function over(next: Exclude<Next, "on">, steps: readonly StepSaid[]): Promise<TalkEnd> {
+    // What only stands beside the findings never costs a paid run: it is left out, and a step says so.
+    if (VIEWS.has(part) && next !== "left" && isGivenUp(next, steps)) {
+      await db.addStep(run, {
+        ...{ part, talk: no, kind: "note", state: "skipped", who },
+        message: {
+          done: true,
+          no: "left_out",
+          text: `Left out: ${"fail" in next ? next.fail : "no answer"}`,
+        },
+      });
+      return "done";
+    }
     if (next === "left") {
       // HQ's switch, or this program stops: another take goes on. One that has ended is not moved by this.
       await db.giveBackRun(run, { seconds: 0 });
@@ -166,7 +186,8 @@ export async function converse(r: Runner, t: Talking): Promise<TalkEnd> {
         no: "idle",
       });
     }
-    if (talk.turns >= t.lookups + config.turnsOverLookups) return { fail: "too_many_turns" };
+    const most = VIEWS.has(part) ? VIEW_TURNS : t.lookups + config.turnsOverLookups;
+    if (talk.turns >= most) return { fail: "too_many_turns" };
     return ask(talk);
   }
 

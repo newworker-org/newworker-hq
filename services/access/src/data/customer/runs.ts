@@ -504,6 +504,15 @@ export async function addStep(tx: CustomerTx, run: RunHeld, step: RunStep): Prom
 
 /** Deletes what was said that many days ago or earlier. A run that lost some of it can't go on, so an open one ends. */
 export async function forgetTalks(tx: CustomerTx, days: number, now: Date): Promise<void> {
+  // A gate nobody answered in time asks no more: the run behind it can't go on, and a new one may start.
+  await tx.query(
+    `with late as (
+       update work_gate g set state = 'withdrawn', reason = 'Yanıt süresinde gelmedi, çalışma kayıtları silindi. Yeniden başlatılabilir.'
+        where g.state = 'open' and exists (select from case_step s where s.run_id = g.run_id and s.message is not null
+                                              and s.at <= $1::timestamptz - make_interval(days => $2)) returning g.run_id)
+     update case_run set reason = 'words_gone', detail = null where id in (select run_id from late) and state = 'stopped'`,
+    [now.toISOString(), days],
+  );
   await tx.query(
     `with gone as (
        update case_step set message = null

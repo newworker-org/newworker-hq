@@ -23,6 +23,8 @@ import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 
 export type Face = { no: number; name: string; logo: string | null; sector: string | null };
 export type ClaimRow = {
+  /** The person of the customer whose word the last check is: they called it wrong. */
+  refuted_by?: string | null;
   id: string;
   no: number;
   question: string;
@@ -168,7 +170,8 @@ export async function factsOf(tx: WorkTx, team: Team, row: CaseRow): Promise<Fac
        (select coalesce(json_agg(x order by x.no), '[]') from (
           select k.id, k.no, k.question, k.mark, k.text, k.value, k.absent, k.event, k.happened_on, k.source_address, k.source_title,
                  k.source_date, k.read_at::date as read_on, k.quote, k.basis, k.looked_at, k.about_person, k.run_id, k.who, k.at, h.*
-            from case_claim k left join lateral (select verdict, saw, source_grade, fact_grade, same_text_as from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
+            from case_claim k left join lateral (select verdict, saw, source_grade, fact_grade, same_text_as,
+                                (select p.name from customer_person p where 'theirs:' || p.id = h.who) as refuted_by from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
            where k.case_id = $1 and k.erased_at is null) x) as claims,
        (select coalesce(json_agg(json_build_object('from_claim', from_claim, 'to_claim', to_claim, 'kind', kind)), '[]') from case_claim_tie where case_id = $1) as ties,
        (select coalesce(json_agg(json_build_object('id', id, 'n', n, 'stage', stage, 'proven', proven, 'possible', possible, 'line', line, 'outcome', outcome,
@@ -223,6 +226,33 @@ export const writersOwn = (f: Pick<Facts, "team" | "reading">): ClaimRow[] => {
 /** A finding holds when its checker saw it on the page. What a person said needs no second look. */
 export const holds = (c: Pick<ClaimRow, "who" | "verdict">) =>
   isPerson(c.who) || c.verdict === "holds";
+/**
+ * What a case found, counted once for every page: the findings with a source that were checked, and those of them that hold.
+ * A reading, a guess and an unknown are none. FOUND is the same count in SQL, for the case "c".
+ */
+export function findingsOf(claims: readonly ClaimRow[]) {
+  const checked = claims.filter((c) => c.mark === "sourced" && (c.verdict || isPerson(c.who)));
+  return { checked: checked.length, held: checked.filter(holds).length };
+}
+const SAID = "(k.who like 'theirs:%' or k.who like 'ours:%')";
+export const FOUND = `select count(*) filter (where ${SAID} or h.verdict = 'holds')::int as held, count(*) filter (where ${SAID} or h.verdict is not null)::int as checked
+   from case_claim k left join lateral (select verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
+  where k.case_id = c.id and k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, '${READING}')`;
+
+/** The pages of a case, each once: read when it opened in any of its visits. */
+export function pagesOf(f: Pick<Facts, "pages">) {
+  const read = new Set(
+    f.pages.filter((p) => p.opened === "content" || p.opened === "part").map((p) => p.address),
+  );
+  const all = [...new Map(f.pages.map((p) => [p.address, p])).values()].map((p) =>
+    read.has(p.address)
+      ? (f.pages.findLast(
+          (x) => x.address === p.address && (x.opened === "content" || x.opened === "part"),
+        ) ?? p)
+      : p,
+  );
+  return { all, read: read.size, shut: all.length - read.size };
+}
 export const nosOf = (f: Pick<Facts, "noOf">, ids: readonly string[]) =>
   ids.flatMap((id) => f.noOf.get(id) ?? []).toSorted((a, b) => a - b);
 
@@ -298,11 +328,9 @@ export function evidenceIn(f: Pick<Facts, "team" | "row" | "every" | "pages" | "
   const needed = placesSeen({ ...f, claims })
     .flatMap((x) => x.places)
     .filter((p) => p.place.required && p.place.on !== false);
-  const checked = claims.filter((c) => c.mark === "sourced" && (c.verdict || isPerson(c.who)));
   return evidenceOf({
     read: needed.filter((p) => OPENED.has(p.state) && p.pages.length > 0).length,
     required: needed.length,
-    held: checked.filter(holds).length,
-    checked: checked.length,
+    ...findingsOf(claims),
   });
 }

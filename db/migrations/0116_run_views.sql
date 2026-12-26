@@ -85,3 +85,113 @@ begin
 end $$;
 grant update (reason) on case_place to hq_maint;
 grant update (text, because, why, could_break) on case_idea to hq_maint;
+
+-- ---------- what an outside look at the workspace found ----------
+
+-- A gate that asks says whether what it checks held, and why it asks: it was set to ask ("set"), what fell was done once
+-- more and still does not hold ("repaired"), or there was nothing to measure ("unmeasured"). Null: a row from before.
+alter table work_gate
+  add column held boolean,
+  add column because text constraint work_gate_because check (because in ('set', 'repaired', 'unmeasured'));
+
+-- 0115's, with one customer's managers one after the other: two who take each other's role at the same moment left a
+-- workspace without anybody. The second one waits, looks again, and is no manager any more.
+create or replace function work_role_change(p_their_person uuid, p_role text) returns boolean
+  language plpgsql volatile security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  me record;
+  had public.customer_access%rowtype;
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  said text := coalesce(current_setting('hq.customer_who', true), '');
+begin
+  select * into strict me from public.work_manager();
+  if p_role is null or p_their_person = me.their_person then
+    raise exception 'nobody changes their own role, and a role is one of three' using errcode = '23514', constraint = 'work_role_own';
+  end if;
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'theirs:' || me.their_person::text, true);
+  perform 1 from public.customer c where c.id = me.customer_id for update;
+  perform 1 from public.work_manager();
+  select a.* into had from public.customer_access a
+   where a.customer_id = me.customer_id and a.their_person = p_their_person and a.until is null for update;
+  if found and had.work_role is distinct from p_role then
+    update public.customer_access a set until = clock_timestamp() where a.id = had.id;
+    insert into public.customer_access (customer_id, person_id, their_person, hub, panel, work_role)
+      values (had.customer_id, had.person_id, had.their_person, had.hub, had.panel, p_role);
+  end if;
+  perform set_config('hq.all_brains', before, true), set_config('hq.customer_who', said, true);
+  return had.id is not null;
+end $$;
+
+-- 0115's: a new invitation takes the place of the open one to the same address, and a workspace sends at most 20 a day.
+create or replace function work_invite(p_name text, p_email text, p_role text, p_token_sha256 text)
+  returns table (id uuid, expires_at timestamptz, company text)
+  language plpgsql volatile security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  me record;
+  whom uuid;
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  said text := coalesce(current_setting('hq.customer_who', true), '');
+begin
+  select * into strict me from public.work_manager();
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'theirs:' || me.their_person::text, true);
+  perform 1 from public.customer c where c.id = me.customer_id for update;
+  if (select count(*) from public.hub_invitation i where i.customer_id = me.customer_id and i.who like 'theirs:%'
+        and i.at > clock_timestamp() - interval '24 hours') >= 20 then
+    raise exception 'this workspace has sent its invitations of a day' using errcode = '23514', constraint = 'work_invite_day';
+  end if;
+  select p.id into whom from public.customer_person p
+   where p.customer_id = me.customer_id and p.email = p_email and p.erased_at is null order by p.active_from limit 1;
+  if whom is null then
+    insert into public.customer_person (customer_id, name, email) values (me.customer_id, p_name, p_email) returning customer_person.id into whom;
+  end if;
+  update public.hub_invitation i set revoked_at = clock_timestamp()
+   where i.customer_id = me.customer_id and i.their_person = whom and i.work_role is not null and not i.hub and not i.panel
+     and i.used_at is null and i.revoked_at is null;
+  return query with made as (
+      insert into public.hub_invitation (customer_id, their_person, email, hub, panel, work_role, token_sha256, session_id)
+        values (me.customer_id, whom, p_email, false, false, p_role, p_token_sha256, public.named_session())
+        returning hub_invitation.id, hub_invitation.expires_at, hub_invitation.customer_id)
+    select m.id, m.expires_at, c.name from made m join public.customer c on c.id = m.customer_id;
+  perform set_config('hq.all_brains', before, true), set_config('hq.customer_who', said, true);
+end $$;
+
+-- A manager takes back an open invitation into the workspace alone. False: there is none here with this id.
+create function work_invite_withdraw(p_id uuid) returns boolean
+  language plpgsql volatile security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  me record;
+  n int;
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  said text := coalesce(current_setting('hq.customer_who', true), '');
+begin
+  select * into strict me from public.work_manager();
+  perform set_config('hq.all_brains', 'on', true), set_config('hq.customer_who', 'theirs:' || me.their_person::text, true);
+  update public.hub_invitation i set revoked_at = clock_timestamp()
+   where i.customer_id = me.customer_id and i.id = p_id and i.work_role is not null and not i.hub and not i.panel
+     and i.used_at is null and i.revoked_at is null;
+  get diagnostics n = row_count;
+  perform set_config('hq.all_brains', before, true), set_config('hq.customer_who', said, true);
+  return n > 0;
+end $$;
+
+-- When each person of the workspace used it last. Our own sessions are no customer's to read, so only this says it.
+create function work_last_seen() returns table (their_person uuid, at timestamptz)
+  language plpgsql stable security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  return query select a.their_person, max(s.last_seen_at) from public.customer_access a join public.session s on s.person_id = a.person_id
+    where a.customer_id = public.current_customer() group by 1;
+  perform set_config('hq.all_brains', before, true);
+end $$;
+
+revoke all on function work_invite_withdraw(uuid), work_last_seen() from public;
+grant execute on function work_invite_withdraw(uuid), work_last_seen() to hq_app;
+
+-- The log of the workspace also tells that a person called a finding wrong.
+create index customer_log_refuted on customer_log (customer_id, at desc) where object = 'check' and starts_with(who, 'theirs:');

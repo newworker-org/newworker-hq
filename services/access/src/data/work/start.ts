@@ -18,7 +18,8 @@ import { orderRun } from "../customer/runs.js";
 import { inTheirWords } from "./answer.js";
 import { FACE } from "./faces.js";
 import type { Face } from "./facts.js";
-import { monthOf } from "./runs.js";
+import { notReady } from "./office.js";
+import { monthOf, WORKED_MS, wroteFile } from "./runs.js";
 import type { Team } from "./teams.js";
 import { rowsOf, WorkRefused, type WorkTx } from "./tx.js";
 import { makeVersion } from "./versions.js";
@@ -42,9 +43,11 @@ const isEmpty = (patch: WorkPatch) => Object.keys(patch).length === 0;
 
 /** Everything a plan and a start share. "stops": sentences that keep it from starting. */
 async function look(tx: WorkTx, team: Team, asked: WorkPlanIn) {
-  const wrong = wrongIn(team.file, asked.patch, { monthUsd: team.monthUsd, forRun: true });
-  if (wrong.length > 0) throw new WorkRefused("not_possible", wrong.join(" "));
-  const file = patched(team.file, asked.patch);
+  const wrong = wrongIn(team.file, asked.patch, {
+    ...{ monthUsd: team.monthUsd, mostUsd: tx.mostUsd, forRun: true },
+  });
+  // What the patch may not do stops the start, and the plan says it: the rest is shown as it would be without it.
+  const file = wrong.length > 0 ? team.file : patched(team.file, asked.patch);
   const mode = file.team.modes.find((m) => m.key === asked.mode);
   if (!mode) throw new WorkRefused("bad_request");
   const all = await rowsOf<Known>(
@@ -97,10 +100,15 @@ async function look(tx: WorkTx, team: Team, asked: WorkPlanIn) {
        from case_run r join customer_case c on c.id = r.case_id where c.product_id = $1 and r.state in ('waiting', 'running')`,
     [team.productId],
   );
-  const monthLeft =
-    month.limitUsd === null ? null : Math.max(0, month.limitUsd - month.costUsd - (held?.usd ?? 0));
+  // The month says one number everywhere: the limit less what was spent. What runs now may still take from it.
+  const monthLeft = month.limitUsd === null ? null : Math.max(0, month.limitUsd - month.costUsd);
+  const kept = held?.usd ?? 0;
+  const free = monthLeft === null ? null : Math.max(0, monthLeft - kept);
   const ready = cases.filter((c) => c.state === "ready");
-  const stops: string[] = [];
+  const stops: string[] = [...wrong, ...(await notReady(tx))];
+  if (tx.mostUsd === null) stops.push("Şu anda çalışma başlatılamıyor. Bize yazın, bakalım.");
+  else if (limitUsd > tx.mostUsd && wrong.length === 0)
+    stops.push(`Bir çalışmanın sınırı en çok ${usd(tx.mostUsd)} olabilir.`);
   const takes = mode.takes ?? "one";
   if (takes === "none")
     stops.push("Bu biçim henüz buradan başlatılamıyor. Adını bildiğiniz bir şirketle başlayın.");
@@ -110,9 +118,10 @@ async function look(tx: WorkTx, team: Team, asked: WorkPlanIn) {
       "Bu biçim tek şirketle çalışır. Birden çok şirket için “Liste” gibi bir biçim seçin.",
     );
   else if (ready.length === 0) stops.push("Bu şirketlerin hiçbiriyle şu anda başlanamıyor.");
-  if (monthLeft !== null && monthLeft < limitUsd * Math.max(1, ready.length))
+  const isShort = free !== null && free < limitUsd * Math.max(1, ready.length);
+  if (isShort)
     stops.push(
-      `Bu ay için boşta ${usd(monthLeft)} var. ${number(ready.length)} çalışmanın sınırı ${usd(limitUsd * ready.length)}.`,
+      `${kept > 0 ? `Bu ay ${usd(monthLeft ?? 0)} kaldı, süren çalışmalar bunun ${usd(kept)} kadarını harcayabilir.` : `Bu ay ${usd(monthLeft ?? 0)} kaldı.`} ${number(Math.max(1, ready.length))} çalışmanın sınırı ${usd(limitUsd * Math.max(1, ready.length))}.`,
     );
   if (
     month.filesPlanned !== null &&
@@ -122,18 +131,18 @@ async function look(tx: WorkTx, team: Team, asked: WorkPlanIn) {
     stops.push(
       `Ayda ${number(month.filesPlanned)} dosya planlandı, ${number(month.files)} tanesi bitti. Bu başlangıç planı aşar.`,
     );
-  return { file, mode, cases, ready, goal, depth, limitUsd, monthLeft, stops };
+  return { file, mode, cases, ready, goal, depth, limitUsd, monthLeft, isShort, stops };
 }
 
 /** From the finished runs of this team at the same depth: the middle of them, from the fifth part to the fourth. */
 async function past(tx: WorkTx, team: Team, goal: string, depth: string) {
   const [p] = await tx.query<Record<"n" | "c1" | "c2" | "m1" | "m2" | "u1" | "u2", number>>(
     `with r as (
-       select extract(epoch from r.ended_at - r.started_at) / 60 as minutes,
+       select ${WORKED_MS} / 60000.0 as minutes,
               (select count(*) from case_step s where s.run_id = r.id and s.kind = 'model') as calls,
               (select sum(s.cost_usd) from case_step s where s.run_id = r.id) as usd
          from case_run r join customer_case c on c.id = r.case_id
-        where c.product_id = $1 and r.goal = $2 and r.state = 'done' and ($2 = 'card' or r.setup ->> 'depth' = $3)
+        where c.product_id = $1 and r.goal = $2 and r.state = 'done' and ($2 = 'card' or ${wroteFile("r")}) and ($2 = 'card' or r.setup ->> 'depth' = $3)
         order by r.ended_at desc limit 50)
      select count(*)::int as n,
             coalesce(percentile_cont(0.2) within group (order by calls), 0)::float8 as c1, coalesce(percentile_cont(0.8) within group (order by calls), 0)::float8 as c2,
@@ -177,6 +186,15 @@ export async function planOf(tx: WorkTx, team: Team, asked: WorkPlanIn): Promise
     warn(
       "Bu derinlikte yeterince bitmiş çalışma yok. Süre bilinmiyor, maliyet yalnız sınırla biliniyor.",
     );
+  // The cost is what such runs cost, whatever the limit is. A limit under it is worth a word before, not after.
+  else if (l.limitUsd < before.u1)
+    warn(
+      `Bu sınırla çoğu çalışma yarıda durur: benzerleri ${usd(cents(before.u1))} ile ${usd(cents(before.u2))} arasında tuttu.`,
+    );
+  else if (l.limitUsd < before.u2)
+    warn(
+      `Bu sınırla bazı çalışmalar yarıda durur: benzerleri ${usd(cents(before.u2))} tutarına çıktı.`,
+    );
   const first = l.ready[0];
   if (first && l.stops.length === 0)
     warn(`İlk olarak ${first.name} listelerinizle karşılaştırılacak, sonra sitesi okunacak.`);
@@ -196,7 +214,7 @@ export async function planOf(tx: WorkTx, team: Team, asked: WorkPlanIn): Promise
     },
     costUsd: {
       low: cents((before?.u1 ?? 0) * n),
-      high: cents(before ? Math.min(before.u2, l.limitUsd) * n : l.limitUsd * n),
+      high: cents((before?.u2 ?? l.limitUsd) * n),
     },
     ...{ limitUsd: l.limitUsd, monthLeftUsd: l.monthLeft === null ? null : cents(l.monthLeft) },
   };
@@ -209,15 +227,10 @@ export async function start(tx: WorkTx, team: Team, asked: WorkPlanIn, offer: Ru
   ]);
   const l = await look(tx, team, asked);
   const models = Object.values(offer?.setups ?? {})[0];
+  if (l.stops.length > 0)
+    throw new WorkRefused(l.isShort ? "over_limit" : "not_possible", l.stops.join(" "));
   if (!offer || !models)
     throw new WorkRefused("not_possible", "Şu anda çalışma başlatılamıyor. Bize yazın, bakalım.");
-  if (l.stops.length > 0)
-    throw new WorkRefused(
-      l.monthLeft !== null && l.monthLeft < l.limitUsd ? "over_limit" : "not_possible",
-      l.stops.join(" "),
-    );
-  if (l.limitUsd > offer.limitUsdMost)
-    throw new WorkRefused("over_limit", `Bir çalışmanın sınırı en çok ${usd(offer.limitUsdMost)}.`);
   const who = `theirs:${tx.me.person}`;
   const today = tx.company.today;
   return inTheirWords(async () => {

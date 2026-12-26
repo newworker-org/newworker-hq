@@ -4,7 +4,7 @@
 import type { WorkPatch } from "@hq/contracts";
 import { type TeamFile, type VersionFile, versionFaults } from "../forms.js";
 import { familiesOf } from "./evidence.js";
-import { gatesOf, STAGE } from "./gates.js";
+import { gatesOf, mayFail, mayPass, STAGE } from "./gates.js";
 import { DEFAULT_RUN_USD, defaultOutputs } from "./settings.js";
 import { number, usd } from "./words.js";
 
@@ -103,7 +103,11 @@ export function patched(file: VersionFile, patch: WorkPatch, said = NOBODY): Ver
         if (to.state === "guess") return [{ ...l, says, status: to.state }];
         // One that was right before, word for word, keeps who said so first.
         if (l.status === "confirmed" && says === l.says) return [l];
-        return [{ ...l, says, status: to.state, confirmed_by: said.by, confirmed_on: said.on }];
+        const by = { status: to.state, confirmed_by: said.by, confirmed_on: said.on };
+        if (says === l.says) return [{ ...l, ...by }];
+        // Put right by a person: from then on it is known from them, and since that day.
+        const from = `${said.by}, ${said.on.split("-").reverse().join(".")}`;
+        return [{ ...l, ...by, says, from, read_on: said.on }];
       }),
       ...(patch.never
         ? {
@@ -124,17 +128,15 @@ export function patched(file: VersionFile, patch: WorkPatch, said = NOBODY): Ver
   };
 }
 
-/** What the engine can do when a case fails at a gate. One it can't is not offered as if it could. */
-const AT_FAIL: Record<string, readonly string[]> = {
-  quick: ["stop", "ask", "rest"],
-  score: ["ask", "rest"],
-};
-
 /** Why this patch can't be used, in sentences for the person who wrote it. Empty: it can. */
 export function wrongIn(
   file: VersionFile,
   patch: WorkPatch,
-  { monthUsd, forRun }: { monthUsd: number | null; forRun: boolean },
+  {
+    monthUsd,
+    mostUsd,
+    forRun,
+  }: { monthUsd: number | null; mostUsd: number | null; forRun: boolean },
 ): string[] {
   const { team, profile } = file;
   const out: string[] = [];
@@ -175,9 +177,9 @@ export function wrongIn(
       out.push(`“${g.name}” kapısı sabittir, değiştirilemez.`);
       continue;
     }
-    if (to.onFail && AT_FAIL[g.key] && !AT_FAIL[g.key]?.includes(to.onFail))
+    if (to.onFail && !mayFail(g.key).includes(to.onFail))
       out.push(`“${g.name}” kapısında bu seçenek yok.`);
-    if (g.key === "score" && to.onPass === "continue")
+    if (to.onPass && !mayPass(g.key).includes(to.onPass))
       out.push("Son kararı hep bir kişi verir. Puan kapısı geçilince size sorulur.");
     for (const [key, n] of Object.entries(to.checks ?? {})) {
       const c = g.checks.find((x) => x.key === key);
@@ -208,6 +210,8 @@ export function wrongIn(
   const top = typeof month === "number" ? month : (team.limits.month_usd ?? monthUsd);
   const run = patch.limits?.runUsd;
   if (run === 0) out.push("Bir çalışmanın sınırı sıfırdan büyük olmalı.");
+  if (mostUsd !== null && run !== undefined && run > mostUsd)
+    out.push(`Bir çalışmanın sınırı en çok ${usd(mostUsd)} olabilir.`);
   if (top !== null && (run ?? team.limits.run_usd ?? DEFAULT_RUN_USD) > top)
     out.push(`Bir çalışmanın sınırı, aylık ${usd(top)} sınırının üstünde olamaz.`);
   for (const p of [...(patch.never ?? []), ...(patch.clients ?? [])])
@@ -215,10 +219,17 @@ export function wrongIn(
       out.push("Listedeki her şirketin bir adı olmalı.");
   if (forRun) {
     if (month !== undefined) out.push("Aylık sınır tek bir çalışma için değiştirilemez.");
-    const lost = (now: { name: string }[] | undefined, was: { name: string }[]) =>
-      now !== undefined && was.some((w) => !now.some((n) => n.name === w.name));
+    // Only additions: a line taken away, renamed or with another address would let the run past the list.
+    type Listed = { name: string; address?: string | null | undefined };
+    const lost = (now: Listed[] | undefined, was: Listed[]) =>
+      now !== undefined &&
+      was.some(
+        (w) => !now.some((n) => n.name === w.name && (n.address || null) === (w.address || null)),
+      );
     if (lost(patch.never, profile.never_contact) || lost(patch.clients, profile.clients))
-      out.push("Listelerinizdeki bir şirket tek bir çalışma için çıkarılamaz.");
+      out.push(
+        "Listelerinizdeki bir şirket tek bir çalışma için çıkarılamaz ya da değiştirilemez, yalnız yenisi eklenir.",
+      );
     if (Object.entries(patch.rules ?? {}).some(([k, on]) => !on && listRule(team, k)))
       out.push("Listelerinize bakan kural tek bir çalışma için kapatılamaz.");
   }

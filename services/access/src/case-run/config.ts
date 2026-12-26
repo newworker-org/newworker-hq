@@ -7,6 +7,7 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { RunOffer } from "../customer/run-order.js";
 import { MAX_TOKENS_LIMIT } from "../model/index.js";
+import { readPagesConfig } from "../pages/config.js";
 
 export const CONFIG = join(import.meta.dirname, "..", "..", "..", "..", "config");
 
@@ -147,5 +148,6 @@ export function readCaseRunConfig(dir = CONFIG): CaseRunConfig {
 /** What an order may ask for here. */
 export function readRunOffer(dir = CONFIG): RunOffer {
   const { setups, search, limitUsdMost } = readCaseRunConfig(dir);
-  return { setups, searchPriced: search.validFrom, limitUsdMost };
+  const { wordsDays } = readPagesConfig(join(dir, "pages.yaml"));
+  return { setups, searchPriced: search.validFrom, limitUsdMost, wordsDays };
 }

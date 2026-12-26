@@ -718,6 +718,7 @@ describe("a gate of the team that asks", () => {
       const work = {
         ...{ ...tx, me: { person: "", role: "manager" }, teams: await loadTeams(tx) },
         company: { name: "", timeZone: "UTC", today: "2026-12-25", monthStart: "2026-12-01" },
+        ...{ mostUsd: 10, wordsDays: 30 },
       } as WorkTx;
       const [open] = await waiting(work, { runId: id });
       await answerAsk(work, open?.id ?? "", { option, reason: "Bu kadarı yeter." });

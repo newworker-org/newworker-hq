@@ -14,7 +14,8 @@ import { DOOR, did, runCase, steps } from "../case-run/sample-run.js";
 const read = readTeam(join(import.meta.dirname, "../../../../scripts/demo/team/2026-11-10-1"));
 if ("faults" in read) throw new Error("the demo's team can't be read");
 const file = read.value.version;
-const wrong = (patch: WorkPatch, forRun = false) => wrongIn(file, patch, { monthUsd: 120, forRun });
+const wrong = (patch: WorkPatch, forRun = false) =>
+  wrongIn(file, patch, { monthUsd: 120, mostUsd: 10, forRun });
 const signals = file.team.score.flatMap((p) => p.signals);
 const [a, b] = signals;
 if (!a || !b) throw new Error("the demo's team has no signals");

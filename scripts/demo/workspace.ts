@@ -654,6 +654,27 @@ export async function fillWorkspace(stage: Stage): Promise<void> {
      values ($1, 'newfleet', 'Marka araştırma', 'active', current_date - 46, 120) returning id::text`,
     [customerId],
   );
+  // The plan in the hub shows the team as one of the works of the contract, with how far it is.
+  const STAGES = [
+    ...[
+      ["Hedef ve kapsam", 46, "done", 100] as const,
+      ["Kapılar ve puan", 44, "done", 100] as const,
+    ],
+    ...[
+      ["İlk on marka", 20, "done", 100] as const,
+      ["Her hafta yeni marka", -30, "working", 40] as const,
+    ],
+  ];
+  await unwatched(client, ["hub_stage", "hub_stage_date"], async () => {
+    for (const [i, [name, ago_, state, ready]] of STAGES.entries())
+      await client.query(
+        `with s as (insert into hub_stage (customer_id, product_id, no, ord, name, state, ready, closed_on, who, at)
+                    select $1, $2, coalesce(max(no), 0) + 1, $3::int, $4, $5::text, $6::int, case when $5::text = 'done' then current_date - $7::int end, $8, now()
+                      from hub_stage where customer_id = $1 returning id)
+         insert into hub_stage_date (customer_id, stage_id, day, state, who, at) select $1, id, current_date - $7::int, 'first', $8, now() from s`,
+        [customerId, productId, i + 1, name, state, ready, ago_, who.ours],
+      );
+  });
   // The story began before the made-up models had a price: they get the same one from its first day.
   await client.query(
     `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)

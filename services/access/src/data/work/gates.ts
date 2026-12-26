@@ -7,7 +7,7 @@ import { isPerson } from "../../customer/current.js";
 import { askedOf, type GateForm, isAsked } from "../../customer/forms.js";
 import { gatesOf } from "../../customer/work/gates.js";
 import { number, usd, WORDS } from "../../customer/work/words.js";
-import { coverageIn, type Facts, holds, writersOwn } from "./facts.js";
+import { coverageIn, type Facts, findingsOf, holds, writersOwn } from "./facts.js";
 import type { NameOf } from "./names.js";
 import type { GateAnswer, RunRow } from "./runs.js";
 
@@ -41,6 +41,9 @@ export function measured(
   const sourced = f.claims.filter((c) => c.mark === "sourced" && !isPerson(c.who));
   const checked = sourced.filter((c) => c.verdict !== null);
   const held = checked.filter(holds).length;
+  // The page of the case counts what fell too, so the line of the gate says where the rest went.
+  const all = findingsOf(f.every.filter((c) => !isPerson(c.who)));
+  const fell = all.checked - checked.length;
   const carried = new Set(f.answers.flatMap((a) => (a.proven > 0 ? a.claims : [])));
   const open = sourced.filter((c) => carried.has(c.id) && c.verdict === null).length;
   const wrote = writersOwn(f);
@@ -61,7 +64,11 @@ export function measured(
     quick: {
       reachable: {
         value: card ? `${card.possible} puan` : null,
-        ok: card ? card.possible >= minOf(gates, "quick", "reachable", card.line) : null,
+        // Under the line even with its one missing answer: what could be reached in theory is no pass.
+        ok: card
+          ? card.outcome !== "under_line" &&
+            card.possible >= minOf(gates, "quick", "reachable", card.line)
+          : null,
       },
       no_stop: { value: ruleName ?? null, ok: card ? card.outcome !== "stopped" : null },
     },
@@ -71,7 +78,11 @@ export function measured(
       places: ratio(coverage.looked, coverage.required, minOf(gates, "coverage", "places", 70)),
     },
     evidence: {
-      holds: ratio(held, checked.length, minOf(gates, "evidence", "holds", 80)),
+      // Nothing to check is not "all of it held".
+      holds:
+        checked.length === 0
+          ? { value: "Denetlenecek bulgu yok", ok: false }
+          : ratio(held, checked.length, minOf(gates, "evidence", "holds", 80)),
       all_checked: {
         value: open === 0 ? "Tümü denetlendi" : `${open} bulgu denetlenmedi`,
         ok: open === 0,
@@ -98,12 +109,19 @@ export function measured(
   };
   const line: Record<string, string> = {
     scope: f.row.address ? "Sitesi bulundu, listelerinizde yok" : "Sitesi bulunamadı",
-    quick: card ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir` : "Ön bakış yapılmadı",
+    quick: card
+      ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir, sınır ${card.line}`
+      : "Ön bakış yapılmadı",
     coverage:
       values.coverage?.places?.ok === false
         ? `Gerekli ${coverage.required} yerin ${coverage.looked} tanesine bakıldı`
         : `Gerekli ${must.length} sorunun ${answered} tanesine bakıldı`,
-    evidence: `${held} / ${checked.length} bulgu doğrulandı`,
+    evidence:
+      checked.length === 0
+        ? "Ölçülemedi: kaynağı olan bir bulgu çıkmadı, denetlenecek bir şey yok"
+        : fell > 0
+          ? `Son halinde ${held} / ${checked.length} bulgu doğrulandı, ${fell} bulgu elendi`
+          : `${held} / ${checked.length} bulgu doğrulandı`,
     score: file
       ? file.outcome === "stopped"
         ? `“${ruleName ?? "Durdurma"}” kuralı durdurdu`
@@ -116,7 +134,8 @@ export function measured(
     scope: run !== null || f.every.length > 0,
     quick: card !== null,
     coverage: gathered && (wasChecked || file !== null),
-    evidence: wasChecked && (file !== null || run?.state === "done"),
+    // Nothing to check in a run that is over: the gate was there, and could not be measured.
+    evidence: (wasChecked && file !== null) || (gathered && run?.state === "done"),
     // A score of findings nobody has checked yet is not the one a person decides by.
     score: file !== null && (wasChecked || sourced.length === 0),
     release: wrote.length > 0,
@@ -142,22 +161,32 @@ export function measured(
       }));
       const isMet = checks.every((c) => c.ok !== false);
       const passed = asked?.state === "passed";
+      // A person let it through although it had not held. It is told as that, and never as a pass.
+      const waved = passed && (asked.held === null ? !isMet : !asked.held);
       const wentOn = isPast(g, run, f);
       const state = !(came[g.key] || g.key === now)
         ? "ahead"
         : asked?.state === "open"
           ? "asks"
-          : isMet || passed
-            ? "passed"
-            : // It didn't hold and the case went on all the same: the gate held nobody back.
-              wentOn && asked?.state !== "refused"
-              ? "skipped"
-              : "stopped";
+          : waved
+            ? "skipped"
+            : isMet || passed
+              ? "passed"
+              : // It didn't hold and the case went on all the same: the gate held nobody back.
+                wentOn && asked?.state !== "refused"
+                ? "skipped"
+                : "stopped";
       return [
         g.key,
         {
           ...{ key: g.key, name: g.name, state },
-          line: state === "ahead" ? WORDS.ahead : (line[g.key] ?? ""),
+          waved: state !== "ahead" && waved,
+          line:
+            state === "ahead"
+              ? WORDS.ahead
+              : waved
+                ? `Sizin onayınızla geçti. ${line[g.key] ?? ""}`
+                : (line[g.key] ?? ""),
           by:
             state === "ahead" || state === "asks"
               ? null

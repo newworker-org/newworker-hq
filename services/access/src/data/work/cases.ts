@@ -220,10 +220,17 @@ export async function stagesNow(tx: WorkTx, team: Team, cases: readonly Placed[]
     [team.productId, tx.company.monthStart],
   );
   const word = Object.fromEntries(Object.entries(STAGE).map(([k, v]) => [v, k]));
-  return team.stages.map((s) => ({
+  // A case that came to a stage has been through those before it, also when a person or an older file let it skip one. So no
+  // stage sees more than the one before let on.
+  const rows = team.stages.map((s) => ({
     ...{ key: s.key, name: s.name, does: s.does, gate: s.gate },
     now: cases.filter((c) => c.stage.key === s.key).length,
     seen: n?.[`${word[s.key]}_seen`] ?? 0,
     passed: n?.[`${word[s.key]}_passed`] ?? 0,
   }));
+  for (const [i, row] of [...rows.entries()].toReversed()) {
+    row.passed = Math.max(row.passed, rows[i + 1]?.seen ?? 0);
+    row.seen = Math.max(row.seen, row.passed);
+  }
+  return rows;
 }

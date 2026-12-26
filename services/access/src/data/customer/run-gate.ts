@@ -9,7 +9,7 @@ import { stagesOf } from "../../customer/work/line.js";
 import { usd } from "../../customer/work/words.js";
 import { caseRow, factsOf } from "../work/facts.js";
 import { measured } from "../work/gates.js";
-import { runsBy } from "../work/runs.js";
+import { restOf, runsBy } from "../work/runs.js";
 import type { Team } from "../work/teams.js";
 import type { WorkTx } from "../work/tx.js";
 import { held, layAside } from "./case.js";
@@ -39,7 +39,9 @@ export async function atGate(
   const seen = measured(facts, row, [], nobody, gate.key).get(gate.key);
   const checks = seen?.checks ?? [];
   const holds = checks.every((c) => c.ok !== false);
-  const says = gateSays(gate, holds, again);
+  // Nothing could be measured: once more would bring nothing either, so a gate that repairs asks.
+  const isEmpty = gate.after === STAGE.check && facts.claims.every((c) => c.verdict === null);
+  const says = gateSays(gate, holds, isEmpty ? null : again);
   const note = (gateSaid?: "passed" | "repair") =>
     writeCaseStep(tx, run.id, {
       ...{ part: null, kind: "note" },
@@ -55,18 +57,30 @@ export async function atGate(
   await note();
   if (says === "ask") {
     const line = seen?.line ?? "";
+    const rest = await restOf(theirs, row);
+    const isThin = !holds && (gate.after === STAGE.gather || gate.after === STAGE.check);
+    const because = isEmpty
+      ? "unmeasured"
+      : gate.on_fail === "repair" && !holds
+        ? "repaired"
+        : "set";
     const facts = [
       ...checks.flatMap((c) => (c.value === null ? [] : [{ label: c.text, value: c.value }])),
+      // Going on with next to nothing is said before, not after it was paid.
+      ...(isThin
+        ? [{ label: "Sürerse", value: "Çoğu soru yanıtsız kalır, dosya zayıf ya da boş çıkabilir" }]
+        : []),
+      ...(rest === null ? [] : [{ label: "Kalan iş için tahmin", value: `Yaklaşık ${usd(rest)}` }]),
       { label: "Harcanan", value: `${usd(row.cost)} / ${usd(row.limit)}` },
     ];
     await tx.query(
-      `insert into work_gate (customer_id, case_id, run_id, gate, ask, facts) values ($1, $2, $3, $4, $5, $6::jsonb)`,
+      `insert into work_gate (customer_id, case_id, run_id, gate, ask, facts, held, because) values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
       [
         ...[tx.customerId, run.caseId, run.id, gate.key],
         holds
           ? `${row.about.name}, “${gate.name}” kapısını geçti: ${line}. Sürsün mü?`
           : `${row.about.name}, “${gate.name}” kapısını geçemedi: ${line}. Yine de sürsün mü?`,
-        JSON.stringify(facts.slice(0, 6)),
+        ...[JSON.stringify(facts.slice(-6)), holds, because],
       ],
     );
   }
