@@ -24,6 +24,7 @@ import type { z } from "zod";
 import { addWorking } from "../src/hub/dates.js";
 import { foldName } from "../src/ui/fold.js";
 import { many, none, sixty } from "./more.js";
+import { fillMade, madeCustomer } from "./played-setup.js";
 
 export type Customer = {
   frame: HubFrame;
@@ -49,7 +50,13 @@ export const CUSTOMERS = {
     first: "/is-birligi",
   },
   many: { name: many.name, days: ["2026-12-24"], first: "/is-birligi" },
-  none: { name: none.name, days: ["2026-12-24"], first: "/is-birligi" },
+  /** Or the one the form of our side made last. */
+  none: {
+    get name() {
+      return madeCustomer()?.name ?? none.name;
+    },
+    ...({ days: ["2026-12-24"], first: "/is-birligi" } as const),
+  },
   sixty: { name: sixty.name, days: ["2026-12-24"], first: "/is-birligi/gorusmeler" },
 } as const;
 export type Who = keyof typeof CUSTOMERS;
@@ -58,7 +65,7 @@ const DATA: Record<Who, () => Customer> = {
   agency: () => structuredClone(SAMPLES.agency),
   maker: () => structuredClone(SAMPLES.maker),
   many: () => many.from(structuredClone(SAMPLES.agency)),
-  none: () => none.from(structuredClone(SAMPLES.maker)),
+  none: () => fillMade(none.from(structuredClone(SAMPLES.maker))),
   sixty: () => sixty.from(structuredClone(SAMPLES.agency)),
 };
 

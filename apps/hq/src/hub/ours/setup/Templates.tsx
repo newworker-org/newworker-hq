@@ -60,7 +60,7 @@ export function DeskPage({
 
 /** The first field that says what is missing takes the hand, and comes into view. */
 export function toFirstFault(within: HTMLElement | null) {
-  const field = within?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  const field = within?.querySelector<HTMLElement>('[aria-invalid="true"], [data-missing] button');
   field?.focus({ preventScroll: true });
   field?.scrollIntoView?.({ block: "center" });
 }
