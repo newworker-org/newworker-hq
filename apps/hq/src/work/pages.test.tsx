@@ -205,6 +205,46 @@ describe("a company's page", () => {
     );
     expect(screen.getByRole("button", { name: "Yazdır" })).toBeTruthy();
     expect(screen.getByText("Açılamayan ya da izin vermeyen sayfa")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Öneri" })).toBeNull();
+  });
+
+  it("proposes after the summary, keeps the ideas that fell with the reason, and says nothing where nobody advised", async () => {
+    const advice = {
+      service: "Mağaza etkinliği",
+      contact: { name: "Örnek Kişi", title: "Pazarlama müdürü", claims: [] },
+      opening: "Yeni mağazalarınızı gördük.",
+      ideas: [
+        {
+          text: "Açılış haftası için bir tadım turu",
+          service: null,
+          because: "Üç mağaza aynı ay açılıyor.",
+          couldBreak: "Bütçe bağlanmış olabilir.",
+          claims: [],
+        },
+      ],
+      refused: [{ text: "Yılbaşı kutusu", service: null, why: "Geçen yıl yapılmış.", claims: [] }],
+    };
+    const part = {
+      ...{ key: "buyume", name: "Büyüme", lead: "Üç mağaza açılıyor.", lines: [], table: null },
+      means: "Açılışlar bizim işimiz.",
+    };
+    open(`/ekipler/${TEAM}/dosyalar/1/rapor`, {
+      [`${CASE}/report`]: { ...report, advice, parts: [part] },
+      [`${CASE}/claims`]: { parts: [], claims: [] },
+    });
+    const said = within(await screen.findByRole("region", { name: "Öneri" }));
+    for (const words of ["Mağaza etkinliği", /Örnek Kişi, Pazarlama müdürü/, /Yeni mağazalarınızı/])
+      expect(said.getByText(words)).toBeTruthy();
+    expect(said.getByText("Açılış haftası için bir tadım turu")).toBeTruthy();
+    expect(said.getByText(/Bütçe bağlanmış olabilir/)).toBeTruthy();
+    expect(said.getByText(/Geçen yıl yapılmış/)).toBeTruthy();
+    expect(screen.getByText("Açılışlar bizim işimiz.")).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("region")
+        .map((r) => r.getAttribute("aria-label"))
+        .slice(0, 2),
+    ).toEqual(["Özet", "Öneri"]);
   });
 
   it("does not let a word from a web page become a formula in a spreadsheet", () => {

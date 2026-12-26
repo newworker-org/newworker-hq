@@ -1,9 +1,84 @@
-// The end of the report: every source behind its numbers, and how the report was made, with what could not be read.
+// Parts of the report: what the team proposes, and the end: every source behind its numbers, and how the report was
+// made, with what could not be read.
 
 import type { WorkClaim, WorkReport } from "@hq/contracts";
-import { SOURCE_GRADE } from "../case/Evidence.js";
+import { Cites, SOURCE_GRADE } from "../case/Evidence.js";
 import { count, date, lasted, usd } from "../say.js";
 import { W } from "../words.js";
+
+type Proposed = NonNullable<WorkReport["advice"]>;
+
+/** Whether the advice holds anything to read. A file nobody advised on has no such part. */
+export const says = (advice: WorkReport["advice"]): advice is Proposed =>
+  !!advice &&
+  !!(
+    advice.service ||
+    advice.contact ||
+    advice.opening ||
+    advice.ideas?.length ||
+    advice.refused?.length
+  );
+
+/** What to propose, to whom and with which first sentence. The ideas that fell stand below, each with its reason. */
+export function Advice({ advice }: { advice: Proposed }) {
+  const { service, contact, opening, ideas = [], refused = [] } = advice;
+  return (
+    <>
+      <div className="grid gap-2.5 text-lead">
+        {service && <p className="text-paper">{service}</p>}
+        {contact && (
+          <p>
+            <span className="text-grey-5">Kiminle: </span>
+            {contact.name}, {contact.title}
+            <Cites claims={contact.claims} />
+          </p>
+        )}
+        {opening && (
+          <p>
+            <span className="text-grey-5">İlk cümle: </span>
+            {opening}
+          </p>
+        )}
+      </div>
+      {ideas.length > 0 && (
+        <ol className="grid gap-4">
+          {ideas.map((idea) => (
+            <li key={idea.text} className="grid break-inside-avoid gap-1">
+              <p className="text-paper">
+                {idea.text}
+                {idea.service && <span className="text-grey-5"> · {idea.service}</span>}
+              </p>
+              <p>
+                {idea.because}
+                <Cites claims={idea.claims} />
+              </p>
+              {idea.couldBreak && (
+                <p>
+                  <span className="text-grey-5">Neden tutmayabilir: </span>
+                  {idea.couldBreak}
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {refused.length > 0 && (
+        <div className="grid gap-2.5">
+          <h3 className="text-grey-5">Elenen fikirler</h3>
+          <ul className="grid gap-2.5">
+            {refused.map((idea) => (
+              <li key={idea.text} className="break-inside-avoid">
+                {idea.text}
+                <span className="text-grey-5"> {idea.why}</span>
+                <Cites claims={idea.claims} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
 
 export function SourceList({ claims }: { claims: WorkClaim[] }) {
   if (claims.length === 0) return <p className="text-grey-5">Bu raporda bir bulgu yok.</p>;

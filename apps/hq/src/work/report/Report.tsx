@@ -17,7 +17,7 @@ import { useFrame } from "../Shell.js";
 import { date } from "../say.js";
 import { W } from "../words.js";
 import { csvOf } from "./csv.js";
-import { Method, SourceList } from "./Parts.js";
+import { Advice, Method, SourceList, says } from "./Parts.js";
 import { usePaper } from "./paper.js";
 
 export function Report() {
@@ -45,6 +45,7 @@ export function Report() {
 }
 
 const SUMMARY = "ozet";
+const ADVICE = "oneri";
 const SCORE = "puan";
 const SOURCES = "kaynaklar";
 const METHOD = "nasil";
@@ -57,6 +58,7 @@ function Document({ report, team, no }: { report: WorkReport; team: string; no: 
   const [copied, mark] = useSaved();
   const toc = [
     { id: SUMMARY, name: "Özet" },
+    ...(says(report.advice) ? [{ id: ADVICE, name: "Öneri" }] : []),
     ...(report.score ? [{ id: SCORE, name: W.score }] : []),
     ...report.parts.map((part) => ({ id: part.key, name: part.name })),
     { id: SOURCES, name: W.sources },
@@ -129,6 +131,11 @@ function Document({ report, team, no }: { report: WorkReport; team: string; no: 
             ))}
           </ol>
         </Section>
+        {says(report.advice) && (
+          <Section id={ADVICE} name="Öneri">
+            <Advice advice={report.advice} />
+          </Section>
+        )}
         {report.score && <ScoreTable score={report.score} />}
         {report.parts.map((part) => (
           <Section key={part.key} id={part.key} name={part.name}>
@@ -148,6 +155,12 @@ function Document({ report, team, no }: { report: WorkReport; team: string; no: 
               )}
             </div>
             {part.table && <Compared table={part.table} />}
+            {part.means && (
+              <p>
+                <span className="text-grey-5">Bizim için anlamı: </span>
+                {part.means}
+              </p>
+            )}
           </Section>
         ))}
         <Section id={SOURCES} name={W.sources}>
