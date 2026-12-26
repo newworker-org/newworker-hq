@@ -40,14 +40,12 @@ import { seedHubTemplates } from "../lib/hub-templates.js";
 import { ensureLogins, loginUrls } from "../lib/logins.js";
 import { migrate } from "../lib/migrate.js";
 import { seed } from "../lib/seed.js";
-import { guestsOf, nameOf, withDoor } from "./door.js";
+import { doorOf, guestsOf, nameOf, withNote } from "./door.js";
 import { whyNot } from "./guard.js";
 import { NEW_COMPANY } from "./new-company.js";
 import { fillWorkspace, WORK_PEOPLE } from "./workspace.js";
 import { BRANDS, demoWorld, MODELS, PRICED_AS, SETUP, sites } from "./world.js";
 
-/** What every page of the demo says on top. */
-const NOTE = `<p style="position:sticky;top:0;z-index:1;margin:0;padding:8px 16px;background:var(--nw-yellow,#ffd400);color:var(--nw-night,#111);font:600 14px/1.4 var(--nw-sans,sans-serif)">Deneme: model, arama ve web uydurma. Buradaki hiçbir bilgi gerçek değil, para harcanmaz.</p>`;
 /** One person of each invented customer of the hub (packages/contracts/samples/hub/data). */
 const HUB_PEOPLE = ["derya@ornek-ajans.example", "orhan@ornek-uretim.example"];
 /** One who has the dashboard beside the hub: this company's Brain, empty, with this person in it. */
@@ -267,15 +265,11 @@ async function web(
       says: "Yalnız İş birliğimiz açık. Örnek Üretim.",
     })),
   ]);
+  const door = flags.door ? doorOf(guests, (to) => codes.get(to) ?? null) : null;
   const noted = async (request: Request, env: unknown) => {
     const served = async (one: Request) => app.fetch(one, env as never);
-    const answer = flags.door ? withDoor(served, guests, (to) => codes.get(to) ?? null) : served;
-    const response = await answer(request);
-    if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
-    const headers = new Headers(response.headers);
-    headers.delete("content-length");
-    const html = (await response.text()).replace(/<body[^>]*>/, (body) => body + NOTE);
-    return new Response(html, { status: response.status, headers });
+    const answer = await (door ? door(request, served) : served(request));
+    return withNote(request, answer, door !== null);
   };
   const listen = (port: number) =>
     new Promise<Server>((done, failed) => {

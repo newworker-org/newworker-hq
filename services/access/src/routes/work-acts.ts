@@ -55,12 +55,12 @@ import { configOf, publish, restore, saveDraft, tryDraft } from "../data/work/ve
 import { invitationLink, sendInvitation } from "./invitations.js";
 import { askedIn, runPage, type WorkContext, type WorkDoor } from "./work.js";
 
-/** The body of an order, read with its shape. */
+/** The body of an order, read with its shape. No body at all is nothing given: a shape without a default refuses it. */
 async function given<S extends z.ZodType>(c: Context, shape: S): Promise<z.output<S>> {
   const text = await c.req.text();
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = text === "" ? undefined : JSON.parse(text);
   } catch {
     throw new WorkRefused("bad_request");
   }

@@ -996,7 +996,10 @@ export const workProductPage = z.object({
   asked: z.boolean(),
 });
 /** With the wish for a talk: what the person wants to say with it. */
-export const workWish = z.object({ note: z.string().trim().max(1000).optional() });
+export const workWish = z
+  .object({ note: z.string().trim().max(1000).optional() })
+  // A wish without a word is a wish too: the body may be left out.
+  .default({});
 export const workSystem = z.object({ products: z.array(workProductPage) });
 
 /** A team that can be added. */

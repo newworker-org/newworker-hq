@@ -527,6 +527,11 @@ describe("the pages around the teams", () => {
     expect(
       (await owner("select title from hub_request where page = '/c/alan/sistem/newmill'")).length,
     ).toBe(1);
+    await ok("POST", "/system/newkeep/ask", decider, { note: "Örnek not: sunucu bizde olmalı." });
+    const [told] = await owner(
+      "select text from hub_request where page = '/c/alan/sistem/newkeep'",
+    );
+    expect(told?.text).toContain("Örnek not: sunucu bizde olmalı.");
     expect((await send("POST", "/system/newkeep/ask", viewer)).json.error).toBe("not_yours");
     expect((await send("POST", "/catalogue/yok/ask", decider)).json.error).toBe("not_found");
     const { teams } = await ok("GET", "/catalogue", viewer);

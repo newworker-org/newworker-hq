@@ -747,7 +747,7 @@ The page where a customer and we work together. The shapes are in `packages/cont
 
 | Call, for a signed-in customer | Success | Refusals |
 |---|---|---|
-| `GET /api/c/hub/frame`, `home`, `plan`, `stages/:no`, `people`, `meetings`, `meetings/:no`, `requests/:no` | `200` with `hubFrame`, `hubHome`, `hubPlan`, `hubStage`, `hubPeople`, `hubMeetings`, `hubMeeting`, `hubRequest`. Everybody of a customer reads each of its requests | `401 not_signed_in`. `403 not_open`: no right to the hub. `404 not_found` |
+| `GET /api/c/hub/frame`, `home`, `plan`, `stages/:no`, `people`, `meetings`, `meetings/:no`, `requests`, `requests/:no`, `documents`, `results` | `200` with `hubFrame`, `hubHome`, `hubPlan`, `hubStage`, `hubPeople`, `hubMeetings`, `hubMeeting`, `hubRequests`, `hubRequest`, `hubDocuments`, `hubResults`. Everybody of a customer reads each of its requests | `401 not_signed_in`. `403 not_open`: no right to the hub. `404 not_found` |
 | `GET /api/c/hub/meetings/search?q=` with 2 to 100 letters | `200 hubMeetingSearch`: lines of the shared notes and decisions that hold these words, the newest meeting first | the same, `400 bad_request` |
 | `GET /api/c/hub/calendar` | `200 hubCalendar`: whether this person has a private calendar address, and since when | the same as `frame` |
 | `GET /api/c/calendar/<secret>.ics`, with no sign-in and no cookie: a calendar program reads it by itself | `200`, `text/calendar`: every meeting's title, time and link, a cancelled one marked so. Never an agenda or a note | `404`: no such address, a renewed one, an ended access, or a day on which that person could not sign in. All the same |

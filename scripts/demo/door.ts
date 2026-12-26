@@ -30,9 +30,37 @@ button:hover,button:focus-visible{background:#22221f}button b{font-weight:600}bu
 ${guests.map((g) => `<form method="post" action="/demo/${encodeURIComponent(g.email)}"><button><b>${g.name}</b><span>${g.says}</span></button></form>`).join("\n")}
 </main></html>`;
 
-/** Puts the door before the app. `code` gives the last code that was mailed to an address. */
-export function withDoor(app: Fetch, guests: Guest[], code: (email: string) => string | null) {
-  const ask = (request: Request, path: string, body: object) =>
+// The pages of the app allow no style inside themselves, so the note brings its own small file.
+const NOTE_CSS = `.demo-note{position:fixed;right:0;bottom:0;z-index:9;padding:4px 10px;background:#ffd400;color:#111;
+font:600 12px/1.4 system-ui,sans-serif;text-decoration:none}@media print{.demo-note{display:none}}`;
+
+/** What every page of the demo says in its corner; with a door it leads back to it. */
+export async function withNote(request: Request, response: Response, door: boolean) {
+  if (new URL(request.url).pathname === "/demo/note.css")
+    return new Response(NOTE_CSS, { headers: { "content-type": "text/css; charset=utf-8" } });
+  if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  const note = door
+    ? '<a class="demo-note" href="/demo">Uydurma veri. Kişi değiştir</a>'
+    : '<p class="demo-note">Uydurma veri, para harcanmaz</p>';
+  const html = (await response.text())
+    .replace("</head>", '<link rel="stylesheet" href="/demo/note.css"></head>')
+    .replace(/<body[^>]*>/, (body) => body + note);
+  return new Response(html, { status: response.status, headers });
+}
+
+/** The door that stands before the app, one for the whole demo. `code` gives the last code that was mailed to an address. */
+export function doorOf(guests: Guest[], code: (email: string) => string | null) {
+  // Who came in before comes in again with the same session: the service sends one code a minute and no more.
+  const kept = new Map<string, string[]>();
+  const stillIn = async (app: Fetch, request: Request, email: string) => {
+    const cookie = (kept.get(email) ?? []).map((one) => one.split(";", 1)[0]).join("; ");
+    if (cookie === "") return false;
+    return (await app(new Request(new URL("/api/c/session", request.url), { headers: { cookie } })))
+      .ok;
+  };
+  const ask = (app: Fetch, request: Request, path: string, body: object) =>
     app(
       new Request(new URL(path, request.url), {
         method: "POST",
@@ -40,7 +68,17 @@ export function withDoor(app: Fetch, guests: Guest[], code: (email: string) => s
         body: JSON.stringify(body),
       }),
     );
-  return async (request: Request): Promise<Response> => {
+  // One after the other: a second code to the same address takes the place of the first.
+  let last: Promise<unknown> = Promise.resolve();
+  const enter = async (app: Fetch, request: Request, email: string): Promise<string[]> => {
+    if (await stillIn(app, request, email)) return kept.get(email) ?? [];
+    await ask(app, request, "/api/c/code", { email });
+    const answer = await ask(app, request, "/api/c/sign-in", { email, code: code(email) ?? "" });
+    const cookies = answer.ok ? answer.headers.getSetCookie() : [];
+    kept.set(email, cookies);
+    return cookies;
+  };
+  return async (request: Request, app: Fetch): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (pathname === "/" || pathname === "/demo")
       return new Response(PAGE(guests), {
@@ -50,13 +88,13 @@ export function withDoor(app: Fetch, guests: Guest[], code: (email: string) => s
     if (!wanted || request.method !== "POST") return app(request);
     const guest = guests.find((g) => g.email === decodeURIComponent(wanted));
     if (!guest) return new Response("Not found", { status: 404 });
-    await ask(request, "/api/c/code", { email: guest.email });
-    const signedIn = await ask(request, "/api/c/sign-in", {
-      ...{ email: guest.email, code: code(guest.email) ?? "" },
-    });
-    if (!signedIn.ok) return new Response("The sign-in was refused. Try again.", { status: 409 });
+    const turn = last.then(() => enter(app, request, guest.email));
+    last = turn.catch(() => {});
+    const cookies = await turn;
+    if (cookies.length === 0)
+      return new Response("Bir dakika sonra yeniden deneyin.", { status: 409 });
     const headers = new Headers({ location: guest.to });
-    for (const cookie of signedIn.headers.getSetCookie()) headers.append("set-cookie", cookie);
+    for (const cookie of cookies) headers.append("set-cookie", cookie);
     return new Response(null, { status: 303, headers });
   };
 }
