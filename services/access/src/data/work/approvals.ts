@@ -15,7 +15,7 @@ import { UNDONE } from "../customer/case.js";
 import { FACE } from "./faces.js";
 import { type Face, FOUND } from "./facts.js";
 import { type NameOf, namesOf } from "./names.js";
-import { ASKS_AT_LIMIT, type RunRow, restOf, runsBy } from "./runs.js";
+import { ASKS_AT_LIMIT, type RunRow, restsOf, runsBy } from "./runs.js";
 import { refOf, type Team } from "./teams.js";
 import { mayDo, rowsOf, type WorkTx } from "./tx.js";
 
@@ -145,10 +145,14 @@ export async function waiting(tx: WorkTx, only: Narrow = {}): Promise<WorkApprov
     if (r && t)
       found.push({ ...atGate(t, r, g), ...asked(tx, approverOf(g.worked, g.gate)), due: g.due });
   }
+  const rests = await restsOf(
+    tx,
+    limits.flatMap(({ id }) => runs.get(id) ?? []),
+  );
   for (const { id } of limits) {
     const r = runs.get(id);
     const t = r && team(r.product_id);
-    if (r && t) found.push({ ...atLimit(t, r, await restOf(tx, r)), ...asked(tx, "manager") });
+    if (r && t) found.push({ ...atLimit(t, r, rests.get(r.id) ?? null), ...asked(tx, "manager") });
   }
 
   if (!only.caseId && !only.runId && tx.teams.length > 0)

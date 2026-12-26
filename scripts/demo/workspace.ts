@@ -575,13 +575,6 @@ const MEMORY = [
   ],
   ["rule", "active", "Bahis, tütün ve silah markaları aday gösterilmez.", "Şirket kararı", 40],
   [
-    "assumption",
-    "active",
-    "Yıllık bütçesi 6 milyon liranın altındaki markalar bize uymaz.",
-    "Hakkımızda sayfanızdan çıkarıldı, henüz onaylanmadı",
-    40,
-  ],
-  [
     "preference",
     "active",
     "İlk cümlede ödüllerimizden değil, markanın kendi müşterisinden söz edilsin.",

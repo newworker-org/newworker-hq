@@ -63,7 +63,7 @@ export const WORKED_MS = `(select (extract(epoch from sum(g.gap)) * 1000)::bigin
 const WROTE = (
   r: string,
 ) => `exists (select from case_claim w join team_version y on y.id = ${r}.version_id
-     where w.run_id = ${r}.id and starts_with(w.question, 'reading_')
+     where w.case_id = ${r}.case_id and w.run_id = ${r}.id and starts_with(w.question, 'reading_')
        and exists (select from jsonb_array_elements(y.file #> '{team,agents}') a where a ->> 'job' = 'case_write' and w.who = 'agent:' || (a ->> 'key')))`;
 export const wroteFile = (r: string) =>
   `${r}.state = 'done' and ${r}.goal = 'file' and ${WROTE(r)}`;
@@ -129,19 +129,35 @@ const noFile = (r: RunRow) => r.state === "done" && r.goal === "file" && !r.wrot
  * What the rest of a run will roughly cost: what the last finished files of its team cost from the part it stands at, less
  * what it spent there itself. Null: fewer than three are finished, so nobody knows.
  */
-export async function restOf(tx: Pick<WorkTx, "query">, r: RunRow): Promise<number | null> {
-  const parts = PARTS.flatMap((p) => p.parts as readonly string[]);
-  const left = parts.slice(Math.max(0, parts.indexOf(r.part ?? "")));
-  const [x] = await tx.query<{ n: number; usual: number; spent: number }>(
-    `with f as (select r.id from case_run r join customer_case c on c.id = r.case_id
-                 where c.product_id = $1 and ${wroteFile("r")} order by r.ended_at desc limit 50)
-     select (select count(*)::int from f) as n,
-            coalesce((select sum(s.cost_usd) from case_step s where s.run_id in (select id from f) and s.part = any($2)), 0)::float8 as usual,
-            coalesce((select sum(s.cost_usd) from case_step s where s.run_id = $3 and s.part = any($2)), 0)::float8 as spent`,
-    [r.product_id, left, r.id],
+export async function restsOf(
+  tx: Pick<WorkTx, "query">,
+  runs: readonly RunRow[],
+): Promise<Map<string, number>> {
+  if (runs.length === 0) return new Map();
+  type Sum = { of: string; part: string; usd: number; n: number };
+  const [all] = await tx.query<{ usual: Sum[]; spent: Sum[] }>(
+    `with f as (select x.id, x.product_id from (select r.id, c.product_id, row_number() over (partition by c.product_id order by r.ended_at desc) as at
+                   from case_run r join customer_case c on c.id = r.case_id where c.product_id = any($1::uuid[]) and ${wroteFile("r")}) x where x.at <= 50),
+          n as (select product_id, count(*)::int as n from f group by 1)
+     select (select coalesce(json_agg(x), '[]') from (select f.product_id as of, s.part, sum(s.cost_usd)::float8 as usd, max(n.n) as n
+               from f join n using (product_id) join case_step s on s.run_id = f.id group by 1, 2) x) as usual,
+            (select coalesce(json_agg(x), '[]') from (select s.run_id as of, s.part, sum(s.cost_usd)::float8 as usd, 1 as n
+               from case_step s where s.run_id = any($2::uuid[]) group by 1, 2) x) as spent`,
+    [[...new Set(runs.map((r) => r.product_id))], runs.map((r) => r.id)],
   );
-  if (!x || x.n < 3) return null;
-  return Math.max(0.01, Math.round(100 * (x.usual / x.n - x.spent)) / 100);
+  const parts = PARTS.flatMap((p) => p.parts as readonly string[]);
+  return new Map(
+    runs.flatMap((r) => {
+      const left = parts.slice(Math.max(0, parts.indexOf(r.part ?? "")));
+      const usual = all?.usual.filter((x) => x.of === r.product_id) ?? [];
+      const n = usual[0]?.n ?? 0;
+      if (n < 3) return [];
+      const add = (of: readonly Sum[]) =>
+        of.filter((x) => left.includes(x.part)).reduce((sum, x) => sum + x.usd, 0);
+      const spent = add(all?.spent.filter((x) => x.of === r.id) ?? []);
+      return [[r.id, Math.max(0.01, Math.round(100 * (add(usual) / n - spent)) / 100)] as const];
+    }),
+  );
 }
 
 type Where = { team?: Team; caseId?: string; state?: string; ids?: string[] };

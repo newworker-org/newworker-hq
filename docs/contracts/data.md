@@ -944,7 +944,7 @@ The workspace is where a customer runs its agent teams. Its calls are in [worksp
 |---|---|---|
 | `company_logo` | a picture of a case's company, or with no case the customer's own. PNG or WebP, at most 200 kB. The newest counts | never. A new logo is a new row |
 | `team_draft` | the draft of a team's settings, one for each product | `patch`. Empty: no draft is open. The database counts `rev`, also over a dropped one, so whoever saves on an old one is told |
-| `work_gate` | a gate at which a run stopped to ask a person: the question, at most six facts, the answer. One open for each run | `state`, `answer` and `reason`, once |
+| `work_gate` | a gate at which a run stopped to ask a person: the question, at most six facts, whether what it checks held and why it asks, the answer. One open for each run | `state`, `answer` and `reason`, once |
 | `work_memory` | what the teams know and follow: a rule, an assumption, a preference or something learned. No product: every team reads it | `kind`, `text`, `state`, `product_id`, `why` |
 | `work_memory_change` | what a memory said from then on, whole, and who said so. The database writes it | never |
 | `work_setup` | a step of the first set-up that is done. Which steps there are is the program's | never |

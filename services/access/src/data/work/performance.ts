@@ -179,7 +179,7 @@ export async function performanceOf(tx: WorkTx, team: Team) {
      select p.address, r.own, p.opened, 0 as checked, 0 as held from case_page p join r on r.id = p.run_id
      union all
      select k.source_address, r.own, null, (h.verdict is not null)::int, coalesce(h.verdict = 'holds', false)::int
-       from case_claim k join r on r.id = k.run_id
+       from case_claim k join r on r.id = k.run_id and r.case_id = k.case_id
        left join lateral (select verdict from case_claim_check h where h.claim_id = k.id order by h.at desc, h.id limit 1) h on true
       where k.mark = 'sourced' and k.erased_at is null and not starts_with(k.question, 'reading_')`,
     [team.productId, dates.from, DAYS],

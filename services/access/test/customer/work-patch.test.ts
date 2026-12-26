@@ -133,3 +133,21 @@ describe("a gate of a run", () => {
     expect(gateSays({ on_pass: "continue", on_fail: "repair" }, false, null)).toBe("ask");
   });
 });
+
+it("one start adds to the lists and changes nothing on them, and never costs more than a run may", () => {
+  const listed = {
+    ...file,
+    profile: {
+      ...file.profile,
+      never_contact: [{ name: "Örnek Yasak", address: "https://ornek-yasak.example" }],
+    },
+  };
+  const once = (patch: WorkPatch) =>
+    wrongIn(listed, patch, { monthUsd: 120, mostUsd: 10, forRun: true });
+  const row = { name: "Örnek Yasak", address: "https://ornek-yasak.example", why: "" };
+  expect(once({ never: [row, { ...row, name: "Örnek Yeni" }] })).toEqual([]);
+  // The name stays and the address goes, or is another one: the run would walk past the list.
+  expect(once({ never: [{ ...row, address: null }] }).join()).toContain("değiştirilemez");
+  expect(once({ never: [{ ...row, address: "https://baska.example" }] })).toHaveLength(1);
+  expect(once({ limits: { runUsd: 11 } }).join()).toContain("10,00 $");
+});

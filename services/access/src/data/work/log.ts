@@ -85,7 +85,8 @@ const LINES = `select l.id, l.seq, l.at, l.who, l.object, l.act, l.object_id, l.
          when 'version' then l.act = 'added' and not v.for_run
          -- What was published left the draft. That is one act, and the version tells it.
          when 'team_draft' then l.result = 'dropped' and not exists (select from customer_log b join team_version d on d.id = b.version_id where b.object = 'version' and b.act = 'added'
-                                                                      and b.seq between l.seq - 10 and l.seq and b.who = l.who and d.product_id = l.object_id and not d.for_run)
+                                                                      and b.seq between l.seq - 10 and l.seq and b.who = l.who and d.product_id = l.object_id and not d.for_run
+                                                                      and not exists (select from customer_log x where x.object = 'team_draft' and x.object_id = l.object_id and x.seq > b.seq and x.seq < l.seq))
          when 'memory' then l.act <> 'erased'
          when 'access' then l.result = 'ended' or (l.result like '%work_%' and not exists (select from hub_invitation i where i.access_id = l.object_id and l.act = 'added'))
          else true end`;

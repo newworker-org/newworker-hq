@@ -9,7 +9,7 @@ import { stagesOf } from "../../customer/work/line.js";
 import { usd } from "../../customer/work/words.js";
 import { caseRow, factsOf } from "../work/facts.js";
 import { measured } from "../work/gates.js";
-import { restOf, runsBy } from "../work/runs.js";
+import { restsOf, runsBy } from "../work/runs.js";
 import type { Team } from "../work/teams.js";
 import type { WorkTx } from "../work/tx.js";
 import { held, layAside } from "./case.js";
@@ -57,7 +57,7 @@ export async function atGate(
   await note();
   if (says === "ask") {
     const line = seen?.line ?? "";
-    const rest = await restOf(theirs, row);
+    const rest = (await restsOf(theirs, [row])).get(row.id) ?? null;
     const isThin = !holds && (gate.after === STAGE.gather || gate.after === STAGE.check);
     const because = isEmpty
       ? "unmeasured"
