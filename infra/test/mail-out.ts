@@ -15,10 +15,12 @@ export type MailEnv = {
     }): Promise<unknown>;
   };
 };
+/** One line. A line break in it could start a new header of the mail. */
+const line = z.string().regex(/^\P{Cc}+$/u);
 /** The shape of services/access/src/mail/worker.ts. */
 const mail = z.strictObject({
-  to: z.string().min(3).max(320),
-  subject: z.string().min(1).max(200),
+  to: line.min(3).max(320),
+  subject: line.min(1).max(200),
   text: z.string().min(1).max(5000),
 });
 

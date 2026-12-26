@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { customersDoor, visitorOf } from "./door.js";
 import { mailOut } from "./mail-out.js";
-import { type SessionStore, withSession } from "./sessions.js";
+import { ASKS_A_DAY, type SessionStore, WRONG_CODES, withSession } from "./sessions.js";
 
 const HOME = "https://app.ornek.example";
 const TOKEN = "t".repeat(43);
@@ -86,6 +86,7 @@ const signIn = async () => {
   answer = () => Response.json({ ok: true });
   inside = [];
 };
+const sessions = () => [...kept.keys()].filter((k) => k.startsWith("session:"));
 const signedIn = { headers: { cookie: `${COOKIE}=${TOKEN}` } };
 
 describe("a stranger", () => {
@@ -168,6 +169,46 @@ describe("a stranger", () => {
   });
 });
 
+describe("one visitor without a session", () => {
+  const from = (ip: string) => ({ "cf-connecting-ip": ip });
+  const wrong = () => {
+    answer = () => Response.json({ error: "wrong_code" }, { status: 403 });
+  };
+
+  it("is stopped before the service would lock the address, and others are not", async () => {
+    wrong();
+    for (let i = 0; i < WRONG_CODES; i++)
+      expect((await post("/api/c/sign-in", from("192.0.2.7"))).status).toBe(403);
+    const stopped = await post("/api/c/sign-in", from("192.0.2.7"));
+    expect(stopped.status).toBe(423);
+    expect(await stopped.json()).toEqual({ error: "locked", until: "2026-12-26T09:15:00.000Z" });
+    expect(inside).toHaveLength(WRONG_CODES);
+    expect((await post("/api/c/sign-in", from("192.0.2.8"))).status).toBe(403);
+    now += 15 * 60_000;
+    expect((await post("/api/c/sign-in", from("192.0.2.7"))).status).toBe(403);
+  });
+
+  it("begins at nothing again after the right code", async () => {
+    for (let round = 0; round < 2; round++) {
+      wrong();
+      for (let i = 1; i < WRONG_CODES; i++) await post("/api/c/sign-in", from("192.0.2.7"));
+      answer = () => Response.json({ ok: true });
+      expect((await post("/api/c/sign-in", from("192.0.2.7"))).status).toBe(200);
+    }
+  });
+
+  it("asks so often a day and not more, and is forgotten the day after", async () => {
+    for (let i = 0; i < ASKS_A_DAY; i++) await post("/api/c/code", from("192.0.2.7"));
+    expect((await post("/api/c/code", from("192.0.2.7"))).status).toBe(429);
+    expect((await visit("/api/c/invitations/x", { headers: from("192.0.2.7") })).status).toBe(429);
+    expect(inside).toHaveLength(ASKS_A_DAY);
+    expect(JSON.stringify([...kept])).not.toContain("192.0.2.7");
+    now += 24 * 60 * 60_000;
+    expect((await post("/api/c/code", from("192.0.2.8"))).status).toBe(200);
+    expect([...kept.keys()].filter((k) => k.startsWith("asked:"))).toHaveLength(1);
+  });
+});
+
 describe("somebody who signed in", () => {
   it("goes on with the session that was started here, and only its hash is kept", async () => {
     await signIn();
@@ -186,11 +227,11 @@ describe("somebody who signed in", () => {
   it("is forgotten after signing out, after the service said no, and after 30 days", async () => {
     await signIn();
     await post("/api/c/sign-out", signedIn.headers);
-    expect(kept.size).toBe(0);
+    expect(sessions()).toEqual([]);
     await signIn();
     answer = () => Response.json({ error: "not_signed_in" }, { status: 401 });
     await visit("/api/c/session", signedIn);
-    expect(kept.size).toBe(0);
+    expect(sessions()).toEqual([]);
     await signIn();
     now += 30 * 24 * 60 * 60_000;
     expect((await visit("/api/c/session", signedIn)).status).toBe(401);
@@ -200,7 +241,7 @@ describe("somebody who signed in", () => {
   it("a wrong code starts nothing", async () => {
     answer = () => Response.json({ error: "wrong_code" }, { status: 403 });
     await post("/api/c/sign-in");
-    expect(kept.size).toBe(0);
+    expect(sessions()).toEqual([]);
   });
 });
 
@@ -229,6 +270,7 @@ describe("the way out for mails", () => {
     expect(sent).toEqual([{ from: { email: env.MAIL_FROM, name: "newworker" }, ...good }]);
     expect((await ask({ ...good, from: "x@ornek.example" })).status).toBe(400);
     expect((await ask({ ...good, to: ["a@ornek.example"] })).status).toBe(400);
+    expect((await ask({ ...good, subject: "Örnek\r\nBcc: x@ornek.example" })).status).toBe(400);
   });
   it("says so when it was not sent", async () => {
     const send = async () => Promise.reject(new Error("no"));

@@ -16,7 +16,8 @@ The app online, for us to look at: one container, one Worker called `hq-test`, o
 | `name+hub@…` | a customer who has only the hub |
 
 - **What a stranger can do** (`infra/test/door.ts`): open the sign-in page, ask for a code, try one, open an invitation by its secret address, and ask for a calendar file by its secret address. Everything else needs a session that was started there. The page itself comes from the Worker, so opening it does not wake the container.
-- **What a stranger can cost us:** asking for a code wakes the container, 12 times a minute at most for each visitor. The service sends an address one code a minute, and only to somebody who is on the list.
+- **What a stranger can cost us:** asking for a code wakes the container. One visitor may do that 40 times a day. The service sends an address one code a minute, and only to somebody who is on the list. Even a container that never sleeps costs about 30 dollars a month.
+- **A stranger who knows an address** can try four codes in 15 minutes and is then stopped. The service itself locks the address after five wrong codes, whoever typed them, so somebody with two connections or more can still keep a person out for 15 minutes at a time. That lock is in the database (0063) and needs a new migration to change.
 - **Our own side of HQ is closed** (`our_side` in `infra/test/address.yaml`): no address leads to it. To open it, Cloudflare Access has to stand in front, and the token needs three more rights.
 - **A new run cannot start yet.** The page says so. The two research keys are not given to the container, so nothing in it can spend.
 
@@ -89,7 +90,7 @@ They stand in GitHub, in the environment `test`, which only the branch `claude/p
 | `TEST_ANTHROPIC_API_KEY` | later: a key of the workspace `hq-test`, which has its own limit |
 | `TEST_PARALLEL_API_KEY` | later: a key for search and page reading |
 
-The account needs Workers Paid (5 dollars a month): containers and sending mails are not in the free plan.
+The account needs Workers Paid (5 dollars a month): containers, and mails to anybody, are not in the free plan.
 
 ## The job that looks at them
 
