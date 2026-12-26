@@ -191,10 +191,12 @@ function OneStep({
   const last = step.key === "first_run";
   const earlier = setup.steps.find((one) => !one.done && one.key !== "first_run");
   const why = last && earlier ? `Önce “${earlier.name}” adımını bitirin.` : waits;
+  // The answer may take this step off the page before it is told, so the way on hangs on the promise. An error is shown.
   const end = () =>
-    done.mutate(step.key, {
-      onSuccess: () => (last ? go.to(team ? at.start(team.key) : at.home) : next()),
-    });
+    void done.mutateAsync(step.key).then(
+      () => (last ? go.to(team ? at.start(team.key) : at.home) : next()),
+      () => {},
+    );
   const press = () => (put ? put.run(step.name, end) : end());
   const error = put?.error ?? (done.error ? sentenceOf(done.error) : null);
   return (

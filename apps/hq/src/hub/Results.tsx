@@ -53,8 +53,9 @@ export function wayOf({ values, goal, direction }: HubMeasure) {
     return { word: W.way.there, tone: "good", part: 1 } as const;
   if (values.length < 2) return { word: W.way.first, part: null };
   if (better(first, last)) return { word: W.way.back, tone: "bad", part: null } as const;
+  if (last === first) return { word: W.way.same, part: goal === null ? null : 0 };
   const part = goal === null || goal === first ? null : (last - first) / (goal - first);
-  return { word: last === first ? W.way.same : W.way.better, part };
+  return { word: W.way.better, part };
 }
 
 function Measures({ rows }: { rows: HubMeasure[] }) {

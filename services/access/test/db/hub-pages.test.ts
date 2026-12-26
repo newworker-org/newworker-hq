@@ -146,9 +146,7 @@ describe("the results", () => {
 
 it("our side reads the same three pages through its own door", async () => {
   for (const path of ["requests", "documents", "results"]) {
-    const ours = await h.call(`/api/customers/${a.short}/hub/${path}`, {
-      cookie: h.founder.cookie,
-    });
+    const ours = await h.call(`/api/customers/${a.short}/hub/${path}`);
     expect(ours.status, ours.text).toBe(200);
     // One of us without a card has a name for us, and none for a customer.
     const words = JSON.stringify(ours.json).replaceAll('"Örnek Kurucu"', "null");

@@ -96,7 +96,12 @@ export async function makeVersion(
   team: Team,
   v: { patch: WorkPatch; note: string | null; forRun: boolean; file?: VersionFile },
 ): Promise<string> {
-  const file = v.file ?? patched(team.file, v.patch);
+  const file =
+    v.file ??
+    patched(team.file, v.patch, {
+      by: (await namesOf(tx))(`theirs:${tx.me.person}`).name,
+      on: tx.company.today,
+    });
   const [made] = await tx.query<{ id: string }>(
     `insert into team_version (customer_id, product_id, team, n, folder, sha256, file, made_from, patch, note, for_run)
      select $1, $2, $3, case when $9 then $4::int else m.n + 1 end, $5 || '-' || least(case when $9 then $4::int else m.n + 1 end, 999), $6, $7::jsonb, $8, $10::jsonb, $11, $9
