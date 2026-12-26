@@ -145,9 +145,12 @@ describe("a whole run of the demo's team", () => {
     expect(why).toMatch(/Sağlam bir bulguya dayanmıyor/);
     expect(why).toMatch(/Herhangi bir şirkete uyar/);
     expect(why).toMatch(/Kalanlardan daha zayıf/);
-    expect(c.gates.every((g: { state: string }) => ["passed", "asks"].includes(g.state))).toBe(
-      true,
-    );
+    // The quick look stood under the line. The run went on because a person named the company: no pass, and it says why.
+    const quick = c.gates.find((g: { key: string }) => g.key === "quick");
+    expect(quick).toMatchObject({ state: "skipped", waved: false });
+    expect(quick.line).toMatch(/sınır \d+\. Adıyla istendiği için sürdü$/);
+    const others = c.gates.filter((g: { key: string }) => g.key !== "quick");
+    expect(others.every((g: { state: string }) => ["passed", "asks"].includes(g.state))).toBe(true);
     expect(c.evidence.read).toBeGreaterThan(0);
     expect(c.waits).toMatchObject({ kind: "answer" });
     expect(c.waits.ask).toContain("Yeni serinin tanıtımını yapan bir ajans var mı?");

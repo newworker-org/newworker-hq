@@ -8,7 +8,7 @@ import { STAGE } from "../../customer/work/gates.js";
 import { stagesOf } from "../../customer/work/line.js";
 import { usd } from "../../customer/work/words.js";
 import { caseRow, factsOf } from "../work/facts.js";
-import { measured } from "../work/gates.js";
+import { canReach, measured } from "../work/gates.js";
 import { restsOf, runsBy } from "../work/runs.js";
 import type { Team } from "../work/teams.js";
 import type { WorkTx } from "../work/tx.js";
@@ -41,7 +41,10 @@ export async function atGate(
   const holds = checks.every((c) => c.ok !== false);
   // Nothing could be measured: once more would bring nothing either, so a gate that repairs asks.
   const isEmpty = gate.after === STAGE.check && facts.claims.every((c) => c.verdict === null);
-  const says = gateSays(gate, holds, isEmpty ? null : again);
+  // A company a person asked for by name is looked at whole, also from under the line: that is the team's own flow, and
+  // this step is only reached when the flow goes on. The page still says the gate did not hold. One set to ask, asks.
+  const lets = gate.after === STAGE.quick && gate.on_fail !== "ask" && canReach(facts, gate);
+  const says = gateSays(gate, holds || lets, isEmpty ? null : again);
   const note = (gateSaid?: "passed" | "repair") =>
     writeCaseStep(tx, run.id, {
       ...{ part: null, kind: "note" },

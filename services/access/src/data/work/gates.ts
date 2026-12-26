@@ -17,6 +17,13 @@ export type Measured = z.infer<typeof workGateResult> & { checks: Check[] };
 const percent = (part: number, whole: number) =>
   whole === 0 ? 100 : Math.round((100 * part) / whole);
 
+/** Whether the quick look leaves the line of its gate within reach, whatever it proved so far. No rule stopped it. */
+export function canReach(f: Facts, gate: GateForm): boolean {
+  const card = f.scores.findLast((s) => s.stage === "card");
+  const { min } = gate.checks.find((c) => c.key === "reachable") ?? {};
+  return card !== undefined && card.outcome !== "stopped" && card.possible >= (min ?? card.line);
+}
+
 /** The gates of a case, by key, in the order of the file. "run" is the run they are read for: its cost, how far it came. */
 export function measured(
   f: Facts,
@@ -107,10 +114,13 @@ export function measured(
       month_limit: { value: null, ok: null },
     },
   };
+  // The team's flow looks at a company a person named whole, also from under the line. The page says that it did.
+  const isNamed = card?.outcome === "under_line" && f.row.mode === "one" && gathered;
+  const named = isNamed ? ". Adıyla istendiği için sürdü" : "";
   const line: Record<string, string> = {
     scope: f.row.address ? "Sitesi bulundu, listelerinizde yok" : "Sitesi bulunamadı",
     quick: card
-      ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir, sınır ${card.line}`
+      ? `Ön puan ${card.proven}, en çok ${card.possible} olabilir, sınır ${card.line}${named}`
       : "Ön bakış yapılmadı",
     coverage:
       values.coverage?.places?.ok === false
