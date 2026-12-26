@@ -40,6 +40,13 @@ export const workFace = z.object({
 
 const teamRef = z.object({ key, name: text, product: workProduct });
 
+/**
+ * How a product stands in this company, whoever is signed in: at work, being set up, finished (a job that ended), or
+ * not here. The hub's plan and the workspace say the same.
+ */
+export const WORK_PRODUCT_STATES = ["active", "building", "done", "none"] as const;
+const productState = z.enum(WORK_PRODUCT_STATES).default("none");
+
 export const workFrame = z.object({
   workspace: z.object({ name: text, logo: text.nullable(), timeZone: text }),
   person: z.object({ id: text, name: text, email: text, role: workRole, title: text.nullable() }),
@@ -52,8 +59,8 @@ export const workFrame = z.object({
   }),
   sides: z.object({ hub: z.boolean(), panel: z.boolean() }),
   teams: z.array(teamRef.extend({ running: count, waits: count })),
-  products: z.array(z.object({ key: workProduct, active: z.boolean() })),
-  /** Everything that waits for an answer of this workspace. */
+  products: z.array(z.object({ key: workProduct, active: z.boolean(), state: productState })),
+  /** What waits for an answer this person may give. What waits for others is not counted. */
   waits: count,
   /** The first set-up, until it is finished. */
   setup: z.object({ done: z.boolean(), step: count, of: count }),
@@ -95,6 +102,9 @@ export const workApproval = z.object({
   options: z.array(workOption).min(1),
   /** At most six facts, enough to decide without leaving. */
   facts: z.array(z.object({ label: text, value: text })).max(6),
+  /** This person may answer it. False: `who` says who may ("Yönetici"). */
+  mine: z.boolean().default(true),
+  who: text.nullable().default(null),
 });
 export const workApprovals = z.object({
   open: z.array(workApproval),
@@ -109,6 +119,12 @@ export const workApprovals = z.object({
       reason: text.nullable(),
       by: text,
       at: moment,
+      /** What the answer did, in one sentence: "Puan 73 oldu, sınır 65." */
+      effect: text.nullable().default(null),
+      /** What comes next, and by whom: "Örnek Defne aranacak. Sonucu 9 Ocak’ta sorulur." */
+      next: text.nullable().default(null),
+      /** Until when this person may take it back. Null: it cannot be taken back. */
+      undoUntil: moment.nullable().default(null),
     }),
   ),
 });
@@ -292,6 +308,8 @@ export const workGateResult = z.object({
   line: text,
   /** Who let it through: a rule, or a person. */
   by: text.nullable(),
+  /** A person let it through although it had not held. It never looks like a pass. */
+  waved: z.boolean().default(false),
   at: moment.nullable(),
 });
 
@@ -338,6 +356,20 @@ export const workCase = workFace.extend({
       service: text.nullable(),
       contact: z.object({ name: text, title: text, claims: z.array(count) }).nullable(),
       opening: text.nullable(),
+      /** What to do now: who does what, by when. At most four. */
+      steps: z
+        .array(z.object({ what: text, who: text.nullable(), when: text.nullable() }))
+        .max(4)
+        .optional(),
+      /** What is known about the money behind it, and who does this work for them today. Each stands on findings. */
+      budget: z
+        .object({ text, claims: z.array(count) })
+        .nullable()
+        .optional(),
+      today: z
+        .object({ text, claims: z.array(count) })
+        .nullable()
+        .optional(),
       /** What the team proposes, the best first: at most three. Each stands on findings. */
       ideas: z.array(workIdea).optional(),
       /** The ideas that fell, each with the reason. */
@@ -572,10 +604,15 @@ export const workGate = z.object({
   after: text,
   /** What it protects from, one sentence. */
   why: text,
+  /** What has to hold, said whole with its numbers: "Gerekli yerlerin en az %90’ına bakılmış olmalı." */
+  says: text.default(""),
   checks: z.array(gateCheck),
   onPass: z.enum(WORK_ON_PASS),
   onFail: z.enum(WORK_ON_FAIL),
   approver: workRole.nullable(),
+  /** The choices this gate allows. Others are refused, so they are not offered. */
+  mayPass: z.array(z.enum(WORK_ON_PASS)).default(["continue", "ask"]),
+  mayFail: z.array(z.enum(WORK_ON_FAIL)).default(["stop", "ask", "rest", "repair"]),
   /** The company's safety stands on it: it can be read and not changed. */
   locked: z.boolean(),
 });
@@ -678,6 +715,8 @@ export const workSettings = z.object({
     monthUsd: usd.nullable(),
     files: count.nullable(),
     onLimit: z.enum(["ask", "stop"]),
+    /** The most a run may ever cost, from our configuration. No draft, plan or raise goes over it. */
+    mostUsd: usd.nullable().default(null),
   }),
   outputs: z.array(z.object({ key, name: text, does: text, on: z.boolean() })),
   agents: z.array(
@@ -849,6 +888,8 @@ export const workPerformance = z.object({
         better: z.enum(["up", "down", "same"]).nullable(),
         /** How it is counted. */
         how: text,
+        /** What it was counted from: "113 denetimin 111’i". */
+        of: text.nullable().default(null),
       }),
     )
     .max(4),
@@ -910,6 +951,8 @@ export const workMemoryRow = z.object({
   /** In how many runs it was handed to the agents, and when last. */
   used: count,
   usedAt: moment.nullable(),
+  /** It is a line of a team's own settings (what the team believes about the company): it is corrected there. */
+  settings: z.object({ team: key, key }).nullable().default(null),
   history: z.array(z.object({ at: moment, by: text, line: text })),
 });
 export const workMemory = z.object({
@@ -936,6 +979,7 @@ export const workProductPage = z.object({
   active: z.boolean(),
   /** What it does, one sentence. */
   does: text,
+  state: productState,
   teams: z.array(teamRef),
   /** What it needs and what comes out of it, a few words each. */
   takes: z.array(text),
@@ -988,6 +1032,8 @@ export const workPeople = z.object({
   invited: z.array(z.object({ id: text, name: text, email: text, role: workRole, until: moment })),
   roles: z.array(z.object({ key: workRole, name: text, may: z.array(text) })),
 });
+/** The answer to an invitation: the page of people, and whether the mail went out. An open one is replaced. */
+export const workInvited = workPeople.extend({ sent: z.boolean() });
 export const workInvite = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().min(3).max(254),

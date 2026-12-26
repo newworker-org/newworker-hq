@@ -12,10 +12,12 @@ Every call needs the customer's sign-in and an open right to the workspace (`cus
 | GET /home | workHome | viewer |
 | GET /approvals | workApprovals | viewer |
 | POST /approvals/:id | workAnswer in, workApprovals out | decider; `limit` and `memory` for a manager |
+| POST /approvals/:id/undo | workApprovals: the answer is taken back while `undoUntil` runs and nothing was built on it. Only decisions, only by who gave it | decider |
 | GET /teams/:team | workTeam | viewer |
 | GET /teams/:team/cases?q&stage&outcome&sector&sort&page | workCases | viewer |
 | GET /teams/:team/cases/:no | workCase | viewer |
 | GET /teams/:team/cases/:no/claims, /score, /questions, /places, /log, /report | workCaseClaims, workCaseScore, workCaseQuestions, workCasePlaces, workLog, workReport | viewer |
+| POST /teams/:team/cases/:no/claims/:claim/refute | { why } in, workCase out. A person says a finding is wrong: it no longer counts, the score is counted again, the finding stays with who said so and why | decider |
 | GET /teams/:team/runs?state&page | { rows: workRunRow[], total } | viewer |
 | GET /teams/:team/runs/:id | workRun | viewer |
 | GET /teams/:team/runs/:id/steps?stage | workRunSteps | viewer |
@@ -36,7 +38,7 @@ Every call needs the customer's sign-in and an open right to the workspace (`cus
 | GET /system, POST /system/:product/ask | workSystem. The ask is a request in the hub | viewer; decider |
 | GET /catalogue, POST /catalogue/:key/ask | workCatalogue | viewer; decider |
 | GET /usage | workUsage | viewer |
-| GET /people, POST /people/invite, POST /people/:id/role | workPeople | viewer; manager |
+| GET /people, POST /people/invite, POST /people/invite/:id/withdraw, POST /people/:id/role | workPeople; workInvited for an invitation | viewer; manager |
 | GET /connections | workConnections | viewer |
 | GET /setup, POST /setup/:step | workSetup | manager |
 | GET /logos/:id | the picture, `image/png` or `image/webp`, never SVG | viewer |
