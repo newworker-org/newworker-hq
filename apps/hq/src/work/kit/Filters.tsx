@@ -1,6 +1,7 @@
 // The filters of a list: at its left, as words with counts. What is chosen stands in the address, so a view can be sent.
 
-import { L, usePath, useSearch } from "../go.js";
+import { Menu } from "../../ui/parts/Menu.js";
+import { L, useGo, usePath, useSearch } from "../go.js";
 
 type Facet = { key: string; name: string; n: number }[];
 /** `ask`: its word in the address. */
@@ -35,5 +36,31 @@ export function Filters({ groups }: { groups: FilterGroup[] }) {
         </div>
       ))}
     </aside>
+  );
+}
+
+/** The same filters where the column has no room: one menu a group, in a row over the list. */
+export function FilterMenus({ groups }: { groups: FilterGroup[] }) {
+  const search = useSearch();
+  const go = useGo();
+  return (
+    <div className="hidden flex-wrap gap-2 max-bar:flex">
+      {groups.map(({ ask, name, facet }) => {
+        const on = facet.find((one) => one.key === search[ask]);
+        return (
+          <Menu
+            key={ask}
+            label={on ? `${name}: ${on.name}` : name}
+            items={[
+              { label: "Tümü", onPick: () => go.ask({ [ask]: undefined }) },
+              ...facet.map((one) => ({
+                label: `${one.name} (${one.n})`,
+                onPick: () => go.ask({ [ask]: one.key }),
+              })),
+            ]}
+          />
+        );
+      })}
+    </div>
   );
 }

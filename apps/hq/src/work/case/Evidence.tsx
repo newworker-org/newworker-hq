@@ -105,7 +105,7 @@ export function CheckWord({ claim }: { claim: Pick<WorkClaim, "mark" | "check"> 
   return <Word tone={CHECK_TONE[claim.check]}>{W.check[claim.check]}</Word>;
 }
 
-const SOURCE_GRADE = {
+export const SOURCE_GRADE = {
   A: "İlk elden",
   B: "Çoğu zaman güvenilir",
   C: "Genelde güvenilir",

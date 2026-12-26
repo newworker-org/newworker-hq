@@ -14,6 +14,7 @@ import {
   workHome,
   workLog,
   workOutputs,
+  workPerformance,
   workReport,
   workRun,
   workRunRow,
@@ -69,6 +70,8 @@ export const runQuery = (team: string, id: string) =>
 export const stepsQuery = (team: string, id: string, stage: string) =>
   read(workRunSteps, asked(`teams/${team}/runs/${id}/steps`, { stage }));
 export const outputsQuery = (team: string) => read(workOutputs, `teams/${team}/outputs`);
+export const performanceQuery = (team: string) =>
+  read(workPerformance, `teams/${team}/performance`);
 export const settingsQuery = (team: string) => read(workSettings, `teams/${team}/settings`);
 export const logQuery = (search: Search = {}) => read(workLog, asked("log", search));
 

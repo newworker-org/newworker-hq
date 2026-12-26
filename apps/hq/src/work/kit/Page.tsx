@@ -39,11 +39,17 @@ export function Page({
             <H1 className="truncate text-title outline-none max-rail:text-head">{title}</H1>
             {facts && <div className="truncate text-grey-5">{facts}</div>}
           </div>
-          {acts && <div className="flex flex-none items-center gap-2">{acts}</div>}
+          {acts && (
+            <div className="flex flex-none items-center gap-2 max-rail:w-full max-rail:flex-wrap">
+              {acts}
+            </div>
+          )}
         </div>
         {tabs && <PageTabs {...tabs} />}
       </header>
-      <div className={`grid gap-6 px-8 pt-6 pb-16 max-rail:px-4 max-rail:pt-4 ${WIDE[wide]}`}>
+      <div
+        className={`grid grid-cols-1 content-start gap-6 px-8 pt-6 pb-16 max-rail:px-4 max-rail:pt-4 ${WIDE[wide]}`}
+      >
         {children}
       </div>
     </>

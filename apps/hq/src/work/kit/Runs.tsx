@@ -50,13 +50,17 @@ export function RunRows({
     head: "Konu",
     cell: (run) =>
       run.about ? <Named face={run.about} /> : <span className="text-paper">{run.goal}</span>,
-    wide: short ? undefined : "w-64",
+    wide: undefined,
   };
   const state: Column<WorkRunRow> = {
     key: "state",
     head: "Durum",
-    cell: (run) => <RunState run={run} />,
-    wide: short ? "w-52" : "w-56",
+    cell: (run) => (
+      <span title={run.line ?? undefined}>
+        <RunState run={run} />
+      </span>
+    ),
+    wide: short ? "w-52" : "w-56 max-rail:w-40",
     phone: true,
   };
   const money: Column<WorkRunRow> = {
@@ -74,26 +78,20 @@ export function RunRows({
     ? [about, state, money]
     : [
         { ...about },
-        { key: "no", head: "No", cell: (run) => run.no, wide: "w-14", extra: true },
-        { key: "goal", head: "İstenen", cell: (run) => run.goal, wide: "w-32", extra: true },
+        { key: "no", head: "No", cell: (run) => run.no, wide: "w-12", extra: true },
+        { key: "goal", head: "İstenen", cell: (run) => run.goal, wide: "w-24", extra: true },
         state,
-        {
-          key: "line",
-          head: "Not",
-          cell: (run) => <span title={run.line ?? undefined}>{run.line}</span>,
-          extra: true,
-        },
         {
           key: "at",
           head: "Başladı",
           cell: (run) => (run.startedAt ? when(run.startedAt) : "Sırada"),
-          wide: "w-30",
+          wide: "w-28",
         },
         {
           key: "ms",
           head: "Süre",
           cell: (run) => (run.ms === null ? "" : lasted(run.ms)),
-          wide: "w-22",
+          wide: "w-20",
           right: true,
           extra: true,
         },
