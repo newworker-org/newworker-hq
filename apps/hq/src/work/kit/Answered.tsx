@@ -16,7 +16,7 @@ export function useUndoable(until: string | null): boolean {
   const [, over] = useState(0);
   useEffect(() => {
     if (left <= 0) return;
-    // A timer holds at most about 24 days: a longer one would ring at once.
+    // A timer holds at most about 24 days: a longer one would end at once.
     const timer = setTimeout(() => over((n) => n + 1), Math.min(left, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [left]);

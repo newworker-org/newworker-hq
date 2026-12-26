@@ -126,7 +126,7 @@ describe("Onaylar", () => {
 
   it("gives a person without the right no answer to press", async () => {
     open("/onaylar", { approvals }, false);
-    expect(await screen.findByText(/karar verme yetkisi olanlar/)).toBeTruthy();
+    expect(await screen.findByText(/Yanıtlayan: Karar veren/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Görüşmeye geç" })).toBeNull();
   });
 
@@ -207,9 +207,13 @@ describe("Kayıtlar, Sistem, Ekip ekle", () => {
       system: { products: [product] },
       "system/newengine/ask": { products: [{ ...product, asked: true }] },
     });
-    expect(await screen.findByText("Bu alanda etkin değil.")).toBeTruthy();
+    expect(await screen.findByText("Bu alanda henüz yok.")).toBeTruthy();
     expect(screen.getByText("soru kendi kayıtlarınızda")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Görüşme iste" }));
+    // The window says what goes out before anything does.
+    expect(await screen.findByText("newengine üzerine görüşme")).toBeTruthy();
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Talebi gönder" }));
     expect(sent.map((one) => one.key)).toEqual(["system/newengine/ask"]);
   });
 
